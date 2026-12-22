@@ -7,6 +7,17 @@
   // Call only after all carving, colouring and merges are complete.
   const staticMesh = geometry => BL.compactGeometry
     ? BL.compactGeometry.pack(geometry, { immutable: true, renderOnly: true, precision: 64 }) : geometry;
+  // A painted picture's canvas, its context already in the painter's own `width` x `height`. A touch device paints it at
+  // `share` of that size: its screen shows no more, and the picture is held twice, here and on the GPU.
+  // `?trim=1` gives any device the touch device's Ember Den, `?trim=0` the full one.
+  const TRIM = new URLSearchParams(window.location?.search || "").get("trim");
+  const compact = () => TRIM === "1" || TRIM !== "0" && window.matchMedia("(pointer: coarse)").matches;
+  const picture = (width, height, share = 0.5) => {
+    const canvas = document.createElement("canvas"), k = compact() ? share : 1;
+    canvas.width = Math.ceil(width * k); canvas.height = Math.ceil(height * k);
+    if (k !== 1) canvas.getContext("2d").scale(canvas.width / width, canvas.height / height);
+    return canvas;
+  };
   // Project a mineral photograph down the three local axes, turning the grain between faces.
   const mineralAtlas = (source, size, whiteGround = false) => {
     const atlas = M.cached(() => {
@@ -40,7 +51,7 @@
     return (geometry, min, max) => {
       const paper = atlas();
       geometry.imageSurface = {
-        canvas: paper.canvas, atlas: true, atlasMin: min, atlasMax: max, rect: [0, 0, 1, 1],
+        canvas: paper.canvas, atlas: true, sharedAtlas: true, atlasMin: min, atlasMax: max, rect: [0, 0, 1, 1],
         get version() { return paper.version; }
       };
     };
@@ -103,11 +114,28 @@
   // A round shaft with a gold base and capital, base at y 0 and top at h.
   const column = ({ h, r = 0.42 }) => {
     const segments = lite ? 10 : 20;
-    return once(["column", h, r, segments].join(":"), () => M.shaded([
-      M.lathe({ segments, color: GOLD, profile: [[0, 0], [r * 1.3, 0], [r * 1.3, 0.12], [r * 1.15, 0.18], [r * 1.08, 0.3], [0, 0.3]] }),
-      M.lathe({ segments, color: "#161411", profile: [[r, 0.3], [r * 0.94, h - 0.34]] }),
-      M.lathe({ segments, color: GOLD, profile: [[0, h - 0.34], [r * 1.08, h - 0.34], [r * 1.2, h - 0.2], [r * 1.35, h - 0.12], [r * 1.35, h], [0, h]] })
-    ]));
+    return once(["column", h, r, segments].join(":"), () => {
+      const shaft = M.lathe({ segments, color: t => t < .2 ? "#ffca83" : t < .4 ? "#f6ddba" : WHITE, emissive: .16,
+        profile: [[r,.3],[r,.76],[r*.997,1.72],[r*.99,h*.44],[r*.94,h-.94]] });
+      // Recess every other arris into the ivory stone. Each channel ends in a fan of gold.
+      if (!lite) {
+        const shade = hexToRgb("#ad9b92");
+        for (let i = 3; i < shaft.verts.length; i += 6) {
+          shaft.verts[i] *= .926;
+          shaft.verts[i + 2] *= .926;
+        }
+        for (let i = 0; i < shaft.faces.length; i += 2) shaft.faces[i].color = shade;
+      }
+      return M.shaded([
+        M.lathe({ segments, color: GOLD, profile: [[0, 0], [r * 1.3, 0], [r * 1.3, 0.12], [r * 1.15, 0.18], [r * 1.08, 0.3], [0, 0.3]] }),
+        M.lathe({ segments, color:"#ffd28a", emissive:.98, profile:[[r*1.165,.18],[r*1.114,.255]] }),
+        shaft,
+        M.lathe({ segments, color: GOLD, profile: [[0, h - .94], [r * 1.1, h - .94], [r * 1.1, h - .83]] }),
+        M.lathe({ segments, color: "#ffcf79", emissive: .97, profile: [[r * 1.1, h - .83], [r * 1.03, h - .59]] }),
+        M.lathe({ segments, color: t => t < .5 ? GOLD : "#e3b96c", emissive: .28,
+          profile: [[r * 1.03, h - .59], [r * 1.26, h - .51], [r * 1.35, h - .16], [r * 1.35, h], [0, h]] })
+      ]);
+    });
   };
   // A square stepped block: a darker foot, a body veined round its four sides (its top is under the statue), a gold band under a white cap, base at y 0 and top at h.
   const plinth = ({ w = 1.2, h = 0.9 } = {}) => once(["plinth", w, h, lite].join(":"), () => M.merge(
@@ -119,5 +147,5 @@
   // A faintly glowing brass plate, bottom edge at y 0 and back at z 0, facing +z.
   const plaque = ({ w = 0.7, h = 0.34 } = {}) => once(["plaque", w, h].join(":"), () =>
     M.bevelBox({ w, h, d: 0.035, color: BRASS, emissive: 0.25, bevel: 0.012, offset: { y: h / 2, z: 0.0175 } }));
-  BL.pokerMarble = Object.freeze({ WHITE, VEIN, SHADE, GOLD, CREAM, BRASS, slab, column, plinth, plaque, setLite, staticMesh, mineralAtlas });
+  BL.pokerMarble = Object.freeze({ WHITE, VEIN, SHADE, GOLD, CREAM, BRASS, slab, column, plinth, plaque, setLite, staticMesh, mineralAtlas, compact, picture });
 })();

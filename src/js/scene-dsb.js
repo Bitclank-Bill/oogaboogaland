@@ -19,6 +19,7 @@
   const LAMP_SPOTS=[[-49,-45],[-57,37],[20,63],[64,49]], lamps=[];
   let clock,water,waterInteraction,weather,nature,detail,enrichment,interiors,exterior,noderunner,tv,studioSession,studioScreen=null,studioTools,maxisReview=false,studioReview=false,shopMenu,shopTools,shopPick=null,shopReview=false,shopMenuReview=0;
   let inkMenu,inkTools,inkPick=null,inkReview=false,inkMenuReview=0,inkLayoutObserver,inkLayoutPending=false;
+  let farmerMenu,farmerPick=null;
   let svrnMenu,svrnPick=null,svrnReview=false;
   let rescue=null,exitPick=null;
   let wallets=null,unheardWallets=null,walletsMenu=null,walletsPick=null,walletsReview=false,walletTools=null,walletText=null,walletLines=null,walletLine=null,walletSpace=0;
@@ -58,13 +59,13 @@
     atmosphere?.lights(renderOpts);
   };
   // DSB Land's code is deferred on a hosted page and arrives before the visit is built, while the screen holds dark.
-  const scene={id:"dsb",renderOpts,prepare:()=>{const loading=BL.deferred.load("dsb");return loading?loading.then(()=>null):null;}};
+  const scene=BL.deferred.scene("dsb",{id:"dsb",renderOpts,prepare:()=>null},false,"dsb");
   let atmosphere=null,town=null,entrance=null,olympus=null,vacancies=null,collision=null;
   let root,camera,land,pilot,crew,avatar,hud,input,fx,gate,game,world,go,overlayCanvas,panel,context,leaving=false,held=false;
   // `held`: the entrance holds the avatar until it arrives. Otherwise the visitor always drives it; a view of a place is
   // the pilot's look, which leaves it standing under the visitor's control.
   let jetpackBeforeInterior=false;
-  const VOICE_ZONES={"dsb-studio":"dsb-studio","maxis-club":"dsb-maxis","without-rulers":"dsb-without-rulers","proof-of-ink":"dsb-proof-of-ink","big-bitcoin":"dsb-big-bitcoin","meme-factory":"dsb-meme-factory","stackchain-magazine":"dsb-stackchain","svrn-society":"dsb-svrn","puppy-rescue":"dsb-puppy-rescue","free-wallets":"dsb-free-wallets"};
+  const VOICE_ZONES={"dsb-studio":"dsb-studio","maxis-club":"dsb-maxis","without-rulers":"dsb-without-rulers","proof-of-ink":"dsb-proof-of-ink","big-bitcoin":"dsb-big-bitcoin","meme-factory":"dsb-meme-factory","stackchain-magazine":"dsb-stackchain","svrn-society":"dsb-svrn","puppy-rescue":"dsb-puppy-rescue","free-wallets":"dsb-free-wallets","farmer-bills":"dsb-farmer.shop","farmer-ranch":"dsb-farmer.ranch"};
   let remotes=null,unsubscribeAccount=null,footsteps=null;
   const voiceZone=()=>VOICE_ZONES[interiors?.active?.room.id]||"dsb-outside";
   const mayPossess=cave=>BL.net.mayDrive(cave.traits.name);
@@ -121,6 +122,22 @@
     if(nature)c.fillText(`Nature: ${nature.stats.visible}/${nature.stats.total} · seed ${nature.stats.seed}`,20,227);c.restore();
   };
   const before={x:0,y:0,z:0},after={x:0,y:0,z:0};
+  const nearPath = (path, x, z, radius2) => {
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i], dx = b[0] - a[0], dz = b[1] - a[1], length = dx * dx + dz * dz;
+      const t = length ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / length)) : 0;
+      if ((x - a[0] - dx * t) ** 2 + (z - a[1] - dz * t) ** 2 < radius2) return true;
+    }
+    return false;
+  };
+  // Use the authored path widths and ground under the feet. Raised structures and rooms have hard floors.
+  const footSurface = (x, feet, z) => {
+    if (interiors.active || Math.abs(feet - land.heightAt(x, z)) > 0.1) return "stone";
+    if (nearPath(land.waterfront, x, z, 3.3 ** 2)) return "stone";
+    for (const lane of land.lanes) if (nearPath(lane, x, z, 1.75 ** 2)) return "stone";
+    if (nearPath(land.trail, x, z, 2.5 ** 2) || feet < 1.5 || BL.dsbCoast.beach(x, z) > 0.5) return "dirt";
+    return feet > 23 ? "stone" : "grass";
+  };
   const nearGate=()=>avatar&&Math.hypot(avatar.root.position.x+45,avatar.root.position.z+44)<10;
   // In as it left the last scene (pilot.js `arrive`): view, combat, and the look, pitch and zoom the navigate keeps. DSB
   // Land has no weapons, so what it came in with waits parked until it leaves. Building doors keep the visitor's view too.
@@ -138,6 +155,10 @@
     return true;
   };
   const nearTv=()=>!held&&!interiors?.active&&!interiors?.transitioning&&noderunner?.near(avatar.root.position);
+  // The TV's screen counts as seen outdoors within TV_SEEN_M of the camera and inside a cone of the vertical field of view's
+  // full angle about its line of sight, generous for a wide frame; the station is asked for news only then (dsb-tv.js).
+  const TV_SEEN_M=60;
+  const tvSeen=()=>{if(interiors.active)return false;const w=noderunner.screen.world,c=camera.position,t=camera.target,vx=w[12]-c.x,vy=w[13]-c.y,vz=w[14]-c.z,fx=t.x-c.x,fy=t.y-c.y,fz=t.z-c.z,d=Math.hypot(vx,vy,vz);return d<TV_SEEN_M&&vx*fx+vy*fy+vz*fz>d*Math.hypot(fx,fy,fz)*Math.cos(camera.fov);};
   const studioRoom=()=>interiors?.active?.room.id==="dsb-studio"?interiors.active.room:null;
   const maxisRoom=()=>interiors?.active?.room.id==="maxis-club"?interiors.active.room:null;
   const shopRoom=()=>interiors?.active?.room.id==="without-rulers"?interiors.active.room:null;
@@ -147,6 +168,8 @@
   const nearInk=()=>{const q=inkRoom()?.mediaAt,p=avatar.root.position;return !!q&&Math.hypot(p.x-q.x,p.z-q.z)<2;};
   const memeRoom=()=>interiors?.active?.room.id==="meme-factory"?interiors.active.room:null;
   const stackchainRoom=()=>interiors?.active?.room.id==="stackchain-magazine"?interiors.active.room:null;
+  const farmerRoom=()=>interiors?.active?.room.id==="farmer-bills"||interiors?.active?.room.id==="farmer-ranch"?interiors.active.room:null;
+  const clearFarmer=()=>{if(farmerPick)for(const pick of farmerPick)input.remove(pick.node);farmerPick=null;};
   const svrnRoom=()=>interiors?.active?.room.id==="svrn-society"?interiors.active.room:null;
   const walletsRoom=()=>interiors?.active?.room.id==="free-wallets"?interiors.active.room:null;
   const nearBlacklight=()=>!!walletsRoom()&&avatar.hop===0&&walletsRoom().nearBlacklight(avatar.root.position,avatar.root.position.y-avatar.baseY);
@@ -171,11 +194,11 @@
     const i=wallets.held(),line=i<0?null:walletLines[wallets.lookAt(i)][Math.min(BL.walletBombs.FUSE,wallets.secondsLeft(i))];
     if(line===walletLine)return;walletLine=line;walletTools.hidden=!line;if(line)walletText.textContent=line;
   };
-  const seatRoom=()=>studioRoom()||maxisRoom()||shopRoom()||inkRoom()||bigRoom()||memeRoom()||stackchainRoom()||svrnRoom();
-  const venueMenu=()=>rescue?.menuForRoom(interiors?.active?.room)||(walletsRoom()?walletsMenu:svrnRoom()?svrnMenu:stackchainRoom()?stackchainMenu:memeRoom()?memeMenu:shopRoom()?shopMenu:inkRoom()?inkMenu:bigRoom()?bigMenu:null);
+  const seatRoom=()=>studioRoom()||maxisRoom()||shopRoom()||inkRoom()||bigRoom()||memeRoom()||stackchainRoom()||svrnRoom()||farmerRoom();
+  const venueMenu=()=>farmerRoom()?farmerMenu:rescue?.menuForRoom(interiors?.active?.room)||(walletsRoom()?walletsMenu:svrnRoom()?svrnMenu:stackchainRoom()?stackchainMenu:memeRoom()?memeMenu:shopRoom()?shopMenu:inkRoom()?inkMenu:bigRoom()?bigMenu:null);
   const menuZone=()=>{const room=interiors?.active?.room;if(room?.id==="free-wallets"&&(avatar.hop>0||avatar.root.position.y-avatar.baseY>.3))return null;return room&&venueMenu()?BL.dsbMenuZones.resolve(room,avatar.root.position):null;};
   const openVenue=()=>{const menu=venueMenu(),zone=menuZone();return menu&&zone?menu.open(zone.route):false;};
-  const menuOpen=()=>tv?.isOpen||studioSession?.isOpen||shopMenu?.isOpen||inkMenu?.isOpen||bigMenu?.isOpen||memeMenu?.isOpen||stackchainMenu?.isOpen||svrnMenu?.isOpen||rescue?.isOpen||walletsMenu?.isOpen;
+  const menuOpen=()=>farmerMenu?.isOpen||tv?.isOpen||studioSession?.isOpen||shopMenu?.isOpen||inkMenu?.isOpen||bigMenu?.isOpen||memeMenu?.isOpen||stackchainMenu?.isOpen||svrnMenu?.isOpen||rescue?.isOpen||walletsMenu?.isOpen;
   const nearShop=()=>{const q=shopRoom()?.mediaAt,p=avatar.root.position;return !!q&&Math.hypot(p.x-q.x,p.z-q.z)<2;};
   const nearMaxis=()=>{const q=maxisRoom()?.mediaAt,p=avatar.root.position;return !!q&&Math.hypot(p.x-q.x,p.z-q.z)<2;};
   const seatNear=()=>{
@@ -219,11 +242,14 @@
     if(!safe){const q=land.marks.clearing;safe={x:q.x,y:q.y,z:q.z};}
     waterInteraction.clear();pilot.navigate({position:safe,yaw:bearing,pitch:.22,dist:7});hud.toast("Back on shore");return true;
   };
-  const enter=ctx=>{
+  const enter = (ctx) => { const steps = enterSteps(ctx); while (!steps.next().done); };
+  const enterSteps = function* (ctx) {
+    const slice = { until: performance.now() + 20, budget: 20, work: 0 };
     ({game,world,go}=ctx);leaving=false;held=false;jetpackBeforeInterior=false;
-    root=S.createNode();exterior=S.createNode();S.addChild(root,exterior);land=BL.dsbGeography.build();S.addChild(exterior,land.root);
+    root=S.createNode();exterior=S.createNode();S.addChild(root,exterior);land=yield* BL.dsbGeography.buildSteps(slice);S.addChild(exterior,land.root);
     const structures=[];
     water=BL.dsbWater.create(land);S.removeChild(land.root,land.sea);S.addChild(exterior,water.node);renderOpts.dsbWater=water;
+    yield* BL.buildTasks.pause(slice);
     Object.assign(renderOpts,BL.dsbAtmosphere.OPTS);atmosphere=BL.dsbAtmosphere.create({root:exterior,land,renderer:ctx.renderer});
     clock=daylight.createClock({hour:DEBUG?parseFloat(params.get("hour")):NaN,daylen:DEBUG?parseFloat(params.get("daylen")):NaN,day:DEBUG?parseFloat(params.get("day")):NaN,time:DEBUG?params.get("time"):null,now:new Date()});
     const lampGeometry=BL.models.box({w:.24,h:.32,d:.24,color:"#ffcc80"});
@@ -243,6 +269,7 @@
     // A page that prepared none (debug) keeps its old default.
     const assigned=BL.net.preferredCharacter()?.handle;
     const name=own?.handle||BL.contributors.roster.find(c=>c.name===carried&&allowed(c))?.name||assigned||(!BL.net.state.backend?"YellowBrokeIt":BL.contributors.roster.find(allowed)?.name||"YellowBrokeIt");world.pilot=null;
+    yield* BL.buildTasks.pause(slice);
     hud=BL.hud.create({signal:ctx.signal,roster:BL.contributors.roster});
     hud.setDestinations(Object.keys(VIEW_NAMES),VIEW_NAMES);
     hud.setAreaLabel("CHORA");
@@ -256,7 +283,7 @@
       // A falling body's edge can meet a roof or stair while its centre is still outside the top face.
       return collision?Math.max(ground,collision.solids.supportAt(x,z,at,STEP,actor?.bodyRadius||0)):ground;
     };
-    pilot=BL.pilot.create({carry:true,renderer:ctx.renderer,canvas:ctx.canvas,camera,hud,mayPossess,jetpackStatus,presets:(navigationViews={...BL.dsbEnrichment.REVIEWS,...BL.dsbVacancies.REVIEWS,...BL.rescueRoom.VIEWS,...BL.walletsRoom.VIEWS,portara:{yaw:0,pitch:.08,dist:17,target:{x:-45,y:land.heightAt(-45,-48)+BL.dsbAtmosphere.portaraAperture.height/2,z:-48}},"water-falls":{yaw:-.65,pitch:.48,dist:37,target:{x:-37,y:25,z:-16}},"water-pool":{yaw:-.9,pitch:.75,dist:22,target:{x:-45,y:14,z:0}},overview:OVERVIEW,chora:{yaw:.62,pitch:.12,dist:18,target:{x:31,y:7,z:33}}}),landing:"overview",pitch:[.1,1.45],dist:[3,270],follow:{y:1,min:3,max:9,pitch:[.1,.8]},clampCamera:p=>{if(interiors)interiors.clampCamera(p,avatar?.root.position);else p.y=Math.max(p.y,land.heightAt(p.x,p.z)+1);if(!interiors?.active&&land.heightAt(p.x,p.z)<BL.dsbCoast.LEVEL)p.y=Math.max(p.y,BL.dsbCoast.LEVEL+.12);},coarse:matchMedia("(pointer: coarse)").matches,onPlayerAction:act,close:{eyeHeight:1.7,eyeRatio:.8,eyeForward:0,maxStep:.6,pitch:[-1.2,1.2],orbitDist:12,trailingDist:6,groundAt:(x,z)=>groundAt(x,z,avatar?avatar.root.position.y-avatar.baseY:undefined)}});
+    pilot=BL.pilot.create({carry:true,renderer:ctx.renderer,canvas:ctx.canvas,camera,hud,mayPossess,jetpackStatus,presets:(navigationViews={...BL.dsbEnrichment.REVIEWS,...BL.dsbVacancies.REVIEWS,...BL.rescueRoom.VIEWS,...BL.walletsRoom.VIEWS,portara:{yaw:0,pitch:.08,dist:17,target:{x:-45,y:land.heightAt(-45,-48)+BL.dsbAtmosphere.portaraAperture.height/2,z:-48}},"water-falls":{yaw:-.65,pitch:.48,dist:37,target:{x:-37,y:25,z:-16}},"water-pool":{yaw:-.9,pitch:.75,dist:22,target:{x:-45,y:14,z:0}},overview:OVERVIEW,chora:{yaw:.62,pitch:.12,dist:18,target:{x:31,y:7,z:33}}}),landing:"overview",pitch:[.1,1.45],dist:[3,270],follow:{y:1,min:3,max:9,pitch:[.1,.8]},clampCamera:p=>{if(interiors)interiors.clampCamera(p,avatar?.root.position);else p.y=Math.max(p.y,land.heightAt(p.x,p.z)+1);if(!interiors?.active&&land.heightAt(p.x,p.z)<BL.dsbCoast.LEVEL)p.y=Math.max(p.y,BL.dsbCoast.LEVEL+.12);},coarse:matchMedia("(pointer: coarse)").matches,onPlayerAction:act,close:{eyeHeight:1.7,eyeRatio:.95,eyeForward:.16,maxStep:.6,pitch:[-1.2,1.2],orbitDist:12,trailingDist:6,groundAt:(x,z)=>groundAt(x,z,avatar?avatar.root.position.y-avatar.baseY:undefined)}});
     fx=BL.fx.create({root,renderer:ctx.renderer,camera,overlay:ctx.overlay,hud,tickerAt:{x:-45,y:42,z:-44}});
     const splatGeometry=BL.models.particleGeometry("#e34d32",.12,0);
     const walkable=(ax,az,bx,bz,y,h=1.5,a)=>{
@@ -283,21 +310,24 @@
       return !solids||solids.segmentClear(ax,y+1e-5,az,bx,y+1e-5,bz,r,h-1e-5)||solids.escapeSegmentClear(ax,y+1e-5,az,bx,y+1e-5,bz,r,h-1e-5);
     };
     const shared={
+      headCeiling:()=>interiors?.active?.room.ceiling??Infinity,
       tomatoContact:(x,y,z,p)=>seatRoom()?.tomatoContact(x,y,z,p,avatar.camp.seat),
       onTomatoImpact:p=>{if(!seatRoom())return;for(let i=0;i<7;i++){const a=i*Math.PI*2/7;fx.spawnParticle(splatGeometry,p.x,p.y,p.z,Math.cos(a)*1.8,.8+(i%3)*.3,Math.sin(a)*1.8,.4,3,5,interiors.groundAt(p.x,p.z)+.06);}},
       outsideActors:()=>remotes?remotes.actors():[],outsideActorHeight:BL.remotePlayers.BODY_HEIGHT,
       root,input,hud,game:ctx.game,world:{level:0,weapons:ctx.world.weapons||(ctx.world.weapons=new Map()),magazine:ctx.world.magazine||(ctx.world.magazine={owned:false,count:0,ammo:0,carrier:null})},playerName:name,weaponsEnabled:true,reloadPolicy:{near:()=>false,available:()=>false},fx,viewYaw:Math.PI,groundAt,walkable,flyable,jetpackAllowed,
       ceilingAt:(x,z,y,a)=>interiors?.active?(interiors.active.room.ceilingAt?.(x,z,y,a)??Infinity):collision?.solids.ceilingAt(x,z,y,a?.bodyRadius||.4)??Infinity};
+    yield* BL.buildTasks.pause(slice);
     crew=shared.crew=BL.crew.create(shared);pilot.bind(shared);avatar=crew.cavemen.get(name);
     crew.setJetpackOwnership(avatar,true,BL.hubModels.jetpack(),BL.hubModels.jetFlame());
     crew.wearJetpack(avatar,BL.hubModels.jetpack(),BL.hubModels.jetFlame());
     remotes=BL.remotePlayers.create({root,crew,fx,unarmed:true,visible:rec=>rec.zone===voiceZone()&&(!entrance||entrance.phase==="done")});
-    footsteps=BL.footsteps.create(); // The driven Ooga's own footsteps, heard by this page alone (footsteps.js).
+    footsteps=BL.footsteps.create(null, footSurface);
     document.addEventListener("focusin",sheetFocus,{signal:ctx.signal});
     Object.assign(avatar.root.position,{x:-45,y:land.heightAt(-45,-43)+avatar.baseY,z:-43});avatar.root.rotation.y=0;
-    Object.assign(hooks,pilot.hooks);hud.onAction(action);hud.onPreset(presetView);
+    Object.assign(hooks,pilot.hooks);hud.onAction(action);
     // Shared timing/input/transport; DSB alone uses the marble's rectangular clear aperture.
     const floor=land.heightAt(-45,-48),aperture=BL.dsbAtmosphere.portaraAperture;
+    yield* BL.buildTasks.pause(slice);
     gate=BL.oogaPortal.create({radius:2.5,outerRadius:2.8,aperture,position:{x:-45,y:floor+aperture.height/2,z:-48},rotation:{x:Math.PI/2,y:0,z:0},destinations:[{id:"bifrost",label:"OogaBoogaLand Bifrost",enabled:true}],menuHint:"Activate, then walk through the Portara to Bifrost.",onMenu:open=>{pilot.setActive(!open);pilot.controls.reset();input.reset();},onTraverse:()=>{if(leaving)return;world.pilot=avatar.traits.name;leaving=go("bifrost");}});
     gate.ring.visible=false;S.addChild(exterior,gate.root);
     const portara=S.createNode({geometry:BL.dsbAtmosphere.portara(),position:{x:-45,y:floor,z:-48}});
@@ -306,6 +336,7 @@
     panel=document.getElementById("dsb-panel");panel.hidden=true;
     context=document.getElementById("dsb-context");context.textContent="Dial Portara → Bifrost";
     document.body.classList.add("dsb-active");
+    yield* BL.buildTasks.pause(slice);
     noderunner=BL.dsbNoderunner.create({root:exterior,land});
     weather=BL.dsbWeather.create({root:exterior,renderer:ctx.renderer,camera,land,water,params,audioFactory:noderunner.createAudio});
     input.add(noderunner.screenFace,{kind:"dsb-tv"});
@@ -328,16 +359,23 @@
       for(const d of [.5,0]){const x=p.x+Math.sin(h)*d,z=p.z+Math.cos(h)*d;if(walletFloor(x,z)){walkWallet(x,z,-1);return;}}
       hud.toast("No room there. Tap open ground.");
     };
-    const tap=hooks.onTap;hooks.onTap=(hit,p)=>{if(hit?.owner?.kind==="dsb-exit"&&interiors.active){exitHint();return;}if(rescue.onTap(hit))return;if(hit?.owner?.kind==="wallet-blacklight"&&walletsRoom()){toggleWalletLights();return;}if(hit?.owner?.kind==="studio-screen"&&studioRoom()){studioSession.open();return;}const held=wallets.held();if(held>=0&&!hit){placeWallet(p);return;}if(held>=0&&(hit.owner?.kind==="caveman"&&hit.owner.cave===crew.player||hit.owner?.kind==="wallet"&&hit.owner.wallet===held)){placeAtFeet();return;}if(hit?.owner?.kind==="wallet"){if(!wallets.tap(hit.owner.wallet)&&wallets.where(hit.owner.wallet,walletAt))walkWallet(walletAt.x,walletAt.z,hit.owner.wallet);return;}if(hit?.owner?.kind==="wallet-vendor"&&walletsRoom()){openVenue();return;}if(hit?.owner?.kind==="svrn-kiosk"&&svrnRoom()){openVenue();return;}if(hit?.owner?.kind==="big-terminal"&&bigRoom()){openVenue();return;}if(hit?.owner?.kind==="ink-kiosk"&&inkRoom()){openVenue();return;}if(hit?.owner?.kind==="rulers-kiosk"&&shopRoom()){openVenue();return;}if(hit?.owner?.kind==="dsb-tv"){if(nearTv())act();return;}tap?.(hit,p);};
+    const tap=hooks.onTap;hooks.onTap=(hit,p)=>{if(hit?.owner?.kind==="provisions"&&farmerPick&&!interiors.transitioning&&!avatar.camp.seat){farmerMenu.open(hit.owner.route);return;}if(hit?.owner?.kind==="dsb-exit"&&interiors.active){exitHint();return;}if(rescue.onTap(hit))return;if(hit?.owner?.kind==="wallet-blacklight"&&walletsRoom()){toggleWalletLights();return;}if(hit?.owner?.kind==="studio-screen"&&studioRoom()){studioSession.open();return;}const held=wallets.held();if(held>=0&&!hit){placeWallet(p);return;}if(held>=0&&(hit.owner?.kind==="caveman"&&hit.owner.cave===crew.player||hit.owner?.kind==="wallet"&&hit.owner.wallet===held)){placeAtFeet();return;}if(hit?.owner?.kind==="wallet"){if(!wallets.tap(hit.owner.wallet)&&wallets.where(hit.owner.wallet,walletAt))walkWallet(walletAt.x,walletAt.z,hit.owner.wallet);return;}if(hit?.owner?.kind==="wallet-vendor"&&walletsRoom()){openVenue();return;}if(hit?.owner?.kind==="svrn-kiosk"&&svrnRoom()){openVenue();return;}if(hit?.owner?.kind==="big-terminal"&&bigRoom()){openVenue();return;}if(hit?.owner?.kind==="ink-kiosk"&&inkRoom()){openVenue();return;}if(hit?.owner?.kind==="rulers-kiosk"&&shopRoom()){openVenue();return;}if(hit?.owner?.kind==="dsb-tv"){if(nearTv())act();return;}tap?.(hit,p);};
+    yield* BL.buildTasks.pause(slice);
     tv=BL.dsbTv.create(noderunner.screen,ctx.renderer,{play:()=>noderunner.audio?.play(),radioStatus:()=>noderunner.audio?.status||"Press Play radio to enable sound",onOpen:open=>{pilot.setActive(!open);pilot.controls.reset();input.reset();}});
-    nature=BL.dsbNature.create({root:exterior,land,renderer:ctx.renderer,camera,weather});
+    yield* BL.buildTasks.pause(slice);
+    nature=yield* BL.dsbNature.createSteps({root:exterior,land,renderer:ctx.renderer,camera,weather},slice);
+    yield* BL.buildTasks.pause(slice);
     detail=BL.dsbExterior.create({root:exterior,land,nature});
+    yield* BL.buildTasks.pause(slice);
     enrichment=BL.dsbEnrichment.create({root:exterior,land,nature,detail,renderer:ctx.renderer,camera});
     atmosphere.dress(enrichment);
+    yield* BL.buildTasks.pause(slice);
     town=BL.dsbTown.create({root:exterior,land,nature,detail,enrichment});
+    yield* BL.buildTasks.pause(slice);
     olympus=BL.dsbOlympus.create({root:exterior,land,nature,detail,enrichment,renderer:ctx.renderer});
     vacancies=BL.dsbVacancies.create({root:exterior,land,olympus});
     waterInteraction=BL.dsbWaterInteraction.create({root:exterior,land,water,olympus,enrichment,renderer:ctx.renderer,camera,fx});
+    yield* BL.buildTasks.pause(slice);
     collision=BL.dsbCollision.create({land,nature,detail,enrichment,town,olympus,noderunner,vacancies,structures});
     shared.shoulderObstacleActive=collision.solids.isActive;
     shared.shoulderObstacle=(cave,fx,fz,reach,out)=>{
@@ -359,11 +397,16 @@
       return collision.solids.escapeSegmentClear(p.x,y,p.z,x,y,z,cave.bodyRadius,cave.bodyHeight-1e-5);
     };
     pilot.bind({...shared,crew:waterInteraction.steering(crew,()=>!interiors?.active&&!interiors?.transitioning)});
+    yield* BL.buildTasks.pause(slice);
     interiors=BL.dsbInteriors.create({root,exterior,land,weather,
       relocate:(position,yaw,dist)=>{
         pilot.setActive(true);
         if(pilot.player!==avatar)pilot.possess(avatar);
-        pilot.navigate({position,target:{x:position.x,y:position.y+1.7,z:position.z},yaw:interiorView?.view==="first-person"?yaw+Math.PI+interiorView.relYaw:yaw,pitch:interiorView?interiorView.pitch:.22,dist:interiorView?interiorView.distance:dist});
+        const doorstep=position===interiors.registry.get("farmer-bills")?.entry;
+        const first=interiorView?.view==="first-person";
+        const pitch=first?interiorView.pitch:doorstep ? .18 : farmerRoom() ? .12 : interiorView?.pitch??.22;
+        pilot.navigate({position,target:{x:position.x,y:position.y+1.7,z:position.z},yaw:first?yaw+Math.PI+interiorView.relYaw:yaw,pitch,
+          dist:doorstep?7.8:farmerRoom()?dist:interiorView?.distance??dist});
         if(interiorView)pilot.adopt(interiorView, false);
         pilot.setActive(!interiors?.transitioning);
       },
@@ -390,23 +433,34 @@
         if(bigRoom()){bigMenu?.enter();bigPick=bigRoom();input.add(bigPick.screen,{kind:"big-terminal"});}else bigMenu?.leave();
         if(memeRoom())memeMenu?.enter();else memeMenu?.leave();
         if(stackchainRoom())stackchainMenu?.enter();else stackchainMenu?.leave();
+        clearFarmer();
+        const farmer=farmerRoom();
+        if(farmer){
+          farmerMenu.enter(farmer);farmerPick=farmer.picks;
+          if(farmerPick)for(const pick of farmerPick)input.add(pick.node,pick);
+        }else farmerMenu.leave();
+        document.body.classList.toggle("farmer-active",!!farmer);
+        if(farmer)hud.hint(farmer.portal?"Pack at the table or take the red doors to Florida.":"Follow the path to the wind pump and pasture gate.");
         if(svrnPick){input.remove(svrnPick.screen);svrnPick=null;}
         if(svrnRoom()){svrnMenu?.enter();svrnPick=svrnRoom();input.add(svrnPick.screen,{kind:"svrn-kiosk"});}else svrnMenu?.leave();
         if(walletsPick){input.remove(walletsPick.screen);input.remove(walletsPick.blacklightSwitch);walletsPick=null;}
         if(walletsRoom()){walletsPick=walletsRoom();input.add(walletsPick.screen,{kind:"wallet-vendor"});input.add(walletsPick.blacklightSwitch,{kind:"wallet-blacklight"});}
-        walletSpace=interiors.active?1+BL.dsbInteriors.definitions.findIndex(d=>d.id===interiors.active.room.id):0;walletWalk.on=false;
+        walletSpace=interiors.active?.definition.parent?BL.dsbInteriors.definitions.length+1:interiors.active?1+BL.dsbInteriors.definitions.findIndex(d=>d.id===interiors.active.room.id):0;walletWalk.on=false;
         if(interiors.active)tv?.close();
         scene.renderOpts=lighting||renderOpts;hud.setAreaLabel(interiors.active?label:"CHORA");
-        hud.setDestinations(interiors.active?["outside"]:Object.keys(VIEW_NAMES),interiors.active?{outside:"Return outside to CHORA"}:VIEW_NAMES);
+        hud.setMapViews(interiors.active?{outside:{target:interiors.active.room.exit}}:navigationViews);
+        hud.setDestinations(interiors.active?["outside"]:Object.keys(VIEW_NAMES),interiors.active?{outside:"Exit to Chora"}:VIEW_NAMES);
         hud.el.modeDestination.disabled=interiors.transitioning;
         hud.el.modeDestination.title=interiors.active?"Return outside to CHORA":"DSB island · choose a viewpoint";
         hud.el.modeDestinationLabel.textContent=interiors.active?"Map. Return outside to CHORA":"DSB island. Open Map to choose a viewpoint";
         BL.net.setZone(voiceZone());
       }
     });
+    yield* BL.buildTasks.pause(slice);
     memeMenu=BL.memeFactoryMenu.create({onOpen:on=>{pilot.setActive(!on&&!interiors.transitioning);pilot.controls.reset();input.reset();crew.setWeaponTrigger(false);}});
+    farmerMenu=BL.farmerMenu.create({cue:interiors.audio.cue,onOpen:on=>{pilot.setActive(!on&&!interiors.transitioning);pilot.controls.reset();input.reset();},camera,avatar});
     svrnMenu=BL.svrnMenu.create({onOpen:on=>{pilot.setActive(!on&&!interiors.transitioning);pilot.controls.reset();input.reset();crew.setWeaponTrigger(false);}});
-    rescue=BL.rescueDsb.attach({root,crew,input,hud,fx,pilot,interiors,vacancies,land,groundAt,walkable,flyable,camera,renderer:ctx.renderer,world});
+    rescue=yield* BL.rescueDsb.attachSteps({root,crew,input,hud,fx,pilot,interiors,vacancies,land,groundAt,walkable,flyable,camera,renderer:ctx.renderer,world},slice);
     walletsMenu=BL.walletsMenu.create({onTake:takeWallet,onOpen:on=>{pilot.setActive(!on&&!interiors.transitioning);pilot.controls.reset();input.reset();crew.setWeaponTrigger(false);}});
     wallets=BL.walletBombs.create({root,crew,fx,hud,groundAt:(x,z,feet)=>groundAt(x,z,feet,undefined,WALLET),bounds:()=>interiors.active?.room.bounds||null,addTarget:(node,owner,opts)=>input.add(node,owner,opts),removeTarget:node=>input.remove(node),pickGeometry:BL.walletsRoom.PICK,muted:()=>weather.shared.state.muted,
       // Signed in, the devices are shared with the players in the same zone (net.js sendWallet, subscribeWallets).
@@ -428,6 +482,7 @@
     inkTools=document.createElement("div");inkTools.className="ink-tools";inkTools.hidden=true;
     const inkButton=document.createElement("button");inkButton.type="button";inkButton.textContent="Browse Proof of Ink";inkButton.onclick=openVenue;inkTools.appendChild(inkButton);document.body.appendChild(inkTools);
     inkLayoutObserver=new ResizeObserver(requestInkLayout);
+    yield* BL.buildTasks.pause(slice);
     for(const el of [document.getElementById("act"),document.querySelector(".bottom-hud"),document.documentElement])inkLayoutObserver.observe(el);
     window.addEventListener("resize",requestInkLayout,{signal:ctx.signal});requestInkLayout();
     studioTools=document.createElement("div");studioTools.className="dsb-studio-tools";studioTools.hidden=true;
@@ -437,16 +492,18 @@
     studioReview=false;maxisReview=false;shopReview=false;shopMenuReview=0;inkReview=false;inkMenuReview=0;
     bigReview=false;bigMenuReview=0;memeReview=false;contextReview=false;stackchainReview=false;svrnReview=false;walletsReview=false;
     scene.renderOpts=renderOpts;
-    Object.assign(scene,{root,camera,input,setInterior:weather.setInterior,debug:{get audio(){return entrance?.audio;},weather:weather.shared,renderOpts,daylight:clock,camera,pilot,crew,controls:pilot.controls,hud,dsb:{get presence(){return {zone:BL.net.state.zone,body:crew.player?.traits.name||null,...remotes.stats()};},land,vacancies,water,waterInteraction,weather,nature,detail,enrichment,groundAt:(x,z,feet)=>groundAt(x,z,feet,undefined,avatar),get town(){return town;},get atmosphere(){return atmosphere;},get entrance(){return entrance;},get olympus(){return olympus;},noderunner,tv,studioSession,shopMenu,inkMenu,bigMenu,memeMenu,stackchainMenu,svrnMenu,get wallets(){return wallets?.debug;},walletsMenu,takeWallet,get walletLine(){return walletLine;},get walletWalk(){return walletWalk.on?[walletWalk.x,walletWalk.z,walletWalk.slot]:null;},get rescue(){return rescue?.debug;},menuZone,openVenue,interiors,exterior,setInterior:weather.setInterior,gate,avatar,get phase(){return interiors?.active?"interior":"land";},overview:OVERVIEW}}});
+    Object.assign(scene,{root,camera,input,setInterior:weather.setInterior,debug:{get audio(){return entrance?.audio;},weather:weather.shared,renderOpts,daylight:clock,camera,pilot,crew,controls:pilot.controls,hud,dsb:{get presence(){return {zone:BL.net.state.zone,body:crew.player?.traits.name||null,...remotes.stats()};},land,vacancies,water,waterInteraction,weather,nature,detail,enrichment,groundAt:(x,z,feet)=>groundAt(x,z,feet,undefined,avatar),get town(){return town;},get atmosphere(){return atmosphere;},get entrance(){return entrance;},get olympus(){return olympus;},noderunner,tv,studioSession,shopMenu,inkMenu,bigMenu,memeMenu,stackchainMenu,svrnMenu,farmerMenu,get wallets(){return wallets?.debug;},walletsMenu,takeWallet,get walletLine(){return walletLine;},get walletWalk(){return walletWalk.on?[walletWalk.x,walletWalk.z,walletWalk.slot]:null;},get rescue(){return rescue?.debug;},menuZone,openVenue,interiors,exterior,setInterior:weather.setInterior,gate,avatar,get phase(){return interiors?.active?"interior":"land";},overview:OVERVIEW}}});
     walk();
     // A reload of this tab stands where the Ooga stood, in the venue it stood in (visit-spot.js), while the floor is
     // still there to walk on from; a venue whose floor is not is entered at its door. A venue's own address (routes.js,
     // its id as the place) opens inside it, at the spot its door lets a visitor in.
     const stood=ctx.from===null?BL.visitSpot.take("dsb",ctx.place||""):null;
-    if(stood&&(!stood.place||interiors.restore(stood.place))&&Math.abs(groundAt(stood.x,stood.z,stood.y,stood.y,avatar)-stood.y)<.05&&BL.visitSpot.holds(stood,walkable,avatar))
+    if(ctx.place==="farmer-bills"&&params.get("view")==="farmer-door")interiors.review("farmer-bills",false);
+    else if(stood&&(!stood.place||interiors.restore(stood.place))&&Math.abs(groundAt(stood.x,stood.z,stood.y,stood.y,avatar)-stood.y)<.05&&BL.visitSpot.holds(stood,walkable,avatar))
       pilot.navigate({position:stood,yaw:stood.yaw-Math.PI,pitch:.22,dist:interiors.active?interiors.active.room.followDistance:7});
     else if(ctx.place)interiors.restore(ctx.place);
     unsubscribeAccount=BL.net.subscribe(accountChanged);accountChanged();
+    yield* BL.buildTasks.pause(slice);
     if(ctx.from==="bifrost"||DEBUG&&params.has("entrance"))entrance=BL.dsbEntrance.create({root,camera,avatar,pilot,fx,exterior,scene,renderOpts,land,gate,hold:on=>{held=on;},muted:()=>weather.shared.state.muted,onArrive:walk,onLeave:exitHint});
     if(DEBUG&&params.get("view")==="clearing") {
       const p=land.marks.clearing;
@@ -473,6 +530,7 @@
       else if(view==="water-falls"||view==="water-pool")pilot.goPreset(view);
     }
     if(params.get("overview")==="1")overviewView();
+    if(!entrance&&params.get("shop")==="farmer-bills")interiors.review("farmer-bills",params.get("view")!=="farmer-door");
     if(DEBUG&&(params.get("view")==="svrn-door"||params.get("interior")==="svrn-society"))interiors.review("svrn-society",params.get("interior")==="svrn-society");
     if(DEBUG&&(params.get("view")==="rescue-door"||params.get("interior")==="puppy-rescue"))interiors.review("puppy-rescue",params.get("interior")==="puppy-rescue");
     if(DEBUG&&(params.get("view")==="wallets-door"||params.get("interior")==="free-wallets"))interiors.review("free-wallets",params.get("interior")==="free-wallets");
@@ -571,12 +629,17 @@
     if(studioRoom()&&!interiors.transitioning)interiors.audio.setDucked(studioSession.playing);
     Object.assign(after,avatar.root.position);after.y+=avatar.bodyHeight/2-avatar.baseY;
     if(!interiors.active&&!interiors.transitioning&&crew.player===avatar&&gate.traverse(before,after,avatar.bodyRadius,1,avatar.bodyHeight))return;
-    detail.update(renderOpts.lampFactor);olympus.update(dt,renderOpts.lampFactor);weather.update(dt,renderOpts);waterInteraction.update(dt,time,crew.player===avatar?avatar:null,!interiors.active&&!interiors.transitioning);atmosphere.update(time,renderOpts,!interiors.active);noderunner.update(dt,avatar.root.position,weather.state,renderOpts.lampFactor);tv.update();if(!interiors.active){nature.update(dt,time);enrichment.update(time,renderOpts.lampFactor);}
+    detail.update(renderOpts.lampFactor);olympus.update(dt,renderOpts.lampFactor);weather.update(dt,renderOpts);waterInteraction.update(dt,time,crew.player===avatar?avatar:null,!interiors.active&&!interiors.transitioning);atmosphere.update(time,renderOpts,!interiors.active);noderunner.update(dt,avatar.root.position,weather.state,renderOpts.lampFactor);tv.update(tvSeen());if(!interiors.active){nature.update(dt,time);enrichment.update(time,renderOpts.lampFactor);}
+    const farmer=farmerRoom();
+    if(farmer){farmer.update(dt,time,avatar.root.position);farmerMenu.update();}
     const nearDoor=interiors.target(avatar.root.position),door=interiors.target(avatar.root.position,avatar.root.rotation.y);
     const nearbySeat=seatRoom()?seatNear():null,zone=menuZone();
     const studioLabel=avatar.camp.seat?"Stand up":nearbySeat?"Sit":nearBlacklight()?(walletsRoom().blacklightMode?"Turn blacklights off":"Turn blacklights on"):!nearDoor&&zone?zone.label:null;
-    const label=studioLabel||(nearTv()?"Open DSB TV":door?`${interiors.active?"Exit":"Enter"} ${door.label||door.building.name}`:"Dial Portara → Bifrost");
-    if(context.textContent!==label)context.textContent=label;
+    const label=studioLabel||(door&&door===farmer?.portal?door.label:door?.parent?"Return to shop":nearTv()?"Open DSB TV":door?`${interiors.active?"Exit":"Enter"} ${door.label||door.building.name}`:"Dial Portara → Bifrost");
+    if(context.textContent!==label){
+      context.textContent=label;
+      context.classList.toggle("farmer-entry",!interiors.active&&door?.id==="farmer-bills");
+    }
     context.classList.toggle("ink-context-browse",!!inkRoom()&&!!zone&&!nearbySeat&&!door);
     if(inkLayoutPending&&inkRoom()){inkLayoutPending=false;layoutInkBrowse();}
     sharePresence();remotes.update(dt);footsteps.update(crew.player);
@@ -590,6 +653,7 @@
     inkLayoutObserver.disconnect();inkLayoutObserver=null;window.removeEventListener("resize",requestInkLayout);
     context.classList.remove("ink-context-browse");
     memeMenu.dispose();memeMenu=null;
+    clearFarmer();farmerMenu.dispose();farmerMenu=null;context.classList.remove("farmer-entry");
     svrnMenu.dispose();svrnMenu=null;if(svrnPick){input.remove(svrnPick.screen);svrnPick=null;}
     rescue.dispose();rescue=null;
     walletsMenu.dispose();walletsMenu=null;if(walletsPick){input.remove(walletsPick.screen);input.remove(walletsPick.blacklightSwitch);walletsPick=null;}unheardWallets();unheardWallets=null;wallets.dispose();wallets=null;walletTools.remove();walletTools=walletText=walletLines=walletLine=null;walletWalk.on=false;
@@ -602,16 +666,16 @@
     input.remove(noderunner.screenFace);tv.dispose();tv=null;interiors.dispose();interiors=null;collision.dispose();collision=null;exterior=null;scene.renderOpts=renderOpts;
     noderunner.dispose();noderunner=null;
     entrance?.dispose();entrance=null;waterInteraction.dispose();waterInteraction=null;vacancies.dispose();vacancies=null;olympus.dispose();olympus=null;town.dispose();town=null;atmosphere.dispose();atmosphere=null;enrichment.dispose();enrichment=null;detail.dispose();detail=null;nature.dispose();nature=null;weather.dispose();weather=null;gate.dispose();crew.unparkWeapons(avatar);pilot.dispose();crew.dispose();fx.dispose();const targets=input.targetCount;input.dispose();hud.dispose();context.hidden=true;
-    document.body.classList.remove("dsb-active","dsb-studio-active","maxis-club-active");while(root.children.length)S.removeChild(root,root.children[root.children.length-1]);
+    document.body.classList.remove("dsb-active","farmer-active","dsb-studio-active","maxis-club-active");while(root.children.length)S.removeChild(root,root.children[root.children.length-1]);
     lamps.length=0;renderOpts.lightCount=0;clock=null;water=renderOpts.dsbWater=null;
     navigationViews=interiorView=null;interiorFocused=false;scene.setInterior=scene.debug=scene.input=null;land=avatar=crew=pilot=gate=fx=hud=input=game=null;return {targets};
   };
   // ₿IFRÖST's deferred code (the poker room's, for its window) did not arrive: DSB Land stays, and its ways home work again.
-  Object.assign(scene,{enter,update,stay:()=>{leaving=false;},leave,onKey:e=>{if(studioSession?.isOpen){if(e.key==="Escape")studioSession.close();return true;}if(entrance?.onKey(e))return true;if(rescue?.onKey(e))return true;if(walletsMenu?.isOpen){if(e.key==="Escape")walletsMenu.close();return true;}if(BL.controls.matches(e,"throwWallet")&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&wallets.throwCarried()){e.preventDefault();return true;}if(svrnMenu?.isOpen){if(e.key==="Escape")svrnMenu.close();return true;}if(stackchainMenu?.isOpen){if(e.key==="Escape")stackchainMenu.close();return true;}if(memeMenu?.isOpen){if(e.key==="Escape")memeMenu.close();return true;}if(tv?.isOpen){if(e.key==="Escape")tv.close();return true;}if(bigMenu?.isOpen){if(e.key==="Escape")bigMenu.close();return true;}if(inkMenu?.isOpen){if(e.key==="Escape")inkMenu.close();return true;}if(shopMenu?.isOpen){if(e.key==="Escape")shopMenu.close();return true;}if(e.key==="0"&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!leaving&&!gate.isOpen&&!interiors.transitioning)return pilot.resetCamera();if(BL.controls.matches(e, "view")&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&modeAction("mode-toggle")){e.preventDefault();return true;}if(BL.controls.matches(e,"tomato")&&seatRoom()){crew.throwTomato();return true;}if(tv?.isOpen){if(e.key==="Escape")tv.close();return true;}if(e.key.toLowerCase()==="m"){mute();return true;}if(BL.controls.matches(e, "jetpack")&&!e.repeat)return toggleJetpack();if(e.key==="Escape"&&!gate.isOpen)return escapeView();return false;},overlay:dt=>{const dpr=Math.min(devicePixelRatio||1,2),w=Math.round(overlayCanvas.clientWidth*dpr),h=Math.round(overlayCanvas.clientHeight*dpr);if(overlayCanvas.width!==w||overlayCanvas.height!==h){overlayCanvas.width=w;overlayCanvas.height=h;}overlayCanvas.getContext("2d").setTransform(dpr,0,0,dpr,0,0);fx.drawOverlay(dt,drawExtra);},stats:()=>({targets:input.targetCount,tweens:0,...remotes.stats(),...rescue.stats(),...wallets.stats()}),liveGeometry:set=>{remotes.liveGeometry(set);if(avatar)set.add(avatar.headOpen).add(avatar.headClosed);},onDonation:(donation,counted=null)=>{game.recordDonation(donation,counted&&counted.exact);world.level=Math.min(BL.pile.MAX_BANANAS,world.level+(counted?counted.exact:BL.game.bananasFor(donation.sats)));},onLootCleared:()=>{}});
+  Object.assign(scene,{enter,enterSteps,update,stay:()=>{leaving=false;},leave,onKey:e=>{if(farmerMenu?.isOpen){if(e.key==="Escape")farmerMenu.close();return true;}if(studioSession?.isOpen){if(e.key==="Escape")studioSession.close();return true;}if(entrance?.onKey(e))return true;if(rescue?.onKey(e))return true;if(walletsMenu?.isOpen){if(e.key==="Escape")walletsMenu.close();return true;}if(BL.controls.matches(e,"throwWallet")&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&wallets.throwCarried()){e.preventDefault();return true;}if(svrnMenu?.isOpen){if(e.key==="Escape")svrnMenu.close();return true;}if(stackchainMenu?.isOpen){if(e.key==="Escape")stackchainMenu.close();return true;}if(memeMenu?.isOpen){if(e.key==="Escape")memeMenu.close();return true;}if(tv?.isOpen){if(e.key==="Escape")tv.close();return true;}if(bigMenu?.isOpen){if(e.key==="Escape")bigMenu.close();return true;}if(inkMenu?.isOpen){if(e.key==="Escape")inkMenu.close();return true;}if(shopMenu?.isOpen){if(e.key==="Escape")shopMenu.close();return true;}if(e.key==="0"&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!leaving&&!gate.isOpen&&!interiors.transitioning)return pilot.resetCamera();if(BL.controls.matches(e, "view")&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&modeAction("mode-toggle")){e.preventDefault();return true;}if(BL.controls.matches(e,"tomato")&&seatRoom()){crew.throwTomato();return true;}if(tv?.isOpen){if(e.key==="Escape")tv.close();return true;}if(e.key.toLowerCase()==="m"){mute();return true;}if(BL.controls.matches(e, "jetpack")&&!e.repeat)return toggleJetpack();if(e.key==="Escape"&&!gate.isOpen)return escapeView();return !leaving&&!gate.isOpen&&!interiors.transitioning&&BL.crew.signatureKeyDown(e,crew);},overlay:dt=>{const dpr=Math.min(devicePixelRatio||1,2),w=Math.round(overlayCanvas.clientWidth*dpr),h=Math.round(overlayCanvas.clientHeight*dpr);if(overlayCanvas.width!==w||overlayCanvas.height!==h){overlayCanvas.width=w;overlayCanvas.height=h;}overlayCanvas.getContext("2d").setTransform(dpr,0,0,dpr,0,0);fx.drawOverlay(dt,drawExtra);},stats:()=>({targets:input.targetCount,tweens:0,...remotes.stats(),...rescue.stats(),...wallets.stats()}),liveGeometry:set=>{remotes.liveGeometry(set);if(avatar)set.add(avatar.headOpen).add(avatar.headClosed);},onDonation:(donation,counted=null)=>{game.recordDonation(donation,counted&&counted.exact);world.level=Math.min(BL.pile.MAX_BANANAS,world.level+(counted?counted.exact:BL.game.bananasFor(donation.sats)));},onLootCleared:()=>{}});
   // The menu's Leave (game-menu.js): the HUD's own `leave`, named for where it goes.
   scene.wayOut=()=>null;
   scene.controlsHelp = touch => {
-    const H = BL.controlsHelp, help = pilot.controlsHelp(touch, ["jetpack"]);
+    const H = BL.controlsHelp, help = BL.crew.signatureHelp(pilot.controlsHelp(touch, ["jetpack"]), pilot.player, touch);
     if (seatRoom()) help.rows.push(H.row(touch ? [] : BL.controls.shortcutKeys("tomato"), "Throw tomato", touch ? "Throw tomato button" : ""));
     if (walletTools && !walletTools.hidden) help.rows.push(H.row(touch ? [] : BL.controls.shortcutKeys("throwWallet"), "Throw carried wallet", touch ? "Throw button" : ""), H.row([], "Place carried wallet", touch ? "Tap ground" : "Click ground"));
     help.title = "DSB Land · " + help.title; return help;
@@ -632,16 +696,25 @@
     return { title: "DSB Land", bounds, points, origin: { x: pilot.orbit.target.x, z: pilot.orbit.target.z },
       surfaceAt: (x, z) => { if (!land) return NaN; const h = land.groundAt(x, z); return h >= BL.dsbCoast.LEVEL ? h : NaN; },
       isPath: (x, z) => {
-        for (const path of paths) for (let i = 1; i < path.length; i++) {
-          const a = path[i - 1], b = path[i], dx = b[0] - a[0], dz = b[1] - a[1], length = dx * dx + dz * dz;
-          const t = length ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / length)) : 0;
-          if ((x - a[0] - dx * t) ** 2 + (z - a[1] - dz * t) ** 2 < 1.5) return true;
-        }
+        for (const path of paths) if (nearPath(path, x, z, 1.5)) return true;
         return false;
       }
     };
   };
+  scene.broadcast = {
+    ready: () => !!crew?.player && !interiors.active && !interiors.transitioning && !held && !leaving && !!collision,
+    ground: (x,z) => land.heightAt(x,z),
+    // Interiors are separate from the exterior and gated by ready(). Only the scene edge limits flight here.
+    clear: (a,b) => Math.hypot(b.x,b.z) < 124,
+    surface: (x,y,z) => !collision.solids.clearAt(x,y-.04,z,.065,.08),
+    tree: (x,y,z) => {
+      for(let i=0;i<nature.placements.length;i++){
+        const t=nature.placements[i];
+        if((t.kind==="olive"||t.kind==="cypress") && y>t.y && y<t.y+1.4*t.scale && Math.hypot(x-t.x,z-t.z)<.5*t.scale)return true;
+      }
+      return false;
+    }
+  };
   scene.controlsHelpHold = on => { if (on) { walletWalk.on = false; crew.steer(0, 0, 0, 0, 0); } pilot.controls.reset(); pilot.setMenuOpen(on, false); };
   Object.defineProperty(scene,"navigationReady",{get:()=>!leaving&&!gate?.isOpen&&!interiors?.transitioning&&!menuOpen()&&(!entrance||entrance.phase==="done")});
-  BL.scenes.dsb=scene;
 })();

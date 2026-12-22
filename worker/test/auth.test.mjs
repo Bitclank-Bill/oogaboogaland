@@ -65,9 +65,21 @@ test("sessions expire at their time and are touched at most every ten minutes", 
   assert.ok(needsTouch({ last_used_at: 100 }, 100 + TOUCH_SECONDS));
 });
 
-test("display names keep the donation character set and 3-24 characters", () => {
+test("display names take Unicode letters and symbols, 3-24 UTF-16 units, never angle brackets or controls", () => {
   assert.equal(sanitizeDisplay("  Ooga   Booga!  "), "Ooga Booga!");
-  assert.equal(sanitizeDisplay("<script>x</script>"), "scriptxscript");
+  assert.equal(sanitizeDisplay("<script>x</script>"), "scriptx/script");
+  assert.equal(sanitizeDisplay("₿itcoin Ooga"), "₿itcoin Ooga");
+  assert.equal(sanitizeDisplay("Zoë 🍌 Ünal"), "Zoë 🍌 Ünal");
+  assert.equal(sanitizeDisplay("Zoe\u0308"), "Zoë", "kept in NFC");
+  assert.equal(sanitizeDisplay("a\u202eb\u200bc"), "abc", "direction and invisible characters dropped");
+  assert.equal(sanitizeDisplay("\u3164\u3164\u3164"), null, "Hangul fillers are blank, not letters");
+  assert.equal(sanitizeDisplay("Oo\u2800\u034f\u115f\u1160\uffa0ga"), "Ooga", "blank symbols and fillers dropped");
+  assert.equal(sanitizeDisplay("Oo\u200dga"), "Ooga", "a joiner inside a word is dropped");
+  assert.equal(sanitizeDisplay("\ufe0f\ufe0f\ufe0f"), null, "variation selectors alone are blank");
+  assert.equal(sanitizeDisplay("Oo\ufe0f\ufe00\u17b4\u180b\u{e0100}ga"), "Ooga", "invisible marks inside a word are dropped");
+  assert.equal(sanitizeDisplay("\u2764\ufe0f Ooga 1\ufe0f\u20e3"), "\u2764\ufe0f Ooga 1\ufe0f\u20e3", "an emoji keeps its U+FE0F");
+  assert.equal(sanitizeDisplay("Zoë \u{1f469}\u200d\u{1f4bb} \u{1f3f3}\ufe0f\u200d\u{1f308} \u{1f469}\u{1f3fd}\u200d\u{1f680}"), "Zoë \u{1f469}\u200d\u{1f4bb} \u{1f3f3}\ufe0f\u200d\u{1f308} \u{1f469}\u{1f3fd}\u200d\u{1f680}", "joined emoji stay whole");
+  assert.equal(sanitizeDisplay("x".repeat(23) + "🍌"), "x".repeat(23), "a cut never splits a surrogate pair");
   assert.equal(sanitizeDisplay("ab"), null);
   assert.equal(sanitizeDisplay(null), null);
   assert.equal(sanitizeDisplay("x".repeat(40)).length, 24);
@@ -90,7 +102,7 @@ test("the page takes real donations only from a Worker with the bananapayserver 
   assert.equal((await me({ DB: {}, CONNECTION_REPORT_LIMITER: {} })).connectionReports, true, "reports require both storage and a limiter");
   assert.equal((await me({ DB: {} })).connectionReports, false, "reports fail closed without a limiter");
   assert.equal((await me({ DB: {} })).reviews, true, "review notices need storage alone");
-  assert.deepEqual((await me({ GAMES: {} })).games, ["island", "keep", "poker", "blackjack", "ghost-hunt"], "a Worker with the GAMES binding names the games it hosts");
+  assert.deepEqual((await me({ GAMES: {} })).games, ["island", "keep", "poker", "blackjack", "slots", "ghost-hunt"], "a Worker with the GAMES binding names the games it hosts");
 });
 
 test("a D1 failure is never reported as signed out, and a failed session stamp is no failure at all", async () => {
@@ -250,7 +262,7 @@ test("formerly eligible visitors can clear their own sessions or delete their ac
 
 
 test("OAuth and existing sessions use the verified account ID across the rename", async () => {
-  const cast = [{ ...CAST[0], handle: "Bitcoin-Bill", github_login: "Bitcoin-Bill" }];
+  const cast = [{ ...CAST[0], handle: "Bitclank-Bill", github_login: "Bitclank-Bill" }];
   for (const login of ["Bitcoin-Bill", "Bitclank-Bill"]) {
     const routes = routeFixture({ cast, fetcher: github(login,185141343) });
     const DB = database(login,185141343), env = { SITE_ORIGIN: SITE, DB };
@@ -258,7 +270,7 @@ test("OAuth and existing sessions use the verified account ID across the rename"
     assert.equal((await routes.handleAuth(request,env,new URL(request.url))).status,302);
     const me = await (await routes.worker.fetch(requestFor("/api/me"),env)).json();
     assert.equal(me.player.id,185141343);
-    assert.equal(me.character.handle,"Bitcoin-Bill");
+    assert.equal(me.character.handle,"Bitclank-Bill");
   }
   const routes = routeFixture({ cast, fetcher: github("Bitcoin-Bill",99) });
   const request = callbackFor(), DB = database("Bitcoin-Bill",99);

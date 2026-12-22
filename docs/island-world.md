@@ -48,7 +48,10 @@ three. A frame for 60 Oogas is about 750 bytes.
 
 ## Known approximations
 
-- **The pile's size.** The ring, reload fan and starting spots depend on the pile's platform radius. The server
+- **The pile's size.** The ring, reload fan and starting spots depend on the pile's platform radius.
+  On a resize, a returning worker keeps its bearing and walks to the new loading radius. A small adjustment
+  keeps the planned fork. The planner rebuilds the route once the ring moves more than 0.375 m from the last plan.
+  The server
   reads the pile from bananapayserver (its `pile` message, `{ bananas, at, eatPerHour }`) through the `DONATIONS`
   binding when the world starts and every 5 minutes while it runs, and sizes it from a table baked from the hub
   (`island-layout.js` `pile`). Between donations the pile only shrinks at its stated rate, so a reading is exact
@@ -88,20 +91,23 @@ Each Ooga is then handled according to its row:
   the crew's own code: `walkPose` for walking, the idle pose for standing and sitting (with its lines and the
   donation cheer), and for working, aiming into the cave, `fireWeapon`'s bursts there, and `startReload` at the
   pile. Its tint, nunchaku, pumpkin glow and weapon pose come from the crew's per-frame update as they always have.
-  There is one way of posing an Ooga, the crew's, so nothing has to be kept in step by hand.
+  At EntropyLab and B.C.A. each Ooga sweeps its rifle along a figure eight, oval, banana curve or triple loop.
+  Its name and the first world frame seen at the station choose the path, starting point and direction.
+  Pages that saw the same arrival follow the same path on the world clock. Joining mid-trip can give a
+  visitor a different path until the next arrival. The wire format and the server's routine stay the same.
 - **Sleeping or away.** The Ooga takes the row's state as `worldState`, which `stateOf` reads first. The page's own
   crew beds a sleeper and hides the away, as it always has. An Ooga leaving bed is beamed to its routine
   (`refreshStates`) before it is followed.
 - **Gorillas.** Each working Ooga's gorilla is told the cave it goes ahead to, whenever that changes.
 
 While the world runs, a page never follows the room's crew host (`npc-sync.js`), since the world places its
-Oogas. While it is the host itself, it goes on sending the crew as the world moves it, so pages without the world
-see the same crew. The props still sync through the room's host (`prop-sync.js`).
+Oogas. The room sends it none of the host's crew frames. While it is the host itself, it sends the crew as the
+world moves it only while a page opened with `?islandworld=0` follows (`crew` in the room's `host`), so that page sees the same crew. The props still sync through the room's host (`prop-sync.js`).
 
 ### Left to do
 
-- **Retiring the host's Oogas.** A host page still sends its crew as the world moves it, for tabs opened before this
-  change. Once those are gone, `npc-sync.js` can stop carrying the Oogas.
+- **Retiring the host's Oogas.** Only `?islandworld=0` still uses them. Once that flag goes, `npc-sync.js` can stop
+  carrying the Oogas.
 
 ## Cost
 

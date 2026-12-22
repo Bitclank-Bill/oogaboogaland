@@ -7,7 +7,7 @@
 // draws them: the arena and stands built once a visit, the four Oogas posed from the sim each frame, the two blocks on
 // their stands, at a carrier's back or lying where they fell, pooled crates, throws and splats, each map's own
 // sky and time of day, and a chase camera behind the visitor's Ooga that a captured mouse, Q E, the
-// arrows or the look stick turns. The keys follow the island's: W A S D move from where the Ooga faces, Shift
+// arrows or a drag turns. The keys follow the island's: W A S D move from where the Ooga faces, Shift
 // sprints, Space jumps (again in the air) or uses what stands beside it (a zipline or catapult), a
 // left click or Enter throws the chosen tool (1 to 7 pick one, G steps through them), X or a click captures the
 // mouse, a right click aims (the scope with the sniper rifle out), Tab or T throws what is in hand, B drops a crate, F lifts, stacks and sets crates, K
@@ -439,7 +439,7 @@
     ["View and game", [[["X"], "Capture the mouse"], [["V"], "Change view"], [["Wheel"], "Zoom"], [["0"], "Level the camera"], [["U"], "Hide the weapons bar"], [["N"], "Hide the map"], [["Z"], "Everyone's tally (hold)"],
       [["1", "–", "4"], "Answer a quiz"], [["?"], "Help"], [["P"], "Pause"], [["Esc"], "Step back"]]]
   ];
-  const TOUCH_GROUPS = [["Controls", [[["Left stick"], "Move"], [["Right stick"], "Turn and aim"], [["Jump"], "Jump, jetpack"], [["Jump"], "Break a gorilla's grip (tap fast)"], [["Throw!"], "Fire"], [["Weapons bar"], "Pick a weapon"], [["Ride"], "Zipline, catapult"], [["Your tally"], "Everyone's tally (tap)"]]]];
+  const TOUCH_GROUPS = [["Controls", [[["Left stick"], "Move"], [["Drag"], "Turn and aim"], [["Jump"], "Jump, jetpack"], [["Jump"], "Break a gorilla's grip (tap fast)"], [["Throw!"], "Fire"], [["Weapons bar"], "Pick a weapon"], [["Ride"], "Zipline, catapult"], [["Your tally"], "Everyone's tally (tap)"]]]];
   blockScene.controlsHelp = (touch) => ({ title: "Block Frenzy", rows: (touch ? TOUCH_GROUPS : CONTROL_GROUPS)
     .flatMap(([, rows]) => rows.map(([keys, what]) => BL.controlsHelp.row(touch ? [] : keys, what, touch ? keys.join(" / ") : ""))) });
   const SUMMARY = [[["W", "A", "S", "D"], "move"], [["Q", "E"], "turn"], [["Click"], "fires"], [["Space"], "jumps"], [["Tab"], "throws"], [["P"], "pauses"], [["Esc"], "steps back"]];
@@ -1713,7 +1713,7 @@
     if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
     if (!e.repeat) passBlock();
   };
-  // B places a crate. The page keeps B for itself outside debug (test bananas), so it is heard here directly.
+  // B places a crate.
   // Caught first, as Tab is: a menu control left focused (the Ooga picker, a button) would otherwise take the key, and
   // only a text field keeps it.
   const onBuildKey = (e) => {
@@ -1787,7 +1787,7 @@
   };
 
   // Steering, as the island has it: W A S D (and the move stick) run the Ooga forward, back and sideways from where it
-  // faces; a captured mouse, Q E, the arrows and the look stick turn it, the chase camera swinging round behind.
+  // faces; a captured mouse, Q E, the arrows and a pad's look stick turn it, the chase camera swinging round behind.
   const TURN = 2.7;
   const readInput = (dt) => {
     // A captive only struggles: E counts as a press there (`onKey`), so the keys and stick don't turn it as well.
@@ -1920,6 +1920,7 @@
         a.hookHead.rotation.x = a.rope.rotation.x; a.hookHead.rotation.y = a.rope.rotation.y;
       }
       a.chute.visible = s.flight === 2;
+      BL.crew.showJetFuel(a.jet, s.fuel / C.JET_FUEL);
       a.jetFlame.visible = s.jetting;
       if (s.jetting) {
         a.jetFlame.scale.y = 0.8 + Math.random() * 0.5;
@@ -2808,36 +2809,43 @@
   // only glitches away. Reduced motion and Low detail keep the tint and the phantoms but drop the drift and the jitter.
   const MIRAGE = { on: false, spin: 0, jx: 0, jz: 0 };
   const PHANTOMS = 3;
-  // A copy of an Ooga's built body, sharing its geometry, every node in `list` (to flicker them).
-  const ghostCopy = (src, list, copies) => {
-    const n = createNode({ geometry: src.geometry, position: { x: src.position.x, y: src.position.y, z: src.position.z }, rotation: { x: src.rotation.x, y: src.rotation.y, z: src.rotation.z }, scale: { x: src.scale.x, y: src.scale.y, z: src.scale.z }, sightHidden: true });
-    if (src.quaternion) n.quaternion = src.quaternion.slice ? src.quaternion.slice() : src.quaternion;
-    n.visible = src.visible;
-    list.push(n); copies.set(src, n);
-    for (const c of src.children) if (c.visible) addChild(n, ghostCopy(c, list, copies));
-    return n;
+  // A fresh clone from the published build, independent of the rival's match equipment and pose.
+  // Replacing only its body keeps a phantom on its circuit, including its timeout after a hit.
+  let stopMirageUpdates = null;
+  const fitPhantom = (P) => {
+    const cave = models.caveman(contributors.traitsFor(P.name)), body = cave.root, parts = cave.parts;
+    if (P.body) removeChild(P.root, P.body);
+    for (const part of [parts.dog, parts.club, parts.gun, parts.snack, parts.jetpack]) if (part?.parent) removeChild(part.parent, part);
+    for (const arm of [parts.armL, parts.armR]) { arm.quaternion = null; arm.rotation.x = -Math.PI; arm.rotation.z = 0; }
+    parts.forearmL.rotation.x = parts.forearmR.rotation.x = 0;
+    P.legL = parts.legL; P.legR = parts.legR;
+    P.legL.rotation.z = P.legR.rotation.z = 0;
+    P.block.position.y = body.position.y + parts.armR.position.y + (cave.elbow.length - cave.elbow.y) * cave.armScale + 0.48;
+    P.block.position.z = -cave.elbow.z * cave.armScale;
+    P.body = body;
+    addChild(P.root, body);
+    P.list.length = 0;
+    P.list.push(body, P.block);
+    for (const node of P.list) {
+      node.sightHidden = true;
+      for (const child of node.children) P.list.push(child);
+    }
+  };
+  const refreshPhantoms = (handle) => {
+    if (clankNodes?.phantoms) for (const P of clankNodes.phantoms) if (P.name === handle) fitPhantom(P);
   };
   const buildPhantoms = () => {
     const out = [], rivals = [];
     for (let i = 0; i < actors.length; i++) if (sim.actors[i].team !== sim.team && actors[i].cave) rivals.push(i);
     if (!rivals.length) return out;
     for (let k = 0; k < PHANTOMS; k++) {
-      const actor = actors[rivals[k % rivals.length]], cave = actor.cave, list = [], copies = new Map(), root = createNode();
-      const body = ghostCopy(cave.root, list, copies), parts = cave.parts;
-      body.position.y = actor.hip; body.rotation.x = body.rotation.z = 0; body.quaternion = null;
-      // A phantom carries a block, never a copied gun, jetpack, splat or mid-shot arm pose.
-      for (const part of [parts.club, parts.gun, actor.gun, actor.gunL, actor.jet]) if (copies.has(part)) copies.get(part).visible = false;
-      for (const part of [parts.armL, parts.armR]) { const n = copies.get(part); n.quaternion = null; n.rotation.x = -Math.PI; n.rotation.z = 0; }
-      for (const part of [parts.forearmL, parts.forearmR]) copies.get(part).rotation.x = 0;
-      const legL = copies.get(parts.legL), legR = copies.get(parts.legR);
-      legL.rotation.z = legR.rotation.z = 0;
-      addChild(root, body); root.visible = false;
+      const name = actors[rivals[k % rivals.length]].name, root = createNode({ visible: false });
       const block = createNode({ geometry: BM.block(TEAM_INDEX[sim.team]), sightHidden: true });
-      block.position.y = actor.hip + parts.armR.position.y + (cave.elbow.length - cave.elbow.y) * cave.armScale + 0.48;
-      block.position.z = -cave.elbow.z * cave.armScale;
-      addChild(root, block); list.push(block);
+      addChild(root, block);
+      const P = { name, root, list: [], block, r: 3 + k * 1.9, speed: 3.6 + k * 0.5, ang: k * 2.1, gone: 0, x: 0, z: 0 };
+      fitPhantom(P);
       addChild(mapRoot, root);
-      out.push({ root, list, legL, legR, block, r: 3 + k * 1.9, speed: 3.6 + k * 0.5, ang: k * 2.1, gone: 0, x: 0, z: 0 });
+      out.push(P);
     }
     return out;
   };
@@ -3002,6 +3010,7 @@
     audio = BL.blockAudio.create();
     live.block = 0;
     unfeed = BL.mempool.subscribe(onFeed);
+    stopMirageUpdates = BL.characterLive?.subscribe(refreshPhantoms);
     root = createNode();
     clock = daylight.createClock({ hour: hourParam, day: dayParam, now: new Date() });
     hud = hudMod.create({ roster: contributors.activeRoster });
@@ -3171,7 +3180,7 @@
     paintTeams();
     nameShowcase();
     // X is the mouse-look switch here, never a descent.
-    controls = controlsMod.create({ move: document.getElementById("joy-move"), look: document.getElementById("joy-look"), boost: hud.el.act, onAction: act, pressActions: true, canDescend: () => false });
+    controls = controlsMod.create({ move: document.getElementById("joy-move"), boost: hud.el.act, onAction: act, pressActions: true, thumbs: true, canDescend: () => false });
     blockScene.agentControls = controls;
     Object.assign(hooks, {
       onHover: (hit, p) => {
@@ -3186,6 +3195,8 @@
         if (phase === "board") { preview.spin = wrap(preview.spin + dx * 8e-3); show.spin = wrap(show.spin + dx * 8e-3); return; }
         if (onDeck()) { audio.unlock(); deckYaw = clamp(deckYaw - dx * 5e-3, -1.1, 1.1); deckPitch = clamp(deckPitch + dy * 3e-3, -0.25, 0.5); return; }
         if (!inRound()) return;
+        // The Island view keeps its own heading: a touch drag turns it, while a mouse held there is tracking its target.
+        if (cam.island && COARSE) { cam.orbit = wrap(cam.orbit - dx * 5e-3); return; }
         cam.face = wrap(cam.face - dx * 5e-3);
         cam.pitch = clamp(cam.pitch + dy * 3.5e-3, CAM.pitch[0], CAM.pitch[1]);
       },
@@ -3243,7 +3254,7 @@
     el.help = document.getElementById("block-help");
     el.controlsList = document.getElementById("block-controls-list");
     // The board keeps one short line; the whole list waits behind "All controls", so it never crowds the choices.
-    if (COARSE) el.help.textContent = "Left stick moves · right stick turns · Throw! fires · View · Main menu";
+    if (COARSE) el.help.textContent = "Left stick moves · drag turns · Throw! fires · View · Main menu";
     else paintSummary(el.help);
     paintControls(el.controlsList);
     showBoard();
@@ -3301,6 +3312,7 @@
     BL.net.setBody(null);
     audio.dispose();
     audio = null;
+    stopMirageUpdates?.(); stopMirageUpdates = null;
     unfeed();
     unfeed = null;
     window.clearInterval(stateTimer);

@@ -16,7 +16,8 @@
 // page's gorillas react to the host's crew. A host from before the jetpack's burn rode the record still sends
 // its sparks as events, which a follower replays.
 // Pages built from a different cast, work-site order (signature) or format hold their NPCs without running another simulation.
-// Cost: the host sends only while the room reports followers (`net.state.followers`), and a frame whose
+// Cost: the host sends only while the room reports pages that follow its crew (`net.state.crewFollowers`, those opened
+// with `?islandworld=0`: the rest follow island-world.js and are sent none of this), and a frame whose
 // records match the last one sent, with no events, waits up to KEEP_S before it goes again.
 // One sync per hub visit: `create` after the crew, `update` after crew.update each frame, `dispose` in leave.
 //
@@ -56,6 +57,7 @@
   const F_VISIBLE = 1, F_CLOSED = 2, F_ROOT_Q = 4, F_ARM_L_Q = 8, F_ARM_R_Q = 16, F_HEAD_Q = 32;
   const F_CLUB = 64, F_CLUB_Q = 128, F_GUN = 256, F_GUN_Q = 512, F_FLASH = 1024, F_SNACK = 2048;
   const F_STUNNED = 4096, F_FLAME = 8192, F_BED_GEAR = 16384, F_OUTDOOR_SLEEP = 32768;
+  const F_CHAIR = 65536, F_GROUND = 131072;
   const BODY = ["torso", "head", "legL", "legR", "armL", "armR"];
   const STATES = ["working", "chilling", "sleeping", "away"];
   const PHASES = ["", "outbound", "station", "shoot", "return", "reload"];
@@ -100,10 +102,10 @@
     const poseFlags = new Int32Array(n).fill(-1);
 
     const driven = (cave) => cave === crew.player || !!cave.remoteControlled;
-    const holders = list.map((cave) => [cave.parts.armL, cave.parts.armR, cave.root, cave.sleepWeapons]);
+    // What gear hangs from, read from the body as it is now: the crew may give an Ooga a fresh one (crew.js `renewBody`).
+    const holderOf = (cave, code) => code === 0 ? cave.parts.armL : code === 1 ? cave.parts.armR : code === 2 ? cave.root : cave.sleepWeapons;
     const holderCode = (i, node) => {
-      const h = holders[i];
-      for (let c = 0; c < h.length; c++) if (node.parent === h[c]) return c;
+      for (let c = 0; c < 4; c++) if (node.parent === holderOf(list[i], c)) return c;
       return 4;
     };
 
@@ -206,6 +208,10 @@
       let flags = 0;
       if (r.visible) flags |= F_VISIBLE;
       if (p.head.geometry === cave.headClosed) flags |= F_CLOSED;
+      if (p.shinR) {
+        if (p.legR.geometry === p.legR.skins.seated) flags |= F_CHAIR;
+        else if (p.legR.geometry === p.legR.skins.ground) flags |= F_GROUND;
+      }
       out[o] = i;
       writeXYZ(o + 2, r.position); writeXYZ(o + 5, r.rotation);
       if (writeQuat(o + 8, r.quaternion)) flags |= F_ROOT_Q;
@@ -411,7 +417,7 @@
     // Gear hangs where the host has it: a hand, the back sling (the root) or the bed's weapons.
     const holdIn = (i, node, code) => {
       if (!(code >= 0 && code <= 3)) return false;
-      const want = holders[i][code];
+      const want = holderOf(list[i], code);
       if (node.parent === want) return false;
       if (node.parent) removeChild(node.parent, node);
       addChild(want, node);
@@ -419,8 +425,13 @@
     };
 
     const apply = (i, cave, dt, play) => {
-      const r = cave.root, p = cave.parts, q = quats[i], t = target, o = i * RECORD;
       between(i, play);
+      // One away here and on the host's page has no body to pose; one the host shows gets its own first.
+      if (cave.standIn) {
+        if (STATES[A[ao + 96]] === "away") return;
+        crew.embody(cave);
+      }
+      const r = cave.root, p = cave.parts, q = quats[i], t = target, o = i * RECORD;
       // Everything discrete is the reached frame's; only what moves continuously runs from A toward B.
       const flags = A[ao + 1];
       const x = mix(2, w), y = mix(3, w), z = mix(4, w);
@@ -460,6 +471,9 @@
         a.at = elapsed + interval * (a.interval ? 1 : 0.5 + i * 0.61803398875 % 0.5);
         a.interval = interval;
         a.updates++;
+      }
+      if (p.shinR && ((poseFlags[i] ^ flags) & (F_CHAIR | F_GROUND))) {
+        BL.bodyFrameV2.poseSeatedLegs(p, flags & F_CHAIR ? "seated" : flags & F_GROUND ? "ground" : "stand");
       }
       poseFlags[i] = flags;
       p.legL.rotation.x = mixAngle(15, w); p.legL.rotation.z = mixAngle(16, w);
@@ -581,7 +595,7 @@
       const st = net.state;
       if (role === "host") {
         // Nobody follows: nothing to send, and nothing saved up for later.
-        if (!st.followers) {
+        if (!st.crewFollowers) {
           sendIn = 0;
           sentFloats = -1;
           resetEvents();

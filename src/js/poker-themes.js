@@ -3,7 +3,8 @@
   "use strict";
   const BL = window.BL;
   // The globe beyond the bar and the key light through the glass share this bearing.
-  const MOON = (([x, y, z]) => { const l = Math.hypot(x, y, z); return Object.freeze({ x: x / l, y: y / l, z: z / l }); })([0.56, 0.46, -1]);
+  const MOON_DIR = [0.56, 0.73, -1];
+  const MOON = (([x, y, z]) => { const l = Math.hypot(x, y, z); return Object.freeze({ x: x / l, y: y / l, z: z / l }); })(MOON_DIR);
   // Direction back toward the room for consumers of the night lighting preset.
   const MOON_SUN = Object.freeze({ x: -MOON.x, y: -MOON.y, z: -MOON.z });
   const club = {
@@ -18,21 +19,18 @@
     // Bloom comes up for the crystal, bottles and signs. Each table's lamp still outshines the chandeliers over its felt.
     // `light` is the main light's direction (the renderer's key), and a warm dark haze thickens down the hall, thin
     // enough that the far wall reads. Tuned by eye in the built room.
-    sky: [0.16, 0.145, 0.12], ground: [0.35, 0.29, 0.22], direct: [1.0, 0.78, 0.47], ambient: 0.15,
-    tableRange: 7.6, tableY: 3.15, bloom: 0.54, directStrength: 0.25, shadowStrength: 0.55,
-    tableLight: [1.45, 1.18, 0.76], roomLight: [0.92, 0.68, 0.39], roomRange: 10,
+    sky: [0.175, 0.167, 0.17], ground: [0.39, 0.31, 0.245], direct: [1.0, 0.88, 0.78], ambient: 0.165,
+    tableRange: 8.2, tableY: 3.15, bloom: 0.54, directStrength: 0.26, shadowStrength: 0.69,
+    tableLight: [1.94, 1.52, 0.99], roomLight: [1.84, 1.23, 0.67], roomRange: 11,
     light: MOON, fog: [0.07, 0.053, 0.034], fogNear: 20, fogFar: 120,
     // The night over the glass vault: the sky pass's gradient, stars and moon (₿IFRÖST's own values), and how the
     // cosmos rig (cosmos.js) is hung over the hall (`hang` below), which runs along z and is entered at z 29 facing -z,
     // glass on every side: the sky under the horizon too (`below`) and its band's clouds and halos rounder (`soft`);
-    // the Bitcoin moon over the bar end, a little right, clear of the chandeliers from the
-    // arrival and the promenade; a world low off each long side, so a seated player can look out at one: the red
-    // world (twice its size, `grow`) off the -x side toward the bar, the ice world off the +x side toward the bar
-    // (the builder's sun stands toward +x and +z, so a world off +x leans to -z to show more than its night side),
-    // and a small ice world (`extra`) off the -x side toward the arrival.
+    // the moon and the eastern ice world above the railway peaks. Over the open water to the west the red world
+    // (twice its size, `grow`) and the small ice world (`extra`) sit lower in the side windows, clear of the horizon.
     night: { horizon: [0.038, 0.03, 0.046], zenith: [0.006, 0.008, 0.03], stars: 1, sun: [0.05, 0.05, 0.08], moon: MOON, moonSun: MOON_SUN,
       cosmos: { scale: 1, tilt: 0, below: true, soft: true,
-        place: { giant: { dir: [0.56, 0.46, -1] }, red: [-1, 0.09, -0.3], ice: [1, 0.08, -0.7], extra: { dir: [-1, 0.06, 0.62], kind: "ice", size: 8 } },
+        place: { giant: { dir: MOON_DIR }, red: [-1, 0.20, -0.3], ice: [1, 0.63, -0.7], extra: { dir: [-1, 0.19, 0.62], kind: "ice", size: 8 } },
         grow: { red: 2 } } },
     // Canvas 2D has no reflection, bloom or glow to carry an evening room, so it keeps a brighter warm hall and no haze.
     canvas: { sky: [0.72, 0.66, 0.56], ground: [0.48, 0.43, 0.37], ambient: 0.48, directStrength: 0.4 }

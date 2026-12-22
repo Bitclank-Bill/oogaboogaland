@@ -39,7 +39,8 @@
   // RAPS[1], and there until the tell lets go. `knockLift` is how far the arm is raised (rad) that far in.
   const RAPS = [0.36, 0.52], KNOCK_UP = 0.5, KNOCK_BOUNCE = 0.2;
   const knockLift = s => {
-    const [a, b] = RAPS, mid = (a + b) / 2;
+    // Index directly so a knock does not allocate an array iterator in the pose loop.
+    const a = RAPS[0], b = RAPS[1], mid = (a + b) / 2;
     if (s < 0.22) { const u = s / 0.22; return KNOCK_UP * u * u * (3 - 2 * u); }
     if (s < a) { const u = (s - 0.22) / (a - 0.22); return KNOCK_UP * (1 - u * u); }
     if (s < mid) { const u = (s - a) / (mid - a); return KNOCK_BOUNCE * (1 - (1 - u) * (1 - u)); }
@@ -237,11 +238,89 @@
   const PEEK_BOW = 0.45, PEEK_LEAN = 0.32, PEEK_OUT_X = 0.7, POLE_Y = -1, POLE_Z = -0.5;
   // One arm of a look: its fist from where the sitting pose has it (the forearm bent `fore`, as it was) toward the
   // point (x, y, z) in the figure's own frame by `e`, through the crew's arm solver, the elbow easing out to `side`.
+  const shoulderRoll = new Float32Array(4);
   const reachOne = (cave, arm, forearm, out, fore, e, x, y, z, side) => {
     const E = cave.elbow, k = cave.armScale, c = Math.cos(SIT_ARMS), sn = Math.sin(SIT_ARMS);
     const hy = E.y - E.length * Math.cos(-fore), hz = E.z + E.length * Math.sin(-fore);
     const sx = arm.position.x, sy = arm.position.y + k * (hy * c - hz * sn), sz = arm.position.z + k * (hy * sn + hz * c);
     BL.crew.reachArm(cave, arm, forearm, out, sx + (x - sx) * e, sy + (y - sy) * e, sz + (z - sz) * e, side * PEEK_OUT_X * e, POLE_Y, POLE_Z);
+    // The solve starts in the y-z plane. Fade out the apple's seated
+    // shoulder roll as the hand leaves home and restore it on return.
+    if (cave.parts.fingersR?.skins?.table && e < 1 && BL.crew.appleRig(cave)) {
+      BL.math.quat.fromAxisAngle(shoulderRoll, 0, 0, 1, arm.rotation.z * (1 - e));
+      BL.math.quat.multiply(out, out, shoulderRoll);
+    }
+  };
+  // openHand in w-s-bitcoin builds seven rings of twelve points per digit,
+  // tip first. Three fingers precede the five 36-point palm rings, then
+  // the thumb. Keep the last ring welded to the palm as the others bend.
+  const RING = 12 * 3, DIGIT = 7 * RING, ROLL = Math.cos(0.82);
+  const bindGlove = (hand, side) => {
+    const skin = hand.skins?.open;
+    if (!skin || hand.skins.table !== skin || skin.verts.length !== 4 * DIGIT + 5 * 36 * 3) return null;
+    const rest = skin.verts;
+    // Skins are shared by character clones. Each hand owns just its moving
+    // vertices, and continues wearing the very same surface between gestures.
+    const live = { ...skin, dynamic: true, revision: 0, verts: new Float64Array(rest) };
+    hand.skins = { ...hand.skins, open: live };
+    const sin = side * Math.sin(0.82);
+    const center = i => (rest[i] + rest[i + RING / 2]) * 0.5;
+    const joint = (start, base, tip, spread) => {
+      const root = start + 6 * RING, hinge = start + 4 * RING;
+      const x = center(root), y = center(root + 1), z = center(root + 2);
+      return { rest, live, sin, start, base, tip, spread, x, y, z,
+        hy: center(hinge + 1) - y, hz: ROLL * (center(hinge + 2) - z) - sin * (center(hinge) - x) };
+    };
+    hand.digits = [joint(0, 0.18, 0.48, -side * 0.12), joint(DIGIT, 0.14, 0.39, 0),
+      joint(2 * DIGIT, 0.09, 0.32, side * 0.1), joint(rest.length - DIGIT, 0.43, 0.28, side * 0.46)];
+    return hand.digits;
+  };
+  const glove = (hand, side = -1) => {
+    const d = hand.digits && hand.digits[0].live === hand.skins.open ? hand.digits : bindGlove(hand, side);
+    if (d) {
+      hand.geometry = d[0].live;
+      hand.geometry.revision++;
+      hand.flexed = true;
+    }
+    return d;
+  };
+  const releaseGlove = hand => {
+    if (!hand?.flexed) return;
+    const d = hand.digits[0];
+    d.live.verts.set(d.rest);
+    d.live.revision++;
+    hand.flexed = false;
+  };
+  // Bend relative to the sculpted curl, in the unrolled frame of the
+  // glove. Blend both joints across the rings rather than cutting the mesh.
+  const flex = (d, base, tip, spread) => {
+    const src = d.rest, dst = d.live.verts, sin = d.sin;
+    base -= d.base; tip -= d.tip; spread -= d.spread;
+    for (let ring = 0; ring < 6; ring++) {
+      const w = ring === 5 ? 0.55 : 1, t = ring < 4 ? tip : ring === 4 ? tip * 0.5 : 0;
+      const ct = Math.cos(t), st = Math.sin(t), cb = Math.cos(base * w), sb = Math.sin(base * w);
+      const cs = Math.cos(spread * w), ss = Math.sin(spread * w);
+      const first = d.start + RING * ring;
+      for (let i = first; i < first + RING; i += 3) {
+        const dx = src[i] - d.x, dy = src[i + 1] - d.y, dz = src[i + 2] - d.z;
+        const x = ROLL * dx + sin * dz, z = ROLL * dz - sin * dx;
+        const ty = d.hy + ct * (dy - d.hy) + st * (z - d.hz);
+        const tz = d.hz + ct * (z - d.hz) - st * (dy - d.hy);
+        const by = cb * ty + sb * tz, bz = cb * tz - sb * ty, bx = cs * x - ss * by;
+        dst[i] = d.x + ROLL * bx - sin * bz;
+        dst[i + 1] = d.y + ss * x + cs * by;
+        dst[i + 2] = d.z + ROLL * bz + sin * bx;
+      }
+    }
+  };
+  const cup = (hand, side, e) => {
+    const d = glove(hand, side);
+    if (!d) return;
+    const lift = Math.sin(Math.PI * e), pinch = e * e, brace = Math.sin(Math.PI * Math.sqrt(e));
+    flex(d[0], 0.18 + 0.46 * brace, 0.48 + 0.37 * lift, -side * (0.12 + 0.22 * e));
+    flex(d[1], 0.14 - 0.43 * lift + 0.18 * e, 0.39 + 0.52 * brace, -side * 0.045 * e);
+    flex(d[2], 0.09 - 0.56 * lift, 0.32 + 0.21 * pinch, side * (0.1 + 0.21 * lift));
+    flex(d[3], 0.43 + 0.57 * lift - 0.28 * pinch, 0.28 + 0.51 * e, side * (0.46 + 0.36 * lift - 0.19 * pinch));
   };
   // A look held at `e` (0 to 1) over the sitting pose, for whoever takes one: the visitor's own Ooga, another player's
   // while its pose carries the flag, and a chair's own (`peekLift`). The fists go `w` either side of the point (x, y, z),
@@ -249,7 +328,25 @@
   // (0 keeps it upright). A body with no elbows swings its arms in.
   const peek = (cave, e, x, y, z, w, lean = 1) => {
     const p = cave.parts;
-    leanIn(cave, PEEK_LEAN * e * lean + (cave.handLean || 0));
+    let leftY = y;
+    // The apple sits high on a booster. Bring the shoulders forward with
+    // the fruit and let the long open gloves cup the near corners.
+    if (p.fingersR?.skins?.table && BL.crew.appleRig(cave)) {
+      // Arrive before the curl finishes, then let the fingers close
+      // around the rising corners. Reverse that order on release.
+      cup(p.fingersL, 1, e); cup(p.fingersR, -1, e);
+      e = e * (2 - e);
+      leanIn(cave, 0.57 * e + (cave.handLean || 0) * (1 - e), 0.096 * e);
+      w = 0.365;
+      z -= lean ? 0.054 : 0.144;
+      // The right wrist clears the paused stacks. The left stays at
+      // its card. The normal fist target is 0.081 below this hip.
+      leftY = 0.006;
+      y = leftY + 0.42 * (y + 0.081);
+      // reachOne weights these targets by e, giving a low arc over the rail.
+      const rise = 0.46 * (1 - e);
+      leftY += rise; y += rise;
+    } else leanIn(cave, PEEK_LEAN * e * lean + (cave.handLean || 0));
     if (p.head) p.head.rotation.x = PEEK_BOW * e + PEEK_LEAN * e * lean;
     if (!cave.modelled || !p.armL || !p.armR || !p.forearmL || !p.forearmR) {
       if (p.armL) { p.armL.rotation.x = SIT_ARMS - 0.62 * e; p.armL.rotation.y = -0.3 * e; }
@@ -259,15 +356,21 @@
     let r = cave.peekReach;
     if (!r) r = cave.peekReach = { l: new Float32Array(4), r: new Float32Array(4), foreL: 0, foreR: 0, on: false };
     if (!r.on) { r.on = true; r.foreL = p.forearmL.rotation.x; r.foreR = p.forearmR.rotation.x; }
-    reachOne(cave, p.armL, p.forearmL, r.l, r.foreL, e, x + w, y, z, 1);
+    reachOne(cave, p.armL, p.forearmL, r.l, r.foreL, e, x + w, leftY, z, 1);
     reachOne(cave, p.armR, p.forearmR, r.r, r.foreR, e, x - w, y, z, -1);
   };
   // A sitter's right fist busy at (x, y, z), in the figure's own frame, by `e` (the chip shuffle), the body leaning in as
   // far as the arm is too short (`handLean`, kept through a peek), the left fist staying where it rests.
   const HANDLE_LEAN = 0.5;
-  const handle = (cave, e, x, y, z) => {
+  const handle = (cave, e, x, y, z, armOnly = false) => {
     const p = cave.parts, R = p.armR, A = p.armL;
     if (!cave.modelled || !A || !R || !p.forearmL || !p.forearmR) { if (R) { R.rotation.x = SIT_ARMS - 0.3 * e; R.rotation.y = 0; } return; }
+    let r = cave.peekReach;
+    if (!r) r = cave.peekReach = { l: new Float32Array(4), r: new Float32Array(4), foreL: 0, foreR: 0, on: false };
+    if (!r.on) { r.on = true; r.foreL = p.forearmL.rotation.x; r.foreR = p.forearmR.rotation.x; }
+    // A stand stays within reach of the seated shoulder. Leave the head,
+    // torso and resting arm exactly as the sitting pose placed them.
+    if (armOnly) return reachOne(cave, R, p.forearmR, r.r, r.foreR, e, x, y, z, -1);
     leanIn(cave, 0);
     const E = cave.elbow, reach = 0.98 * cave.armScale * (Math.hypot(E.y, E.z) + E.length), ay = A.position.y, az = A.position.z, ry = R.position.y, rz = R.position.z, dx = x - R.position.x;
     let a = 0;
@@ -277,19 +380,43 @@
     }
     leanIn(cave, cave.handLean = a * e);
     if (p.head) p.head.rotation.x = PEEK_BOW * e;
-    let r = cave.peekReach;
-    if (!r) r = cave.peekReach = { l: new Float32Array(4), r: new Float32Array(4), foreL: 0, foreR: 0, on: false };
-    if (!r.on) { r.on = true; r.foreL = p.forearmL.rotation.x; r.foreR = p.forearmR.rotation.x; }
     const k = cave.armScale, c = Math.cos(SIT_ARMS), sn = Math.sin(SIT_ARMS), hy = E.y - E.length * Math.cos(-r.foreL), hz = E.z + E.length * Math.sin(-r.foreL);
     BL.crew.reachArm(cave, A, p.forearmL, r.l, A.position.x, ay + k * (hy * c - hz * sn), az + k * (hy * sn + hz * c), 0, POLE_Y, POLE_Z);
     reachOne(cave, R, p.forearmR, r.r, r.foreR, e, x, y, z, -1);
+  };
+  // Both fists of a sitter dealing (a table its players deal), the left at `l` and the right at `r` (x y z in the
+  // figure's own frame) by `e`, the body leaning in only as far as either arm is too short.
+  const DEAL_LEAN = 0.6, DEAL_BOW = 0.2;
+  const deal = (cave, e, lx, ly, lz, rx, ry, rz) => {
+    const p = cave.parts, R = p.armR, A = p.armL;
+    if (!cave.modelled || !A || !R || !p.forearmL || !p.forearmR) {
+      if (A) { A.rotation.x = SIT_ARMS - 0.5 * e; A.rotation.y = -0.3 * e; }
+      if (R) { R.rotation.x = SIT_ARMS - 0.5 * e; R.rotation.y = 0.3 * e; }
+      return;
+    }
+    leanIn(cave, 0);
+    const E = cave.elbow, reach = 0.98 * cave.armScale * (Math.hypot(E.y, E.z) + E.length);
+    let a = 0;
+    for (; a < DEAL_LEAN; a += 0.01) {
+      const c = Math.cos(a), sn = Math.sin(a);
+      const ay = ly - (A.position.y * c - A.position.z * sn), az = lz - (A.position.y * sn + A.position.z * c), ax = lx - A.position.x;
+      const by = ry - (R.position.y * c - R.position.z * sn), bz = rz - (R.position.y * sn + R.position.z * c), bx = rx - R.position.x;
+      if (Math.max(ax * ax + ay * ay + az * az, bx * bx + by * by + bz * bz) <= reach * reach) break;
+    }
+    leanIn(cave, a * e);
+    if (p.head) p.head.rotation.x = DEAL_BOW * e;
+    let r = cave.peekReach;
+    if (!r) r = cave.peekReach = { l: new Float32Array(4), r: new Float32Array(4), foreL: 0, foreR: 0, on: false };
+    if (!r.on) { r.on = true; r.foreL = p.forearmL.rotation.x; r.foreR = p.forearmR.rotation.x; }
+    reachOne(cave, A, p.forearmL, r.l, r.foreL, e, lx, ly, lz, 1);
+    reachOne(cave, R, p.forearmR, r.r, r.foreR, e, rx, ry, rz, -1);
   };
   // A look leans the upper body over the pair, turned about the hip (the root's origin) so the legs stay in the chair:
   // the torso, the shoulders and the head go forward and down by `a`, from where they sat (kept in `peekLean` the
   // first time), so the fists reach either side of the pair. Whatever is in hand (a guest's clutch or glass, on the
   // club's place) is set down meanwhile, since both hands are busy.
   const LEAN_PARTS = ["torso", "armL", "armR", "head"];
-  const leanIn = (cave, a) => {
+  const leanIn = (cave, a, forward = 0) => {
     const p = cave.parts;
     let L = cave.peekLean;
     if (!L) L = cave.peekLean = { base: new Float32Array(8), on: false, club: false };
@@ -302,7 +429,7 @@
     for (let n = 0; n < 4; n++) {
       const q = p[LEAN_PARTS[n]]; if (!q) continue;
       const py = L.base[n * 2], pz = L.base[n * 2 + 1];
-      q.position.y = py * c - pz * sn; q.position.z = py * sn + pz * c;
+      q.position.y = py * c - pz * sn; q.position.z = py * sn + pz * c + forward;
     }
     if (p.torso) p.torso.rotation.x = a;
     if (p.club && L.club) p.club.visible = false;
@@ -319,6 +446,10 @@
   const unreach = cave => {
     const r = cave.peekReach, p = cave.parts;
     leanOut(cave); cave.handLean = 0;
+    if (p.fingersR?.skins?.table && BL.crew.appleRig(cave)) {
+      releaseGlove(p.fingersR); releaseGlove(p.fingersL);
+      if (cave.blackjackSign) BL.math.quat.fromAxisAngle(p.fingersR.quaternion, 0, 1, 0, Math.PI / 2);
+    }
     if (!r || !r.on) return;
     r.on = false;
     if (p.armL.quaternion === r.l) p.armL.quaternion = null;
@@ -384,7 +515,7 @@
   };
   BL.pokerTells = Object.freeze({
     TELL, RAPS, FIDGET, SWEAT_AT, SWEAT_MORE, BIG_BET, GULP_TIME, TOSS_TIME, PUSH_TIME, CHEER_TIME, SLUMP_TIME, KNOCK_TIME, FIDGET_TIME,
-    FIDGET_GAP_MIN, FIDGET_GAP_MAX, PEEK_TIME, PEEK_IN, PEEK_OUT, PEEK_FIRST, PEEK_AGAIN, BOT_HOLD, makeView, view, create, step, pose, settle, botHold, reset, forget, peek, handle, peekLift,
-    unreach, THINK, THINK_RANGE, TANK_CHANCE, TANK_MIN, TANK_MAX, DIP_MAX, THINK_MARGIN, tempo, thinkKind, think
+    FIDGET_GAP_MIN, FIDGET_GAP_MAX, PEEK_TIME, PEEK_IN, PEEK_OUT, PEEK_FIRST, PEEK_AGAIN, BOT_HOLD, makeView, view, create, step, pose, settle, botHold, reset, forget, peek, handle, deal, peekLift,
+    glove, flex, unreach, THINK, THINK_RANGE, TANK_CHANCE, TANK_MIN, TANK_MAX, DIP_MAX, THINK_MARGIN, tempo, thinkKind, think
   });
 })();

@@ -107,7 +107,7 @@
   // One visit's state: made in enter, dropped in leave.
   // Where the game exits to: back to Ooga Arcade when a cabinet started it, otherwise the island.
   let home = "hub";
-  let renderer, game, world, go, testBananas, root, camera, island, hud, rhud, hooks, input, fx, controls, audio, clock, spot, planet, flight, view, passenger, canopy, heatShell, smoke, plasma, splashNode;
+  let renderer, game, world, go, root, camera, island, hud, rhud, hooks, input, fx, controls, audio, clock, spot, planet, flight, view, passenger, canopy, heatShell, smoke, plasma, splashNode;
   let astro, astroStick, astroLight, rockNode, tetherNode, agent;
   // The rock's place in the pod's frame is drawn per launch (rockE, rockU, rockF), so the walk is a small hunt.
   const eva = { measured: false, back: false, reeling: false, measuring: 0, reading: 0, drift: 0, tumble: 0, spin: 0, e: 0, u: 0, f: 0, ve: 0, vu: 0, vf: 0, yaw: 0, pitch: 0, near: "", puff: 0, air: EVA_AIR, bonus: 0, out: false, rockE: EVA.rockE, rockU: EVA.rockU, rockF: EVA.rockF };
@@ -1868,11 +1868,6 @@
       hud.toast(selection.assist ? "Autopilot leans the climb (A D still steer)" : "Flying the climb by hand: follow the yellow line");
     }
     if (BL.controls.matches(e, "spacewalk") && !e.repeat) startEva();
-    if (e.key === "b" || e.key === "B") {
-      world.level = Math.min(pileMod.MAX_BANANAS, world.level + testBananas);
-      hud.toast(`+${testBananas} test bananas`);
-    }
-    if (e.key === "l" || e.key === "L") demoTip(120000);
   };
   const tooltipFor = (hit) => {
     if (hit.owner.kind !== "part") return "";
@@ -1881,13 +1876,13 @@
   };
 
   const enter = (ctx) => {
-    ({ renderer, game, world, go, testBananas } = ctx);
+    ({ renderer, game, world, go } = ctx);
     home = ctx.from === "arcade" ? "arcade" : "hub";
     hudMod.leaveTo("orbit", home);
     camera = createCamera({ fov: 50, near: 0.3, far: 1600 });
     root = createNode();
     clock = daylight.createClock({ hour: hourParam, daylen: daylenParam, day: dayParam, time: timeParam, now: new Date() });
-    island = terrain.island({ seed: SEED });
+    island = terrain.island(BL.caves.islandOptions());
     spot = rocketModels.siteSpot(island, {});
     hud = hudMod.create({ signal: ctx.signal, roster: contributors.roster });
     hooks = {};
@@ -1900,6 +1895,7 @@
     };
     // The island and banana pile as the hub builds them (pileMod footprint/growth by world.level).
     place(createNode({ geometry: island.geometry }));
+    if (island.roofOpening) place(BL.factoryModels.roofChimney(island));
     const level = Math.floor(world.level), footprint = pileMod.footprintFor(level, 0.45);
     const growth = level <= pileMod.DISK_BANANAS ? pileMod.PACKING_HEIGHT * level / pileMod.DISK_BANANAS : pileMod.footprintFor(level, 1) * pileMod.PACKING_HEIGHT;
     place(createNode({ position: { x: 0, y: 0.36, z: 0 }, scale: { x: footprint, y: 0.48 * growth, z: footprint }, geometry: models.bananaPileCoreGeometry(0.45 * 6, 0.48 * 6, 0.45), visible: level > 0 }));
@@ -2126,6 +2122,7 @@
   };
   const orbitScene = BL.deferred.scene("orbit", {
     id: "orbit", padContext: "orbit", renderOpts: RENDER_OPTS, root: null, camera: null, input: null, debug: null, agent: null, agentControls: null,
+    buildSteps: () => terrain.islandSteps(BL.caves.islandOptions()),
     enter, update, overlay, onDonation, onKey, leave, stats, liveGeometry,
     get inMotion() {
       return (phase !== "build" && phase !== "results") || fx.inMotion || smoke.count > 0;

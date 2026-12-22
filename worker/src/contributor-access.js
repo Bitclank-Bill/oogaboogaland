@@ -1,4 +1,4 @@
-import { createContributorLookup, createOwnedCharacterLookup, LOGIN } from "./contributor-policy.js";
+import { createContributorLookup, createOwnedCharacterLookup, excludedContributor, LOGIN } from "./contributor-policy.js";
 import { catalogFor } from "./character-catalog.js";
 import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 
@@ -10,7 +10,7 @@ export const contributorFor = createOwnedCharacterLookup(CAST_ROWS);
 export const createCatalogContributorLookup = (catalog, contributions = createContributorLookup()) => {
   let revision = null, owned = null, reserved = null;
   const check = async (login, id, via) => {
-    if (typeof login !== "string" || !LOGIN.test(login) || login.includes("--")) return { character: null, fresh: true };
+    if (typeof login !== "string" || !LOGIN.test(login) || login.includes("--") || excludedContributor(login, id)) return { character: null, fresh: true };
     const snapshot = await catalog.read();
     if (!snapshot) return { character: null, fresh: false };
     if (revision !== snapshot.revision || !owned) {
@@ -20,7 +20,9 @@ export const createCatalogContributorLookup = (catalog, contributions = createCo
     }
     const lookup = owned, definitive = reserved.has(login.toLowerCase()) || !!globalThis.BL.accountIdentities.accountForId(id);
     const character = await lookup(login, id, via);
-    return { character, fresh: !!character || definitive || typeof contributions.fresh !== "function" || contributions.fresh() };
+    // `open`: a login no Ooga on the island goes by, which open joining (open-joining.js) may give one of its own.
+    return { character, fresh: !!character || definitive || typeof contributions.fresh !== "function" || contributions.fresh(),
+      ...(character || definitive ? {} : { open: true }) };
   };
   const lookup = async (login, id, via) => (await check(login, id, via)).character;
   lookup.check = check;

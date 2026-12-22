@@ -22,6 +22,10 @@
   const TAU = Math.PI * 2;
 
   const COARSE = window.matchMedia("(pointer: coarse)").matches;
+  // Cold Storj's sea is still for those who ask for less motion, and has no sharks of its own (poker-reef.js `update`).
+  const CALM = window.matchMedia("(prefers-reduced-motion: reduce)"), NO_SHARKS = [];
+  // How far the view reaches: inside Cold Storj's cave out to the far side of its sea (poker-reef.js's water walls).
+  const FAR = 140, STORJ_FAR = 200;
   const PITCH = [-0.35, 1.3], DIST = [2.2, 9];
   const FOLLOW = { y: 0.9, min: 2.6, max: 6, pitch: [0.2, 0.75] };
   const view = (x, y, z, yaw, pitch, dist) => ({ yaw, pitch, dist, target: { x, y, z } });
@@ -53,7 +57,8 @@
   };
   const SHADOW_STEP = 8, SHADOW_RISE = 2;
   // The cave's light: its lava's, and each path's rockfall's; and what lava does to whoever stands in it, every `LAVA_S`.
-  const ICE_TINT = [0.45, 0.8, 1.4], ICE_FIRE_TINT = [1.7, 0.85, 0.35], SHARD_TINT = [0.95, 0.45, 1.35], LAVA_TINT = [1.9, 0.62, 0.16], PATH_TINTS = [[1.7, 0.7, 0.2], [0.3, 1.3, 1.15], [1.0, 0.55, 1.6]], LAVA_K = { S: { blow: 1, name: "The lava" } }, LAVA_S = 0.8;
+  const FUD_TINT = [1.5, 0.95, 0.5], FUD_SEA_TINT = [0.35, 1.25, 0.7];
+  const ICE_TINT = [0.45, 0.8, 1.4], SHARD_TINT = [0.95, 0.45, 1.35], LAVA_TINT = [1.9, 0.62, 0.16], PATH_TINTS = [[1.7, 0.7, 0.2], [0.3, 1.3, 1.15], [1.0, 0.55, 1.6]], LAVA_K = { S: { blow: 1, name: "The lava" } }, LAVA_S = 0.8;
   const LAVA_BITS = ["#ff8a1e", "#ffb347", "#ff5a1a"].map((c) => BL.models.particleGeometry(c, 0.16, 1));
   const INDOOR = { direct: 0.05, ambient: 0.4 }, TOWER = { direct: 0.45, ambient: 0.3 }, ROOFTOP = { direct: 0.5, ambient: 0.32 }, TORCH = 0.75;
   // The halls stand about the great door's wall line; the yard's castle stands this far along z from it.
@@ -65,6 +70,8 @@
   let renderer, canvas, game, world, go, root, camera, hud, hooks, input, pilot, fx, strike = null;
   // What a click in the halls is for rather than a strike (scene-keep.js `BL.keepCarryStrike`).
   const HALL_TAPPED = new Set(["keep-portal", "keep-piece", "keep-merchant"]);
+  // FUD Island's runs for this visit (keep-fud-run.js), while the visitor drives an Ooga here.
+  let fud = null;
   let people = null, avatar = null, playerWorld = null, scene = null, leaving = false, unsubscribeAccount = null, remotes = null, footsteps = null, unRelay = null;
   let here = null, shown = null, audio = null;
   const targets = [];
@@ -99,6 +106,25 @@
   const SHARD_DUST = { every: 0.06, bits: ["#c77dff", "#ff6ad5", "#e0aaff", "#ff9de6", "#9d4edd"].map((c) => BL.models.particleGeometry(c, 0.07, 1)) };
   // The pixie dust rising off the top level's fire.
   const FIRE_DUST = ["#ffd27a", "#fff3c4", "#ffb347", "#ff9de6", "#ffffff"].map((c) => BL.models.particleGeometry(c, 0.06, 1));
+  // Cold Storj's circle in its cave (keep-halls-layout.js `STORJ_CAVE.circle`): the great die's and the portal's blue
+  // and white fairy dust (as the yard's dice by the dock, scene-keep.js `DICE_DUST`), a mote from one or the other every
+  // `every` s while the visitor is in the cave; `beams` spectral curtains of light (keep-models.js `auroraBeam(4)`) on the
+  // die's top and as many up out of the portal, `tall` and `wide` m, swaying, pulsing and turned to the view; the die's
+  // turn `spin` rad/s and its bob's pace `pace`; and the portal's water, two spiral sheets turning against each other
+  // `swirl` rad/s, `arms` bands in each.
+  const STORJ_CIRCLE = { every: 0.03, bits: ["#56c6f9", "#a6e4ff", "#ffffff", "#2f9cf0", "#e6f7ff"].map((c) => BL.models.particleGeometry(c, 0.14, 1)),
+    beams: 5, tall: [10, 16], wide: [1.2, 2.2], spin: 0.18, pace: 0.7, swirl: 0.45, arms: 3 };
+  // A disc of water `r` across in bands curling out from its middle, flat at the origin, its top up.
+  const swirlDisc = (r, tones, glow) => {
+    const M = BL.models, g = M.geometry(), rings = 6, seg = 48, ids = [], rgb = tones.map(BL.math.hexToRgb);
+    for (let j = 0; j <= rings; j++) { const row = []; for (let k = 0; k < seg; k++) { const a = k / seg * TAU, rr = r * j / rings; row.push(M.pushVert(g, Math.cos(a) * rr, 0, Math.sin(a) * rr)); } ids.push(row); }
+    for (let j = 0; j < rings; j++) for (let k = 0; k < seg; k++) {
+      const n = (k + 1) % seg, band = Math.floor((k / seg * STORJ_CIRCLE.arms + j * 0.55) * 2) % rgb.length;
+      M.face(g, [ids[j][k], ids[j][n], ids[j + 1][n], ids[j + 1][k]], rgb[band], { emissive: glow });
+    }
+    g.castShadow = false;
+    return g;
+  };
   const BREW_DUST = ["#ffb347", "#ff8a1e", "#ffd27a", "#ff9d3a"].map((c) => BL.models.particleGeometry(c, 0.05, 1));
   // The ceilings' rune circle: the weapons' loadup rune (keep-icon-data.js `rune`, as keep-models.js `runeCircle` lays
   // on the ground), its white lines a little see-through (`WHEEL_ALPHA`).
@@ -110,6 +136,20 @@
     const g = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
     g.imageSurface = { asset: { width: 1048, height: 1048, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 1 };
     return wheelGeometry = g;
+  };
+  // Its outer ring alone, for the top level's round table (keep-halls-layout.js `TABLE`): the same picture on a flat
+  // ring from `inner` of its radius out, so the circle in its middle is left out; `out` m across the table's top,
+  // between the open heart and the carved runes, turning slowly the other way to the ceiling's.
+  const TABLE_WHEEL = { inner: 0.65, out: 3.93, lift: 0.02, segments: 72 };
+  let tableWheelGeometry = null;
+  const tableWheel = () => {
+    if (tableWheelGeometry) return tableWheelGeometry;
+    const W = TABLE_WHEEL, verts = [], faces = [], ri = 0.5 * W.inner;
+    for (let k = 0; k < W.segments; k++) { const a = k / W.segments * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a); verts.push(c * ri, sn * ri, 0, c * 0.5, sn * 0.5, 0); }
+    for (let k = 0; k < W.segments; k++) { const n = (k + 1) % W.segments; faces.push({ i: [2 * k, 2 * k + 1, 2 * n + 1, 2 * n], color: [0, 0, 0], emissive: 0 }); }
+    const g = { verts, faces, lines: [], castShadow: false };
+    g.imageSurface = runeWheel().imageSurface;
+    return tableWheelGeometry = g;
   };
   // The cauldron's brew: its bubbles (`BUBBLES`, `brewLife`), about its rim `RIM` out.
   const BUBBLES = 14, RIM = 1.5, BREW_Y = 0.92;
@@ -161,14 +201,144 @@
       s.shardSites = [[C.x + H.at, C.z], ...C.tunnels.map((a) => [C.x + H.at + Math.cos(a) * far, C.z + Math.sin(a) * far])];
       C.tunnels.forEach((a) => lamp(s, C.x + H.at + Math.cos(a) * far, deep + 2.5, C.z + Math.sin(a) * far, 9, SHARD_TINT));
     }
-    // Cold Storj's ice caves: the one carved ice stood at each, the night at its mouth, its glyphs, and the fire in its
-    // middle with its glow (its flames below, with the rest); a cold light on the glyphs; the torches are lamps.
-    for (let i = 0; i < L.ICE_CAVES.length; i++) {
-      const C = L.ICE_CAVES[i], F = C.fire, deep = -C.entry.drop;
-      addChild(root, createNode({ geometry: HM.iceCave(), position: { x: C.x - L.ICE_CAVES[0].x, y: 0, z: 0 } }), createNode({ geometry: BL.models.box({ w: 0.1, h: 8, d: 7, color: "#0b1226", emissive: 0.5 }), position: { x: C.x + C.grid.x0 + 0.7, y: 3, z: C.z }, sightHidden: true }));
-      addChild(root, createNode({ geometry: HM.iceGlyphs(i), sightHidden: true }), createNode({ geometry: HM.prop({ k: "firepit", x: 0, z: 0 }), position: { x: F.x, y: deep, z: F.z } }));
-      lamp(s, F.x, deep + 2.2, F.z, 18, ICE_FIRE_TINT);
-      lamp(s, F.x, deep + 5, F.z, 16, ICE_TINT);
+    // FUD Island's inside: the lobby with its harbour (black water, a pale light where the cave opens to the skull's
+    // mouth, and moored at the dock the vessel a traveller came in by, of each kind one, shown as it is wanted, with
+    // the white ring where she is boarded), its ready marker and the doorway to the stages; every slot's rooms, each
+    // the one carved room stood at its place; and the way out after the last stage. Each drawn only while the visitor
+    // is in it. Every room is lined in the keep's blocks and flagged (keep-halls-models.js `fudLiner`), and every
+    // doorway is a frame with an iron fence across it as the Ghost Hunter arena's hallway is barred (`fudDoorway`,
+    // haunt-models.js `ironFence`), which keep-fud-run.js sinks as the way opens (`doors`).
+    {
+      const C = L.FUD_LOBBY, P = L.FUD_PASS, lobby = createNode({ visible: false }), doors = [];
+      // A doorway in a wall at (x, z) of `parent`'s frame, turned `yaw` (0: its face looking +z), for region `R`;
+      // `sealed` when it never opens (the one a party came in by).
+      const doorway = (parent, R, x, z, yaw, half, sealed) => {
+        const D = HM.fudDoorway(Math.round(half * 10)), g = createNode({ position: { x, y: 0, z }, rotation: { x: 0, y: yaw, z: 0 } }), F = BL.hauntModels.IRON_FENCE;
+        const fence = createNode({ geometry: BL.hauntModels.ironFence(), position: { x: 0, y: 0, z: -0.35 } });
+        fence.scale.x = (half * 2 + 0.3) / F.w; fence.scale.y = (P.tall + 0.2) / F.h;
+        const veil = createNode({ geometry: D.veil, visible: false, sightHidden: true }), arrow = createNode({ geometry: D.arrow, visible: false, sightHidden: true });
+        addChild(g, createNode({ geometry: D.frame }), fence, veil, arrow);
+        addChild(parent, g);
+        const d = { R, fence, veil, arrow, sealed, k: 0, x, z, wx: 0, wz: z };
+        doors.push(d);
+        return d;
+      };
+      addChild(lobby, createNode({ geometry: HM.fudLobby() }), createNode({ geometry: HM.fudWater(), position: { x: C.x, y: 0, z: 0 }, sightHidden: true }));
+      addChild(lobby, createNode({ geometry: HM.fudLiner(0), position: { x: C.x, y: 0, z: 0 } }));
+      addChild(lobby, createNode({ geometry: BL.models.box({ w: 26, h: 18, d: 0.1, color: "#0b1a2a", emissive: 0.5 }), position: { x: C.x, y: 7, z: C.sea.z1 - 1.5 }, sightHidden: true }));
+      // The vessels at the dock, built as the yard builds them (still, no flags), bow toward the cave's mouth.
+      const W = KM.warship(), G = KM.galleon(), vessels = {};
+      for (const [kind, V] of Object.entries(L.VESSELS)) {
+        let n;
+        if (kind === "row") n = createNode({ geometry: KM.boat(), position: { x: C.x + V.x, y: C.water - 0.25, z: V.z }, sightHidden: true });
+        else if (kind === "galleon") { n = createNode({ geometry: G.hull, position: { x: C.x + V.x, y: C.water, z: V.z }, scale: { x: V.scale, y: V.scale, z: V.scale }, sightHidden: true }); for (const geometry of renderer.kind === "canvas2d" ? [G.skin, G.rig, G.sails, G.guns] : [G.skin, G.rig, G.sails, G.gunsNear, G.detail]) addChild(n, createNode({ geometry, sightHidden: true })); }
+        else { n = createNode({ geometry: W.hull, position: { x: C.x + V.x, y: C.water, z: V.z }, scale: { x: V.scale, y: V.scale, z: V.scale }, sightHidden: true }); const guns = kind === "small" ? 2 : 4, R = kind === "small" ? W : W.great; for (const geometry of renderer.kind === "canvas2d" ? [W.skin, R.rig, R.sail, W.shields, KM.longshipGuns(guns)] : [W.skin, R.rig, R.sail, W.shields, KM.longshipGunsNear(guns), R.detail]) addChild(n, createNode({ geometry, sightHidden: true })); }
+        n.visible = false;
+        addChild(lobby, n);
+        vessels[kind] = { V, node: n };
+      }
+      const ring = BL.keepMarks.mark(lobby, C.x + L.VESSELS.row.ring.x, 0.06, L.VESSELS.row.ring.z, L.VESSELS.row.ring.r / BL.keepMarks.R);
+      // The ready marker: the boarding ring's white ring and fence of light, larger.
+      const marker = BL.keepMarks.mark(lobby, C.x + C.marker.x, 0.06, C.marker.z, C.marker.r / BL.keepMarks.R, BL.keepFudRun.CIRCLE);
+      // Until the stages open (keep-fud-run.js `OPEN`) the marker is gone, and COMING SOON is painted on the floor where
+      // it stands, read walking in from the dock.
+      marker.visible = BL.keepFudRun.OPEN;
+      if (!BL.keepFudRun.OPEN) addChild(lobby, createNode({ geometry: KM.fudPaint(KM.FUD_HEADLINES.length), position: { x: C.x + C.marker.x, y: 0.12, z: C.marker.z }, rotation: { x: -Math.PI / 2, y: 0, z: 0 }, scale: { x: 5.2, y: 5.2, z: 1 }, sightHidden: true }));
+      // Every FUD saying painted on the lobby's walls: four down each side, and two on each end either side of its opening.
+      {
+        const hw = C.room.w / 2 - 0.75, hd = C.room.d / 2 - 0.75, S = KM.FUD_HEADLINES.length, spots = [];
+        for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) spots.push([sx * hw, -22.5 + k * 15, sx * -Math.PI / 2]);
+        for (const sz of [-1, 1]) for (const sx of [-1, 1]) spots.push([sx * (C.room.w / 4 + 1.5), sz * hd, sz < 0 ? 0 : Math.PI]);
+        for (let i = 0; i < S; i++) {
+          const [x, z, yaw] = spots[i % spots.length], geo = KM.fudPaint(i), k = Math.min(1.9, 9 / geo.width), y = 2.6 + ((i * 7) % 5) * 0.55;
+          addChild(lobby, createNode({ geometry: geo, position: { x: C.x + x, y, z }, rotation: { x: 0, y: yaw, z: ((i * 5) % 7 - 3) * 0.02 }, scale: { x: k, y: k, z: 1 }, sightHidden: true }));
+        }
+      }
+      const door = doorway(lobby, C, C.x + C.door.x, C.door.z, 0, C.door.half, false);
+      door.wx = C.x + C.door.x;
+      addChild(root, lobby);
+      lamp(s, C.x, 7, 0, 30, FUD_TINT); lamp(s, C.x - 14, 6, -18, 18, FUD_TINT); lamp(s, C.x + 14, 6, -18, 18, FUD_TINT); lamp(s, C.x, 4, C.marker.z, 12, FUD_TINT);
+      lamp(s, C.x + C.door.x, 3.2, C.door.z - P.len + 1.4, 10, FUD_SEA_TINT);
+      for (const z of [40, 60, 80]) lamp(s, C.x, 7, z, 24, FUD_SEA_TINT);
+      lamp(s, C.x, 14, C.sea.z1 - 8, 30, FUD_SEA_TINT);
+      s.fud = { lobby, marker, door, doors, ring, vessels, vessel: null, rooms: [], end: null, shown: null };
+      for (const R of L.FUD_AT) {
+        if (!R || !R.fud.stage) continue;
+        const stage = R.fud.stage, node = createNode({ position: { x: R.x, y: 0, z: 0 }, visible: false });
+        addChild(node, createNode({ geometry: HM.fudRoom(R.fud.n)(), position: { x: -L.fudRoom(0, R.fud.n).x, y: 0, z: 0 } }), createNode({ geometry: HM.fudLiner(2 + R.fud.n) }));
+        const exit = doorway(node, R, stage.exit.x, stage.exit.z, 0, stage.exit.half, false);
+        exit.wx = R.x + stage.exit.x;
+        // The doorway they came in by, on the wall behind them, its fence up for good.
+        doorway(node, R, stage.entry.x, stage.room.d / 2, Math.PI, stage.exit.half, true);
+        for (const k of stage.solids) {
+          const solid = k.r !== undefined ? createNode({ geometry: HM.fudPillar(Math.round(stage.room.h)), position: { x: k.x, y: 0, z: k.z } }) : createNode({ geometry: HM.fudGrave(), position: { x: k.x, y: 0, z: k.z } });
+          if (k.r !== undefined) solid.scale.x = solid.scale.z = k.r; else { solid.scale.x = k.w; solid.scale.z = k.d; }
+          addChild(node, solid);
+        }
+        addChild(root, node);
+        s.fud.rooms.push({ R, node, exit });
+        // Its light: a lamp toward each corner, one in the middle, and one in the passage beyond the way on.
+        for (const [kx, kz] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3], [0, 0]]) lamp(s, R.x + kx * stage.room.w, Math.min(8, stage.room.h - 2), kz * stage.room.d, 22, FUD_TINT);
+        lamp(s, R.x + stage.exit.x, 3.2, stage.exit.z - P.len + 1.4, 10, FUD_SEA_TINT);
+      }
+      // The way out: its room, the doorway behind sealed and the one ahead always open, THE WAY OUT carved over it.
+      {
+        const E = L.FUD_END, node = createNode({ position: { x: E.x, y: 0, z: 0 }, visible: false });
+        addChild(node, createNode({ geometry: HM.fudEnd(), position: { x: -E.x, y: 0, z: 0 } }), createNode({ geometry: HM.fudLiner(1) }));
+        const out = doorway(node, E, E.exit.x, E.exit.z, 0, E.exit.half, false);
+        out.wx = E.x + E.exit.x;
+        doorway(node, E, 0, E.room.d / 2, Math.PI, E.exit.half, true);
+        addChild(node, createNode({ geometry: KM.wordSign("THE WAY OUT", 0.6), position: { x: E.exit.x, y: P.tall + 1.9, z: E.exit.z + 0.62 }, sightHidden: true }));
+        addChild(root, node);
+        for (const [kx, kz] of [[-0.3, -0.25], [0.3, -0.25], [0, 0.3]]) lamp(s, E.x + kx * E.room.w, 6, kz * E.room.d, 18, FUD_TINT);
+        lamp(s, E.x + E.exit.x, 3.2, E.exit.z - P.len + 1.4, 10, FUD_SEA_TINT);
+        s.fud.end = node;
+      }
+    }
+    // Cold Storj's great cave: the night at its tunnel's mouth; the tunnel and the hall (keep-storj-cave.js) and the
+    // sea round them, drawn only while the visitor is in the cave, the sea's reef stood the first time they are
+    // (`storjSea`); a cold light over its middle, at the tunnel's foot and round the hall by the glass; the torches down the tunnel are lamps.
+    {
+      const C = L.STORJ_CAVE, H = C.hall, F = { x: C.x + H.at, z: C.z }, deep = -C.entry.drop, hall = BL.keepStorjCave.hall(renderer.kind === "canvas2d");
+      addChild(root, createNode({ geometry: BL.models.box({ w: 0.1, h: 9, d: 9, color: "#0b1226", emissive: 0.5 }), position: { x: C.x + C.grid.x0 + 0.7, y: 3.5, z: C.z }, sightHidden: true }));
+      s.storj = createNode({ position: { x: C.x + H.at, y: 0, z: C.z }, visible: false });
+      const tunnel = BL.keepStorjCave.tunnel(renderer.kind === "canvas2d");
+      for (const g of [hall.floor, hall.wall, hall.pane, tunnel.floor, tunnel.wall]) addChild(s.storj, createNode({ geometry: g }));
+      addChild(root, s.storj);
+      s.storjSea = null;
+      lamp(s, F.x, deep + 6, F.z, 22, ICE_TINT);
+      lamp(s, C.x + C.entry.len - 2, deep + 4, C.z, 14, ICE_TINT);
+      for (let i = 0; i < 6; i++) { const a = (i + 0.5) * TAU / 6; lamp(s, F.x + Math.cos(a) * (H.a - 8), deep + 5, F.z + Math.sin(a) * (H.b - 8), 20, ICE_TINT); }
+      // The circle in its middle: the portal's border of the bridge's dark stone and its water, the seat dice round it, the great die over it,
+      // and the curtains of light on the die and up out of the portal; all in the cave's own node, shown with it.
+      const Q = C.circle, ox = C.x + H.at, lite = renderer.kind === "canvas2d" ? 1 : 0, die = KM.iceDie(lite), pips = KM.iceDiePips(lite);
+      const at = (x, z) => ({ x: x - ox, z: z - C.z });
+      const P = Q.portal, c = at(Q.x, Q.z);
+      // Its border, laid as the bridge's piers are (keep-models.js `archBridge`): two courses of its dark stone in a
+      // running bond under a coping of its dressed stone, one geometry a tone so each course draws as one.
+      const rr = P.r + P.rim / 2, BN = 16, ch = (P.h - 0.12) / 2, w = 2 * (P.r + P.rim) * Math.sin(Math.PI / BN) - 0.02;
+      const course = KM.ARENA.map((color) => BL.models.bevelBox({ w, h: ch + 0.01, d: P.rim, color, bevel: 0.06 })), coping = BL.models.bevelBox({ w: w + 0.04, h: 0.12, d: P.rim + 0.12, color: "#2c2d32", bevel: 0.04 });
+      for (let j = 0; j < 3; j++) for (let k = 0; k < BN; k++) {
+        const a = (k + (j === 1 ? 0.5 : 0)) / BN * TAU, g = j < 2 ? course[(k + j) % course.length] : coping;
+        addChild(s.storj, createNode({ geometry: g, position: { x: c.x + Math.cos(a) * rr, y: deep + (j < 2 ? (j + 0.5) * ch : 2 * ch + 0.06), z: c.z + Math.sin(a) * rr }, rotation: { x: 0, y: Math.PI / 2 - a, z: 0 } }));
+      }
+      s.storjWater = [swirlDisc(P.r + 0.02, ["#0b3a6e", "#1c6fb8", "#3ab4ff", "#14528f"], 0.55), swirlDisc(P.r * 0.8, ["#a6e4ff", "#2f9cf0", "#0b3a6e"], 0.8)].map((g, i) => {
+        const n = createNode({ geometry: g, position: { x: c.x, y: deep + P.h - 0.12 + i * 0.03, z: c.z }, smokeOpacity: i ? 0.55 : 1, sightHidden: true });
+        addChild(s.storj, n);
+        return n;
+      });
+      for (const q of Q.at) { const p = at(q.x, q.z), node = createNode({ geometry: die, position: { x: p.x, y: deep + Q.seat / 2 - 0.05, z: p.z }, rotation: { x: 0, y: q.ry, z: 0 }, scale: { x: Q.seat, y: Q.seat, z: Q.seat } }); addChild(node, createNode({ geometry: pips, sightHidden: true })); addChild(s.storj, node); }
+      s.storjDie = createNode({ geometry: die, position: { x: c.x, y: deep + Q.die.y, z: c.z }, scale: { x: Q.die.size, y: Q.die.size, z: Q.die.size } });
+      addChild(s.storjDie, createNode({ geometry: pips, sightHidden: true }));
+      addChild(s.storj, s.storjDie);
+      s.storjBeams = [];
+      for (let i = 0; i < 2 * STORJ_CIRCLE.beams; i++) {
+        const n = createNode({ geometry: KM.auroraBeam(4), sightHidden: true }), onDie = i < STORJ_CIRCLE.beams, spread = onDie ? Q.die.size * 0.36 : P.r * 0.6, B = STORJ_CIRCLE;
+        addChild(s.storj, n);
+        s.storjBeams.push({ n, onDie, x: c.x + (Math.random() - 0.5) * 2 * spread, z: c.z + (Math.random() - 0.5) * 2 * spread, tall: B.tall[0] + Math.random() * (B.tall[1] - B.tall[0]), wide: B.wide[0] + Math.random() * (B.wide[1] - B.wide[0]), phase: Math.random() * 10 });
+      }
+      s.storjCircle = { x: c.x, z: c.z, dust: 0 };
+      lamp(s, Q.x, deep + 3, Q.z, 16, ICE_TINT);
     }
     // What each door shows of the yard outside.
     addChild(root, createNode({ geometry: HM.glimpse(4), position: { x: 0, y: 0, z: 2.2 }, rotation: { x: 0, y: Math.PI, z: 0 }, sightHidden: true }));
@@ -216,7 +386,7 @@
       s.merchantBeam = { beam: glow(KM.glowBeam()), aura: glow(KM.glowDisc()), ring: glow(KM.glowRing()), on: false, at: 0, k: 0 };
     }
     // The seats, as the crew sits its player in one: the stand-up spot a pace in front of each.
-    for (const q of L.SEATS) s.seats.push({ kind: "chair", x: q.x, y: q.y, z: q.z, floor: q.floor, ry: q.ry, ground: false, sitter: null, walkAt: q.walk || { x: q.x + Math.sin(q.ry) * 1.0, z: q.z + Math.cos(q.ry) * 1.0 } });
+    for (const q of L.SEATS) s.seats.push({ kind: "chair", seatFront: .5, frontClearance: q.walk ? .12 : .31, counterHeight: q.walk ? .92 : .725, trimHeight: .055, x: q.x, y: q.y, z: q.z, floor: q.floor, ry: q.ry, ground: false, sitter: null, head: null, headOf: null, walkAt: q.walk || { x: q.x + Math.sin(q.ry) * 1.0, z: q.z + Math.cos(q.ry) * 1.0 } });
     // The candles floating in a ring over the top level, each at its own height and bob: the first five orange and
     // not lit, the rest burning steadily.
     s.candles = createNode({ position: { x: CANDLES.at.x, y: CANDLES.y, z: CANDLES.at.z } });
@@ -232,7 +402,7 @@
     // rooftop's own parapet and corner spires.
     s.outside = createNode({ position: { x: 0, y: 0, z: YARD_SHIFT }, visible: false });
     for (const p of KM.castleParts(renderer.kind !== "canvas2d")) {
-      if (p.tag === "keep-body" || p.tag === "outpost" || p.tag === "outpost-tower") continue;
+      if (p.tag === "keep-body" || p.tag === "outpost" || p.tag === "outpost-tower" || p.tag === "fud") continue;
       const node = createNode({ geometry: p.geometry, position: { x: p.x, y: p.y, z: p.z + (p.tag === "keep-top" ? YARD_SHIFT : 0) }, rotation: { x: 0, y: p.ry, z: 0 }, sightHidden: true });
       if (p.scale) node.scale.x = node.scale.y = node.scale.z = p.scale;
       addChild(p.tag === "keep-top" ? root : s.outside, node);
@@ -266,6 +436,11 @@
       addChild(root, pivot);
       s.wheels.push(pivot);
     }
+    // The table's ring on the WebGL renderer alone: the canvas one draws a picture's whole square, its middle too.
+    if (renderer.kind !== "canvas2d") { const T = L.TABLE, size = 2 * TABLE_WHEEL.out, pivot = createNode({ position: { x: L.FIRE_AT.x, y: L.ROOF + T.top + TABLE_WHEEL.lift, z: L.FIRE_AT.z } });
+      addChild(pivot, createNode({ geometry: tableWheel(), rotation: { x: -Math.PI / 2, y: 0, z: 0 }, scale: { x: size, y: size, z: size }, smokeOpacity: WHEEL_ALPHA, sightHidden: true }));
+      addChild(root, pivot);
+      s.wheels.push(pivot); }
     const blaze = BL.blaze.smooth();
     for (const [x, y, z] of BL.keepLayout.TORCHES) {
       const node = createNode({ geometry: blaze, position: { x, y: y + 0.08, z }, scale: { x: TORCH, y: TORCH, z: TORCH }, sightHidden: true });
@@ -312,8 +487,8 @@
         lamp(s, fx0, y + 0.2, fz0, reach, tint, null);
       } else lamp(s, x, y, z, reach, tint, null);
     }
-    // The hearth's fire, the alchemy cauldron's and the rooftop's firepit.
-    for (const [x, y, z, k] of [...HEARTH_FIRE.map(([dx, dy, dz, k]) => [dx, 0.1 + dy, L.HEARTH_AT.z + 0.4 + dz, k]), [KC.x, UPF + 0.05, KC.z, 1.4], [L.FIRE_AT.x, L.ROOF + 0.35, L.FIRE_AT.z, 3.0], ...L.ICE_CAVES.map((C) => [C.fire.x, 0.35 - C.entry.drop, C.fire.z, 3.0])]) addFlame(s, flameGeometry, x, y, z, k);
+    // The hearth's fire, the alchemy cauldron's, the rooftop's firepit and Cold Storj's.
+    for (const [x, y, z, k] of [...HEARTH_FIRE.map(([dx, dy, dz, k]) => [dx, 0.1 + dy, L.HEARTH_AT.z + 0.4 + dz, k]), [KC.x, UPF + 0.05, KC.z, 1.4], [L.FIRE_AT.x, L.ROOF + 0.35, L.FIRE_AT.z, 3.0]]) addFlame(s, flameGeometry, x, y, z, k);
     const guard = L.TOWERS.find((t) => t.id === "battlements");
     addFlame(s, flameGeometry, guard.x, guard.top + 1.0, guard.z, 1.1);
     s.order = new Int16Array(s.lamps.length);
@@ -349,6 +524,35 @@
     RENDER_OPTS.lightCount = n;
   };
 
+  // Whoever sits in one of the top level's high seats has their own Ooga's head on the back of it, looking out from
+  // behind, as a ship's captain has on her stern (scene-keep.js `shipEmblem`): `head` m tall, its neck `up` m over the
+  // floor, `out` m behind the seat's middle. The visitor's own seat holds them (`sitter`); another player sits in one
+  // when their Ooga stands within `on` m of it, which a chair lets nobody walking do.
+  const SEAT_HEAD = { head: 0.58, share: 0.36, up: 1.4, out: 0.9, on: 0.3 };
+  let headSeat = null, headCave = null;
+  const seatedHere = (rec) => {
+    const cave = remotes.body(rec.id), p = cave && cave.root.visible ? cave.root.position : null;
+    if (p && Math.abs(p.y - cave.baseY - headSeat.floor) < 1.5 && Math.hypot(p.x - headSeat.x, p.z - headSeat.z) < SEAT_HEAD.on) headCave = cave;
+  };
+  const seatHeads = (s) => {
+    for (let i = 0; i < s.seats.length; i++) {
+      const q = s.seats[i];
+      if (q.floor !== L.ROOF) continue;
+      headSeat = q; headCave = q.sitter;
+      if (!headCave) BL.net.remotes.forEach(seatedHere);
+      if (headCave === q.headOf) continue;
+      if (q.head) { removeChild(root, q.head); q.head = null; }
+      q.headOf = headCave;
+      if (!headCave) continue;
+      const n = BL.keepHeadCopy(headCave.parts.head), k = SEAT_HEAD.head / (SEAT_HEAD.share * (headCave.traits.height || 1));
+      n.position.x = q.x - Math.sin(q.ry) * SEAT_HEAD.out; n.position.y = q.floor + SEAT_HEAD.up; n.position.z = q.z - Math.cos(q.ry) * SEAT_HEAD.out;
+      n.rotation.x = 0; n.rotation.y = q.ry + Math.PI; n.rotation.z = 0; n.quaternion = null; n.visible = true;
+      n.scale.x = n.scale.y = n.scale.z = k;
+      addChild(root, n);
+      q.head = n;
+    }
+    headSeat = headCave = null;
+  };
   // The free seat a body at (x, z) with its feet at `feet` stands beside, or null.
   let actPrompt = "";
   const seatNear = (x, z, feet) => {
@@ -389,6 +593,7 @@
   const useNear = (x, z, reach, feet) => {
     // Held still by a loadup (scene-keep.js `loading`): Space neither jumps nor sits (with a jetpack on, it flies).
     if (scene && scene.foes && scene.foes.loading) return !(pilot.player && pilot.player.jet);
+    if (fud && fud.act()) return true;
     if (atMerchant(x, z, feet)) return BL.keepMerchant.trade(MERCHANT_HOST);
     const seat = seatNear(x, z, feet);
     return !!seat && people.sitPlayer(seat);
@@ -442,22 +647,27 @@
   const toggleJetpack = () => {
     const cave = people && people.player;
     if (!cave || !cave.jetpackOwned || leaving) return false;
+    if (fud && fud.inStage) { hud.toast("No jetpacks inside FUD Island's stages"); return true; }
     if (cave.jet) { people.removeJetpack(cave); hud.toast("Jetpack off"); }
     else if (people.wearJetpack(cave, BL.hubModels.jetpack(), BL.hubModels.jetFlame())) hud.toast("Jetpack on!");
     else return false;
     pilot.showAct();
     return true;
   };
+  // The kind of vessel the visitor came into FUD Island in (scene-keep.js `fudSailedIn`, `world.keepFud`): a rowboat
+  // unless the yard says a ship.
+  const fudVessel = () => { const k = world.keepFud && world.keepFud.k; return L.VESSELS[k] ? k : "row"; };
   const arrivalFor = (place) => {
     // Flown onto the rooftop from the yard: there, as it came down.
     if (place === "drop" && world.keepDrop) { const d = world.keepDrop; world.keepDrop = null; return d; }
+    // Sailed in through the skull's mouth: on the sea cave's dock, looking in toward the lobby.
+    if (place === "fud") { const V = L.VESSELS[fudVessel()]; return { x: L.FUD_LOBBY.x + V.arrive.x, z: V.arrive.z, yaw: V.arrive.yaw, y: 0 }; }
     // In at the volcano's cave mouth.
     if (place === "cave") return { ...L.CAVE.arrive, y: L.supportAt(L.CAVE.arrive.x, L.CAVE.arrive.z, 1) };
     // Down the trench into Shards' caves.
     if (place === "shards") return { ...L.SHARDS_CAVE.arrive, y: L.supportAt(L.SHARDS_CAVE.arrive.x, L.SHARDS_CAVE.arrive.z, 1) };
-    // In at the mouth of one of Cold Storj's ice caves.
-    const ice = L.ICE_CAVES.find((C) => C.id === place);
-    if (ice) return { ...ice.arrive, y: L.supportAt(ice.arrive.x, ice.arrive.z, 1) };
+    // In at the mouth of Cold Storj's tunnel.
+    if (place === L.STORJ_CAVE.id) return { ...L.STORJ_CAVE.arrive, y: L.supportAt(L.STORJ_CAVE.arrive.x, L.STORJ_CAVE.arrive.z, 1) };
     const top = /^towertop-(\d+)$/.exec(place || "");
     if (top && L.TOWERS[+top[1]]) return L.towerTopArrive(L.TOWERS[+top[1]]);
     const m = /^tower-(\d+)$/.exec(place || "");
@@ -467,7 +677,7 @@
   const enter = (ctx) => {
     ({ renderer, game, world, go } = ctx);
     canvas = ctx.canvas;
-    camera = createCamera({ fov: 58, near: 0.15, far: 140 });
+    camera = createCamera({ fov: 58, near: 0.15, far: FAR });
     root = createNode();
     hud = BL.hud.create({ signal: ctx.signal, roster: BL.contributors.activeRoster });
     // Escape with the mouse captured lets the cursor go without reaching the page: a loadup is cut short then too.
@@ -477,9 +687,8 @@
     BL.keepLink.onLevelUp = (id) => { const c = remotes && remotes.body(id); if (c && scene && scene.foes) scene.foes.levelBeams(c); };
     // In the keep the map marks the keep itself, its halls being a frame of their own.
     BL.keepMap.bind({ pose: () => { const K = BL.keepLayout.KEEP, c = people && people.player; return { x: K.x, z: K.z, yaw: c ? c.root.rotation.y : 0 }; }, menu: (on) => { if (pilot) pilot.setMenuOpen(on); } });
-    // The land's object stays connected inside the keep and is told the page is here (scene-keep.js `keepLink`), so
-    // what has been opened outside is kept; the state it sends is kept for the yard to load on the way back out.
-    BL.keepLink.open((msg) => { world.keepState = msg.s; });
+    // The land's object stays connected inside the keep and is told the page is here (scene-keep.js `keepLink`).
+    BL.keepLink.open(null);
     BL.keepQuests.book.show((on) => { if (pilot) pilot.setMenuOpen(on); });
     hooks = {};
     input = BL.interact.create({ canvas, renderer, camera, hooks });
@@ -488,6 +697,8 @@
       // Tab opens the weapon wheel, the mouse left captured (scene-keep.js `BL.keepArms.wheel`).
       tabKey: () => BL.keepArms.wheel(),
       holdMove: (cave) => BL.keepLoadupHold(scene && scene.foes, cave),
+      // A FUD Island stage is played in its own view (keep-fud-run.js `cam`): from overhead, or never from there.
+      birdsEye: () => !!fud && fud.cam === "topdown", noOverhead: () => !!fud && !!fud.cam && fud.cam !== "topdown", combatOnly: () => !!fud && fud.cam === "topdown",
       renderer, canvas, camera, hud, presets: PRESETS, landing: "lounge", pitch: PITCH, dist: DIST,
       follow: FOLLOW, clampTarget, clampCamera, ceilingAt: () => 60, coarse: COARSE, mayPossess, jetpackStatus,
       close: { eyeHeight: 1.1, eyeRatio: 0.95, eyeForward: 0.16, pitch: [-1.35, 1.35], trailingDist: 3.5, orbitDist: 4.5, maxStep: 0.6, groundAt: groundFor }
@@ -524,7 +735,6 @@
       hud.setDetachedView(name, true);
       return true;
     };
-    hud.onPreset(presetView);
     hud.onAction((action, value) => {
       if (action === "leave") hud.toast("Walk out through the hall entrance.");
       else if (action === "reset-view") pilot.resetCamera();
@@ -535,6 +745,8 @@
     });
     fx = BL.fx.create({ root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 4, z: -10 } });
     scene = build();
+    // The vessel the visitor came in, moored at the dock, and the ring to board her.
+    { const F = scene.fud, k = fudVessel(), V = L.VESSELS[k]; F.vessel = k; F.vessels[k].node.visible = true; F.ring.position.x = L.FUD_LOBBY.x + V.ring.x; F.ring.position.z = V.ring.z; F.board = { x: L.FUD_LOBBY.x + V.ring.x, z: V.ring.z, r: V.ring.r }; }
 
     const roster = BL.contributors.roster;
     const asked = ctx.from === null ? new URLSearchParams(location.search).get("character")?.trim().toLowerCase() : null;
@@ -546,8 +758,8 @@
     world.pilot = null;
     if (playerName) {
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, onSwing: (cave, charge, step) => scene && scene.foes && scene.foes.swung(cave, charge, step), onCast: (cave, charge) => scene && scene.foes && scene.foes.cast(cave, charge, shared.aimTarget), onSpell: (cave, phase, lead) => scene && scene.foes && scene.foes.spell(cave, phase, lead), viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
-        groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, ceilingAt: ceilingFor, jetpackAllowed: () => true, useNear };
+      const shared = { headCeiling: L.ceilingAt, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, onSwing: (cave, charge, step) => scene && scene.foes && scene.foes.swung(cave, charge, step), onCast: (cave, charge) => scene && scene.foes && scene.foes.cast(cave, charge, shared.aimTarget), onSpell: (cave, phase, lead) => scene && scene.foes && scene.foes.spell(cave, phase, lead), viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
+        groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, ceilingAt: ceilingFor, jetpackAllowed: () => !(fud && fud.inStage), useNear };
       people = shared.crew = BL.crew.create(shared);
       world.weapons = playerWorld.weapons;
       world.magazine = playerWorld.magazine;
@@ -568,13 +780,14 @@
     }
     unsubscribeAccount = BL.net.subscribe(accountChanged);
     // Other players hold their Keep weapons here as in the yard, and their attacks play for the look alone.
-    remotes = BL.remotePlayers.create({ root, crew: people, fx, visible: (rec) => ZM.keepPlace(rec.zone) === "byzantine-keep.halls", posed: (cave, feet, rec, dt) => BL.keepRemoteArms.pose(cave, rec, dt, people) });
+    remotes = BL.remotePlayers.create({ root, crew: people, fx, visible: (rec) => ZM.keepPlace(rec.zone) === "byzantine-keep.halls", posed: (cave, feet, rec, dt) => { BL.keepRemoteArms.pose(cave, rec, dt, people); if (scene && scene.foes) { scene.foes.burnOther(cave, dt); scene.foes.liftOther(cave); } } });
     unRelay = BL.keepLink.onRelay((id, m) => { if (m.t !== "atk" || !remotes || !scene || !scene.foes) return; const body = remotes.body(id); if (!body) return; BL.keepRemoteArms.strike(body, m); scene.foes.echo(body, m); });
     footsteps = BL.footsteps.create();
     // The ogre in the dungeon (scene-keep.js `BL.keepFoes`), after whoever comes down to it, and back by its post when
     // they go up again. Struck down to no health, the visitor wakes on the islet.
     audio = BL.keepAudio.create();
-    scene.foes = BL.keepFoes.create({
+    BL.keepNow.show();
+    const foeEnv = {
       root, input, targets, fx, renderer, audio: () => audio, crew: () => people, leaving: () => leaving, step: L.STEP,
       walk: (ax, az, bx, bz, feet, r, tall) => {
         const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.2));
@@ -587,8 +800,12 @@
       ground: (x, z, feet) => L.supportAt(x, z, feet),
       air: (ax, az, bx, bz, y) => L.airAt(bx, y, bz),
       chase: (k, p, feet) => !(here && here.n) && feet < L.LEVELS.ground.floor - 1.5 && Math.hypot(p.x - KC.x, p.z - KC.z) < L.R,
-      down: (cave, k) => { BL.keepHealth.fill(); hud.toast(k.S.name + " struck you down. You wake on the islet."); leaveTo("keep", "islet"); }
-    });
+      down: (cave, k) => { BL.keepHealth.fill(); hud.toast(k.S.name + " struck you down. You wake by the portal."); leaveTo("keep", "islet"); }
+    };
+    scene.foes = scene.foesHome = BL.keepFoes.create(foeEnv);
+    // FUD Island's runs: the room's enemies take the place of the dungeon's while a stage is played.
+    if (people) fud = BL.keepFudRun.create({ root, layout: L, nodes: scene.fud, hud, fx, input, renderer, renderOpts: RENDER_OPTS, eye: () => camera.position, pilot: () => pilot, crew: () => people, audio: () => audio, leaving: () => leaving,
+      walk: foeEnv.walk, ground: foeEnv.ground, air: foeEnv.air, foes: (w) => { scene.foes = w || scene.foesHome; }, board: () => leaveTo("keep", "fud") });
     scene.foes.add({ ...BL.keepFoes.OGRE, post: OGRE_POST });
     scene.foes.add({ ...BL.keepFoes.GREEN_SKEL, chase: "dungeon", tip: GREEN_TIP, post: GREEN_POST });
     here = shown = null;
@@ -598,16 +815,41 @@
     hallsScene.root = root;
     hallsScene.camera = camera;
     hallsScene.input = input;
+    BL.keepPack.start(root);
     hallsScene.debug = {
       hud, camera, controls: pilot.controls, pilot, crew: people, cavemen: people ? people.cavemen : null,
-      halls: { get scene() { return scene; }, get avatar() { return avatar; }, get here() { return here; }, layout: L }
+      halls: { get scene() { return scene; }, get avatar() { return avatar; }, get here() { return here; }, layout: L, get world() { return world; } },
+      get fud() { return fud; }
     };
   };
 
+  // Cold Storj's circle, while the visitor is in its cave: the great die bobbing and turning, the portal's water
+  // swirling, the curtains of light swaying and pulsing on the die's top and up out of the portal, turned to the view,
+  // and dust rising off the one or the other.
+  const storjCircle = (s, dt, elapsed) => {
+    const C = L.STORJ_CAVE, Q = C.circle, B = STORJ_CIRCLE, deep = -C.entry.drop, d = s.storjDie, o = s.storjCircle;
+    d.position.y = deep + Q.die.y + Math.sin(elapsed * B.pace) * Q.die.bob;
+    d.rotation.y = elapsed * B.spin; d.rotation.x = Math.sin(elapsed * B.pace * 0.6) * 0.12; d.rotation.z = Math.cos(elapsed * B.pace * 0.5) * 0.1;
+    s.storjWater[0].rotation.y = elapsed * B.swirl; s.storjWater[1].rotation.y = -elapsed * B.swirl * 1.6;
+    const top = d.position.y + Q.die.size / 2, water = deep + Q.portal.h - 0.1, cx = camera.position.x - (C.x + C.hall.at), cz = camera.position.z - C.z;
+    for (let i = 0; i < s.storjBeams.length; i++) {
+      const b = s.storjBeams[i], n = b.n, t = elapsed + b.phase;
+      n.position.x = b.x + Math.sin(t * 0.9) * 0.4; n.position.y = (b.onDie ? top : water) - 0.2; n.position.z = b.z + Math.cos(t * 0.7) * 0.4;
+      n.rotation.y = Math.atan2(cx - b.x, cz - b.z);
+      n.scale.x = b.wide * (0.8 + 0.25 * Math.sin(t * 1.3)); n.scale.y = b.tall * (0.85 + 0.15 * Math.sin(t * 0.8)); n.scale.z = 1;
+      n.smokeOpacity = 0.35 + 0.5 * Math.sin(t * 1.9) ** 2;
+    }
+    if ((o.dust -= dt) <= 0) {
+      o.dust = B.every * (0.5 + Math.random());
+      const onDie = Math.random() < 0.5, h = onDie ? Q.die.size / 2 : Q.portal.r * 0.8, x = Q.x + (Math.random() - 0.5) * 2 * h, z = Q.z + (Math.random() - 0.5) * 2 * h;
+      fx.spawnParticle(B.bits[(Math.random() * B.bits.length) | 0], x, (onDie ? top : water) + Math.random() * 0.5, z, (Math.random() - 0.5) * 0.3, 1.2 + Math.random() * 1.6, (Math.random() - 0.5) * 0.3, 3 + Math.random() * 2.5, 3, -0.35, -100);
+    }
+  };
   const update = (dt, elapsed) => {
     const s = scene;
     // The walls' music, carried on from the yard (keep-audio.js `music`), all through the keep.
     if (!leaving) BL.keepAudio.music.play(here && here.cave ? null : "land");
+    BL.keepNow.play(BL.keepAudio.music.song);
     if (s.foes) s.foes.unshake(camera);
     if (s.foes) s.foes.undarken(RENDER_OPTS);
     BL.keepLink.here(dt);
@@ -623,16 +865,19 @@
       const p = drivenHere.root.position, zone = ZM.frameZone("keep-halls", p.x, p.z, BL.net.state.zone), at = ZM.originOf(zone);
       BL.net.setZone(zone);
       BL.net.sendPose(p.x - at.x, p.y - drivenHere.baseY, p.z - at.z, drivenHere.root.rotation.y, null, 0, BL.crew.weaponFlags(drivenHere), BL.crew.visualState(drivenHere));
-      BL.keepHealth.report();
+      BL.keepHealth.report(!!(fud && fud.frozen));
       BL.keepHealth.tick(dt);
       if (!leaving) BL.visitSpot.note("keephalls", "", drivenHere);
     }
     remotes.update(dt);
+    seatHeads(s);
     footsteps.update(drivenHere);
 
     const who = drivenHere ? drivenHere.root.position : pilot.orbit.target, feet = drivenHere ? who.y - drivenHere.baseY : who.y;
     here = L.placeAt(who.x, who.z, feet);
     for (let i = 0; i < s.outposts.length; i++) { const o = s.outposts[i], on = here === o.t; if (o.nodes[0].visible !== on) o.nodes[0].visible = o.nodes[1].visible = on; }
+    // FUD Island's lobby and its rooms likewise, each only while the visitor is in it; a door stands while it is shut.
+    { const F = s.fud, show = here && here.fud ? here : null; if (show !== F.shown) { F.shown = show; F.lobby.visible = !!(show && show.fud.lobby); F.end.visible = !!(show && show.fud.end); for (let i = 0; i < F.rooms.length; i++) F.rooms[i].node.visible = F.rooms[i].R === show; } }
     // Each level's name as the visitor comes to it, under the header where the islands are named (scene-keep.js
     // `BL.keepArea`); a tower's room as a hint.
     if (here !== shown) {
@@ -647,6 +892,12 @@
     RENDER_OPTS.ambientFloor += (want.ambient - RENDER_OPTS.ambientFloor) * Math.min(1, dt * 3);
     // The yard is seen from the rooftop and through the lounge's and the alchemy room's open windows.
     s.outside.visible = !inTower && !inCave && feet > L.LEVELS.ground.floor - 1;
+    // Cold Storj's hall and its sea, only from inside its cave; the sea's reef stood the first time, then swimming.
+    const inStorj = here === L.STORJ_CAVE;
+    if (s.storj.visible !== inStorj) { s.storj.visible = inStorj; camera.far = inStorj ? STORJ_FAR : FAR; }
+    if (inStorj && !s.storjSea) s.storjSea = BL.keepStorjCave.sea(s.storj, renderer.kind === "canvas2d");
+    if (inStorj) s.storjSea.update(elapsed, CALM.matches, 0, NO_SHARKS);
+    if (inStorj) storjCircle(s, dt, elapsed);
     // Kept to a grid (`SHADOW_STEP` across, `SHADOW_RISE` up), so the light holds still and the renderer's baked shadow
     // of what stands still is kept between steps.
     const snap = (v, step) => Math.round(v / step) * step;
@@ -687,6 +938,7 @@
       const a = Math.random() * Math.PI * 2, r = Math.random() * 1.25;
       fx.spawnParticle(BREW_DUST[(Math.random() * BREW_DUST.length) | 0], KC.x + Math.cos(a) * r, UPF + 0.98, KC.z + Math.sin(a) * r, Math.cos(a) * 0.12, 0.6 + Math.random() * 0.6, Math.sin(a) * 0.12, 1.6 + Math.random() * 1.2, 3, -0.4, -100);
     }
+    if (fud && !leaving) fud.update(dt, elapsed, here);
     if (s.foes) s.foes.update(dt, elapsed);
     // Standing in the cave's lava.
     if (drivenHere && !leaving && s.foes && L.lavaAt(who.x, who.z, feet)) {
@@ -705,7 +957,7 @@
     // Before Aras-Son's counter the act button reads TRADE, and beside a free seat SIT.
     if (drivenHere) {
       const dp = drivenHere.root.position, near = !drivenHere.camp.seat && seatNear(dp.x, dp.z, feet);
-      const want = !drivenHere.camp.seat && atMerchant(dp.x, dp.z, feet) ? "TRADE" : near ? "SIT" : "";
+      const want = (fud && fud.prompt()) || (!drivenHere.camp.seat && atMerchant(dp.x, dp.z, feet) ? "TRADE" : near ? "SIT" : "");
       if (want !== actPrompt) { actPrompt = want; if (want) hud.setAct(want); else pilot.showAct(); }
     }
     if (drivenHere && !leaving) {
@@ -730,7 +982,7 @@
     stepTweens(dt);
     fx.update(dt, elapsed);
   };
-  const drawExtra = (ctx2d, project) => { remotes.drawNames(ctx2d, project, true); if (scene && scene.foes) scene.foes.drawFlights(ctx2d); };
+  const drawExtra = (ctx2d, project) => { remotes.drawNames(ctx2d, project, true); if (scene && scene.foes) scene.foes.drawFlights(ctx2d); if (fud) fud.draw(ctx2d, project); };
   const overlay = (dt) => fx.drawOverlay(dt, drawExtra);
   const onKey = (e) => {
     if (BL.controls.matches(e, "resetView") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !leaving) return pilot.resetCamera();
@@ -747,7 +999,7 @@
       pilot.escape();
       return true;
     }
-    return false;
+    return !leaving && BL.crew.signatureKeyDown(e, people);
   };
   const onDonation = (donation, counted = null) => {
     game.recordDonation(donation, counted && counted.exact);
@@ -756,13 +1008,17 @@
   const stay = () => { leaving = false; };
 
   const leave = () => {
+    BL.keepPack.stop();
+    headSeat = headCave = null;
     strike = null;
-    if (scene && scene.foes) scene.foes.undarken(RENDER_OPTS);
+    if (fud) { fud.dispose(); fud = null; }
+    if (scene && scene.foes) { scene.foes.undarken(RENDER_OPTS); scene.foes.settleFlights(); }
     if (!leaving) world.pilot = pilot.player ? pilot.player.traits.name : null;
     BL.keepLink.leave();
     unsubscribeAccount();
     unsubscribeAccount = null;
     BL.keepAudio.music.leave();
+    BL.keepNow.hide();
     BL.net.setBody(null);
     if (unRelay) unRelay();
     unRelay = null;
@@ -807,12 +1063,41 @@
   };
 
   const hallsScene = BL.deferred.scene("keephalls", {
+    navigationLevel: () => here?.cave || here === L.ROOM.dungeon ? here : null,
+    navigationFloor(level) {
+      const points = [];
+      const add = (name, label, x, z, icon, about) => points.push({ name, label, x, z, icon, about, group: "Explore", marker: true });
+      if (level === L.ROOM.dungeon) {
+        const stair = L.STAIR, a = stair.start + stair.landing * stair.turn, r = (stair.r0 + L.R) / 2;
+        add("stair", "Up to Great Lounge", L.KC.x + Math.cos(a) * r, L.KC.z + Math.sin(a) * r, "up", "Follow the stairs along the wall.");
+        const table = L.PROPS.find(p => p.k === "jailTable");
+        add("table", "Jailer’s table", table.x, table.z, "bca", "The table beside the foot of the stairs.");
+        for (const [i, cell] of L.CELLS.entries()) add("cell-" + i, "Cell " + (i + 1), cell.x, cell.z, "gate", "Behind the bars along the dungeon wall.");
+      } else if (level.fud) {
+        const room = level.fud.stage || level, door = room.door || room.exit;
+        add("door", "Exit door", level.x + door.x, -room.room.d / 2, "exit", "The passage at the far end of the room.");
+        if (level.fud.lobby) add("dock", "Dock", level.x, level.dock.z1, "terrace", "Boats in the harbour.");
+      } else {
+        const cave = L.SHARDS_CAVE.caves.includes(level) ? L.SHARDS_CAVE : level;
+        add("exit", "Cave entrance", cave.x, cave.z, "exit", "Follow the entrance tunnel back outside.");
+        const x = cave.x + (cave.chamber || cave.hall).at;
+        if (cave === L.SHARDS_CAVE) {
+          const r = cave.chamber.r + cave.tunnel.len + cave.room.r - 1;
+          for (const [i, a] of cave.tunnels.entries()) {
+            const room = cave.caves[i];
+            add(room.id, room.name, x + Math.cos(a) * r, cave.z + Math.sin(a) * r, "core", "At the end of the tunnel from the central chamber.");
+          }
+        } else if (cave.circle) add("portal", "Portal", cave.circle.x, cave.circle.z, "core", "The portal under the floating die in the great ice cave.");
+        else add("lava", "Lava pool", cave.x + cave.lava.at, cave.z + cave.lava.z, "forge", "Keep clear of the lava in the chamber.");
+      }
+      return points;
+    },
     wipOf: "keep",
     // The yard's scene keeps these builders warm, and these the yard's, so walking in and out builds nothing again.
     keeps: ["keep"],
     voiceZone: "byzantine-keep.halls",
     micKey: true,
-    controlsHelp: (touch) => { const help = pilot.controlsHelp(touch, ["jetpack"]); help.title = "Valhodl · " + help.title; help.rows.push(BL.controlsHelp.row(["1", "4"], "Choose a weapon (1 to 4)"), BL.controlsHelp.row(["tab"], "Weapon wheel · W A S D switch weapons")); return help; },
+    controlsHelp: (touch) => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch, ["jetpack"]), pilot.player, touch); help.title = "Valhodl · " + help.title; help.rows.push(BL.controlsHelp.row(["1", "4"], "Choose a weapon (1 to 4)"), BL.controlsHelp.row(["tab"], "Weapon wheel · W A S D switch weapons")); return help; },
     controlsHelpHold: (on) => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
     id: "keephalls", buildSteps: () => HM.buildSteps(), enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,

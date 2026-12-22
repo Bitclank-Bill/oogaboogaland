@@ -1,8 +1,8 @@
 // Ooga Chat's startup, loaded last. It picks the adapter (the production one; the fixture one only on fixture.html,
-// whose root says `data-adapter="fixture"` and which alone loads it), letters the title, builds the shell with the
-// public tabs (Ooga Chat, Bananas, Contributing Oogas) and the contributor tabs (Online Oogas, The Commons), each the
-// island's own panel with its account controls where the island keeps them (every tab but Ooga Chat in a chunk of its
-// own, ooga-chat-chunks.js, fetched once the first view has painted and the page is idle), and moves through loading,
+// whose root says `data-adapter="fixture"` and which alone loads it), letters the title, builds the shell with two
+// views, Ooga Chat and The Commons (the island's own panel, in a chunk of its own, ooga-chat-chunks.js, fetched once
+// the first view has painted and the page is idle), with no tabs: the bar over the frame (ooga-chat-menu.js) holds the
+// visitor's face and the menu, which opens The Commons, Feed the Oogas and the rest, and moves through loading,
 // then live, unavailable or stale. The account is
 // ooga-chat-auth.js's: a sign-in return (`?signin=`) is read once and dropped from the address, the session is checked
 // before any control shows, and again on the session's own deadlines, on a return to the page and on reconnecting.
@@ -35,25 +35,26 @@
     box.hidden = false;
   };
   // The voice seam until the controller is made (and if it can't be): a muted listener that captures nothing.
-  let media = { available: false, why: "", state: BL.oogaChatMedia.IDLE, heard() {}, status() {}, release() {}, join() {}, leave() {}, mute() {}, level: () => 0, ownLevel: () => 0, subscribeLevels: () => () => {}, muteLocal() {}, mutedLocally: () => false, setVolume() {}, volumeOf: () => 1, VOLUME_MAX: 1, duel() {}, setMuteDuels() {}, mutedByDuel: () => false, identify() {}, zone() {}, stop() {}, retry() {}, remember() {}, dispose() {} };
+  let media = { available: false, why: "", state: BL.oogaChatMedia.IDLE, heard() {}, status() {}, release() {}, join() {}, leave() {}, mute() {}, level: () => 0, ownLevel: () => 0, subscribeLevels: () => () => {}, muteLocal() {}, mutedLocally: () => false, setVolume() {}, volumeOf: () => 1, VOLUME_MAX: 1, setEveryone() {}, everyone: () => 1, duel() {}, setMuteDuels() {}, mutedByDuel: () => false, identify() {}, zone() {}, stop() {}, retry() {}, remember() {}, dispose() {} };
   // `relisten` is the feed's 4401 restart timer; pagehide clears it, so it lives out here with what pagehide disposes.
   // `donating` ends the donation socket, opened once the service says its feed is live; `feeding` is Feed the Oogas,
   // the island's own donation popup, made the first time it opens; `member` is the Commons socket.
-  let adapter = null, shell = null, auth = null, feed = null, device = null, bar = null, relisten = 0, donating = null, feeding = null, member = null;
+  let adapter = null, shell = null, menu = null, auth = null, feed = null, device = null, bar = null, relisten = 0, donating = null, feeding = null, member = null;
   const page = new AbortController();
   try {
     // A sign-in return is a result code only; it leaves the address before anything else runs.
     const back = parseReturn(location.search);
     if (back) history.replaceState(history.state, "", `${location.pathname}${withoutReturn(location.search)}${location.hash}`);
     const query = new URLSearchParams(location.search);
-    // A shared chat's address (`?chat=<id>`, chat-hosts.js Share) leaves the address at once and is kept in this tab
+    // A standalone room link (or the old ?chat= form) leaves the address at once and is kept in this tab
     // through a sign-in; the hosts chunk opens that chat's preview once it is up (ooga-chat-hosts.js `OPEN_KEY`).
-    const shared = query.get("chat");
+    const pathCode = /^\/([\w-]{16})$/.exec(location.pathname);
+    const shared = pathCode ? pathCode[1] : query.get("chat");
     if (shared !== null) {
       if (/^[\w-]{16}$/.test(shared)) try { sessionStorage.setItem("ooga-chat-open", JSON.stringify({ id: shared, at: Date.now() })); } catch { /* not kept */ }
       const rest = new URLSearchParams(location.search);
       rest.delete("chat");
-      history.replaceState(history.state, "", `${location.pathname}${rest.size ? `?${rest}` : ""}${location.hash}`);
+      history.replaceState(history.state, "", `${pathCode ? "/" : location.pathname}${rest.size ? `?${rest}` : ""}${location.hash}`);
     }
     adapter = fixture ? BL.oogaChatFixtures.create({ state: query.get("state") || undefined, roster: query.get("roster") || undefined, voice: query.get("voice") || undefined })
       : BL.oogaChatHttp.create();
@@ -89,12 +90,9 @@
       allowed: () => state.mode === "live" && !!state.boot && (!!state.room || state.boot.features.speak) && !!state.boot.paths.audience,
       onChange: () => { if (shell && bar) set({}); }
     });
-    const tabKey = storageKey(adapter.kind, "tab"), zoneKey = storageKey(adapter.kind, "zone");
-    let remembered, zone;
-    try {
-      sweep(localStorage, adapter.kind);
-      remembered = localStorage.getItem(tabKey) || undefined;
-    } catch { /* Storage may be unavailable. */ }
+    const zoneKey = storageKey(adapter.kind, "zone");
+    let zone;
+    try { sweep(localStorage, adapter.kind); } catch { /* Storage may be unavailable. */ }
     // Main Island alone for now, whatever an earlier visit chose: the space has no zone buttons to change it back.
     zone = parseZone(null);
     const roster = BL.oogaChatRoster.create();
@@ -175,11 +173,19 @@
       listening = null;
       listen(kept);
     };
+    let profiles = null, profileControls = null, profileId = null;
+    const syncProfileParticipant = () => {
+      const row = state.room && state.session && state.audience.status === "live" && profileId &&
+        state.audience.list.find((p) => p.id === profileId);
+      profileControls.update(ctx, row, state.session?.identity.participant);
+    };
     const set = (patch) => {
       state = { ...state, ...patch, voice: media.state };
+      if (profiles?.node?.open && (patch.audience || "room" in patch || "session" in patch)) syncProfileParticipant();
       if (renamed) queueMicrotask(renameTile);
       shell.update(state);
       bar.update(state);
+      menu.update(state);
       syncLink();
       const elsewhere = state.mode === "live" && !!state.session && !!state.voice.elsewhere && media.available && mayJoin();
       // The voice controller has the server's word on this connection once it is past `off`: read once.
@@ -200,6 +206,9 @@
       const principal = state.mode === "live" && state.session ? state.session.identity.principal : null;
       if (state.room && (!principal || !state.boot.features.chats || state.room.principal !== principal)) state = { ...state, room: null, zone: parseZone(null) };
       const room = state.room, key = principal && (room ? `${principal} ${room.id}` : state.boot.features.chats ? null : principal);
+      // The listening choices (each voice's own, everyone's level from the menu's Sound, the duelists' mute) are the
+      // signed-in account's, held with or without a feed (ooga-chat-media.js `identify`).
+      media.identify(principal ? state.session.identity.participant : null);
       if (key === listening) return;
       clearTimeout(relisten);
       relisten = 0;
@@ -213,20 +222,33 @@
       listening = key;
       if (key !== kept) roster.expect(state.zone);
       if (!key) return hear("off");
-      media.identify(state.session.identity.participant);
       feed = adapter.audience(state.boot, {
         message(msg) {
+          if (room !== state.room) return;
+          if (msg?.type === "roomText") {
+            const line = BL.oogaChatRoster.roomLine(room, msg, roster.get(msg.participantId));
+            if (!line || room.lines.some((item) => item.id === line.id)) return;
+            // Keep what we heard even before the messages panel has loaded.
+            if (room.lines.length === BL.oogaChatCommons.KEEP) room.lines.shift();
+            room.lines.push(line);
+            for (const fn of heardChat) fn({ type: "roomText", line });
+            return;
+          }
           if (msg && msg.type === "reaction") {
             if (reactionBars && msg.zone === state.zone && typeof msg.participantId === "string" && typeof msg.emoji === "string" && BL.reactionPolicy.valid(msg.emoji))
               for (const fn of pops) fn(msg.participantId, msg.emoji);
             return;
           }
           if (room && msg?.you && state.room === room) room.you = msg.you;
-          if (room && msg?.chat) room.chat = msg.chat;
-          if (room && /^(notice|result|removed|chat|walk|looks|clouds|throw)$/.test(msg?.type)) {
+          if (room && msg?.chat) {
+            room.chat = msg.chat;
+            if (msg.chat.zone === "none") room.zone = "none";
+          }
+          if (room && msg?.type === "snapshot") { room.connection = msg.connection; room.throwState = msg.throws; }
+          if (room && msg?.type === "throws") { for (const fn of heardChat) fn(msg); return; }
+          if (room && /^(notice|result|removed|chat)$/.test(msg?.type)) {
             if (msg.kind === "muted" && state.voice.role === "speaker" && !state.voice.muted) media.mute();
             for (const fn of heardChat) fn(msg);
-            if (msg.type === "walk" || msg.type === "looks" || msg.type === "clouds" || msg.type === "throw") return;
             if (msg.type !== "result") return set({});
           }
           if (msg && msg.type === "result") {
@@ -240,6 +262,7 @@
           const result = roster.apply(msg);
           if (result === "gap") feed.resync();
           if (result === "applied") {
+            if (room && msg.type === "snapshot") room.textReady = msg.roomText === true;
             refused = 0;
             hear("live");
             // After the roster, so a new connection's voice starts from the list the views now show.
@@ -274,7 +297,8 @@
     // A chat chosen from the list, or left (`kind` says why: ended, removed, or null for Leave).
     const enterRoom = (entry) => {
       if (!state.session || state.room?.id === entry.id) return;
-      state = { ...state, room: { id: entry.id, title: entry.title, zone: entry.zone, principal: state.session.identity.principal, you: null }, zone: BL.chatHosts.rosterZone(entry.zone) };
+      state = { ...state, room: { id: entry.id, title: entry.title, zone: entry.zone, principal: state.session.identity.principal,
+        you: null, lines: [], textReady: false }, zone: BL.chatHosts.rosterZone(entry.zone) };
       listen();
       set({});
     };
@@ -391,7 +415,39 @@
     town.subscribe((kind) => {
       if (kind === "renamed" && town.state.you) auth.renamed(town.state.you.display);
     });
-    const ctx = { actions, media, install: () => device.install(), reload: () => device.reload(), storageKey: (name) => storageKey(adapter.kind, name),
+    // Character Profiles (src/js/character-profile.js): one dialog a page, its code fetched on the first opening (the
+    // `profile` chunk, and the `live` chunk with the game's renderer for its 3D Ooga). A name saved there is the
+    // island's display name, which the island announces back (the Commons' `renamed`); the account is read again too.
+    const openProfile = async (handle, options = {}) => {
+      try { await BL.oogaChatChunks.load("profile"); } catch { return false; }
+      profileControls ||= BL.audienceTiles.profileControls(() => profiles.close());
+      // Stage tiles and room messages carry the participant id. The Commons carries only a GitHub login.
+      const login = handle.toLowerCase();
+      profileId = options.participantId || state.audience.list.find((p) => p.id.startsWith("gh:") && p.login.toLowerCase() === login)?.id;
+      syncProfileParticipant();
+      profiles ||= BL.characterProfile.create({
+        accountMarks: true,
+        badge: profileControls.badge,
+        volume: profileControls.volume,
+        load: (who) => adapter.profile(who),
+        save: async (body) => {
+          const answer = await adapter.saveProfile(body);
+          if (answer.status === 200 && body.display) auth.check("rename");
+          return answer;
+        },
+        mine: () => state.mode === "live" && state.session ? state.session.character : null,
+        lines: (who) => BL.characters?.get(who)?.voice?.idle || null,
+        // The cast as published now (ooga-chat-catalog.js), for character portraits.
+        preview: async () => { await BL.oogaChatChunks.load("live"); if (BL.oogaChatCatalog) await BL.oogaChatCatalog.apply(); return !!BL.characterPreview; },
+        // X is connected on the island alone (worker/src/x-link.js).
+        x: () => state.boot && state.boot.island ? { href: state.boot.island } : null,
+        // The tips' QR codes draw with qr.js, which comes with the `bananas` chunk.
+        qr: () => BL.oogaChatChunks.load("bananas"),
+      });
+      return profiles.open(handle, options);
+    };
+    BL.profileOpen = openProfile;
+    const ctx = { actions, media, profile: { open: openProfile, mine: () => state.mode === "live" && state.session ? state.session.character : null }, install: () => device.install(), reload: () => device.reload(), storageKey: (name) => storageKey(adapter.kind, name),
       demo: fixture ? adapter.demo : null, feed: feedOogas, commons: { model: town, send: (data) => !!member && member.send(data),
         // The name field: saved as the island's display name, then the Commons is joined again so the Room's welcome,
         // and every line after it, carries the new name (as an island page joins again after its own rename). The
@@ -410,20 +466,17 @@
           return result;
         } },
       contributors: () => adapter.contributors(),
-      reactions: { bars, onPop(fn) { pops.add(fn); return () => pops.delete(fn); } },
-      // The island a chat's Go there opens (the bootstrap's `island`), or null.
+      reactions: { bars, get picker() { return reactionBars; }, lower: () => link.setHand(false, link.state.handTone), onPop(fn) { pops.add(fn); return () => pops.delete(fn); } },
+      // The island for setup and listener transfer (the bootstrap's `island`), or null.
       island: () => state.mode === "live" && state.boot ? state.boot.island || null : null,
       chats: { call: (name, ...a) => adapter[name](state.boot, ...a), open: enterRoom, leave: (kind = null) => leaveRoom(kind),
         request: (type, fields) => feed && state.room ? feed.request(type, fields) : 0, hear(fn) { heardChat.add(fn); return () => heardChat.delete(fn); } } };
-    shell = BL.oogaChatShell.create({ root, ctx, selected: back ? "chat" : remembered, onSelect(id) {
-      try { localStorage.setItem(tabKey, id); } catch { /* Storage may be unavailable. */ }
-    }, tabs: [
+    // Everyone in a room can use its text chat. The Commons keeps its own membership gate.
+    shell = BL.oogaChatShell.create({ root, ctx, selected: "chat", tabs: [
       { id: "chat", label: "Ooga Chat", icon: "cloud", visible: () => true, view: chat },
-      { id: "bananas", label: "Bananas", icon: "bananas", visible: () => true, view: deferred("Bananas", "bananas", "bananas") },
-      { id: "roster", label: "Contributing Oogas", icon: "roster", visible: () => true, view: deferred("Contributing Oogas", "panels", "roster") },
-      { id: "players", label: "Online Oogas", icon: "players", visible: contributor, view: deferred("Online Oogas", "panels", "online") },
-      { id: "commons", label: "The Commons", icon: "chat", visible: contributor, view: deferred("The Commons", "panels", "commons") }
+      { id: "commons", label: "The Commons", icon: "chat", visible: () => contributor() || !!(state.mode === "live" && state.session && state.room), view: deferred("Messages", "panels", "commons") }
     ] });
+    menu = BL.oogaChatMenu.create({ root, ctx, shell, install: () => device.install() });
     bar = deviceBar(ctx);
     root.querySelector(".oc-frame").after(bar.node);
     auth = BL.oogaChatAuth.create({ adapter, media, onChange: (next) => {
@@ -488,6 +541,7 @@
     feeding?.dispose();
     device?.dispose();
     bar?.dispose();
+    menu?.dispose();
     auth?.dispose();
     shell?.dispose();
     adapter?.dispose();

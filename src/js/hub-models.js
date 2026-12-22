@@ -128,8 +128,8 @@
   // cached version leaves small gaps between square letter cells for close views. `lit` makes the name and the
   // badge glow outright, as the island's cave mouths hang them. The front face sits at SIGN_FRONT and nothing reaches behind
   // z = -0.07, so it hangs where the old board did.
-  const caveSign = (text = "EntropyLab", iconName = null, pixels = false, lit = false, endPad = 0) => {
-    const key = `${text}|${iconName || ""}|${pixels ? "pixels" : "solid"}${lit ? "|lit" : ""}${endPad ? `|pad:${endPad}` : ""}`;
+  const caveSign = (text = "EntropyLab", iconName = null, pixels = false, lit = false, endPad = 0, fitted = false) => {
+    const key = `${text}|${iconName || ""}|${fitted ? "fit" : "wide"}|${pixels ? "pixels" : "solid"}${lit ? "|lit" : ""}${endPad ? `|pad:${endPad}` : ""}`;
     const hit = SIGN_CACHE.get(key);
     if (hit) return hit;
     let cells = -1;
@@ -141,7 +141,11 @@
     }
     const textW = cells * SIGN_CELL;
     const iconW = iconName ? BADGE_CELL * BADGE_CELLS : 0;
-    const width = Math.max(CAVE_SIGN_WIDTH, textW + SIGN_PAD + (iconName ? iconW + BADGE_GAP : 0)) + endPad * 2;
+    // Ramp boards give the five-row lettering and its dark panel the same clearance on every side.
+    const panelH = 0.52 + 2 * SIGN_CELL;
+    const panelW = fitted ? textW + (panelH - 5 * SIGN_CELL) : textW + (iconName ? iconW + BADGE_GAP : 0) + 0.14 + endPad;
+    const width = fitted ? panelW + (CAVE_SIGN_HEIGHT - panelH)
+      : Math.max(CAVE_SIGN_WIDTH, textW + SIGN_PAD + (iconName ? iconW + BADGE_GAP : 0)) + endPad * 2;
     // The badge leads the name; the pair is centred together, so the name moves right by half the badge and its gap.
     const shift = iconName ? (iconW + BADGE_GAP) * 0.5 : 0;
     const half = CAVE_SIGN_HEIGHT * 0.5, plankH = (CAVE_SIGN_HEIGHT - 0.04) / 3, depth = 0.3, mid = SIGN_FRONT - depth / 2;
@@ -149,10 +153,10 @@
     // Posts first, so the planks cover them and only their ends show.
     for (const side of [-1, 1]) geos.push(bevelBox({ w: 0.2, h: CAVE_SIGN_HEIGHT + 0.44, d: 0.2, color: "#6b4524", offset: { x: side * (width * 0.5 - 0.42), y: 0.02, z: 0.03 } }));
     [[0.07, 0.03], [-0.05, -0.04], [0.11, 0.02]].forEach(([grow, shift], k) => {
-      geos.push(bevelBox({ w: width + grow, h: plankH, d: depth, color: SIGN_PLANKS[k], bevel: 0.05, offset: { x: shift, y: half - plankH * (k + 0.5) - 0.02 * k, z: mid } }));
+      geos.push(bevelBox({ w: fitted ? width : width + grow, h: plankH, d: depth, color: SIGN_PLANKS[k], bevel: 0.05, offset: { x: fitted ? 0 : shift, y: half - plankH * (k + 0.5) - 0.02 * k, z: mid } }));
     });
     // One continuous dark panel backs the badge and name, with a glyph cell added above and below for descenders.
-    geos.push(bevelBox({ w: textW + (iconName ? iconW + BADGE_GAP : 0) + 0.14 + endPad, h: 0.52 + 2 * SIGN_CELL, d: 0.035,
+    geos.push(bevelBox({ w: panelW, h: panelH, d: 0.035,
       color: "#3f2513", bevel: 0.012, offset: { x: endPad / 2, y: 0, z: SIGN_FRONT + 0.0125 } }));
     // Letters as solid horizontal runs of whole cells, touching row to row, so a glyph is one clean shape.
     const run = (x0, y, n) => geos.push(box({ w: SIGN_CELL * n, h: SIGN_CELL, d: 0.07, color: SIGN_INK, emissive: ink, offset: { x: x0 + SIGN_CELL * (n - 1) * 0.5, y, z: SIGN_FRONT + 0.03 } }));
@@ -200,11 +204,12 @@
         }
       }
     }
-    // Iron plates on the four corners, each held by two rivets.
+    // Keep the corner plates and their rivets inside the exposed wood on fitted signs.
+    const plate = fitted ? 0.6 : 1;
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-      const x = sx * (width * 0.5 - 0.17), y = sy * (half - 0.15);
-      geos.push(bevelBox({ w: 0.24, h: 0.22, d: 0.05, color: SIGN_IRON, bevel: 0.015, offset: { x, y, z: SIGN_FRONT + 0.02 } }));
-      for (const dx of [-0.06, 0.06]) geos.push(box({ w: 0.045, h: 0.045, d: 0.03, color: SIGN_RIVET, offset: { x: x + dx, y: y + sy * -0.03, z: SIGN_FRONT + 0.055 } }));
+      const x = sx * (width * 0.5 - 0.17 * plate), y = sy * (half - 0.15);
+      geos.push(bevelBox({ w: 0.24 * plate, h: 0.22 * plate, d: 0.05, color: SIGN_IRON, bevel: 0.015, offset: { x, y, z: SIGN_FRONT + 0.02 } }));
+      for (const dx of [-0.06, 0.06]) geos.push(box({ w: 0.045 * plate, h: 0.045 * plate, d: 0.03, color: SIGN_RIVET, offset: { x: x + dx * plate, y: y + sy * -0.03 * plate, z: SIGN_FRONT + 0.055 } }));
     }
     const geo = merge(...geos);
     geo.signWidth = width;
@@ -233,8 +238,7 @@
     POST_SIGNS.set(key, geo);
     return geo;
   };
-  // Variant 0 is the full frame, 1 the jambs and 2 the lintel alone.
-  const caveMouthRim = variants((part) => {
+  const caveMouthRim = cached(() => {
     const rand = mulberry32(31);
     const v = vox(), climbBoxes = [];
     const fill = (x0, x1, y0, y1, z0, z1, color) => {
@@ -244,11 +248,9 @@
     };
     const stone = pick(rand, 0, 1, 0.3);
     const light = pick(rand, 2, 0, 0.5);
-    if (part !== 2) {
-      fill(-6, -6, 0, 5, 0, 0, stone);
-      fill(5, 5, 0, 5, 0, 0, stone);
-    }
-    if (part !== 1) fill(-5, 4, 6, 6, 0, 0, light);
+    fill(-6, -6, 0, 5, 0, 0, stone);
+    fill(5, 5, 0, 5, 0, 0, stone);
+    fill(-5, 4, 6, 6, 0, 0, light);
     const geo = voxGeo(v, { unit: VOX, palette: CLIFF, origin: { x: 0, y: 0, z: -VOX } });
     // The grippable stone uses the same occupied slabs as the rendered voxels.
     // Keeping this small table avoids triangle queries in every wall probe.
@@ -366,6 +368,53 @@
     geo.matrixGlyph = true;
     return geo;
   });
+  // Code rain on a canvas (the Ember Den's floor and walls, Cold Storj's curtain): `rect` is the surface's local xy;
+  // `scroll(time, calm)` once a frame repaints (Canvas) or shifts (`gpu`, at most 72 columns) on a 1/20 s tick.
+  const codeRain = (columns,rows,period,seed,rect,background,tones,gpu=false) => {
+    // Paint a repeating strip per column once. Scrolling windows into those strips
+    // gives each stream its own pace on both renderers without rebuilding any glyphs.
+    const cell=6, glyphs=MATRIX_GLYPHS;
+    const canvas=document.createElement("canvas"), atlas=document.createElement("canvas");
+    canvas.width=atlas.width=columns*cell; canvas.height=rows;
+    atlas.height=period+canvas.height;
+    const ctx=canvas.getContext("2d"), ink=atlas.getContext("2d"), rand=BL.math.mulberry32(seed);
+    const speeds=[], offsets=[];
+    ink.fillStyle=background; ink.fillRect(0,0,atlas.width,atlas.height);
+    for(let i=0;i<columns;i++){
+      speeds.push(7+rand()*13); offsets.push(Math.floor(rand()*period));
+      let age=0, length=7;
+      for(let y=0;y<period;y+=8){
+        if(age>=length){age=0;length=5+Math.floor(rand()*10);}
+        const glyph=glyphs[Math.floor(rand()*glyphs.length)];
+        ink.fillStyle=tones[Math.min(4,Math.floor(5*(age/Math.max(1,length-1))**2))];
+        for(let r=0;r<glyph.length;r++)for(let c=0;c<glyph[r].length;c++)
+          if(glyph[r][c]==="1")ink.fillRect(i*cell+1+c,y+1+r,1,1);
+        age++;
+      }
+    }
+    ink.drawImage(atlas,0,0,atlas.width,canvas.height,0,period,atlas.width,canvas.height);
+    const surface={canvas,version:0,rect,smooth:false};
+    const shifts=gpu?new Int32Array(72):null;
+    if(gpu){
+      surface.rain={shifts,period,rows,revision:0,contacts:new Float32Array(8),frost:0};
+      surface.canvas=atlas;
+    }
+    let painted=-1;
+    const scroll=(time,calm)=>{
+      const tick=calm?0:Math.floor(time*20);
+      if(tick===painted)return false;
+      painted=tick;
+      for(let i=0;i<columns;i++){
+        const y=(period-(Math.floor(tick*speeds[i]/20)+offsets[i])%period)%period;
+        if(gpu)shifts[i]=y;
+        else ctx.drawImage(atlas,i*cell,y,cell,canvas.height,i*cell,0,cell,canvas.height);
+      }
+      if(gpu)surface.rain.revision++;
+      else surface.version++;
+      return true;
+    };
+    return {surface,scroll,ctx};
+  };
   // Gateway arch over the pass; the trail runs along z.
   const gate = cached(() => {
     const rand = mulberry32(67);
@@ -394,90 +443,6 @@
     box({ w: 0.44, h: 0.44, d: 0.44, color: WOOD, offset: { x: -0.7, y: 0.32, z: 0.02 } }),
     box({ w: 0.24, h: 0.3, d: 0.24, color: "#d8892b", offset: { x: 0.2, y: 0.25, z: 0.06 } }),
     box({ w: 0.24, h: 0.2, d: 0.24, color: "#6f9fca", offset: { x: 0.65, y: 0.2, z: 0.02 } })
-  ));
-  // The Library of Bitcoin fills a shallow cut left of the Timechain stairs. Five compact rows of books and
-  // parchment rolls sit in divided timber bays, close enough to browse from the threshold. Local +z leads out
-  // of the mouth, y = 0 on the cut floor. The cut is 5.4 m wide, 0.78 m deep and 3.3 m high.
-  const LIBRARY_SHELF_Y = [0.25, 0.79, 1.33, 1.87, 2.41];
-  const LIBRARY_BOOK_INKS = [
-    ["#d9a441", "#b5792e", "#8a5a2a", "#e3b559", "#a86b2c", "#c48a35"],
-    ["#8d563c", "#a86b42", "#6d4437", "#c18b58", "#885336", "#b47748"],
-    ["#5d8fc4", "#3f6fa8", "#7fb0d6", "#2f4f74", "#4f8f9a", "#86a9c9"],
-    ["#637a58", "#7f9569", "#4a634c", "#9aa176", "#61755e", "#a4aa82"],
-    ["#e8e2d2", "#cfc8b4", "#b7ae98", "#f1ece0", "#9a927e", "#d8cfb6"]
-  ];
-  const libraryNook = cached(() => {
-    const rand = mulberry32(4181), stone = ["#4a4640", "#3a3734", "#57514a"], parts = [
-      box({ w: 5.34, h: 0.06, d: 0.72, color: stone[0], offset: { y: 0.03, z: -0.33 } }),
-      box({ w: 5.65, h: 0.1, d: 0.32, color: stone[1], offset: { y: 0.05, z: 0.03 } }),
-      box({ w: 0.14, h: 2.87, d: 0.34, color: stone[1], offset: { x: -2.595, y: 1.435, z: -0.03 } }),
-      box({ w: 0.14, h: 2.87, d: 0.34, color: stone[1], offset: { x: 2.595, y: 1.435, z: -0.03 } }),
-      box({ w: 5.4, h: 0.3, d: 0.36, color: stone[0], offset: { y: 3.02, z: -0.03 } }),
-      box({ w: 5.1, h: 2.76, d: 0.04, color: "#241f1a", offset: { y: 1.5, z: -0.69 } }),
-      ...LIBRARY_SHELF_Y.map((y) => box({ w: 4.98, h: 0.055, d: 0.44, color: WOOD, offset: { y, z: -0.45 } }))
-    ];
-    // Uprights divide the rows into four bays, like the scroll cupboards of an old library.
-    for (const x of [-2.51, -1.28, 0, 1.28, 2.51]) parts.push(box({ w: 0.055, h: 2.68, d: 0.44,
-      color: "#6b4524", offset: { x, y: 1.55, z: -0.45 } }));
-    parts.push(box({ w: 3.55, h: 0.25, d: 0.04, color: "#6b4524", offset: { y: 3.02, z: 0.155 } }));
-    const name = "LIBRARY OF BITCOIN", cell = 0.045;
-    let cursor = -(name.length * 4 - 1) * cell / 2;
-    for (const ch of name) {
-      const glyph = SIGN_GLYPHS[ch];
-      if (glyph) for (let row = 0; row < glyph.length; row++) {
-        const line = glyph[row], sx = 3 / line.length;
-        for (let col = 0; col < line.length; col++) {
-          if (line[col] !== "1") continue;
-          let run = 1;
-          while (line[col + run] === "1") run++;
-          parts.push(box({ w: cell * sx * run * 0.92, h: cell * 0.92, d: 0.02, color: SIGN_INK, emissive: 1,
-            offset: { x: cursor + (col + run * 0.5) * cell * sx, y: 3.02 + (2 - row) * cell, z: 0.18 } }));
-          col += run - 1;
-        }
-      }
-      cursor += 4 * cell;
-    }
-    for (let s = 0; s < LIBRARY_SHELF_Y.length; s++) {
-      const top = LIBRARY_SHELF_Y[s] + 0.028, inks = LIBRARY_BOOK_INKS[s];
-      for (let bay = 0; bay < 4; bay++) {
-        const center = (bay - 1.5) * 1.28;
-        if ((s + bay) % 4 === 0 || s === 3 && bay === 2) {
-          // Long, narrow parchment scrolls lie across the bay so their full length reads from the plaza.
-          // Solid paper ends and two leather ties distinguish them from hollow rolls.
-          for (let row = 0; row < 3; row++) {
-            const length = 0.8 + rand() * 0.16, half = length / 2, r = 0.045 + rand() * 0.007;
-            const paper = ["#dfcfa5", "#cdb887", "#eee0bd"][Math.floor(rand() * 3)];
-            const roll = [lathe({ profile: [[0, -half], [r * 0.88, -half], [r, -half + 0.02],
-              [r, half - 0.02], [r * 0.88, half], [0, half]], segments: 8, color: paper })];
-            for (const y of [-length * 0.24, length * 0.24]) roll.push(lathe({
-              profile: [[r + 0.003, y - 0.012], [r + 0.003, y + 0.012]], segments: 8, color: "#805634" }));
-            parts.push(moved(turnedY(turnedZ(merge(...roll), Math.PI / 2), row === 1 ? -0.12 : 0.08),
-              center + (row === 1 ? 0.04 : -0.03), top + 0.055 + row * 0.105, -0.38));
-          }
-          continue;
-        }
-        for (let x = center - 0.53, lean = false; x < center + 0.5;) {
-          const w = 0.06 + rand() * 0.05;
-          if (x + w > center + 0.53) break;
-          const h = 0.3 + rand() * 0.12, ink = inks[Math.floor(rand() * inks.length)];
-          if (!lean && x > center - 0.25 && rand() < 0.3) {
-            lean = true;
-            parts.push(moved(turnedZ(box({ w, h, d: 0.3, color: ink }), -0.15), x + w / 2, top + h / 2, -0.48));
-          } else parts.push(box({ w, h, d: 0.3, color: ink, offset: { x: x + w / 2, y: top + h / 2, z: -0.48 } }));
-          if (rand() < 0.7) parts.push(box({ w: w * 0.7, h: 0.03, d: 0.012, color: s === 4 ? "#3a2f22" : "#f1e7cf",
-            offset: { x: x + w / 2, y: top + h * 0.62, z: -0.325 } }));
-          x += w + 0.01 + (rand() < 0.14 ? 0.035 : 0);
-        }
-      }
-    }
-    return merge(...parts);
-  });
-  const libraryLamp = cached(() => merge(
-    box({ w: 0.02, h: 0.2, d: 0.02, color: "#26221f", offset: { y: -0.1 } }),
-    box({ w: 0.18, h: 0.035, d: 0.18, color: "#26221f", offset: { y: -0.21 } }),
-    box({ w: 0.14, h: 0.2, d: 0.14, color: "#ffcd6e", emissive: 1, offset: { y: -0.34 } }),
-    box({ w: 0.17, h: 0.03, d: 0.17, color: "#26221f", offset: { y: -0.46 } }),
-    box({ w: 0.012, h: 0.012, d: 0.16, color: "#26221f", offset: { y: -0.34 } })
   ));
   const labDesk = cached(() => {
     const parts = [
@@ -689,29 +654,56 @@
     };
     return { node, solids, stations, equipment, displays, updateScreens };
   };
-  // Jetpack tanks and backplate only; the flame is a separate geometry. Both are worn, so both are marked
-  // as character parts and stay in reduced reflections.
-  const JET_UNIT = 0.075;
-  const JET_ORIGIN = { x: -3 * JET_UNIT, y: 0, z: -2 * JET_UNIT };
-  const jetpack = cached(() => {
-    const v = vox();
-    for (const x of [0, 4]) {
-      v.fill(x, x + 1, 1, 5, 0, 1, 0);
-      v.fill(x, x + 1, 6, 6, 0, 1, 1);
-      v.fill(x, x + 1, 0, 0, 0, 1, 2);
+  // Two square tanks on the original steel bridge. The outlet lips sit at y=0
+  // so the separate flickering flame stays seated at every thrust setting.
+  const JET_X = 0.126, JET_Z = -0.076;
+  const buildJetpack = (team = null) => {
+    const steel = "#9aa1a8", dark = "#3c3f44";
+    const parts = [
+      bevelBox({ w: 0.19, h: 0.276, d: 0.071, bevel: 0.009, color: steel, offset: { y: 0.279, z: -0.036 } }),
+      bevelBox({ w: 0.136, h: 0.067, d: 0.079, bevel: 0.007, color: dark, offset: { y: 0.31, z: -0.105 } })
+    ];
+    for (const sign of [-1, 1]) {
+      const x = sign * JET_X;
+      const block = (w, h, y, bevel, color) => parts.push(bevelBox({ w, d: w, h, bevel, color, offset: { x, y, z: JET_Z } }));
+      block(0.14, 0.352, 0.25, 0.012, team ? "#8a8e96" : "#c8552f");
+      block(0.148, 0.071, 0.458, 0.011, steel);
+      block(0.148, 0.069, 0.046, 0.009, dark);
+      if (team) parts.push(box({ w: 0.144, h: 0.074, d: 0.144, color: team.paint, emissive: 0.3, offset: { x, y: 0.35, z: JET_Z } }));
+      parts.push(box({ w: 0.018, h: 0.018, d: 0.006, color: steel, offset: { x: sign * 0.034, y: 0.31, z: -0.146 } }));
+      // A dark sight glass with three graduation marks along its steel edge.
+      parts.push(bevelBox({ w: 0.058, h: 0.258, d: 0.016, bevel: 0.004, color: dark, offset: { x, y: 0.248, z: -0.152 } }),
+        box({ w: 0.038, h: 0.232, d: 0.006, color: "#18232b", offset: { x, y: 0.248, z: -0.16 } }));
+      for (const y of [0.19, 0.248, 0.306]) parts.push(box({ w: 0.013, h: 0.005, d: 0.007, color: "#d6d6cc",
+        offset: { x: x + sign * 0.021, y, z: -0.163 } }));
+      // A recessed square mouth inside the dark base, with a thin steel rim.
+      const rim = lathe({ segments: 4, profile: [[0.056, 0.018], [0.066, 0], [0.082, 0], [0.082, 0.019]],
+        color: t => t === 0 ? "#22252b" : "#656b73" });
+      parts.push(moved(turnedY(rim, Math.PI / 4), x, 0, JET_Z));
     }
-    v.fill(2, 3, 2, 5, 1, 1, 1);
-    v.fill(2, 3, 4, 4, 0, 0, 2);
-    return characterGeometry(voxGeo(v, { unit: JET_UNIT, palette: ["#c8552f", "#9aa1a8", "#3c3f44"], origin: JET_ORIGIN }));
+    return characterGeometry(merge(...parts));
+  };
+  const jetpack = cached(buildJetpack);
+  // One mesh for both columns. Scaling it about its lower edge leaves the frame and ticks still.
+  const jetFuel = cached(() => {
+    const fuel = characterGeometry(merge(...[-JET_X, JET_X].flatMap(x => [
+      box({ w: 0.032, h: 0.232, d: 0.002, color: "#ffba29", emissive: 0.32, offset: { x, y: 0.116, z: -0.164 } }),
+      box({ w: 0.032, h: 0.008, d: 0.003, color: "#fff2a6", emissive: 0.48, offset: { x, y: 0.228, z: -0.164 } })
+    ])));
+    fuel.castShadow = false;
+    return fuel;
   });
   const jetFlame = cached(() => {
-    const v = vox();
-    for (const x of [0, 4]) {
-      v.fill(x, x + 1, -1, -1, 0, 1, 0);
-      v.set(x + (x ? 0 : 1), -2, 1, 1);
-      v.set(x + (x ? 1 : 0), -2, 0, 1);
+    const parts = [];
+    for (const x of [-JET_X, JET_X]) {
+      parts.push(box({ w: 0.089, h: 0.078, d: 0.089, color: "#ffe9a8", emissive: 1, offset: { x, y: -0.033, z: JET_Z } }),
+        box({ w: 0.074, h: 0.061, d: 0.074, color: "#ffb13b", emissive: 0.94, offset: { x, y: -0.102, z: JET_Z } }));
+      for (const sign of [-1, 1]) parts.push(box({ w: 0.036, h: 0.054, d: 0.036, color: "#ff8024", emissive: 0.8,
+        offset: { x: x + sign * 0.018, y: -0.159, z: JET_Z + sign * 0.018 } }));
     }
-    return characterGeometry(voxGeo(v, { unit: JET_UNIT, palette: ["#ffb13b", "#ffe9a8"], origin: JET_ORIGIN, emissive: { 0: 1, 1: 1 } }));
+    const geo = characterGeometry(merge(...parts));
+    geo.castShadow = false;
+    return geo;
   });
   const bedroll = cached(() => merge(box({ w: 1.9, h: 0.09, d: 0.85, color: "#2e2724" }), box({ w: 0.4, h: 0.16, d: 0.6, color: "#40342c", offset: { x: 0.65, y: 0.1 } })));
   // A cartoon puff: a low-poly ellipsoid (five rings of eight) with a seeded wobble on every inner vertex, shaded
@@ -1728,5 +1720,5 @@
     byGeo.set(key, out);
     return out;
   };
-  BL.hubModels = { cloudSeatGlow, benchCloud, SIGN_GLYPHS, CARVED_M, SIGN_ICONS, SIGN_PLANKS, SIGN_INK, SIGN_CELL, SIGN_PAD, SIGN_FRONT, AMMO_BANANA, jetpack, jetFlame, caveMouthRim, mirrorPanel, matrixPrisonBars, sealedCaveFace, matrixLeverPlate, matrixLeverLights, matrixLeverHub, matrixLeverArm, matrixLeverGrip, matrixLeverLabels, MATRIX_GLYPHS, matrixGlyph, caveSign, postSign, CAVE_SIGN_WIDTH, CAVE_SIGN_HEIGHT, gate, caveShelves, libraryNook, libraryLamp, LIBRARY_SHELF_Y, entropyLab, bedroll, tree, bush, rock, breakableRock, voxelRock, puff, clumped, leafy, pointedLeaf, flower, FLOWER_INKS, limb, padNormals, flatInto, canopySupport, withJungle, liana, sagPoints, sprig, garland, bamboo, lashing, log, thatch, altarSlab, altarBlock, woodCrate, barrel, flowerTuft, torch, grass, lawnTuft, firepit, butterfly, firefly, ember, vine, cloud, ladder, dock, TREE_HEIGHT };
+  BL.hubModels = { cloudSeatGlow, benchCloud, SIGN_GLYPHS, CARVED_M, SIGN_ICONS, SIGN_PLANKS, SIGN_INK, SIGN_CELL, SIGN_PAD, SIGN_FRONT, AMMO_BANANA, buildJetpack, jetpack, jetFuel, jetFlame, caveMouthRim, mirrorPanel, matrixPrisonBars, sealedCaveFace, matrixLeverPlate, matrixLeverLights, matrixLeverHub, matrixLeverArm, matrixLeverGrip, matrixLeverLabels, MATRIX_GLYPHS, matrixGlyph, codeRain, caveSign, postSign, CAVE_SIGN_WIDTH, CAVE_SIGN_HEIGHT, gate, caveShelves, entropyLab, bedroll, tree, bush, rock, breakableRock, voxelRock, puff, clumped, leafy, pointedLeaf, flower, FLOWER_INKS, limb, padNormals, flatInto, canopySupport, withJungle, liana, sagPoints, sprig, garland, bamboo, lashing, log, thatch, altarSlab, altarBlock, woodCrate, barrel, flowerTuft, torch, grass, lawnTuft, firepit, butterfly, firefly, ember, vine, cloud, ladder, dock, TREE_HEIGHT };
 })();

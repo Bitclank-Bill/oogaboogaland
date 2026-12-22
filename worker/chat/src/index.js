@@ -1,7 +1,5 @@
 // Ooga Chat's edge Worker (`ooga-chat-<env>`, docs/ooga-chat-backend.md): the staged app (`npm run build:ooga-chat`)
-// from static assets, and on the same origin its server routes. Only the paths named in `run_worker_first`
-// (wrangler.ooga-chat.<env>.jsonc) reach this code; every other path is served straight from the assets, so an API path
-// that is not handled here answers a JSON 404 rather than falling through to the app's HTML.
+// from static assets, server routes and canonical room links. Unknown API paths retain JSON 404s.
 // Identity never passes through: identity headers a caller sent are dropped (`scrubbed`), and whatever this Worker
 // hands the island Worker over its private bridge (`OBL`, worker/src/chat-bridge.js) it writes itself, from its own
 // session. Routes: the public configuration (config.js), sign-in and the account (#663, auth.js, avatar.js), the public
@@ -17,6 +15,7 @@ import { handleDonations } from "./donations.js";
 import { handleMedia } from "./media.js";
 import { handleChats } from "./chats.js";
 import { handlePublic } from "./public.js";
+import { handleProfile } from "./profile.js";
 import { allowed, clientIp, json, refusal } from "./http.js";
 import { metricLine } from "./metrics.js";
 import { purgeExpired } from "./session.js";
@@ -46,6 +45,9 @@ export const route = async (request, env, deps = hostDeps(null)) => {
 const dispatch = async (request, env, deps) => {
   const url = new URL(request.url);
   const path = url.pathname;
+  // Serve the same app without redirecting. Its ordinary sign-in and room preview decide access.
+  if (/^\/[\w-]{16}$/.test(path) && (request.method === "GET" || request.method === "HEAD"))
+    return env.ASSETS.fetch(new Request(new URL("/", url), request));
   const read = PUBLIC_GET[path];
   if (read) {
     if (request.method !== "GET" && request.method !== "HEAD") return refusal("method_not_allowed", 405);
@@ -56,6 +58,7 @@ const dispatch = async (request, env, deps) => {
   if (path === "/api/chat/chats") return handleChats(request, env, deps);
   if (path === "/api/chat/commons/name") return handleCommonsName(request, env, deps);
   if (path === "/api/chat/commons") return handleCommonsSocket(request, env, deps);
+  if (path === "/api/chat/profile" || path.startsWith("/api/chat/profile/")) return handleProfile(request, env, url);
   if (path.startsWith("/api/chat/media/")) return handleMedia(request, env, url, deps);
   if (path.startsWith("/api/chat/avatar/")) return handleAvatar(request, env, url, deps);
   if (path.startsWith("/api/chat/public/")) return handlePublic(request, env, url, deps);

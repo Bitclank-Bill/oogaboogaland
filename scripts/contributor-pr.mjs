@@ -12,7 +12,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const POLICY_FILES = new Set(["src/js/contributor-identities.js", "scripts/contributor-pr.mjs",
   "scripts/character-identity.mjs", "worker/src/contributor-policy.js", ".github/workflows/character-identities.yml",
   "scripts/character-safety.mjs", "scripts/character-submissions.mjs", "scripts/character-github.mjs", "scripts/character-bundles.mjs",
-  "scripts/character-operators.mjs", "scripts/character-account-rename.mjs", "scripts/character-override.mjs", "scripts/sync-characters.mjs", "scripts/ci-priority.mjs",
+  "scripts/character-operators.mjs", "scripts/character-account-rename.mjs", "scripts/character-override.mjs", "scripts/sync-characters.mjs", "scripts/contributor-players.mjs", "scripts/ci-priority.mjs",
   ".github/workflows/character-bundles.yml", ".github/workflows/character-push.yml"]);
 const github = async (path, missing = false) => {
   const repo = process.env.GITHUB_REPOSITORY;
@@ -37,6 +37,9 @@ const changedFiles = async (pr) => {
   for (let page = 1; page <= 30; page++) {
     const batch = await github(`pulls/${pr.number}/files?per_page=100&page=${page}`);
     for (let file of batch) {
+      // A baked file can register a character on its own, outside the source bundle checks.
+      if (/^src\/characters-baked\/(?!sources\.json$).*\.json$/.test(file.filename) && !["modified", "removed"].includes(file.status))
+        throw new Error("Publish new baked characters from your own ooga repository (existing ooga-characters repos still work) (docs/make-your-ooga.md, section 10).");
       if (POLICY_FILES.has(file.filename) || POLICY_FILES.has(file.previous_filename)
         || [file.filename, file.previous_filename].some((path) => path?.startsWith(".github/character-bundles/") || path?.startsWith(".github/workflows/"))) policyChanged = true;
       if (!file.filename.startsWith("src/characters/") && file.previous_filename?.startsWith("src/characters/")) file = { ...file, filename: file.previous_filename, status: "removed" };

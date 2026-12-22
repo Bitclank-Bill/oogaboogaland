@@ -5,15 +5,20 @@
   const brass = "#b78b4e", edge = "#e4c594", dark = "#302223", copper = "#b9704a", leather = "#713536", opal = "#ffe5ae";
   // Preserve the 8.5 m throat at the east bay. Scale the chamfered deck to ten times
   // the old walk polygon's area, including that unchanged throat (floor plan in metres).
-  const inner=25, halfSpan=7*Math.sqrt(10), flatSpan=3*Math.sqrt(10);
+  const {inner,front,tile:tileWidth,tileY,far:liftGate}=BL.pokerGalleryLifts;
+  const halfSpan=-front, flatSpan=3*Math.sqrt(10);
   const throatArea=(inner-23)*2*BL.pokerGlazing.OPEN;
   const formerArea=throatArea+14*(32.2-inner)-4;
   const far=inner+(10*formerArea-throatArea+.25*(halfSpan-flatSpan)**2)/(2*halfSpan);
   const outer=z=>far-.25*Math.max(0,Math.abs(z)-flatSpan);
   const contains=(x,z)=>x>=inner && Math.abs(z)<=halfSpan && x<=outer(z);
-  const station=Object.freeze({x:far-2.5,y:1.62,z:-.6});
+  // The way out to Station 21 runs straight on from the middle of the casino's door. The telescope stands north of it.
+  const pier=0;
+  const station=Object.freeze({x:far-2.5,y:1.62,z:pier-7.2});
   const box = (x,y,z,w,h,d,color,emissive=0) => M.box({ w,h,d,color,emissive,offset:{x,y,z} });
   const turned = (x,y,z,profile,color,n=10,emissive=0) => M.moved(M.lathe({profile,color,segments:n,emissive}),x,y,z);
+  // The fire lounges' upholstery.
+  const CLOTH={seat:"#7d3439",back:"#6c2b32",flutes:["#58242a","#6c2b32"],welt:"#e0bd86",throw:"#e9dcc2",pillows:["#d8a24c","#2f6a66","#eadfc8"]};
   const beam = M.beam, tau = 2*Math.PI;
   // Height, radius and shoulder are independent so the short decanters stay broad.
   // Each shoulder starts at the top of the straight wall and ends at the neck.
@@ -32,11 +37,12 @@
       tint:"#d49457",liquid:"#571c0d",paper:"#f1dbb3",ink:"#552015",cap:"#812723"}
   ];
   // One projected sheet per bank of labels, printed once when the bar is built.
-  const labelSheet = (left,bottom,width,height,lite) => {
-    const g=M.geometry(), textured=typeof CanvasRenderingContext2D!=="undefined";
+  const labelSheet = (left,bottom,width,height,lite,printable=true) => {
+    const g=M.geometry(), textured=printable && typeof CanvasRenderingContext2D!=="undefined";
     let c;
     if(textured){
-      const canvas=document.createElement("canvas"), scale=Math.min(lite?180:416,(lite?1024:2048)/width);
+      const canvas=document.createElement("canvas"), small=BL.pokerMarble.compact(),
+        scale=Math.min(lite?180:small?208:416,(lite || small?1024:2048)/width);
       canvas.width=Math.ceil(width*scale);canvas.height=Math.ceil(height*scale);
       c=canvas.getContext("2d");
       c.scale(canvas.width/width,canvas.height/height);
@@ -107,10 +113,41 @@
     }
   };
   const goblet = (x,y,z,n) => turned(x,y,z,[[0,0],[.08,0],[.07,.018],[.016,.028],[.016,.14],[.075,.20],[.089,.29],[.079,.29],[.06,.225]],"#bbe2dc",n,.38);
-  const entranceSign=words=>{
-    const ins=BL.poolModels.carve(words,{joined:true,cell:.092,color:opal,emissive:.67});
-    return M.merge(box(0,0,0,Math.max(3.6,ins.width+.34),.6,.27,dark),
-      M.moved(ins.geometry,-ins.width/2,.185,.155));
+  // The poker tables' gold edge, dark inset and raised ivory letters. The longer lift names fit the same opening.
+  const entranceBoards=M.scopedMap();
+  const signBacking=g=>{
+    // Draw the box sides first so the inset's underside cannot paint over the gold rim from below.
+    for(const face of g.faces){
+      const i=face.i;
+      face.layer=g.verts[3*i[0]+2]===g.verts[3*i[2]+2]?0:-1;
+    }
+    return g;
+  };
+  const signRelief=(board,geometry,yaw=0)=>S.addChild(board,S.createNode({
+    geometry, rotation:{x:0,y:yaw,z:0}, canvasDecal:true, layerAnchor:board, depthBias:board.depthBias
+  }));
+  const entranceSign=(words,back)=>{
+    const key=back?words+"/"+back:words;
+    let sign=entranceBoards.get(key);
+    if(!sign){
+      const width=Math.min(4.36,Math.max(3.6,BL.poolModels.carveCells(words)*.092+.34));
+      const face=value=>{
+        const cell=Math.min(.092,(width-.34)/BL.poolModels.carveCells(value));
+        const ins=BL.poolModels.carve(value,{joined:true,cell,color:"#ffdfa0",emissive:.88});
+        const g=M.moved(ins.geometry,cell-ins.width/2,2*cell,.02);
+        g.castShadow=false;g.fogPierce=1;
+        return K.staticMesh(g);
+      };
+      const board=signBacking(M.merge(box(0,0,0,width,.64,.25,"#ce9b50"),box(0,0,0,width-.08,.56,.27,"#1b3030")));
+      board.castShadow=false;board.fogPierce=1;
+      sign={board:K.staticMesh(board),front:face(words),back:back?face(back):null};
+      entranceBoards.set(key,sign);
+    }
+    // On Canvas the canopy and lintel sort by their centres. Keep the entire sign ahead of its mount.
+    const board=S.createNode({geometry:sign.board,canvasSign:true,depthBias:-1.4});
+    signRelief(board,sign.front);
+    if(sign.back)signRelief(board,sign.back,Math.PI);
+    return board;
   };
   const lamp = (x,y,z,h) => M.merge(turned(x,y,z,[[0,0],[.19,0],[.16,.05],[.042,.1],[.034,h*.69],[.2,h*.72]],brass),
     turned(x,y,z,[[.23,h*.72],[.21,h*.86],[.13,h],[0,h]],opal,10,.92));
@@ -134,7 +171,7 @@
       box(cx,.092,face,width,.14,.11,"#191d20"),
       box(cx,.163,face+.045,width,.026,.055,brass,.28),
       box(cx,.84,face+.02,width,.09,.095,"#503e2e"),
-      box(cx,.845,face+.072,width,.022,.018,opal,.85),
+      box(cx,.845,face+.072,width,.044,.018,opal,.94),
       box(cx,.894,face+.051,width+.19,.038,.15,brass,.28),
       box(cx,.964,front+.292,width+.28,.014,.009,edge,.32));
     for(let i=0;i<bays;i++){
@@ -154,21 +191,31 @@
     }
   };
   // Keep the rims, stems and bevels crisp. All clear crystal shares one glass pass.
-  const barSettings = (p,cx,z,lite) => {
+  const fluteX=4.23, fluteGap=.128;
+  // Between the last two stools, inside the whisky tray's brass handle.
+  const aquariumMat=Object.freeze({x:15.75,offset:.165,y:1.034,spacing:.30});
+  const barSettings = (p,cx,z,lite,compactSpan=0) => {
     const glass=[], n=lite?8:14, crystal="#c8e4e4", darkGreen="#112727";
     for(const side of [-1,1]){
       const lampX=cx+side*3.08;
-      p.push(turned(lampX,1.02,z,[[0,0],[.21,0],[.21,.026],[.17,.05],[.09,.075],[.047,.13],[.034,.4],[.12,.48]],brass,n,.37),
+      if(!compactSpan)p.push(turned(lampX,1.02,z,[[0,0],[.21,0],[.21,.026],[.17,.05],[.09,.075],[.047,.13],[.034,.4],[.12,.48]],brass,n,.37),
         turned(lampX,1.02,z,[[.13,.065],[.084,.12],[.062,.26],[.086,.31],[.048,.35]],darkGreen,n,.22),
         turned(lampX,1.02,z,[[0,.42],[.24,.425],[.238,.49],[.205,.635],[.14,.707],[0,.71]],opal,n,.8),
         turned(lampX,1.02,z,[[.048,.327],[.075,.355],[.075,.385],[.13,.411],[.246,.42],[.246,.443],[.236,.45]],brass,n,.46),
         turned(lampX,1.02,z,[[.146,.699],[.148,.72],[.064,.73],[.035,.77],[0,.77]],edge,n,.4));
-      if(!lite)for(let j=0;j<n;j++){
+      if(!compactSpan && !lite)for(let j=0;j<n;j++){
         const a=j*tau/n, u=Math.cos(a), v=Math.sin(a);
         p.push(beam(lampX+.24*u,1.473,z+.24*v,lampX+.206*u,1.656,z+.206*v,.009,"#cfad7e",.64));
       }
       for(const outer of [false,true]){
-        const x=cx+side*(outer?5.59:4.23), r=outer?.455:.41;
+        if(compactSpan && outer!==(side>0))continue;
+        if(!compactSpan && side>0 && !outer){
+          const x=aquariumMat.x,lip=z+aquariumMat.offset;
+          p.push(box(x,1.026,lip,1.22,.012,.46,brass,.28),
+            box(x,1.033,lip,1.18,.002,.425,"#192322"));
+          continue;
+        }
+        const x=cx+side*(compactSpan || (outer?5.59:fluteX)), r=outer?.455:.41;
         p.push(turned(x,1.02,z,[[0,0],[r-.04,0],[r,.039],[r,.061],[r-.02,.061],[r-.04,.035],[0,.035]],brass,n+4,.33),
           turned(x,1.02,z,[[r-.043,.036],[0,.036]],darkGreen,n+4,.14));
         for(const end of [-1,1]){
@@ -199,10 +246,12 @@
               turned(tx,1.056,z+dz,[[.103,.178],[.103,.194],[.096,.194]],edge,10,.47));
           }
         }else{
-          for(const dx of [-.128,.128])for(const dz of [-.128,.128]){
+          for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap]){
             const gx=x+dx, gz=z+dz;
             p.push(turned(gx,1.056,gz,[[0,0],[.086,0],[.08,.016],[.014,.031],[.012,.179],[.056,.201]],crystal,n,.52),
               turned(gx,1.056,gz,[[.08,.387],[.08,.399],[.073,.399]],edge,n,.57));
+            if(!compactSpan)p.push(turned(gx,1.056,gz,[[.042,.201],[.089,.252],[.08,.33],[0,.33]],
+              t=>t<.65?"#be7421":"#ffd47a",lite?6:10,.46));
             glass.push(turned(gx,1.056,gz,[[.05,.197],[.096,.252],[.079,.39]],crystal,n,.42));
           }
         }
@@ -212,16 +261,40 @@
     shell.glassOpacity=.26; shell.glassGrazing=.62; shell.castShadow=false;
     return K.staticMesh(shell);
   };
+  // Two rows in the Minuet cabinet. Its Canvas layer shades solid faces only,
+  // so use the label paper colours there instead of a white texture backing.
+  const minuetStock=(root,add,lite,span,z)=>{
+    const p=[], glass=[], labels=labelSheet(-2.3,.94,4.6,1.42,lite,!lite);
+    const count=lite?2:3;
+    for(let row=0;row<2;row++)for(let bay=0;bay<4;bay++)for(let j=0;j<count;j++){
+      const x=(bay-1.5)*1.15+(j-(count-1)/2)*.35;
+      const style=spirits[(bay*count+j+row*3)%spirits.length];
+      bottle(p,glass,labels,x,.946+.75*row,-1.176,style,.62,lite);
+    }
+    add(root,K.staticMesh(M.merge(...p)));
+    add(root,K.staticMesh(labels.g));
+    const shells=M.merge(...glass);
+    shells.glassOpacity=.36;shells.glassGrazing=1;shells.castShadow=false;
+    add(root,K.staticMesh(shells));
+    const trays=[];
+    add(root,barSettings(trays,0,z,lite,span),0,.33,0);
+    add(root,K.staticMesh(M.merge(...trays)),0,.33,0);
+  };
   const bar = (cx,cz,lite,sectionsOnly=false,width=cx<0?westSpan:15) => {
     const sections=[], glassware=[];
     const west = cx<0;
     const p=[], z=cz-1.27, front=cz+1.29, n=lite?5:9;
+    const glow = west ? "#ffb660" : "#78e7ce";
     const wood = west ? "#53362c" : "#183634", inset = west ? "#32242b" : "#223b40";
     p.push(box(cx,.46,counterZ(cz),width,.92,.7,wood),K.slab({w:width+.30,h:.12,d:1.02,color:west?"#342a2a":"#29504b",seed:103,veins:west?12:6,on:"top",offset:{x:cx,y:.96,z:counterZ(cz)}}));
     p.push(beam(cx-width/2+.06,.19,front+.41,cx+width/2-.06,.19,front+.41,.054,brass,west?0:.27));
+    // Recess the light under the stone overhang. The darker rail masks its
+    // top edge, so the glow reads along the whole counter from a stool.
+    p.push(box(cx,.875,front+.207,width-.08,.039,.045,glow,.92),
+      box(cx,.924,front+.212,width-.025,.024,.058,brass,.42));
     if(!west)greenBarFront(p,cx,front,width,lite);
     else{
-      for(const y of [.12,.82,.94]) p.push(box(cx,y,front+.16,width+.15,.035,.045,brass));
+      for(const y of [.12,.82,.94]) p.push(box(cx,y,front+.16,width+.15,.035,.045,y===.82?opal:brass,y===.82?.88:.28));
       const panels=Math.round(width),pitch=width/panels;
       for(let i=0;i<panels;i++){
         const x=cx-width/2+(i+.5)*pitch, grain=Math.min(i,panels-1-i);
@@ -276,17 +349,23 @@
       if(!west)p.push(box(x,2.3,z-.19,rad*2+.18,4.55,.38,inset));
       for(const side of [-1,1]){
         const dx=x+side*rad;
-        p.push(box(dx,1.82,z+.04,.15,3.64,.33,brass));
+        p.push(box(dx,1.82,z+.04,.15,3.64,.33,brass),box(dx,2.39,z+.218,.035,2.37,.02,opal,.9));
         for(const shift of [-.09,.09]) p.push(box(dx+shift,1.83,z+.1,.045,3.55,.25,wood));
       }
       for(let j=0;j<12;j++){
         const a=j*Math.PI/12,b=(j+1)*Math.PI/12;
-        p.push(beam(x+rad*Math.cos(a),3.46+.96*Math.sin(a),z+.12,x+rad*Math.cos(b),3.46+.96*Math.sin(b),z+.12,.09,edge));
+        p.push(beam(x+rad*Math.cos(a),3.46+.96*Math.sin(a),z+.12,x+rad*Math.cos(b),3.46+.96*Math.sin(b),z+.12,.09,edge,.76));
       }
       const labels=labelSheet(x-rad,1.46,2*rad,1.96,lite);
       for(let row=0;row<3;row++){
         const y=1.46+row*.78, qty=west?(lite?4:8):(lite?2:3);
-        p.push(box(x,y-.065,z+.12,rad*1.93,.12,.40,wood),box(x,y-.04,z+.33,rad*1.93,.025,.025,opal,.72));
+        p.push(box(x,y-.065,z+.12,rad*1.93,.12,.40,wood),
+          box(x,y-.04,z+.33,rad*1.93,.045,.025,opal,.93),
+          box(x,y+.17,z+.012,rad*1.84,.34,.018,glow,.68));
+        if(!lite) for(let slot=0;slot<qty;slot++){
+          const bx=x+((slot+.5)/qty-.5)*rad*1.84;
+          p.push(box(bx,y+.26,z+.041,.046,.50,.024,opal,.95));
+        }
         for(let i=0;i<qty;i++){
           const slot=offset>0?qty-1-i:i;
           const bx=x+((i+.5)/qty-.5)*rad*1.84;
@@ -301,8 +380,30 @@
       sections.push(K.staticMesh(M.merge(...p)));p.length=0;
     }
     if(!west){
+      // A brass fan bridges the two cabinets. Keep the ice and sky visible
+      // through the centre, with inverted stemware just under each wing.
+      const half=6.65-rad;
+      p.push(box(cx,3.52,z+.24,2*half,.14,.32,brass,.44),
+        box(cx,3.506,z+.412,2*half,.055,.025,opal,.96));
+      const fan=M.geometry(), rays=lite?6:10;
+      const crown=t=>3.73+1.63*(1-t*t);
+      for(let j=-rays;j<=rays;j++){
+        const t=j/rays, foot=cx+t*half*.64, x=cx+t*half, y=crown(t);
+        p.push(beam(foot,3.59,z+.23,x,y,z+.23,.075,brass,.68));
+        const v=M.pushVert(fan,foot,3.59,z+.18);
+        M.pushVert(fan,x,y,z+.18);
+        if(j===-rays)continue;
+        const prev=(j-1)/rays;
+        p.push(beam(cx+prev*half,crown(prev),z+.23,x,y,z+.23,.095,opal,.91));
+        M.face(fan,[v-2,v,v+1,v-1],BL.math.hexToRgb(j%2?"#0b4146":"#137266"),{emissive:.46});
+      }
+      p.push(fan);
+      for(const side of [-1,1])for(let i=0;i<(lite?4:8);i++){
+        const x=cx+side*(half-.29-i*(lite?.54:.27));
+        p.push(M.moved(M.turnedZ(goblet(0,0,0,lite?4:6),Math.PI),x,3.45,z+.25));
+      }
       // A continuous low bottle rail between the two tall cabinets, behind the bartender's lane.
-      const span=2*(6.65-rad), y=.99;
+      const span=2*half, y=.99;
       p.push(box(cx,y-.07,z+.11,span,.14,.46,wood),box(cx,y-.047,z+.348,span,.037,.029,brass));
       for(const dx of [-5.3,-2.65,0,2.65,5.3]){
         p.push(box(cx+dx,y*.45,z+.06,.11,y*.90,.18,inset),
@@ -315,7 +416,8 @@
           const mid=cx+side*(1.74+tier*1.64), rise=.1+tier*.16, row=lite?3:5;
           p.push(box(mid,y+rise/2,z+.11,1.64,rise,.45,inset),
             box(mid,y+rise-.044,z+.34,1.64,.068,.025,brass,.34),
-            box(mid,y+rise-.037,z+.356,1.58,.021,.012,opal,.86));
+            box(mid,y+rise-.037,z+.356,1.58,.032,.012,opal,.96),
+            box(mid,y+rise+.125,z-.05,1.62,.25,.019,glow,.72));
           for(let i=0;i<row;i++){
             const x=mid+side*((i+.5)/row-.5)*1.58;
             bottle(p,glassware,labels,x,y+rise,z+.12,spirits[(i+tier*3)%spirits.length],.64,lite);
@@ -420,6 +522,12 @@
       glass.push(beam(x,.026,z,u,top,v,.0035,cut,.68));
       if(rye)glass.push(beam(foot*Math.cos(b),.026,foot*Math.sin(b),radius*Math.cos(a),top,radius*Math.sin(a),.0035,cut,.68));
     }
+    // Condensation stays on the outside of the tumbler as it tilts.
+    for(let i=0;i<13;i++){
+      const a=i*2.4,h=.092+(i*7%13)*.006, radius=foot+(r-foot)*(h-.028)/(rim-.028);
+      const s=i%3===0?.004:.0025;
+      glass.push(turned(radius*Math.cos(a),h,radius*Math.sin(a),[[0,-s*1.6],[s,0],[0,s]],"#eeffff",4,.77));
+    }
     let ice,glint;
     if(rye){
       // A round ice ball, a dark cherry on a gold pick and a curled ribbon of citrus.
@@ -489,9 +597,11 @@
     }else if(!wine)glass.top.position.y=-(kind?.071:.087)*Math.min(1,(1-level)*1.8);
     return 1.034+height+(beer?.052*level*level:0);
   };
+  const readyAt=bottled=>bottled?10.56:21.96;
+  const setupTime=1.6, passTime=2.94;
   // All work positions are metres from the centre of the bartender's station,
   // with z=0 through the two glasses. The rig bends its elbows to the driver hands.
-  const barMotion=(station,add,agent,lipZ,glasses)=>{
+  const barMotion=(station,add,agent,lipZ,glasses,serviceX,aquarium)=>{
     const silver="#bcc8cc", nickel="#637682", gold="#dbb271";
     const metal=(profile,color)=>turned(0,0,0,profile,color,20,.37);
     const tin=M.merge(
@@ -557,12 +667,18 @@
     // The waiter holds the tray level. Follow the two actual landing spots,
     // including the small offset where the walk stopped and the wrist's scale.
     const target=new Float64Array(3);
-    const pass=(kind,waiter,h,arm,restX)=>{
-      const glass=glasses[kind], slot=waiter.drinks[kind].position, tray=waiter.drinks[kind].parent.world;
+    const pass=(kind,waiter,h,arm,restX,returns)=>{
+      const glass=(returns || glasses)[kind], slot=waiter.drinks[kind].position, tray=waiter.drinks[kind].parent.world;
       BL.math.mat4.transformPoint(target,tray,slot.x,slot.y,slot.z);
       const grip=ease(h,0,.55)-ease(h,1.49,2.03), move=ease(h,.58,1.46);
-      const side=kind?1:-1, x=mix(serviceX+(kind?.12:-.30),target[0],move);
-      const y=mix(1.034,target[1],move)+.157*Math.sin(Math.PI*move), z=mix(lipZ,target[2],move);
+      // On the return, lift clear of the fresh pair on the mat and lower
+      // the used glasses into the well behind it.
+      const side=kind?1:-1, away=returns?1-move:0;
+      const x=mix(serviceX+(kind?.12:-.30),target[0],move)+side*.16*Math.sin(Math.PI*away);
+      const y=mix(1.034,target[1],move)+.157*Math.sin(Math.PI*move)
+        +(returns?.42*(ease(away,0,.28)-ease(away,.73,1))-.43*ease(away,.87,1):0);
+      const z=returns?mix(target[2],lipZ-.81,ease(away,.19,.88)):mix(lipZ,target[2],move);
+      if(returns)glass.visible=move>.01;
       const size=mix(1,Math.hypot(tray[0],tray[1],tray[2]),move);
       glass.scale.x=glass.scale.y=glass.scale.z=size;
       glass.position.x=x;glass.position.y=y;glass.position.z=z;
@@ -593,7 +709,83 @@
         mix(side<0?1.167:1.164,pos.y,grip)+.07*Math.sin(grip*Math.PI),mix(side<0?-.48:-.485,pos.z-.115,grip));
       return pos.y+ay*lip;
     };
-    return (t,calm,waiter,h,bottled)=>{
+    const jet=(kind,x,z,surface,lip,flow,clock)=>{
+      stream.visible=ripple.visible=flow>0;
+      if(!stream.visible)return;
+      stream.geometry=streams[kind];
+      ripple.position.x=stream.position.x=x;
+      ripple.position.z=stream.position.z=z;
+      ripple.position.y=surface+.002;
+      ripple.scale.x=ripple.scale.z=flow*(.76+.23*Math.sin(clock*19));
+      stream.position.y=surface;
+      stream.scale.x=stream.scale.z=flow*(1+.045*Math.sin(clock*24));
+      stream.scale.y=lip-surface;
+    };
+    if(aquarium){
+      // A second set in the well under the pickup mat shares the bar's
+      // models and labels. Alternate hands so one can put a bottle back
+      // while the other reaches for the next. The lager goes on the tray first.
+      const tools=[{node:shaker,lip:.285},whiskey,wine,beer].map(source=>{
+        const model=source.node,node=add(station,model.geometry),tool={node,lip:source.lip};
+        for(const child of model.children){
+          const p=child.position,part=add(node,child.geometry,p.x,p.y,p.z);
+          if(child===source.neck)tool.neck=part;
+          if(child===source.label)tool.label=part;
+        }
+        node.visible=false;
+        return tool;
+      });
+      const starts=[2.85,7.15,5,9.3];
+      const span=aquariumMat.x-serviceX;
+      aquarium.pour=(dt,calm)=>{
+        const t=aquarium.time,walk=ease(t,0,1.6)-ease(t,11.9,13.5);
+        const direction=t<2?1:-1,step=4*walk*(1-walk);
+        agent.poseManaged(dt,serviceX+span*walk,0,lipZ-1.22-.16*step,
+          direction*1.38*step,calm?0:2.05*step,false,true);
+        agent.chest.rotation.x=.16+.14*(ease(t,1.7,2.35)-ease(t,10.9,11.45));
+        p.head.rotation.x=.12;p.head.rotation.y=0;
+        if(step>0){
+          p.armR.rotation.y=p.armL.rotation.y=0;
+          p.armR.scale.y=p.armL.scale.y=1;
+          aquarium.clear();
+          for(let i=0;i<tools.length;i++)fillGlass(aquarium.glasses[i],t<2?0:1);
+          return;
+        }
+        armTo(p.armR,-.47,1.167,-.48);
+        armTo(p.armL,.565,1.164,-.485);
+        for(let i=0;i<tools.length;i++){
+          const glass=aquarium.glasses[i],tool=tools[i],node=tool.node,u=t-starts[i];
+          // Only a tilted vessel over a stationary glass feeds the stream.
+          const surface=fillGlass(glass,ease(u,0,1.05));
+          node.visible=u> -1.15 && u<2.15;
+          if(!node.visible)continue;
+          const side=i<2?-1:1,arm=i<2?p.armR:p.armL;
+          const grip=ease(u,-1.15,-.86)-ease(u,1.86,2.15);
+          const lift=ease(u,-.86,-.31)-ease(u,1.4,1.86);
+          const tip=ease(u,-.48,-.03)-ease(u,1.08,1.53);
+          const pitch=2.2*tip,roll=side*.82*tip,lip=tool.lip;
+          const ax=-Math.sin(roll),ay=Math.cos(roll)*Math.cos(pitch),az=Math.cos(roll)*Math.sin(pitch);
+          const pos=node.position,x=(i-1.5)*aquariumMat.spacing;
+          const aim=ease(u,-.47,-.03)-ease(u,1.08,1.48);
+          pos.x=span+mix(side*.55,x,aim)-ax*lip;
+          pos.z=mix(-.87,.015,aim)-az*lip;
+          pos.y=.43+1.34*lift+.09*(ease(u,0,.45)-ease(u,.65,1.05));
+          node.rotation.x=pitch;node.rotation.z=roll;
+          if(tool.neck){
+            tool.label.rotation.y=side*2.32*tip;
+            tool.neck.scale.y=ease(tip,.46,.86);
+            tool.neck.visible=tip>.46;
+          }
+          p.head.rotation.y+=x*.68*grip;
+          armTo(arm,mix(side<0?-.47:.565,pos.x-span+side*.06,grip),
+            mix(1.16,pos.y,grip),mix(-.48,pos.z-.1,grip));
+          if(u>=0 && u<=1.05)jet(i,pos.x+ax*lip,pos.z+az*lip,surface,pos.y+ay*lip,
+            ease(u,0,.12)-ease(u,.91,1.05),calm?0:t);
+        }
+      };
+      aquarium.clear=()=>{for(let i=0;i<tools.length;i++)tools[i].node.visible=false;};
+    }
+    return (t,calm,waiter,h,bottled,returns=null)=>{
       // The bottled round skips the shake and the stir.
       const clock=t, first=t-(bottled?1.78:6.78), second=first-4.84;
       if(bottled)t=0;
@@ -609,7 +801,7 @@
       const grab=ease(t,15.56,16.59)-ease(t,21.21,21.96);
       const dip=ease(t,16.61,17.59)-ease(t,20.26,21.2);
       const stir=calm?0:ease(t,17.59,17.98)-ease(t,19.77,20.26);
-      const offer=ease(h,0,.65)-ease(h,2.32,2.94);
+      const offer=ease(h,0,.65)-ease(h,2.32,passTime);
       const look=ease(second,-1.78,-.75)-ease(second,3.42,3.94);
       const wineLook=bottled?ease(first,-1.78,-.75)-ease(first,3.1,3.94):0;
       const breathe=calm?0:.014*Math.sin(clock*tau*4/21.96);
@@ -624,6 +816,7 @@
       const z=mix(-.303,-.508,lift)+.055*follow+present*(.536-.285*az);
       shaker.position.x=x;shaker.position.y=y;shaker.position.z=z;
       shaker.rotation.x=pitch;shaker.rotation.z=roll;
+      shaker.glow=calm?1:1+beat*.34*Math.max(0,stroke);
       armTo(p.armR,mix(-.47,x-.066*ax,hold),mix(1.167,y-.066*ay,hold)+.055*Math.sin(Math.PI*hold),
         mix(-.48,z-.066*az-.088,hold));
       // Lift the spoon clear of the rim on the way in and out. It rests on
@@ -644,20 +837,10 @@
       const firstY=fillGlass(glasses[0],ease(first,0,2.15));
       const secondY=fillGlass(glasses[1],ease(second,0,2.15));
       const next=second>=0, u=next?second:first, flow=ease(u,0,.23)-ease(u,1.84,2.15);
-      stream.visible=ripple.visible=flow>0;
-      if(stream.visible){
-        const surface=next?secondY:firstY;
-        stream.geometry=streams[glasses[next?1:0].kind];
-        ripple.position.x=stream.position.x=next?.155:-.30;
-        ripple.position.y=surface+.002;
-        ripple.scale.x=ripple.scale.z=flow*(.76+.23*Math.sin(clock*19));
-        stream.position.y=surface;stream.position.z=.028;
-        stream.scale.x=stream.scale.z=flow*(1+.045*Math.sin(clock*24));
-        stream.scale.y=(next?secondLip:firstLip)-surface;
-      }
+      jet(glasses[next?1:0].kind,next?.155:-.30,.028,next?secondY:firstY,next?secondLip:firstLip,flow,clock);
       if(clock<0){
         // Bring the next pair forward from behind the bar under the bartender's hands.
-        const reach=ease(clock,-1.6,-1.12)-ease(clock,-.49,0), slide=ease(clock,-1.12,-.49);
+        const reach=ease(clock,-setupTime,-1.12)-ease(clock,-.49,0), slide=ease(clock,-1.12,-.49);
         agent.chest.rotation.x+=.15*reach;
         for(let i=0;i<2;i++){
           const glass=glasses[i];
@@ -669,13 +852,13 @@
         }
       }else if(waiter){
         S.updateWorld(waiter.root);
-        pass(0,waiter,h,p.armR,-.47);
-        pass(1,waiter,h-.91,p.armL,.565);
+        pass(0,waiter,h,p.armR,-.47,returns);
+        pass(1,waiter,h-.91,p.armL,.565,returns);
       }
     };
   };
-  const service=(root,add)=>{
-    const bar=BL.pokerModels.FURNITURE.find(f=>f.kind==="bar"), lipZ=counterZ(bar.z)+.165;
+  // Both bars use the same apron, driver arms, tools and pour positions.
+  const bartender=(root,add,serviceX,lipZ,mirrorX=null,aquarium=null)=>{
     const z=lipZ-1.22, agent=BL.agent.create({groundAt:()=>0,x:serviceX,z,managed:true,scale:.96});
     agent.poseManaged(1,serviceX,0,z,0,0,false,true);
     const p=agent.parts, d=BL.pokerCrowdModels.staffDress("waiter");
@@ -686,9 +869,8 @@
     else { add(p.torso,d.torso); add(p.torso,apron); add(p.armL,d.sleeve); add(p.armR,d.sleeve); }
     BL.pokerHoliday.santa(agent);
     S.addChild(root,agent.root);
-    const glasses=[], animate=barMotion(add(root,null,serviceX,0,lipZ),add,agent,lipZ,glasses);
-    // Mirror the working drinks at the other end of the runner. The pour and spoon
-    // stay over the bartender's own glasses on the right.
+    const glasses=[], animate=barMotion(add(root,null,serviceX,0,lipZ),add,agent,lipZ,glasses,serviceX,aquarium);
+    // Only the long casino bar mirrors the working pair at the other end of the runner.
     const counter=[], signs=[], models=[0,1,2,3].map(kind=>cocktail(kind));
     const captions=["PIZZA DAY NEGRONI","HODL OLD FASHIONED","PINOT NOIR","FROST LAGER"].map(name=>{
       const t=BL.poolModels.carve(name,{joined:true,cell:.0052,color:"#ffe1a2",emissive:.58});
@@ -697,7 +879,8 @@
         box(0,0,.009,.392,.059,.004,dark),M.moved(t.geometry,-t.width/2,.01,.013)),-.91);
     });
     for(const side of [-1,1]){
-      const x=bar.x+side*(serviceX-bar.x), tx=x-side*.09;
+      if(side<0 && mirrorX===null)continue;
+      const x=side>0?serviceX:mirrorX, tx=x-side*.09;
       counter.push(box(tx,1.026,lipZ,1.18,.012,.46,brass,.28),
         box(tx,1.033,lipZ,1.135,.002,.425,"#192322"));
       // Keep each caption beneath its own glass when the pair is mirrored.
@@ -712,27 +895,116 @@
       }
     }
     add(root,M.merge(...counter));
-    // A finished round waits on the counter. Exchange the actual glasses for the
-    // tray's empty slots once both glasses have landed.
-    let t=0, handoff=0, bottled=false;
-    const readyAt=()=>bottled?10.56:21.96;
     const reset=(glass,i)=>{
       glass.position.x=serviceX+(i?.12:-.30);glass.position.y=1.034;glass.position.z=lipZ;
       glass.scale.x=glass.scale.y=glass.scale.z=1;
       glass.rotation.y=0;
     };
+    const order=(i,bottled)=>{
+      const kind=(bottled?2:0)+i;
+      signs[i].geometry=captions[kind];
+      setDrink(glasses[i],kind,models[kind]);
+    };
+    return {agent,glasses,animate,reset,order};
+  };
+  // While the waiter visits the lounges, hold the next pair at the bar.
+  // Both recipes use the same exchange once the empties are back.
+  const minuetService=(root,add,lipZ,waiter)=>{
+    const {agent,glasses,animate,reset,order}=bartender(root,add,0,lipZ);
+    const mixed=glasses.slice(), bottled=waiter.drinks.slice();
+    // Keep all four glasses in the station frame from the pour to the last sip.
+    // Only the two landing points are fixed to the moving tray.
+    for(let i=0;i<2;i++){
+      const glass=bottled[i], tray=glass.parent;
+      waiter.drinks[i]={parent:tray,position:glass.position};
+      glass.position={x:0,y:0,z:0};
+      S.removeChild(tray,glass);S.addChild(root,glass);
+      setDrink(glass,2+i,cocktail(2+i));
+    }
+    const sample=(t,wine,ready,calm)=>{
+      const incoming=wine?bottled:mixed;
+      for(let i=0;i<2;i++){
+        const glass=incoming[i];
+        if(glasses[i]!==glass){glasses[i]=glass;order(i,wine);}
+        reset(glass,i);glass.rotation.x=0;glass.visible=true;
+      }
+      const round=wine?mixed:bottled, elapsed=t-ready;
+      const clearing=elapsed>=0 && elapsed<passTime;
+      if(elapsed>=0)for(let i=0;i<2;i++){
+        const glass=round[i];
+        glass.rotation.x=glass.rotation.y=0;
+        glass.visible=clearing;
+      }
+      const h=elapsed<0?0:Math.abs(elapsed-passTime);
+      animate(Math.min(t-setupTime,readyAt(wine)),calm,elapsed>=0?waiter:null,h,wine,clearing?round:null);
+      if(elapsed<0)S.updateWorld(waiter.root);
+      return round;
+    };
+    return {agent,ready:readyAt(false)+setupTime,exchange:2*passTime,sample};
+  };
+  // Only the west tray still holds champagne.
+  const champagne=(root,add,x,z)=>{
+    const parts=[], streams=[], glints=[];
+    for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap]){
+      for(let k=0;k<3;k++){
+        const a=.77*k+2*dx+dz-.77, r=.088, size=.004+.002*(k%2);
+        parts.push(box(dx+r*Math.sin(a),.008*(k===1?2:k/2),dz+r*Math.cos(a),size,size,size,"#ffedd4",.7));
+      }
+    }
+    const fizz=M.merge(...parts);fizz.castShadow=false;
+    const flash=beam(-.032,0,.087,-.022,.079,.081,.009,"#fffded",.97);
+    flash.castShadow=false;
+    const mid=x-fluteX;
+    for(let k=0;k<3;k++)streams.push(add(root,fizz,mid,1.31,z));
+    for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap])
+      glints.push(add(root,flash,mid+dx,1.33,z+dz));
+    return (t,calm,eye)=>{
+      const near=!calm && eye && (eye.x-x)**2+(eye.z-z)**2<13**2;
+      for(let i=0;i<streams.length;i++){
+        const n=streams[i];n.visible=!!near;
+        if(!near)continue;
+        const u=(t*.83+i*.35)%1;
+        n.position.y=1.308+.073*u;
+        n.scale.y=.15+.85*Math.sin(Math.PI*u);
+      }
+      for(let i=0;i<glints.length;i++){
+        const n=glints[i];n.visible=!!near;
+        if(near)n.rotation.y=.69*Math.sin(t*.93+i*1.47);
+      }
+    };
+  };
+  const service=(root,add,lite)=>{
+    const bar=BL.pokerModels.FURNITURE.find(f=>f.kind==="bar"), lipZ=counterZ(bar.z)+.165;
+    const fizz=lite?null:champagne(root,add,bar.x,counterZ(bar.z));
+    const aquarium={time:-Infinity,glasses:null};
+    const {agent,glasses,animate,reset,order}=bartender(root,add,serviceX,lipZ,2*bar.x-serviceX,aquarium);
+    // A finished round waits on the counter. Exchange the actual glasses for the
+    // tray's empty slots once both glasses have landed.
+    let t=0, handoff=0, bottled=false, atMat=false;
     const update=(dt,calm,waiter)=>{
-      t=Math.min(readyAt(),t+dt);
-      if(handoff && !waiter){
+      const age=aquarium.time,ready=readyAt(bottled),busy=age>=0 && age<14;
+      // Finish the current order before stepping away. Leave the next
+      // pair empty if there isn't time for its whole recipe.
+      if(atMat && !busy){
+        aquarium.clear();
+        agent.poseManaged(1,serviceX,0,lipZ-1.22,0,0,false,true);
+      }
+      atMat=busy;
+      if(t<=0 && age>=-ready && age<14)t=Math.min(0,t+dt);
+      else t=Math.min(ready,t+dt);
+      // A suspended tab may land in the middle of the aquarium round.
+      if(busy && t>0)t=ready;
+      if(handoff && (!waiter || busy)){
         for(let i=0;i<2;i++)reset(glasses[i],i);
         handoff=0;
       }
       if(t>=0 && !handoff)for(let i=0;i<2;i++){
         glasses[i].visible=true;reset(glasses[i],i);
       }
-      if(waiter && t>=readyAt())handoff+=dt;
+      if(waiter && t>=ready && (handoff || age< -passTime || age>=14))handoff+=dt;
       animate(t,calm,handoff?waiter:null,handoff,bottled);
-      if(handoff<2.94)return;
+      if(busy)aquarium.pour(dt,calm);
+      if(handoff<passTime)return;
       bottled=!bottled;
       for(let i=0;i<2;i++){
         const glass=glasses[i], slot=waiter.drinks[i], tray=slot.parent;
@@ -743,15 +1015,15 @@
         glass.scale.x=glass.scale.y=glass.scale.z=1;
         glass.rotation.y=Math.PI;
         waiter.drinks[i]=glass;glasses[i]=slot;
-        const kind=(bottled?2:0)+i;
-        signs[i].geometry=captions[kind];
-        reset(slot,i);setDrink(slot,kind,models[kind]);fillGlass(slot,0);
+        reset(slot,i);order(i,bottled);fillGlass(slot,0);
       }
-      handoff=0;t=-1.6;
+      handoff=0;t=-setupTime;
     };
     update(0,true,null);
     // Leave the sightline to both pours open until the last bottle is going down.
-    return {update,get callWaiter(){return t>=(bottled?8.77:16.8);}};
+    return {update,fizz,aquarium,get callWaiter(){
+      return (aquarium.time< -passTime || aquarium.time>=14) && t>=(bottled?8.77:16.8);
+    }};
   };
   // Five steam-driven mining engines share castings. The rotor, eccentric and slider of
   // each engine follow one crank angle. The same exhaust strokes feed its stack.
@@ -760,15 +1032,14 @@
     return u*u*(3-2*u);
   };
   const valveOpens=5.5, valveSeconds=4.2;
-  const ventLevel=age=>pressureRamp((age-valveOpens)/.45)*(1-pressureRamp((age-valveOpens-valveSeconds+.8)/.8));
   const miningShelf=(parent,add,lite)=>{
-    const iron="#34454c", steel="#728381", bronze="#b68147", gold="#ebba76", soot="#232e34";
+    const iron="#233239", steel="#758886", bronze="#966435", gold="#d7a75e", soot="#181d23";
     const pack=g=>{g.fogPierce=.83;g.castShadow=false;return K.staticMesh(g);};
     const mount=(g,x,y,z)=>add(bank,pack(g),x,y,z);
     const plate=(x,y,z,r,thick,color)=>M.moved(M.turnedX(turned(0,0,0,
       [[0,0],[r,0],[r,thick],[0,thick]],color,lite?10:18,.65),Math.PI/2),x,y,z);
     const hoop=(x,y,z,r,thick,color)=>M.moved(M.turnedX(M.torus(r,thick,color,.64,lite?14:24,5),Math.PI/2),x,y,z);
-    const bank=add(parent,null,far+33,0,32);bank.rotation.y=-2.24;
+    const bank=add(parent,null,far+40,1.7,16);bank.rotation.y=-Math.PI/2;
     mount(BL.pokerIce.floe(lite),0,0,0);
     const deck=[box(0,-1.84,.6,31.9,.28,5.05,iron,.47)];
     for(let x=-15;x<=15;x+=2.5){
@@ -803,6 +1074,7 @@
       plate(-.635,0,.035,.10,.075,bronze),plate(.635,0,.035,.10,.075,bronze)));
     const slipper=pack(box(0,0,0,.30,.23,.18,steel,.64));
     const needle=pack(M.merge(box(0,.103,0,.024,.20,.015,soot,.65),plate(0,0,0,.033,.023,bronze)));
+    flywheel.tintedMetal=.71;fan.tintedMetal=.62;rod.tintedMetal=.71;slipper.tintedMetal=.6;
     // A single soft density map for the entire bank. Feathered lobes overlap as they
     // rise. Both renderers reuse the same bitmap, including in the single-file build.
     const steam=M.geometry();
@@ -823,7 +1095,7 @@
       }
       return steamImage;
     }};
-    const vapour=pack(steam),engines=[],sources=[];
+    const vapour=pack(steam),engines=[];
     for(let j=0;j<5;j++){
       const x=(j-2)*6.3,z=(j%2)*.78,foot=-1.69,h=2.48+(j%3)*.45,roof=foot+h;
       const wall=z+1.34,axisY=foot+1.08,axisX=x-.41,stackX=x+1.74,stackZ=z-.34;
@@ -901,16 +1173,13 @@
         p.push(turned(stackX,mouthY-.36,stackZ,[[.56,0],[.64,.11],[.64,.16],[.53,.23]],bronze,16,.64));
       }
       if(j<4)p.push(beam(x+2.68,foot+.7,z,x+3.63,foot+.7,z+(j%2?-.78:.78),.32,copper));
-      mount(M.merge(...p),0,0,0);
+      const casing=M.merge(...p);casing.tintedMetal=.55;mount(casing,0,0,0);
       const driven=add(bank,flywheel,axisX,axisY,wall+.20);
       const fans=[add(bank,fan,x+1.04,axisY,wall+.18),add(bank,fan,x+2.12,axisY,wall+.18)];
       const link=add(bank,rod,0,0,wall+.53),slide=add(bank,slipper,0,axisY,wall+.47);
       const gauge=add(bank,needle,dialX,dialY,wall+.20),puffs=[];
       for(let k=0;k<(lite?4:8);k++)puffs.push(add(bank,vapour));
-      const yaw=bank.rotation.y;
-      sources.push({x:bank.position.x+axisX*Math.cos(yaw)+wall*Math.sin(yaw),
-        z:bank.position.z-axisX*Math.sin(yaw)+wall*Math.cos(yaw),speed:2.9+j*.19,phase:j*1.62});
-      engines.push({axisX,axisY,stackX,stackZ,mouthY,driven,fans,link,slide,gauge,puffs});
+      engines.push({speed:2.9+j*.19,phase:j*1.62,axisX,axisY,stackX,stackZ,mouthY,driven,fans,link,slide,gauge,puffs});
     }
     const release=Array.from({length:lite?10:21},()=>{const n=add(bank,vapour);n.visible=false;return n;});
     const update=(time,calm,age)=>{
@@ -919,7 +1188,8 @@
       liquid.scale.y=travel*(.19+.74*fill);
       meniscus.position.y=glassY+liquid.scale.y;
       for(let j=0;j<engines.length;j++){
-        const e=engines[j],t=calm?0:time,a=t*sources[j].speed+sources[j].phase;
+        const surge=age<12?Math.max(0,Math.min(5,age-3,12-age)):0;
+        const e=engines[j],t=calm?0:time+surge*.54,a=t*e.speed+e.phase;
         e.driven.rotation.z=a;e.fans[0].rotation.z=-a*2.3;e.fans[1].rotation.z=a*2.7+.81;
         const dx=.42*Math.cos(a),dy=.42*Math.sin(a),run=Math.sqrt(1.27**2-dy**2);
         e.slide.position.x=e.axisX+dx-run;
@@ -954,21 +1224,51 @@
         n.smokeOpacity=pressureRamp(u*16)*(1-u*u)*.95;
       }
     };
-    return {update,sources,ventLevel};
+    return {update,vapour};
   };
+  // The floor's checks: the first and last rows continue the lift grid, the rest share the remaining depth evenly.
+  const rows=Math.round(2*halfSpan/tileWidth), rowStep=2*(halfSpan-tileWidth)/(rows-2);
+  // Four fire lounges registered to the checks, two either side of the walk from the door to Station 21, each a couch of
+  // five deep seats bent round the back of its fire. In metres and radians about the fire: the hips at `seat`, `pitch` a
+  // seat, the arms `arm` wide past the last seat, the cushions' tops at `top`. `RISE` is the couch's height from front to
+  // back, the seat, the back and the drinks ledge behind it, each a step the player can take, so it is walked over either way.
+  const COUCH=Object.freeze({seat:2.56,pitch:.5,arm:.17,armTop:.58,top:.5,back:.98,ledge:.56,out:3.5,seats:5});
+  const RISE=[[1.92,0],[2.06,COUCH.top],[2.76,COUCH.top],[2.92,COUCH.back],[3.1,COUCH.back],[3.2,COUCH.ledge],[3.45,COUCH.ledge],[3.55,0]];
+  const couchHalf=COUCH.seats*COUCH.pitch/2, couchEnd=couchHalf+COUCH.arm;
+  const LAMP_TABLE=Object.freeze({r:2.78,angle:couchEnd+.2,top:.5});
   const booths=[], pitRadius=1.04;
-  const fixtures=[{x:station.x,z:station.z,r:.55}];
-  for(const side of [-1,1]) for(const [x,offset] of [[30.6,9],[40,17.8],[far-5.7,8.4]]){
-    const z=side*offset, planterX=x-2.65, planterZ=z+side*2.65, seats=[];
-    const pit={x,z:z-side*1.8,r:pitRadius};
-    booths.push({x,z,side,planterX,planterZ,seats,pit});
-    fixtures.push(pit,{x:planterX,z:planterZ,r:.50});
-    for(let i=0;i<7;i++){
-      const a=.12+i*(Math.PI-.24)/6, dx=Math.cos(a),dz=side*Math.sin(a);
-      const seat={x:x+2.2*dx,z:z+2.2*dz,ry:Math.atan2(-dx,-dz),r:.64,pit};
-      seats.push(seat);fixtures.push(seat);
+  // Each fixture blocks up to its drawn `top`, so a fall from the casino roof or a flight passes over it.
+  const fixtures=[{x:station.x,z:station.z,r:.55,top:2.06}];
+  // `yaw` is the way the middle seat faces: in to the deck's middle, across the walk from the door to Station 21.
+  for(const side of [-1,1]) for(const column of [2,5]){
+    const x=inner+column*tileWidth,z=side*3*rowStep,yaw=side>0?Math.PI:0,seats=[];
+    const pit={x,z,r:pitRadius,top:1.34};
+    const at=(r,a,size,top,couch=false)=>fixtures.push({x:x-r*Math.sin(yaw+a),z:z-r*Math.cos(yaw+a),r:size,top,couch});
+    booths.push({x,z,side,yaw,seats,pit});
+    fixtures.push(pit);
+    for(let i=0;i<COUCH.seats;i++){
+      const ry=yaw+(i-(COUCH.seats-1)/2)*COUCH.pitch;
+      seats.push({x:x-COUCH.seat*Math.sin(ry),z:z-COUCH.seat*Math.cos(ry),ry,pit});
     }
+    for(let i=-5;i<=5;i++)at(2.76,i*(couchEnd-.2)/5,.79,COUCH.back,true);
+    for(const s of [-1,1])at(LAMP_TABLE.r,s*LAMP_TABLE.angle,.29,.92);
   }
+  // The couch's height under a point of the terrace, 0 beside it.
+  const couchTop=(x,z)=>{
+    for(const b of booths){
+      const dx=b.x-x,dz=b.z-z,r=Math.hypot(dx,dz);
+      if(r<=RISE[0][0] || r>=RISE[RISE.length-1][0])continue;
+      let i=1;
+      while(RISE[i][0]<r)i++;
+      const [r0,y0]=RISE[i-1],[r1,y1]=RISE[i],h=y0+(y1-y0)*(r-r0)/(r1-r0);
+      const turn=Math.atan2(dx,dz)-b.yaw,past=(Math.abs(Math.atan2(Math.sin(turn),Math.cos(turn)))-couchHalf)*r;
+      if(past<=0)return h;
+      // Down onto the arm, then off its end.
+      return Math.max(0,Math.min(h,COUCH.back+(COUCH.armTop-COUCH.back)*Math.min(1,past/.12),
+        COUCH.armTop*(1-(past-COUCH.arm*r)/.12)));
+    }
+    return 0;
+  };
   // Revolve the bowl, its lining and both brass bands about the same axis as the walking boundary.
   const firepitBowl=lite=>{
     const segments=lite?16:32;
@@ -991,17 +1291,100 @@
     }
     return K.staticMesh(M.merge(...parts));
   };
-  const fixturesClear = (ax,az,bx,bz,r) => {
-    for(const f of BL.pokerClub.fixtures) if(BL.pokerModels.crosses(ax,az,bx,bz,r,f)) return false;
-    const dx=bx-ax,dz=bz-az,dd=dx*dx+dz*dz;
+  // A cushion bent round the fire: the closed outline [radius, height] swept from angle `a` to `b`, its ends drawn in so
+  // it reads as stuffed. `out` is the radius the piece's own origin stands at. Outlines are convex.
+  const bent=(outline,a,b,n,color,emissive,{out=0,ends=.035,loft=0}={})=>{
+    const g=M.geometry(),m=outline.length,mr=outline.reduce((t,p)=>t+p[0],0)/m,my=outline.reduce((t,p)=>t+p[1],0)/m;
+    const half=Math.min(...[0,1].map(k=>(Math.max(...outline.map(p=>p[k]))-Math.min(...outline.map(p=>p[k])))/2));
+    const tones=(Array.isArray(color)?color:[color]).map(BL.math.hexToRgb),slices=[];
+    const cut=(angle,draw,rise)=>slices.push({angle,ids:outline.map(([r,y])=>{
+      const k=1-draw/half,u=mr+(r-mr)*k,v=my+(y-my)*k+(y>my?rise:0);
+      return M.pushVert(g,u*Math.sin(angle),v,u*Math.cos(angle)-out);
+    })});
+    const lip=ends/mr;
+    if(ends){cut(a,ends,0);cut(a+lip*.45,ends*.28,0);}
+    for(let i=0;i<=n;i++){const t=i/n;cut(a+(ends?lip*1.4:0)+(b-a-(ends?lip*2.8:0))*t,0,loft*Math.sin(Math.PI*t));}
+    if(ends){cut(b-lip*.45,ends*.28,0);cut(b,ends,0);}
+    // Wind every face away from the middle of the cushion beside it.
+    const add=(ids,angle,tone)=>{
+      const v=g.verts,p=ids.map(i=>[v[3*i],v[3*i+1],v[3*i+2]]),c=[mr*Math.sin(angle),my,mr*Math.cos(angle)-out];
+      const [ux,uy,uz]=[0,1,2].map(k=>p[2][k]-p[0][k]),[wx,wy,wz]=[0,1,2].map(k=>p[p.length-1][k]-p[1][k]);
+      const normal=[uy*wz-uz*wy,uz*wx-ux*wz,ux*wy-uy*wx],mid=[0,1,2].map(k=>p.reduce((t,q)=>t+q[k],0)/p.length-c[k]);
+      M.face(g,normal[0]*mid[0]+normal[1]*mid[1]+normal[2]*mid[2]<0?ids.reverse():ids,tones[tone%tones.length],{emissive});
+    };
+    for(let j=1;j<slices.length;j++)for(let k=0;k<m;k++){
+      const l=(k+1)%m,s=slices[j-1],t=slices[j];
+      add([s.ids[k],s.ids[l],t.ids[l],t.ids[k]],(s.angle+t.angle)/2,j);
+    }
+    add(slices[0].ids.slice(),a+lip,0);add(slices[slices.length-1].ids.slice(),b-lip,0);
+    return g;
+  };
+  const softened=(r0,r1,y0,y1,b)=>[[r0+b,y0],[r1-b,y0],[r1,y0+b],[r1,y1-b],[r1-.3*b,y1-.3*b],[r1-b,y1],[r0+b,y1],[r0+.3*b,y1-.3*b],[r0,y1-b],[r0,y0+b]];
+  // One seat's cushions, about its hips with the fire toward -z: a deep seat and a back leaning away from it.
+  const loungeSeat=lite=>{
+    const h=COUCH.pitch/2-.004,n=lite?2:4,out=COUCH.seat,T=COUCH.top,B=COUCH.back;
+    return K.staticMesh(M.merge(
+      bent(softened(2,2.9,.2,T-.012,.07),-h,h,n,CLOTH.seat,.3,{out,loft:.02}),
+      bent([[1.995,.315],[2.02,.3],[2.02,.345],[1.995,.33]],-h+.02,h-.02,n,CLOTH.welt,.34,{out,ends:0}),
+      bent([[2.74,T-.02],[3.0,T-.02],[3.1,B-.09],[3.07,B-.02],[2.99,B],[2.91,B-.015],[2.86,B-.07],[2.75,T+.12]],-h,h,n,CLOTH.back,.31,{out,ends:.05}),
+      ...[-.5,.5].map(k=>turned(2.8*Math.sin(h*k),.74,2.8*Math.cos(h*k)-out,[[0,-.018],[.02,0],[0,.018]],edge,6,.4))));
+  };
+  // All that stands still round a fire, about the fire with the couch's middle toward +z: the couch's base with its
+  // drinks ledge and arms, throw pillows and a blanket, and a lantern table at each end.
+  const loungeSet=lite=>{
+    const n=lite?14:28,H=couchHalf,E=couchEnd,p=[];
+    const band=(outline,color,glow,a=E,opts={ends:0})=>p.push(bent(outline,-a,a,n,color,glow,opts));
+    const flat=(r0,r1,y0,y1)=>[[r0,y0],[r1,y0],[r1,y1],[r0,y1]];
+    band(flat(2.14,3.36,.02,.1),"#1d1513",.2);
+    band(flat(2.03,3.44,.1,.21),"#3b241d",.26);band(flat(2.015,2.04,.13,.165),brass,.42);
+    band(softened(3.04,3.2,.2,COUCH.back-.06,.03),"#3b241d",.26,H);
+    band(flat(3.18,3.4,.2,.505),CLOTH.flutes,.27);
+    band(softened(3.14,COUCH.out,.5,COUCH.ledge,.018),"#5a3626",.31);band(flat(COUCH.out-.012,COUCH.out+.006,.517,.541),brass,.46);
+    for(const s of [-1,1]){
+      const a=s>0?H+.004:-E,b=s>0?E:-H-.004;
+      p.push(bent(softened(2,3.15,.2,COUCH.armTop,.075),a,b,2,CLOTH.back,.31,{ends:.05}));
+    }
+    // Square pillows lean on the back between two seats, so nobody sits on one.
+    [[-2,0,.3],[1,2,.22]].forEach(([seam,tone,roll])=>{
+      const a=(seam-Math.sign(seam)*.5)*COUCH.pitch,w=.43;
+      const pillow=M.merge(M.bevelBox({w,h:w,d:.15,color:CLOTH.pillows[tone],bevel:.06,emissive:.33}),
+        box(0,0,-.0765,.2,.2,.004,CLOTH.pillows[(tone+1)%3],.34));
+      p.push(M.turnedY(M.moved(M.turnedX(M.turnedZ(pillow,roll),.3),0,.735,2.7),a));
+    });
+    const drape=M.geometry(),fall=[[2.42,.535],[2.69,.545],[2.725,.64],[2.83,.93],[2.9,1.0],[2.99,1.015],[3.1,.995],[3.225,.93],[3.235,.585]];
+    const stripes=[CLOTH.throw,CLOTH.throw,CLOTH.welt,CLOTH.throw,CLOTH.pillows[0],CLOTH.throw].map(BL.math.hexToRgb),wide=.3;
+    for(let i=0;i<fall.length-1;i++)for(let j=0;j<stripes.length;j++){
+      const q=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]].map(([u,v])=>{const a=.72+wide*v/stripes.length;return M.pushVert(drape,fall[u][0]*Math.sin(a),fall[u][1],fall[u][0]*Math.cos(a));});
+      M.face(drape,q,stripes[j],{emissive:.32});M.face(drape,q.slice().reverse(),stripes[j],{emissive:.32});
+    }
+    p.push(drape);
+    for(const s of [-1,1]){
+      const {r,angle,top}=LAMP_TABLE,x=s*r*Math.sin(angle),z=r*Math.cos(angle);
+      p.push(turned(x,0,z,[[0,.02],[.2,.02],[.2,.045],[.05,.07],[.04,.4],[.12,top-.05],[.27,top-.04],[.28,top-.02],[.28,top-.008],[.26,top],[0,top]],
+        t=>t<.65?brass:t<.85?edge:"#3b241d",lite?10:20,.36),terraceLamp(x-s*.06,top,z+.04));
+    }
+    return K.staticMesh(M.merge(...p));
+  };
+  // `y` is the height of the feet. A body in the air that came down onto a fixture may still steer out of it.
+  // `climbs`: the walker steps up onto the couches (`couchTop`) where everyone else walks round them.
+  const fixturesClear = (ax,az,bx,bz,r,y=0,climbs=false) => {
+    const dx=bx-ax,dz=bz-az,dd=dx*dx+dz*dz,falling=y>.18 && dd>0;
+    for(const f of BL.pokerClub.fixtures){
+      if(y>=f.top || !BL.pokerModels.crosses(ax,az,bx,bz,r,f)) continue;
+      const x=ax-f.x,z=az-f.z;
+      if(!falling || Math.abs(x)>=f.hx+r || Math.abs(z)>=f.hz+r || x*dx+z*dz<=0) return false;
+    }
     for(const f of fixtures){
+      if(y>=f.top || climbs && f.couch) continue;
+      const x=ax-f.x,z=az-f.z;
+      if(falling && x*x+z*z<(f.r+r)**2 && x*dx+z*dz>0) continue;
       const u=dd?Math.max(0,Math.min(1,((f.x-ax)*dx+(f.z-az)*dz)/dd)):0;
       if((ax+dx*u-f.x)**2+(az+dz*u-f.z)**2<(f.r+r)**2) return false;
     }
     return true;
   };
   // Reject a sweep through the wall beside the opening, including diagonal steps from the terrace.
-  const clear = (ax,az,bx,bz,r) => {
+  const clear = (ax,az,bx,bz,r,y,climbs) => {
     if(Math.max(ax,bx)<=23-r) return true;
     const opening=BL.pokerGlazing.OPEN-r;
     if(bx>outer(bz)-r || (bx>23-r && Math.abs(bz)>(bx<inner+r?opening:halfSpan-r))) return false;
@@ -1009,18 +1392,21 @@
       const x=i?inner+r:23-r;
       if((ax-x)*(bx-x)<0 && Math.abs(az+(bz-az)*(x-ax)/(bx-ax))>opening) return false;
     }
-    return fixturesClear(ax,az,bx,bz,r);
+    return fixturesClear(ax,az,bx,bz,r,y,climbs);
   };
   const {SILL,RAIL}=BL.pokerGlazing;
   const wing=BL.pokerFloor.WEST_EXTENSION;
   const hall={x:-wing/2,z:0,hx:SILL.outer+wing/2,hz:SILL.endOuter};
   // The promenade joins the loggia inside both end posts. Keep a swept body between the sill and rail.
-  const promenadeClear=(ax,az,bx,bz,r)=>{
+  const promenadeClear=(ax,az,bx,bz,r,y,climbs)=>{
+    if(Math.min(ax,bx)>=inner+r && Math.max(ax,bx)<=liftGate-r &&
+      Math.min(az,bz)>=BL.pokerGalleryLifts.front-r-.3 && Math.max(az,bz)<-halfSpan+2)
+      return fixturesClear(ax,az,bx,bz,r,y,climbs);
     const limit=RAIL.x-.10-r;
     if(Math.min(ax,bx)<-limit-wing || Math.max(ax,bx)>limit || Math.max(Math.abs(az),Math.abs(bz))>RAIL.z-.10-r)return false;
     if(BL.pokerModels.crosses(ax,az,bx,bz,r,hall))return false;
     // Only the loggia has furniture. All other stretches are clear between the sill and the rail.
-    return Math.max(ax,bx)<inner || Math.min(az,bz)>halfSpan || Math.max(az,bz)<-halfSpan || fixturesClear(ax,az,bx,bz,r);
+    return Math.max(ax,bx)<inner || Math.min(az,bz)>halfSpan || Math.max(az,bz)<-halfSpan || fixturesClear(ax,az,bx,bz,r,y,climbs);
   };
   // Seated guests and roaming waiters use the crowd graph. These parties stay at their rail or bar.
   const company=(root,lite)=>{
@@ -1035,15 +1421,15 @@
       S.addChild(root,body.root);
       const guest={p,role,phase,x,z}; parties.push(guest);return guest;
     };
+    for(let j=0;j<(lite?1:2);j++){
+      const x=6.9+j*6.05,z=-31.67+j*.18,beat=j*2.3+1.6;
+      const first=person(x-.65,z,1.72,cast[(j+2)%cast.length],"talk",beat);
+      const second=person(x+.65,z-.13,-1.78,guests[(j+2)%guests.length],"talk",beat+Math.PI);
+      couples.push([first,second]);
+    }
     for(const side of [-1,1]){
-      for(let j=0;j<(lite?1:2);j++){
-        const x=side<0?-18+j*2.9:6.9+j*6.05, z=side<0?-60.6:-31.67+j*.18, beat=j*2.3+(side+1)*.8;
-        const first=person(x-.65,z,1.72,cast[(j+(side+1))%cast.length],"talk",beat);
-        const second=person(x+.65,z-.13,-1.78,guests[(j+(side+1))%guests.length],"talk",beat+Math.PI);
-        couples.push([first,second]);
-      }
       for(let j=0;j<(lite?2:4);j++){
-        const z=side*(5.3+j*3.9);
+        const z=side*((side>0?7.7:5.3)+j*3.9);
         person(outer(z)-.97-(j%2)*.36,z,Math.PI/2+side*(.16+j*.055),
           j%2?guests[(j+(side+1))%guests.length]:cast[(j+(side+1))%cast.length],"rail",j*1.73+side);
       }
@@ -1080,8 +1466,8 @@
         }
       }
     };
-    const clear=(ax,az,bx,bz,r)=>{
-      if(Math.max(ax,bx)<far-5 && Math.min(az,bz)>-30)return true;
+    const clear=(ax,az,bx,bz,r,y)=>{
+      if(y>=2.2 || Math.max(ax,bx)<far-5 && Math.min(az,bz)>-30)return true;
       const dx=bx-ax,dz=bz-az,dd=dx*dx+dz*dz,rr=(r+.29)**2;
       for(const g of parties){
         const x=ax-g.x,z=az-g.z,t=dd?Math.max(0,Math.min(1,-(x*dx+z*dz)/dd)):0;
@@ -1098,13 +1484,11 @@
     const install = () => {
       const g=K.staticMesh(M.merge(...p));g.castShadow=false;add(root,g);p.length=0;
     };
-    S.addChild(root,BL.pokerVaultStairs.build());
     const floor=BL.pokerFloor.tiles(lite);
-    // Reuse full-size casino marble. At the two chamfers only the outermost tile is tapered.
-    const rows=14, dz=2*halfSpan/rows, columns=Math.ceil((far-inner)/4);
-    const tileWidth=(outer(halfSpan)-inner)/(columns-1);
+    const columns=Math.ceil((outer(halfSpan)-inner)/tileWidth);
     for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
-      const z0=-halfSpan+row*dz, z=z0+dz/2, x0=inner+col*tileWidth;
+      const dz=row===0 || row===rows-1?tileWidth:rowStep;
+      const z0=row===0?front:front+tileWidth+(row-1)*rowStep,z=z0+dz/2,x0=inner+col*tileWidth;
       const set=(row+col)%2?floor.border:floor.field, tile=set[(row*3+col)%set.length];
       if(col===columns-1){
         const g=M.merge(tile),v=g.verts;
@@ -1113,9 +1497,9 @@
           v[k]=x0+(v[k]/4+.5)*(outer(wz)-x0);
           v[k+2]=wz;
         }
-        add(root,g,0,-.112,0);
+        add(root,g,0,tileY,0);
       }else{
-        const n=add(root,tile,x0+tileWidth/2,-.112,z);n.scale.x=tileWidth/4;n.scale.z=dz/4;
+        const n=add(root,tile,x0+tileWidth/2,tileY,z);n.scale.x=tileWidth/4;n.scale.z=dz/4;
       }
     }
     // Continue the marble through the open bay, overlapping the indoor threshold.
@@ -1126,21 +1510,27 @@
     const apron=M.merge(),rim=[[inner,-halfSpan],[outer(halfSpan),-halfSpan],[far,-flatSpan],[far,flatSpan],[outer(halfSpan),halfSpan],[inner,halfSpan]];
     for(let i=0;i<rim.length;i++){
       const [x,z]=rim[i],[xx,zz]=rim[(i+1)%rim.length];
-      const ids=[[x,.04,z],[xx,.04,zz],[xx,-.54,zz],[x,-.54,z]].map(q=>M.pushVert(apron,...q));
+      // Recess the north skirt behind the marble faces and the ice at the open chute.
+      const inset=i===0?.045:0;
+      const ids=[[x,.04,z+inset],[xx,.04,zz+inset],[xx,-.54,zz+inset],[x,-.54,z+inset]].map(q=>M.pushVert(apron,...q));
       M.face(apron,ids,BL.math.hexToRgb("#654d40"));
       p.push(beam(x,-.075,z,xx,-.075,zz,.065,brass));
     }
     p.push(apron);install();
-    const perimeter=[[RAIL.x,-halfSpan],...rim.slice(1,-1),[RAIL.x,halfSpan]],points=[];
+    const perimeter=[[liftGate,-halfSpan],...rim.slice(1,-1),[RAIL.x,halfSpan]],points=[];
     for(let i=0;i<perimeter.length-1;i++){
       const [x,z]=perimeter[i],[xx,zz]=perimeter[i+1],n=Math.ceil(Math.hypot(xx-x,zz-z)/3.4);
       for(let k=0;k<n;k++)points.push([x+(xx-x)*k/n,z+(zz-z)*k/n]);
     }
     points.push(perimeter[perimeter.length-1]);
+    // Leave the full four metres between the platform portal posts clear.
+    const gate=points.findIndex(([x,z])=>x===far && z>=pier-2);
+    while(points[gate][1]<pier+2)points.splice(gate,1);
+    points.splice(gate,0,[far,pier-2],[far,pier+2]);
     points.forEach(([x,z],i)=>{
       p.push(turned(x,.06,z,[[0,0],[.14,0],[.095,.10],[.055,.16],[.055,1.05],[.11,1.08],[.07,1.16],[0,1.18]],brass,lite?5:8,.3));
       if(i%2===1) p.push(terraceLamp(x,1.23,z));
-      if(!i)return;const [xx,zz]=points[i-1];
+      if(!i || i===gate+1)return;const [xx,zz]=points[i-1];
       for(const y of [.13,1.10])p.push(beam(x,y,z,xx,y,zz,y>1?.073:.06,edge));
       for (const level of [.22,.97]) p.push(beam(x,level,z,xx,level,zz,.025,brass));
       const ids=[[x,.19,z],[xx,.19,zz],[xx,1.03,zz],[x,1.03,z]].map(v=>M.pushVert(glass,...v));
@@ -1156,19 +1546,9 @@
     }
     install();
     const seatNodes=[],firepits=[],fire=BL.pokerHearth.fire(true),bowl=firepitBowl(lite);
-    const padded=(w,h,d,y,z,color)=>M.bevelBox({w,h,d,color,bevel:.075,offset:{x:0,y,z}});
-    const cushion=K.staticMesh(M.merge(box(0,.29,0,1.11,.38,1.08,dark),box(0,.235,0,1.13,.036,1.10,edge),
-      padded(1.12,.22,1.05,.50,0,leather),padded(1.09,.83,.25,.91,.44,leather),
-      box(0,1.34,.44,1.04,.032,.21,brass),box(0,.95,.302,.034,.048,.018,brass)));
-    for(const {x,z,side,planterX:px,planterZ:pz,seats,pit} of booths){
-      // A continuous leather rail and brass piping join the individual cushions into a banquette.
-      for(let j=1;j<=14;j++){
-        const a=.12+(j-1)*(Math.PI-.24)/14,b=.12+j*(Math.PI-.24)/14;
-        for(const [radius,y,width,color] of [[2.63,1.23,.16,leather],[2.64,1.33,.045,edge]]){
-          p.push(beam(x+radius*Math.cos(a),y,z+side*radius*Math.sin(a),
-            x+radius*Math.cos(b),y,z+side*radius*Math.sin(b),width,color));
-        }
-      }
+    const cushion=loungeSeat(lite),set=loungeSet(lite);
+    for(const {x,z,yaw,seats,pit} of booths){
+      add(root,set,x,0,z).rotation.y=yaw+Math.PI;
       for(const seat of seats){
         const node=add(root,cushion,seat.x,0,seat.z);
         node.rotation.y=seat.ry+Math.PI;
@@ -1182,35 +1562,14 @@
         flame.rotation.y=a;
         Object.assign(flame.scale,{x:plume.rx*.55,y:plume.scaleY*.45,z:plume.rz*.65});
       }
-      p.push(turned(px,0,pz,[[0,.06],[.31,.06],[.45,.49],[.48,.53],[.47,.60],[0,.60]],copper));
-      for(let i=0;i<(lite?8:17);i++){
-        const a=i*2.40,len=.72+(i%4)*.15,h=.9+(i%3)*.24,leaf=M.merge();
-        const pts=[[0,.58,0],[.32,.62+h,-.12],[len,.62+h*.72,0],[.32,.65+h,.12],[.34,.73+h,0]];
-        const v=pts.map(q=>M.pushVert(leaf,...q));
-        for(let j=0;j<4;j++)M.face(leaf,[v[4],v[j],v[(j+1)%4]],BL.math.hexToRgb(j%2?"#345545":"#587057"),{emissive:.22,doubleSided:true});
-        p.push(M.moved(M.turnedY(leaf,a),px,0,pz));
-      }
-      install();
     }
     p.push(beam(24.4,4.26,-4.6,24.4,4.26,4.6,.22,brass));
-    p.push(M.moved(M.turnedY(entranceSign("TERRACE"),-Math.PI/2),24.4,4.42,0));
-    // Brass compass in the marble marks the observation court from the threshold.
-    install();
-    const court=station.x-3.8;
-    for(const r of [2.7,2.84,3.38])p.push(ring(court,.075,0,r,.023,brass));
-    for(let i=0;i<16;i++){
-      const a=i*tau/16,r=i%4===0?2.65:i%2===0?1.93:1.12, star=M.geometry();
-      const point=(along,across)=>[court+along*Math.cos(a)-across*Math.sin(a),.081,along*Math.sin(a)+across*Math.cos(a)];
-      for(const side of [-1,1]){
-        const vertices=[point(.17,0),point(.52,side*.23),point(r,0)];
-        if(side<0)vertices.reverse();
-        M.face(star,vertices.map(v=>M.pushVert(star,...v)),BL.math.hexToRgb(side>0?edge:copper),{emissive:.28});
-      }
-      p.push(star);
-    }
+    const sign=entranceSign("TERRACE","CASINO");
+    sign.position.x=24.4;sign.position.y=4.42;sign.rotation.y=-Math.PI/2;
+    S.addChild(root,sign);
     install();
     const engines=miningShelf(root,add,lite);
-    const barService=service(root,add), guests=company(root,lite);
+    const barService=service(root,add,lite), guests=company(root,lite);
     const updateService=(t,calm,listener,fx,pressureAge=Infinity)=>{guests.update(t,calm,listener,fx);engines.update(t,calm,pressureAge);
       if(listener && contains(listener.root.position.x,listener.root.position.z))fire.update(calm?0:t);};
     const scope=mount(station); S.addChild(root,scope.root);
@@ -1239,5 +1598,5 @@
     for(const y of [-.43,-.13,.23,.60]){const r=y>.2?.165:.134;const band=turned(0,0,0,[[r,y],[r+.007,y+.016],[r,y+.044]],dark,16);S.addChild(pitch,S.createNode({geometry:M.turnedX(band,Math.PI/2)}));}
     const target=add(pitch,M.turnedX(tube,Math.PI/2));return {root,yaw,pitch,target,station};
   };
-  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,makeCocktail,counterZ,bar,mount,terraceLamp,entranceSign,build});
+  BL.pokerTerrace=Object.freeze({westBar,station,pier,booths,COUCH,couchTop,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,aquariumMat,cocktail,makeCocktail,bartender,minuetStock,minuetService,fillGlass,counterZ,bar,mount,terraceLamp,entranceSign,signBacking,signRelief,build});
 })();

@@ -11,10 +11,12 @@
 // dress has no column and stays in the repository.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
+import { createContext, runInContext } from "node:vm";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBaked, sourceOf } from "./character-bake.mjs";
+import { generatedDefault } from "./character-default.mjs";
+import { checkHandle, declaredIdentity } from "./character-identity.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -28,8 +30,9 @@ export const writeCharacters = () => {
   const baked = existsSync(bakedDir) ? readdirSync(bakedDir).filter((f) => f.endsWith(".json") && f !== "sources.json").sort() : [];
   const coded = new Set(files.map((f) => f.slice(0, -3).toLowerCase()));
   const bakedBody = baked.map((f) => {
-    const text = readFileSync(join(bakedDir, f), "utf8"), problem = checkBaked(text), handle = JSON.parse(text).character?.handle;
+    const text = readFileSync(join(bakedDir, f), "utf8"), problem = checkBaked(text), character = JSON.parse(text).character, handle = character?.handle;
     if (problem) throw new Error(`characters-baked/${f}: ${problem}`);
+    checkHandle(character);
     if (handle !== f.slice(0, -5)) throw new Error(`characters-baked/${f}: names ${handle}`);
     // Its digest is the one the Worker publishes it under (worker/src/character-repos.js), so a page knows it has it.
     const json = JSON.stringify(JSON.parse(text)), digest = createHash("sha256").update(json).digest("hex");
@@ -39,7 +42,10 @@ export const writeCharacters = () => {
   // Each code file's source, by the hash a bake made from it records (character-bake.mjs `sourceOf`).
   const coding = files.map((f) => {
     const source = readFileSync(join(dir, f), "utf8");
-    return `// ---- characters/${f} ----\n${source.trim().replace(/\r\n/g, "\n")}\nwindow.BL.characters.setSource(${JSON.stringify(f.slice(0, -3))}, "${sourceOf(source)}");`;
+    const identity = declaredIdentity(source);
+    checkHandle(identity);
+    const generated = generatedDefault(source, identity.handle);
+    return `// ---- characters/${f} ----\n${source.trim().replace(/\r\n/g, "\n")}\nwindow.BL.characters.setSource(${JSON.stringify(f.slice(0, -3))}, "${sourceOf(source)}"${generated ? ", true" : ""});`;
   });
   const body = [...coding, ...bakedBody].join("\n\n");
   // Left alone when it already says this, and otherwise replaced whole by a rename, so a page or build reading it
@@ -51,14 +57,18 @@ export const writeCharacters = () => {
   return files.length;
 };
 
-// The registry as the page builds it, under a minimal window shim.
+// The registry's rows as the page builds them, `dress` only as whether there is one. Character files are not reviewed as
+// the scripts are, and deploys run this: their context holds nothing of Node's, and only text comes out of it.
 export const readCharacters = () => {
   writeCharacters();
-  const context = { window: {}, URLSearchParams, location: { search: "" } };
+  const context = createContext(Object.create(null));
+  runInContext("window = globalThis", context);
   for (const name of ["math", "scene", "models", "characters", "character-baked", "characters.gen"]) {
-    runInNewContext(readFileSync(join(root, "src", "js", `${name}.js`), "utf8"), context);
+    runInContext(readFileSync(join(root, "src", "js", `${name}.js`), "utf8"), context);
   }
-  return context.window.BL.characters.all();
+  const rows = runInContext("JSON.stringify(BL.characters.all().map((c) => ({ ...c, dress: !!c.dress })))", context);
+  if (typeof rows !== "string") throw new Error("characters: the registry could not be read");
+  return JSON.parse(rows);
 };
 
 const iso = (seconds) => new Date(seconds * 1e3).toISOString();
@@ -70,6 +80,7 @@ export const characterRows = () => readCharacters().map((c) => ({
   last_commit_at: iso(c.lastCommit),
   look: c.look || {},
   voice: c.voice || null,
+  custom_character: !!c.baked || !c.generated,
   has_look_code: !!c.dress
 }));
 

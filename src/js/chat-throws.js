@@ -1,189 +1,263 @@
-// Throwables in a hosted chat (#730; docs/ooga-chat-hosts.md, Throwables), Ooga Chat's and the island's alike: what a
-// viewer sees when the chat's server accepts a throw (`{ type: "throw", eventId, item, from, to }`, audience.js
-// `throwAt`), drawn between the two portraits in this viewer's own roster (audience-tiles.js) as it is laid out now.
-// Poop is lobbed in an arc from the sender's picture and lands on the recipient's with a little splat; the rocket points
-// at the target, speeds up with a short trail and ends in a small burst. Both are silent, fade quickly, take no presses
-// and never touch the tiles, so faces, names, raised hands, reactions and microphones stay as they are.
-// Every frame each flight reads the two portraits' places afresh, so it follows a scroll and never moves one. It flies at
-// one speed from the sender's actual place, even below the visible roster: the overlay is clipped to the roster's
-// visible box, so a flight from a picture scrolled out of sight is hidden until its path reaches that box, as late as
-// the distance makes it (no shortcut, no stand-in for the sender, no scrolling). A recipient out of sight gets a brief
-// marker at the roster's edge, pointing the way. Under reduced motion there is no flight: the item shows briefly on the
-// sender's picture, then on the recipient's.
-// `create({ list, shown, hidden(id) })`: the tiles' <ul>, whether the panel can be seen now, and whether this viewer
-// keeps someone out (a voice muted here: their throws are not drawn). Returns `{ play(event), clear(), dispose() }`;
-// `play` takes an event the chat sent, drawn once by its id. Reads nothing at load but window.BL. A few flights at most
-// at a time (FLIGHTS); a frame loop only while one is in the air.
+// Hosted chat throwables (#730). The server owns all clocks. One shared stage view per page supplies the action
+// to both the participant sheet and the character dialog. A snapshot restores timers without replaying flights.
 (() => {
   "use strict";
-  const BL = window.BL = window.BL || {};
-  const ITEMS = Object.freeze({
-    poop: { glyph: "💩", verb: "lobbed poop at", label: "Lob poop" },
-    rocket: { glyph: "🚀", verb: "launched a rocket at", label: "Launch rocket" }
-  });
-  // Pixels a second: poop is lobbed, the rocket goes faster as it goes. However far the sender, a flight keeps its
-  // speed (the maintainer's word on #730: the hidden part is never shortened); only a very short one is held to
-  // SHORTEST_MS so it can be seen.
-  const POOP_SPEED = 900, ROCKET_SPEED = 1300, SHORTEST_MS = 650;
-  const SPLAT_MS = 900, BURST_MS = 600, EDGE_MS = 1400, CALM_MS = 900, FLIGHTS = 8, SEEN = 64, TRAIL = 5, SPARKS = 8;
-  const CALM = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const make = (className, text = "") => {
-    const el = document.createElement("span");
-    el.className = className;
+  const BL = window.BL, P = BL.chatThrowPolicy;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const make = (tag, name, text = "") => {
+    const el = document.createElement(tag);
+    el.className = name;
     if (text) el.textContent = text;
     return el;
   };
-  // The roster's own scrolling box: the list itself or the nearest ancestor that scrolls.
-  const scrollerOf = (el) => {
-    for (let at = el; at && at !== document.body; at = at.parentElement) {
-      const y = getComputedStyle(at).overflowY;
-      if (y === "auto" || y === "scroll") return at;
-    }
-    return el;
-  };
-  const create = ({ list, shown = () => true, hidden = () => false }) => {
-    const layer = make("hc-throws");
+  const text = (el, value) => { if (el.textContent !== value) el.textContent = value; };
+  const seconds = (ms) => Math.ceil(ms / 1000) + "s";
+  const tile = (list, id) => list.querySelector(`.cloud-tile[data-id="${CSS.escape(id)}"] .cloud-face`);
+  const words = (s) => !s.enabled ? "Poop throws are off" : s.threshold ? `Mute after ${s.threshold} poops` : "Poop throws are cosmetic only";
+
+  // Clip to the scroll box, never scroll to a sender. A sender far below the fold travels the full hidden distance.
+  // A single transparent canvas draws a volley without laying out a DOM tree per throw.
+  const effects = (list) => {
+    const layer = make("canvas", "hc-flights"), ctx = layer.getContext("2d"), flights = [];
     layer.setAttribute("aria-hidden", "true");
-    document.body.append(layer);
-    const seen = [], flights = [];
-    let frame = 0, scroller = null;
-    const tileOf = (id) => {
-      for (const li of list.children) if (li.dataset.id === id) return li.querySelector(".cloud-portrait") || li;
-      return null;
+    let frame = 0, box;
+    const clear = () => {
+      cancelAnimationFrame(frame);
+      frame = flights.length = 0;
+      layer.remove();
     };
-    // The visible part of the roster, in the viewport's pixels.
-    const clip = { left: 0, top: 0, right: 0, bottom: 0 };
-    const measureClip = () => {
-      if (!scroller || !scroller.isConnected) scroller = scrollerOf(list);
-      const r = scroller.getBoundingClientRect();
-      clip.left = Math.max(0, r.left); clip.top = Math.max(0, r.top);
-      clip.right = Math.min(innerWidth, r.right); clip.bottom = Math.min(innerHeight, r.bottom);
-      layer.style.clipPath = `inset(${clip.top}px ${innerWidth - clip.right}px ${innerHeight - clip.bottom}px ${clip.left}px)`;
-    };
-    const centre = (el, out) => {
-      const r = el.getBoundingClientRect();
-      out.x = r.left + r.width / 2; out.y = r.top + r.height / 2; out.size = r.width;
-      return out;
-    };
-    const inside = (p) => p.x >= clip.left && p.x <= clip.right && p.y >= clip.top && p.y <= clip.bottom;
-    const end = (f) => {
-      for (const el of f.nodes) el.remove();
-      flights.splice(flights.indexOf(f), 1);
-    };
-    // A marker at the roster's edge for a recipient out of sight: the item and an arrow toward them.
-    const edge = (f, to) => {
-      const mark = make("hc-throw-edge", `${ITEMS[f.item].glyph}${to.y < clip.top ? "↑" : "↓"}`);
-      mark.style.left = `${Math.max(clip.left + 16, Math.min(clip.right - 16, to.x))}px`;
-      mark.style.top = `${to.y < clip.top ? clip.top + 14 : clip.bottom - 14}px`;
-      layer.append(mark);
-      f.nodes.push(mark);
-      f.until = f.at + EDGE_MS;
-    };
-    const impact = (f, to) => {
-      f.phase = "impact";
-      f.landed = f.now;
-      f.body.remove();
-      for (const t of f.trail) t.remove();
-      if (!inside(to)) return edge(f, to);
-      if (f.item === "poop") {
-        const splat = make("hc-throw-splat", "💩");
-        f.nodes.push(splat); layer.append(splat);
-        f.splat = splat;
-      } else {
-        for (let i = 0; i < SPARKS; i++) { const s = make("hc-throw-spark"); f.nodes.push(s); f.sparks.push(s); layer.append(s); }
-      }
-      f.until = f.now + (f.item === "poop" ? SPLAT_MS : BURST_MS);
-    };
-    const from = { x: 0, y: 0, size: 0 }, to = { x: 0, y: 0, size: 0 };
     const step = (now) => {
-      frame = 0;
-      measureClip();
-      for (let n = flights.length - 1; n >= 0; n--) {
-        const f = flights[n];
-        f.now = now;
-        const a = tileOf(f.from), b = tileOf(f.to);
-        if (!b || !shown()) { end(f); continue; }
-        centre(b, to);
-        if (a) centre(a, from); else { from.x = f.lastX; from.y = f.lastY; }
-        f.lastX = from.x; f.lastY = from.y;
-        if (f.phase === "calm") {
-          const k = (now - f.at) / CALM_MS;
-          if (k >= 1) { end(f); continue; }
-          const p = k < 0.4 ? from : to, el = f.body;
-          el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
-          el.style.opacity = String(k < 0.4 ? 1 - Math.abs(k - 0.2) / 0.2 * 0.6 : Math.min(1, (1 - k) / 0.3));
-          continue;
-        }
-        if (f.phase === "air") {
-          const t = Math.min(1, (now - f.at) / f.ms);
-          if (t >= 1) { f.at = now; impact(f, to); }
+      const r = box.getBoundingClientRect(), left = Math.max(0, r.left), top = Math.max(0, r.top);
+      const width = Math.ceil(Math.min(innerWidth, r.right) - left), height = Math.ceil(Math.min(innerHeight, r.bottom) - top);
+      if (width <= 0 || height <= 0 || document.hidden) return clear();
+      if (layer.width !== width) layer.width = width;
+      if (layer.height !== height) layer.height = height;
+      layer.style.left = left + "px";
+      layer.style.top = top + "px";
+      ctx.clearRect(0, 0, width, height);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "28px system-ui";
+      let keep = 0;
+      for (let i = 0; i < flights.length; i++) {
+        const f = flights[i], age = now - f.at;
+        if (!f.to.isConnected || age >= f.ms + 750) continue;
+        flights[keep++] = f;
+        const a = f.from.getBoundingClientRect(), b = f.to.getBoundingClientRect();
+        const x = a.left + a.width / 2 - left, y = a.top + a.height / 2 - top;
+        const u = b.left + b.width / 2 - left, v = b.top + b.height / 2 - top;
+        const t = Math.min(1, Math.max(0, age / f.ms));
+        ctx.save();
+        if (t === 1 && (v < 0 || v > height)) {
+          ctx.font = "bold 17px system-ui";
+          ctx.fillStyle = "#ffe4a1";
+          ctx.fillText(v < 0 ? "💩 ↑" : "💩 ↓", Math.max(20, Math.min(width - 20, u)), v < 0 ? 14 : height - 14);
+        } else {
+          const arc = Math.min(160, Math.max(40, Math.hypot(u - x, v - y) * 0.25)) * 4 * t * (1 - t);
+          if (f.calm) ctx.translate(t < 1 ? x : u, t < 1 ? y : v);
           else {
-            const dx = to.x - from.x, dy = to.y - from.y;
-            if (f.item === "poop") {
-              const lift = Math.min(160, Math.max(40, Math.hypot(dx, dy) * 0.25)) * 4 * t * (1 - t);
-              const x = from.x + dx * t, y = from.y + dy * t - lift;
-              f.body.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) rotate(${t * 540}deg)`;
-            } else {
-              // Speeding up (t²), pointed along its way: the glyph is drawn heading up and to the right.
-              const s = t * t, x = from.x + dx * s, y = from.y + dy * s, turn = Math.atan2(dy, dx) * 180 / Math.PI + 45;
-              f.body.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) rotate(${turn}deg)`;
-              for (let i = 0; i < f.trail.length; i++) {
-                const back = Math.max(0, t - (i + 1) * 0.035), q = back * back;
-                f.trail[i].style.transform = `translate(${from.x + dx * q}px, ${from.y + dy * q}px) translate(-50%, -50%)`;
-                f.trail[i].style.opacity = String(t > 0.05 ? (1 - i / f.trail.length) * 0.7 : 0);
-              }
-            }
-            continue;
+            ctx.translate(x + (u - x) * t, y + (v - y) * t - arc);
+            if (t < 1) ctx.rotate(t * Math.PI * 2);
+            else ctx.scale(1.18, 0.8);
           }
+          if (t === 1) ctx.globalAlpha = Math.max(0, 1 - (age - f.ms) / 750);
+          ctx.fillText("💩", 0, 0);
         }
-        const k = Math.min(1, (now - f.landed) / (f.until - f.landed));
-        if (k >= 1) { end(f); continue; }
-        if (f.splat) {
-          f.splat.style.transform = `translate(${to.x}px, ${to.y}px) translate(-50%, -50%) scale(${1.25 - 0.25 * Math.min(1, k * 4)}, ${0.7 + 0.2 * Math.min(1, k * 4)})`;
-          f.splat.style.opacity = String(Math.min(1, (1 - k) / 0.4));
-        }
-        for (let i = 0; i < f.sparks.length; i++) {
-          const s = f.sparks[i], turn = i / f.sparks.length * Math.PI * 2, reach = 6 + 26 * Math.sqrt(k);
-          s.style.transform = `translate(${to.x + Math.cos(turn) * reach}px, ${to.y + Math.sin(turn) * reach}px) translate(-50%, -50%)`;
-          s.style.opacity = String(1 - k);
-        }
+        ctx.restore();
       }
-      if (flights.length) frame = requestAnimationFrame(step);
+      flights.length = keep;
+      if (keep) frame = requestAnimationFrame(step);
+      else clear();
     };
-    const play = (event) => {
-      if (!event || !ITEMS[event.item] || typeof event.from !== "string" || typeof event.to !== "string" || typeof event.eventId !== "string") return false;
-      if (seen.includes(event.eventId)) return false;
-      seen.push(event.eventId);
-      if (seen.length > SEEN) seen.shift();
-      if (!shown() || document.hidden || hidden(event.from) || flights.length >= FLIGHTS) return false;
-      const a = tileOf(event.from), b = tileOf(event.to);
-      if (!b) return false;
-      measureClip();
-      centre(b, to);
-      if (a) centre(a, from); else Object.assign(from, to);
-      const body = make(`hc-throw hc-throw-${event.item}`, ITEMS[event.item].glyph), now = performance.now();
-      const f = { item: event.item, from: event.from, to: event.to, at: now, now, landed: now, until: now, ms: 0, phase: "air", body, nodes: [body], trail: [], sparks: [], splat: null, lastX: from.x, lastY: from.y };
-      layer.append(body);
-      // Reduced motion, or a sender with no tile here to fly from: the brief blip on each picture.
-      if (CALM.matches || !a) f.phase = "calm";
-      else {
-        const distance = Math.hypot(to.x - from.x, to.y - from.y);
-        f.ms = Math.max(SHORTEST_MS, distance / (event.item === "poop" ? POOP_SPEED : ROCKET_SPEED) * 1000);
-        if (event.item === "rocket") for (let i = 0; i < TRAIL; i++) { const t = make("hc-throw-trail"); t.style.opacity = "0"; f.trail.push(t); f.nodes.push(t); layer.insertBefore(t, body); }
+    const play = (from, to) => {
+      if (!frame) {
+        box = list;
+        while (box.parentElement && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+        if (box === document.documentElement) box = list;
+        document.body.append(layer);
+        frame = requestAnimationFrame(step);
       }
-      // Placed before the first frame, so nothing shows at the layer's corner.
-      body.style.transform = `translate(${from.x}px, ${from.y}px) translate(-50%, -50%)`;
-      if (f.phase === "calm") body.style.opacity = "0";
-      flights.push(f);
-      if (!frame) frame = requestAnimationFrame(step);
-      return true;
+      const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+      const ms = calm.matches ? 300 : Math.max(550, Math.hypot(a.left - b.left, a.top - b.top) / 0.9);
+      // Reuse a sender's slot on very long flights. Bound visual work even through sustained roster churn.
+      if (flights.length < 5200) flights.push({ from, to, ms, at: performance.now(), calm: calm.matches });
+    };
+    return { play, clear };
+  };
+
+  let active = null;
+  const create = ({ list, send, say, nameOf, signal }) => {
+    const fx = effects(list), meters = new Map(), badges = new Map();
+    let room, me, rules, snapshot, serial = 0, offset = 0, ready = 0, timer = 0, bannerTimer = 0;
+    const banner = make("div", "hc-throw-banner");
+    banner.setAttribute("role", "status");
+    const flash = (line) => {
+      text(banner, line);
+      if (!banner.isConnected) document.body.append(banner);
+      clearTimeout(bannerTimer);
+      bannerTimer = setTimeout(() => banner.remove(), 2000);
+    };
+    const clock = () => Date.now() + offset;
+    const allowed = (row) => rules?.enabled && P.eligible(row) && row.id !== me;
+    const action = () => {
+      const node = make("div", "hc-lob"), go = make("button", "hc-lob-button"), caption = make("span", ""), hint = make("span", "hc-lob-hint");
+      const bar = make("span", "hc-lob-bar"), icon = make("span", "hc-lob-icon", "💩");
+      go.type = "button";
+      icon.setAttribute("aria-hidden", "true");
+      go.append(icon, caption, bar);
+      node.append(go, hint);
+      let target = null, dismiss = null;
+      const paint = (now) => {
+        node.hidden = !target || !allowed(target);
+        if (node.hidden) return;
+        const wait = Math.max(0, ready - now), m = meters.get(target.id);
+        go.disabled = wait > 0;
+        text(caption, wait ? "Ready in " + seconds(wait) : "Lob poop");
+        bar.style.transform = "scaleX(" + (wait / P.GAP) + ")";
+        const n = m ? P.count(m, now) : 0;
+        text(hint, m?.mute > now ? "Muted · " + seconds(m.mute - now) :
+          m?.mute ? "Recovering · " + seconds(P.expires(m) - now) :
+          rules.threshold ? `${n} / ${rules.threshold} to mute for 10s` : "Just for fun · no mute");
+      };
+      go.addEventListener("click", () => {
+        if (!allowed(target) || ready > clock()) return;
+        const to = target.id;
+        if (send("throw", { item: "poop", to }, (msg) => {
+          if (!msg.ok) ready = clock() + (msg.error?.retryAfter || 0) * 1000;
+          refresh();
+        })) {
+          ready = clock() + P.GAP;
+          dismiss();
+          refresh();
+        }
+      }, { signal });
+      const select = (row, close) => {
+        target = row;
+        dismiss = close;
+        paint(clock());
+        return node;
+      };
+      return { select, paint, node };
+    };
+    const profile = action(), menu = action();
+    const toggle = make("input", ""), choices = make("select", "hc-throw-count"), settings = make("div", "hc-throw-settings");
+    toggle.type = "checkbox";
+    toggle.setAttribute("role", "switch");
+    const label = make("label", "hc-throw-toggle"), threshold = make("label", "hc-throw-threshold", "Poops to mute");
+    label.append(toggle, "Allow poop throws");
+    for (const n of P.thresholds) choices.add(new Option(n ? String(n) : "Off", String(n)));
+    threshold.append(choices);
+    const detail = make("p", "hc-throw-help");
+    settings.append(label, threshold, detail);
+    const showSettings = () => {
+      if (!rules) return;
+      toggle.checked = rules.enabled;
+      choices.value = String(rules.threshold);
+      choices.disabled = !rules.enabled;
+      text(detail, !rules.enabled ? "Nobody can throw in this room." : rules.threshold ?
+        "One throw every 10s. One poop clears each second. A full meter mutes for 10s, followed by 10s of recovery." :
+        "One throw every 10s. Nobody gets muted.");
+    };
+    const change = () => {
+      if (!send("throwSettings", { enabled: toggle.checked, threshold: Number(choices.value) }, showSettings)) showSettings();
+    };
+    toggle.addEventListener("change", change, { signal });
+    choices.addEventListener("change", change, { signal });
+
+    const badge = (id, m, now) => {
+      let el = badges.get(id);
+      if (!el?.isConnected) {
+        const face = tile(list, id);
+        if (!face) return;
+        el = make("span", "hc-poop");
+        el.append(make("span", "hc-poop-spots"), make("span", "hc-poop-total"));
+        face.append(el);
+        badges.set(id, el);
+      }
+      const spots = el.firstChild, total = el.lastChild, n = P.count(m, now);
+      const mode = m.mute > now ? "muted" : m.mute ? "recovery" : "filling";
+      const ms = mode === "muted" ? m.mute - now : P.expires(m) - now;
+      const fraction = mode === "filling" ? n / rules.threshold : ms / (mode === "muted" ? P.MUTE : P.RECOVERY);
+      if (el.dataset.mode !== mode) el.dataset.mode = mode;
+      el.style.setProperty("--fill", fraction * 100 + "%");
+      const amount = mode === "muted" ? 5 : Math.min(n, 5);
+      while (spots.childElementCount > amount) spots.lastChild.remove();
+      while (spots.childElementCount < amount) spots.append(make("span", "", "💩"));
+      if (amount) spots.firstChild.style.opacity = mode === "muted" ? 1 : (ms / P.FADE - n + 1);
+      spots.style.opacity = mode === "muted" ? fraction : 1;
+      text(total, mode === "muted" ? "🔇 " + seconds(ms) : mode === "recovery" ? "🛡 " + seconds(ms) : n + "/" + rules.threshold);
+    };
+    const refresh = () => {
+      clearTimeout(timer);
+      const now = clock();
+      for (const [id, m] of meters) {
+        if (P.expires(m) <= now) meters.delete(id);
+        else badge(id, m, now);
+      }
+      for (const [id, el] of badges) if (!meters.has(id)) { el.remove(); badges.delete(id); }
+      profile.paint(now);
+      menu.paint(now);
+      if (meters.size || ready > now) timer = setTimeout(refresh, 100);
     };
     const clear = () => {
-      cancelAnimationFrame(frame); frame = 0;
-      while (flights.length) end(flights[flights.length - 1]);
+      fx.clear();
+      clearTimeout(timer);
+      clearTimeout(bannerTimer);
+      banner.remove();
+      meters.clear();
+      for (const el of badges.values()) el.remove();
+      badges.clear();
+      rules = snapshot = null;
+      ready = serial = offset = 0;
+      profile.select(null);
+      menu.select(null);
     };
-    const dispose = () => { clear(); layer.remove(); };
-    return { play, clear, dispose, get flying() { return flights.length; } };
+    const update = (next, self) => {
+      if (room !== next || me !== self) { clear(); room = next; me = self; }
+      if (!room) return;
+      const settings = room.chat?.throws;
+      if (!settings) return;
+      if (!rules || settings.enabled !== rules.enabled || settings.threshold !== rules.threshold) {
+        if (rules) {
+          for (const [id, m] of meters) if (!m.mute) meters.delete(id);
+          flash(words(settings));
+        }
+        rules = settings;
+        showSettings();
+        refresh();
+      }
+      if (room.throwState && snapshot !== room.throwState) {
+        snapshot = room.throwState;
+        offset = snapshot.at - Date.now();
+        serial = snapshot.serial;
+        ready = snapshot.ready;
+        meters.clear();
+        for (const [id, m] of snapshot.meters) meters.set(id, m);
+        refresh();
+      }
+    };
+    const receive = (msg) => {
+      if (!rules || msg.serial <= serial) return;
+      offset = msg.at - Date.now();
+      const start = Math.max(0, msg.hits.length - (msg.serial - serial));
+      serial = msg.serial;
+      for (const [id, m] of msg.meters) if (m) meters.set(id, m);
+      let note = "";
+      const visible = list.getClientRects().length && !document.hidden;
+      for (let i = start; i < msg.hits.length; i++) {
+        const [from, to, at] = msg.hits[i];
+        if (from === me) ready = at + P.GAP;
+        const a = visible && tile(list, from), b = visible && tile(list, to);
+        if (a && b) fx.play(a, b);
+        else if (!document.hidden) note = nameOf(from) + "   💩   →   " + nameOf(to);
+        if (to === me) say(nameOf(from) + " lobbed poop at you");
+      }
+      if (note) flash(note);
+      refresh();
+    };
+    active = profile;
+    const dispose = () => { clear(); if (active === profile) active = null; };
+    return { settings, toggle, receive, update, dispose, menu: menu.select };
   };
-  BL.chatThrows = { create, ITEMS };
+  BL.chatThrows = { create, profile: (row, close) => active?.select(row, close) };
 })();

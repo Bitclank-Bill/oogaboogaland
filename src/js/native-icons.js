@@ -6,6 +6,10 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const NS = "http://www.w3.org/2000/svg";
+  // The dropdown triangle on the island, World Map and Ooga Chat. The views own images in Chat.
+  // native.css uses the same SVG for the select arrow and the button mask.
+  const caret = `<svg xmlns="${NS}" viewBox="0 0 10 5"><path fill="#f3efe4" d="M0 0h10L5 5Z"/></svg>`;
+  window.document?.documentElement?.style?.setProperty?.("--dropdown-caret", `url("data:image/svg+xml,${encodeURIComponent(caret)}")`);
   // name: [class, viewBox, crisp, [[fill, d, class?], ...]] or a circle list for the round online mark.
   const ICONS = {
     bananas: ["banana-icon", "-0.5 0 9 10", true, [
@@ -54,7 +58,7 @@
   // The roster's voice mark, the microphone (`mic`, below) in currentColor; a stylesheet shows the parts each state needs:
   // hollow in voice, filling with the voice's level while speaking, crossed out when muted or silenced here.
   const voice = () => mic();
-  // The same microphone on a canvas (the nameplates over Oogas, remote-players.js and island-view.js): `size` pixels square
+  // The same microphone on a canvas (the nameplates over Oogas, remote-players.js): `size` pixels square
   // at `x`, `y` in `color`, its capsule filled from the bottom by `level` (0 to 1), and crossed out when `muted`, its slash
   // edged in `edge` as the names are. Its paths are made once; nothing is allocated a draw.
   let micPaths = null;
@@ -122,7 +126,7 @@
     return el;
   };
   const LINK_WORDS = Object.freeze({
-    none: (name) => `Link voices with ${name}: once they link back, you hear each other in any zone`,
+    none: (name) => `Ask ${name} to link voices`,
     asked: (name) => `Waiting for ${name} to link back: click to cancel`,
     linked: (name) => `Voices linked with ${name}: click to unlink`,
   });

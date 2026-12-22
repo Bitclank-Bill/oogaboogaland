@@ -17,9 +17,11 @@ spots, then, once the forest is full, onto the chamber floor under the lake,
 taken in one fixed order (the Nth overflow sleeper takes the Nth spot) and
 searched once a page only as far as sleepers need them. The search uses the
 rainforest's original scenery transforms, so passing players and shaking trees
-cannot change the cached order. Each visit keeps its own bed reservations. A visitor
-arrives awake where they last stood in this browser, or round the pile on a first
-visit, regardless of activity and without changing their contribution timestamps.
+cannot change the cached order. Each visit keeps its own bed reservations. Visitors
+arrive awake regardless of activity, with their contribution timestamps unchanged.
+Opening `/` starts them beside the pile. Opening a zone starts them at its entrance.
+Reloading an existing history entry or restoring a discarded tab can return them
+to their last free standing position in that place.
 
 Roster activity labels use yellow **clankin**, orange **chillin**, and gray **sleepin**.
 A separate dot before the name is green when `cave.humanControlled` is true and gray
@@ -123,8 +125,8 @@ to that owner. This is contribution attribution, not an OAuth identity alias;
 see [Contributor onboarding](contributor-onboarding.md#confirmed-contribution-attribution).
 
 GitHub handles match without case;
-the public aliases `ottoz0r` and `drneski` map to the `bc1gui` and `DrNeski`
-characters (each declared as `github` in its character file). Unknown handles
+a character's handle is its owner's login, so `ottoz0r` and `drneski` map to the
+`ottoz0r` and `DrNeski` characters. Unknown handles
 do not create new characters through the activity adapter. Merge reconciliation
 and the server-verified sign-in fallback handle onboarding separately; see
 [Contributor onboarding](contributor-onboarding.md). Each character stores at most 64 repositories.

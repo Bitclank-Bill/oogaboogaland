@@ -242,7 +242,7 @@
         const up = net.state.hand, text = up ? net.state.handEmoji || P.HANDS[net.state.handTone] : persistentEmoji();
         P.show(bar.hand, text);
         bar.hand.setAttribute("aria-pressed", String(up));
-        const words = P.HANDS.includes(text) ? up ? "Lower your hand" : "Raise your hand" : `${up ? "Unpin" : "Pin"} ${P.name(text)}`;
+        const words = up ? P.lowerWords(text) : P.HANDS.includes(text) ? "Raise your hand" : `Pin ${P.name(text)}`;
         bar.hand.setAttribute("aria-label", words);
         bar.hand.title = `${words}: stays over your Ooga until toggled off${net.state.customHand ? " · long-press to change" : ""}`;
         bar.hand.setAttribute("aria-haspopup", net.state.customHand ? "dialog" : "false");
@@ -327,6 +327,7 @@
       const nav = document.createElement("div"), grid = document.createElement("div"), foot = document.createElement("div"), reset = document.createElement("button");
       const colours = document.createElement("div");
       root.className = "reaction-picker"; root.setAttribute("role", "dialog"); root.setAttribute("aria-label", "Choose a reaction"); root.hidden = true;
+      root.setAttribute("data-own-escape", "");
       document.body.append(root);
       head.className = "reaction-picker-head";
       title.className = "reaction-picker-title"; current.className = "reaction-picker-current";
@@ -380,13 +381,21 @@
           b.type = "button"; b.className = "reaction-choice"; b.dataset.e = emoji; b.title = name; b.setAttribute("aria-label", name);
           P.show(b, emoji);
           set.append(b);
-          const item = { b, emoji, words: ` ${name.toLowerCase()} ${P.custom(emoji) ? `ooga ${emoji.slice(5)}` : keywords[emoji] || ""}`.replace(/[^a-z0-9#*]+/g, " ") };
+          const item = { b, emoji, name: name.toLowerCase(), words: ` ${name.toLowerCase()} ${P.custom(emoji) ? `ooga ${emoji.slice(5)}` : keywords[emoji] || ""}`.replace(/[^a-z0-9#*]+/g, " ") };
           all.push(item); items.push(item);
           if (light) toneable.push(item);
         }
         grid.append(heading, set);
         sections.push({ heading, set, items, jump });
       });
+      if (!BL.emojiKeywords && BL.deferred) {
+        BL.deferred.load("emoji-keywords")?.then(() => {
+          const kw = BL.emojiKeywords;
+          if (!kw) return;
+          for (const item of all) item.words = ` ${item.name} ${P.custom(item.emoji) ? `ooga ${item.emoji.slice(5)}` : kw[item.emoji] || ""}`.replace(/[^a-z0-9#*]+/g, " ");
+          if (search.value) search.dispatchEvent(new Event("input"));
+        }, () => {});
+      }
       foot.className = "reaction-picker-foot";
       reset.type = "button"; reset.className = "link reaction-picker-reset"; reset.textContent = "Reset to defaults";
       foot.append(reset);

@@ -565,6 +565,11 @@
       primaryAction: (pressed, e) => pressed && roomTap(e ? e.clientX : window.innerWidth / 2, e ? e.clientY : window.innerHeight / 2, !e || !quizPressFree),
       close: { eyeHeight: 1.1, eyeRatio: 0.95, eyeForward: 0.16, pitch: [-1.35, 1.35], trailingDist: 4, orbitDist: 5, maxStep: 0.6, groundAt }
     });
+    hud.setMapViews({
+      center: { target: { x: 0, z: 0, marker: true, about: room.tag } },
+      exit: { target: { x: L.exitButton.x, z: L.exitButton.z, marker: true, about: "Use the button beside the door to leave." } }
+    });
+    hud.setDestinations(["center", "exit"], { center: room.name, exit: "Exit" });
     const fx = fxMod.create({ root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 4, z: 0 } });
     const targets = [];
     const target = (node, owner, radius = 0) => { input.add(node, owner, { radius }); targets.push(node); return owner; };
@@ -653,6 +658,10 @@
     const ear = built.ear = { x: 0, y: 0, z: 0 };
     // A glossy reflector (a kind's polished or glass floor) is WebGL's alone: Canvas 2D would draw it as a solid face.
     if (renderer.kind !== "webgl2") for (const name in built.nodes) { const n = built.nodes[name]; if (n.geometry && n.geometry.reflector) n.visible = false; }
+    const curve = room.kind === "observatory" ? BL.timechainCurve.create(root, hud, () => {
+      pilot.controls.reset(); input.reset(); hud.tooltip.hide();
+    }) : null;
+    if (curve) target(curve.node, { kind: "curve", pickRay: curve.pickRay, tip: "Try your first payment" }, 4.4);
     const motion = kind.animate ? kind.animate(built.nodes, built, feeds, pilot.setMenuOpen, hud, renderer.kind) : null;
 
     const NO_ACTORS = [], actors = [];
@@ -841,6 +850,7 @@
     };
     if (playerName) {
       const sharedCtx = { root, input, hud, game, world: playerWorld, playerName, fx, viewYaw: 0, outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt, walkable, useNear, jetpackAllowed: () => !!kind.jetpack,
+        headCeiling: (x, z, feet) => overhead(x, z, feet, 0),
         ceilingAt: (x, z, feet, actor) => overhead(x, z, feet, actor ? actor.bodyRadius : 0.35), shoulderObstacle, shoulderObstacleActive, shoulderPropClear, slideStep, glideJetCeiling };
       people = sharedCtx.crew = BL.crew.create(sharedCtx);
       pilot.bind(sharedCtx);
@@ -993,6 +1003,7 @@
       // The doorway hands the island an eye pose, even when the room was explored in orbit or detached.
       if (pilot.player !== avatar && !pilot.possess(avatar)) return;
       exitView = pilot.viewState();
+      if (curve && visit.view && exitView?.view === "first-person" && !exitView.combat) exitView = visit.view;
       pilot.enterClose();
       // A room with its own music (the Block Party's) lets it fade out on the walk to the doors.
       if (motion && motion.fadeOut) { motion.fadeOut(); musicOut = true; }
@@ -1169,6 +1180,7 @@
       onTap: (hit, p, ray = null) => {
         if (!hit || guide.stage) return;
         const o = hit.owner;
+        if (o.kind === "curve") { curve.start(); return; }
         if (o.kind === "exit") { if (nearExit()) walkOut(); else hud.toast("Walk up to the Exit button, then press it"); }
         else if (o.kind === "lockkey") {
           if (lock.on) lockPress(o.key);
@@ -1247,12 +1259,15 @@
       const p = avatar.root.position;
       if (guide.stage === "arrive") {
         if (p.z < L.doorZ - 0.9) doors.want = 0;
-        if (steerTo(L.arrival.x, L.arrival.z, dt) || guide.t > GUIDE_LIMIT) {
+        // Keep the projector centred while the visitor approaches, clear of their own silhouette.
+        const pitch = curve ? Math.atan2(avatar.headOffset * 0.95 + avatar.viewLift - BL.timechainProjection.HEIGHT, p.z) : 0.04;
+        if (steerTo(L.arrival.x, L.arrival.z, dt, pitch) || guide.t > GUIDE_LIMIT) {
           if (guide.t > GUIDE_LIMIT) arrive(L.arrival);
           doors.want = 0;
           finishGuide();
           // In, the view and mode the visitor walked up to the keypad in (first person and carry only for the walk).
-          if (visit.view) {
+          if (curve) hud.hint("Walk around the curve or choose Try it", 3600);
+          else if (visit.view) {
             // First person normally keeps the guide's look on adopt. Restore its
             // chosen pitch before handing back the camera and held movement.
             if (visit.view.view === "first-person") pilot.navigate({ position: { x: p.x, y: p.y - avatar.baseY, z: p.z }, yaw: pilot.orbit.yaw, pitch: visit.view.pitch, dist: visit.view.distance });
@@ -1378,6 +1393,7 @@
       hud.updateBoard(elapsed);
       if (sharp) sharp.tick();
       stepTweens(dt);
+      if (curve) shell.camera = curve.update(dt, camera, guide.stage || leaving);
       fx.update(dt, elapsed);
     };
     const drawExtra = (ctx2d, project) => { if (motion && motion.draw) motion.draw(ctx2d, fx.projectRaw); if (remotes) remotes.drawNames(ctx2d, project); };
@@ -1397,7 +1413,8 @@
         return true;
       }
       // A kind's own keys (the Lecture Hall's pause and sections).
-      return !!(motion && motion.key && !guide.stage && motion.key(e, hud));
+      if (motion && motion.key && !guide.stage && motion.key(e, hud)) return true;
+      return !guide.stage && !leaving && !exitAsk.open && BL.crew.signatureKeyDown(e, people);
     };
     // Escape asks before it walks the Ooga out (the Leave button and the Exit button do not): Leave walks out, Stay,
     // Escape again or a press outside closes it. The Ooga is held while it is open, as the controls panel holds it.
@@ -1426,7 +1443,7 @@
     holdings.start();
 
     shell.controlsHelp = touch => {
-      const help = pilot.controlsHelp(touch, kind.jetpack ? ["jetpack"] : []);
+      const help = BL.crew.signatureHelp(pilot.controlsHelp(touch, kind.jetpack ? ["jetpack"] : []), pilot.player, touch);
       // The room intercepts these bindings before the pilot, including R/F in
       // free-camera mode. Keep its reference under the same input policy.
       const claimed = motion && motion.claims || [];
@@ -1464,6 +1481,7 @@
       finishScrub(true, false);
       closeExit();
       reader.dispose();
+      if (curve) curve.dispose();
       holdings.dispose();
       sound.dispose();
       if (motion && motion.dispose) motion.dispose();

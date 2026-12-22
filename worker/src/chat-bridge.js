@@ -24,6 +24,7 @@ import { handleCharacterPortrait, portraitsFor } from "./character-portraits.js"
 import { handleCharacterCatalog } from "./character-catalog-http.js";
 import { publicOps } from "./chat-public.js";
 import { displayOps } from "./chat-display.js";
+import { profileOps } from "./profiles.js";
 import { deleteChatOnlyPlayer, getPlayer } from "./db.js";
 import { AUDIENCE_NAME, chatName, CHAT_ID, DIRECTORY_NAME } from "./audience.js";
 import { previewChat, revokeChats, startChat } from "./chat-directory.js";
@@ -75,11 +76,11 @@ export const revokeOps = {
       const github = p.provider === "github" && /^[1-9][0-9]{0,15}$/.test(String(p.providerUserId)) ? Number(p.providerUserId) : 0;
       const commons = github && env.ROOM ? await env.ROOM.getByName("island").communityRevoke(github, reason).catch(() => ({ revoked: 0 })) : { revoked: 0 };
       // An Ooga Chat account deleted takes back the player row its Commons name made, while it never signed in here, and
-      // the voice links it asked for from Ooga Chat (as `DELETE /api/me` takes an island account's): an account the
-      // island still has keeps its own. One that cannot be reached now must not undo the deletion.
+      // the voice links it asked for from Ooga Chat, even if an App publication keeps the player row.
+      // An account that has signed in on the island keeps its own. One that cannot be reached now must not undo the deletion.
       if (github && reason === "deleted" && env.DB) {
         await deleteChatOnlyPlayer(env.DB, github);
-        if (env.ROOM && !(await getPlayer(env.DB, github))) await Promise.resolve().then(() => env.ROOM.getByName("island").forgetVoiceLinks(github)).catch(() => {});
+        if (env.ROOM && !(await getPlayer(env.DB, github))?.last_login_at) await Promise.resolve().then(() => env.ROOM.getByName("island").forgetVoiceLinks(github)).catch(() => {});
       }
       return { revoked: audience.revoked + commons.revoked };
     },
@@ -93,7 +94,7 @@ export const readinessOps = {
 };
 
 // Hosted chats (docs/ooga-chat-hosts.md): the list for any signed-in principal, and starting one for a GitHub account the
-// island's contributor rule calls eligible now, whatever the edge's cached answer said.
+// directory finds on the hosting allowlist. Keep ban and identity checks independent.
 export const chatOps = ({ contributorForEnv: lookup }) => ({
   chats: { run: async (env, envelope) => {
     if (!bridgeFeatures(env).chats || !env.CHATS) throw new BridgeRefusal("unavailable", true);
@@ -111,7 +112,7 @@ export const chatOps = ({ contributorForEnv: lookup }) => ({
   startChat: { run: async (env, envelope) => {
     if (!bridgeFeatures(env).chats || !env.CHATS) throw new BridgeRefusal("unavailable", true);
     const answer = await decideCapability(env, envelope.principal, lookup(env));
-    if (answer.state !== "eligible") throw new BridgeRefusal(answer.state === "unknown" ? "capability_unavailable" : "capability_required", answer.state === "unknown");
+    if (answer.state !== "eligible" && answer.reason !== "not-contributor" && answer.reason !== "unavailable") throw new BridgeRefusal(answer.state === "unknown" ? "capability_unavailable" : "capability_required", answer.state === "unknown");
     const p = envelope.principal, payload = envelope.payload || {};
     const res = await startChat(env, { id: `gh:${p.providerUserId}`, login: p.login, display: typeof payload.display === "string" ? payload.display.slice(0, 50) : p.login,
       character: answer.character }, payload);
@@ -121,7 +122,7 @@ export const chatOps = ({ contributorForEnv: lookup }) => ({
 });
 
 export const OPS = { ...BASE_OPS, ...chatOps({ contributorForEnv }), ...capabilityOps({ contributorForEnv }), ...publicOps({ catalogFor, portraitsFor }), ...revokeOps, ...readinessOps,
-  ...displayOps({ contributorForEnv }) };
+  ...displayOps({ contributorForEnv }), ...profileOps({ contributorForEnv }) };
 
 const SOCKET_HEADERS = ["upgrade", "connection", "sec-websocket-key", "sec-websocket-version", "sec-websocket-extensions"];
 /**
@@ -129,7 +130,7 @@ const SOCKET_HEADERS = ["upgrade", "connection", "sec-websocket-key", "sec-webso
  * principal from its session) is checked, then handed to the Audience object as `x-audience-principal`, the only
  * identity it reads. Nothing a browser sent passes: the edge built this request, and only the WebSocket headers go on.
  */
-const MEDIA_OP = /^(ice|renegotiate|leave|receive\/(open|sync|close)|publish\/(open|offer|ready|close))$/;
+const MEDIA_OP = /^(gameplay|ice|renegotiate|leave|receive\/(open|sync|close)|publish\/(open|offer|ready|close))$/;
 /**
  * The Commons through the bridge (#670): only a GitHub principal the edge found eligible, and only with the island's
  * `commons` switch; handed to the island's Room as a community member (`x-community-member`), never a player.

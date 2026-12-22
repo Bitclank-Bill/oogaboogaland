@@ -27,14 +27,17 @@ export const validateCharacterData = (row, now = Date.now()) => {
   if (row.look !== undefined) {
     const colors = ["skin", "hair", "fur", "eyeColor"];
     const flags = ["bald", "cleanShaven", "hairless", "noBrow", "wideEyes", "noPupils", "cigarette", "gasMask", "stoneAxe", "skater", "pumpkin"];
-    const looks = [...colors, ...flags, "face", "build", "height", "eyeGlow", "portrait"];
+    const looks = [...colors, ...flags, "face", "build", "frame", "height", "eyeGlow", "portrait", "signatureKey"];
     if (!keys(row.look, looks)) reject(`Unknown appearance field${object(row.look) ? ` ${named(unknown(row.look, looks))}` : ""}.`);
     for (const [key, value] of Object.entries(row.look)) {
       if (colors.includes(key) && (typeof value !== "string" || !/^#[a-f0-9]{6}$/i.test(value))) reject(`Colors must be six-digit hex values (\`${key}\`).`);
       if (flags.includes(key) && typeof value !== "boolean") reject(`Appearance flags must be boolean (\`${key}\`).`);
       // The faces models.js draws: "nose" is the one a slim or clean-shaven Ooga gets when it names none.
       if (key === "face" && !["none", "nose", "beard", "smirk"].includes(value)) reject("Unsupported face: use none, nose, beard or smirk.");
+      if (key === "frame" && value !== 2) reject("Use frame 2 for the detailed body or omit it for the standard body.");
       if (key === "build" && !["slim", "normal"].includes(value)) reject("Unsupported build: use slim or normal.");
+      // crew.js `SIGNATURE_KEYS`: the letters nothing else takes on foot.
+      if (key === "signatureKey" && !["c", "b", "k", "o", "u", "z"].includes(value)) reject("Unsupported signature key: use c, b, k, o, u or z.");
       const ranges = { height: [0.8, 1.3], eyeGlow: [0, 1] };
       if (ranges[key] && (!Number.isFinite(value) || value < ranges[key][0] || value > ranges[key][1])) reject(`Appearance value \`${key}\` exceeds its safe range, ${ranges[key][0]} to ${ranges[key][1]}.`);
       if (key === "portrait") {
@@ -49,14 +52,17 @@ export const validateCharacterData = (row, now = Date.now()) => {
 };
 
 // Parse the entire file, including the fixed wrapper. A valid declaration hidden
-// beside malicious code cannot pass. All output is regenerated from parsed data.
+// beside malicious code cannot pass. Standalone PRs keep the original bytes.
 export const parseSafeCharacter = (source, now = Date.now()) => {
   if (typeof source !== "string" || Buffer.byteLength(source) > 32768) reject("Character source exceeds 32 KiB.");
   if (instruction.test(source) || /[\u0000\u202a-\u202e\u2066-\u2069]/.test(source)) reject("Suspicious instruction text or invisible direction controls found.");
   const tokens = [];
   for (let i = 0; i < source.length;) {
     if (/\s/.test(source[i])) { i++; continue; }
-    if (source.startsWith("//", i)) { const end = source.indexOf("\n", i); i = end < 0 ? source.length : end; continue; }
+    if (source.startsWith("//", i)) {
+      while (i < source.length && !/[\r\n\u2028\u2029]/.test(source[i])) i++;
+      continue;
+    }
     if (source.startsWith("/*", i)) { const end = source.indexOf("*/", i + 2); if (end < 0) reject("Unclosed comment."); i = end + 2; continue; }
     if (source[i] === '"' || source[i] === "'") {
       const quote = source[i++]; let value = "", closed = false;
@@ -161,8 +167,8 @@ export const screenFinding = (source) => {
 
 export const scanCharacter = (source) => {
   if (typeof source !== "string" || Buffer.byteLength(source) > SOURCE_LIMIT) reject("Character source exceeds 32 KiB.");
-  // This screen is deliberately conservative. Passing it does NOT make custom
-  // code safe: it goes exclusively to a human-reviewed bundle, never auto-merge.
+  // Passing this screen alone never authorizes a merge. Standalone
+  // submissions also need a clean Watchtower review of the exact head.
   if (instruction.test(source) || /[\u0000\u202a-\u202e\u2066-\u2069]/.test(source)) reject("Suspicious instructions or invisible direction controls found.");
   if (AMBIENT.test(source)) reject("Network, dynamic execution, ambient access, encoded code or prototype access requires a separate security review.");
   if (WINDOW.test(source)) reject("Custom code may not access window outside BL.");

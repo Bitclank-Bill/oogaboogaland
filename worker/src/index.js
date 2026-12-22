@@ -12,7 +12,8 @@ import { handleCharacterPortrait } from "./character-portraits.js";
 import { handleConnectionReports, pruneConnectionReports } from "./connection-reports.js";
 import { handleGithubWebhook, handleReviews, pruneReviewNotices } from "./review-notices.js";
 import { handleApi } from "./api.js";
-import { handleCharacterRepos } from "./character-repos.js";
+import { handleCharacterRepos, scanInstallations } from "./character-repos.js";
+import { handleCharacterModeration, pruneCharacterReports } from "./character-moderation.js";
 import { handleChats } from "./chats.js";
 import { handleEquipment, handleEquipmentCatalog, handleEquipmentHat, handleWardrobeCatalog } from "./equipment.js";
 import { handleKeepProgress } from "./keep-progress.js";
@@ -33,6 +34,8 @@ import { handleTotems } from "./totems.js";
 import { handleRepoTotems } from "./repo-totems.js";
 import { GAME_KINDS, gameName } from "./games.js";
 import { handleGameSummaries } from "./game-summaries.js";
+import { handleProfiles } from "./profiles.js";
+import { handleXLink } from "./x-link.js";
 import { handleInspect } from "./inspect.js";
 import { handleKeepMusic, handleLectureAudio } from "./lecture-audio.js";
 import { handleArt } from "./art-assets.js";
@@ -62,6 +65,7 @@ const handleRoom = async (request, env, ctx) => {
     inspectEdge(env, ctx, "limited", found.player, { which: "room" });
     return text("Too many reconnects", 429);
   }
+  // The island orders upgrades by account and forwards aquarium upgrades intact.
   return env.ROOM.getByName(ROOM_NAME).fetch(asPlayer(request, found,
     env.EQUIPMENT_ENABLED === "1" ? { "x-player-equipment-session": found.session.token_hash } : null));
 };
@@ -116,13 +120,16 @@ const handleVoice = async (request, env, url, ctx) => {
   if (body === null) return text("Too large", 413);
   const headers = new Headers({ "content-type": "application/json", "x-player-id": String(found.player.id) });
   headers.set("x-room-token", request.headers.get("x-room-token") || "");
-  return env.ROOM.getByName(ROOM_NAME).fetch(new Request(new URL(`/voice/${op}`, url), { method: "POST", headers, body }));
+  // Keep delayed cleanup on the issuing object. It verifies the entire token against the signed-in player.
+  const aquarium = headers.get("x-room-token").startsWith("aquarium:");
+  return env.ROOM.getByName(aquarium ? "emberden-aquarium" : ROOM_NAME).fetch(new Request(new URL(`/voice/${op}`, url), { method: "POST", headers, body }));
 };
 
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/poker/")) return handlePoker(request, env);
+    if (url.pathname.startsWith("/auth/x/")) return handleXLink(request, env, url, ctx);
     if (url.pathname.startsWith("/auth/")) return handleAuth(request, env, url);
     if (url.pathname.startsWith("/api/totems/")) return handleTotems(request, url, env, ctx);
     if (url.pathname === "/api/repo-totems") return handleRepoTotems(request, url, env, ctx);
@@ -145,11 +152,13 @@ export default {
     if (url.pathname.startsWith("/api/equipment/hats/")) return handleEquipmentHat(request, env, url);
     if (url.pathname === "/api/characters/catalog") return handleCharacterCatalog(request, env);
     if (url.pathname.startsWith("/api/characters/portraits/")) return handleCharacterPortrait(request, env);
+    if (url.pathname === "/api/characters/report" || url.pathname === "/api/characters/moderation") return handleCharacterModeration(request, env, url);
     if (url.pathname.startsWith("/api/characters/repo") || url.pathname.startsWith("/api/characters/published") || url.pathname === "/api/characters/push") return handleCharacterRepos(request, env, url, ctx);
     if (url.pathname === "/api/world") return handleWorld(request, env, ctx);
     if (url.pathname === "/api/world/live") return handleWorldLive(request, env);
     if (url.pathname === "/api/chats" || url.pathname.startsWith("/api/chats/")) return handleChats(request, env, url);
     if (url.pathname.startsWith("/api/games/")) return handleGameSummaries(request, env, url, ctx);
+    if (url.pathname === "/api/profile" || url.pathname.startsWith("/api/profile/") || url.pathname === "/api/profiles/sayings") return handleProfiles(request, env, url);
     if (url.pathname.startsWith("/api/")) return handleApi(request, env, url, ctx);
     if (url.pathname === "/room") return handleRoom(request, env, ctx);
     if (url.pathname.startsWith("/game/")) return handleGame(request, env, url, ctx);
@@ -162,11 +171,16 @@ export default {
 
   // Daily: expired sessions are already refused on read; this keeps the table from growing. Tess's kept questions
   // go 90 days after they were last asked; review notices and dropout reports a week after they came.
-  async scheduled(_controller, env, ctx) {
+  async scheduled(controller, env, ctx) {
+    if (controller.cron === "*/2 * * * *") {
+      ctx.waitUntil(scanInstallations(env));
+      return;
+    }
     ctx.waitUntil(purgeExpiredSessions(env.DB));
     ctx.waitUntil(pruneTess(env.DB));
     ctx.waitUntil(pruneCloudHopperReplays(env));
     ctx.waitUntil(pruneConnectionReports(env.DB));
     ctx.waitUntil(pruneReviewNotices(env.DB));
+    ctx.waitUntil(pruneCharacterReports(env.DB));
   },
 };

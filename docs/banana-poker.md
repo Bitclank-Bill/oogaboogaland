@@ -3,6 +3,78 @@
 Implemented against OogaBoogaX/oogaboogaland `rock`, inspected source snapshot
 `e1c69776153a05794b3fc6da6af9b584a7820ebf`.
 
+## Aquarium Lounge slots
+
+Take the east lift to B2. The west, north and east walls each have three pairs of towers. All three rows bow toward the aisle, and the cabinets in each pair fan outward. Fixed, illuminated nameplates identify the games from across the floor. Bubble Trouble and Deep Liquidity share the middle of the north wall. Approach a free chair, then press **Space** or tap the cabinet. Drag or use the arrow keys to look around in first person. Double-tap the room or press **Home** to face forward. The controls sit below the glass. On wide screens the choices and wagers sit side by side. On smaller screens they stack. You can open the menu, check notifications or use a panel without leaving your seat. Set your lines or choose a group and stake. The action button shows the total cost in chips. Tap it or press **Space** to play. The chips button shows your balance after the wager and adds any winnings when the result appears. **Leave** stands up. **Paytable** gives the odds and the payout in chips at the selected bet. Tap outside the paytable to close it. Each cabinet has its own musical cues, which fade to silence at eight metres.
+
+The strip above the controls previews the payout for your choice and explains the result after play. **Recent** shows your last five completed plays for this visit, with the original cost and net result. A free finish counts as part of the same play. Switch **Turbo** on before a spin for double-speed practice. On a shared machine it speeds up your animation while the host keeps the same deadline for everyone.
+
+Six regulars take turns walking slowly to a different pair of machines, sometimes across the room. Each changes seats about every ten minutes and yields to visitors. While at least one live player is on B2, each seated regular adds 2% of that machine’s minimum bet to its jackpot every time they play, about once every 15 seconds. That adds 0.10, 0.20, 0.50 or 1 chip per pull. Extra onlookers don’t multiply the amount. Regulars celebrate ordinary wins, never draw from a chip account and can’t win a jackpot.
+
+A clanker rounds the terrace seats and walks through the east entrance to the casino bar. He holds the tray level in his right hand, turning each empty glass to the edge so he can lift it off with his left and set it on the brass-edged mat between the last two stools. The bartender steps over to pour a Pizza Day Negroni, Pinot Noir, HODL Old Fashioned and Frost Lager. The clanker picks up the refills with his left hand, loads the tray in reverse order and takes a free aquarium lift. When both are unavailable he beams through the east jetpack shaft. As he steps out onto the B2 ice, he puts on skates. He pushes off on alternating feet and spins on one blade on the long diagonal to and from the lift. He eases into and out of each turn, leaning in, and now and then hops a half turn on a long run to skate backwards over his shoulder before stepping round again. He kicks up a spray of ice as he stops sideways, leaving room to turn his tray clear of the seated guests. His blades leave fine tracks that widen as he brakes and fade over five seconds. After serving the four regulars who stay seated through this trip, he takes his empty tray for a lap around the centre of the ice. He stretches one leg behind him in a spiral and spins through a jump before collecting the empties in reverse order. He stops on each guest’s right and turns the tray to bring their glass to the edge. He passes it with his left hand to the guest’s right hand, then takes the empty back the same way. He takes off his skates as he boards for the ride upstairs. Visitors can call the car while he is on the floor.
+
+Bitcoin Is Dead Again, Wen Moon?, Mostly Stable, Persian Rug Protocol, Proof of Steak, Out of Gas and Boil the Oceans have a side lever. Tap the knob or drag it down and release. A short tug cancels. Each lever moves in time with the shared spin. The lighted armrest button moves under the player's hand on an accepted play. Other visitors see the same press and action from the shared cabinet clock. Every tower has a playable default. Change the whole group with the buttons below the glass. Tapping a color, a star, a route stop, a low or high dice total or a payout rail on the glass also selects its group. A drag still looks around. The paytable follows your group and stake.
+
+| Game | Cabinets | How to play |
+|---|---|---|
+| Broadcast reels | Bitcoin Is Dead Again | Match four on each lit row. One play in eight repeats its last stop for free. Only the final stops pay. |
+| Sticky wilds | Trust Me Bro, Dev Left the Chat | A wild locks its reel. The others spin again before the lines pay. |
+| Expanding wilds | Quantum Panic, One Whale, One Vote | A wild opens up to cover its whole reel. |
+| Cascade | Persian Rug Protocol | On one in eight starts the winning bottom row clears and the rows fall. Only the new top row gets an extra chance to pay. |
+| Free spins | Decentralized HQ | Three FREE symbols start two extra spins at the same bet. Both wins count. |
+| Color draw | Bubble Trouble, Infinite APY | Cover four symbols with one color. Six light up. Two or three hits return the bet and all four pay 10×. |
+| Peg drops | Mostly Stable, Toll Chain | Choose a payout rail and watch six bounces. The corners pay 32× on either outside pocket. |
+| Dice | Proof of Steak, Boil the Oceans | Cover low totals of 2–6 or high totals of 8–12 for 2× or 3×. Any pair covers all doubles for 6×. |
+| Wheel | Ban It Again, Out of Gas | Cover six pink or six blue wedges for 2× or all four stars for 3×. |
+| Routes | Wen Moon?, Exit Liquidity, Deep Liquidity | Cover early or late stops before play. The last stop pays 64× on the rocket, 81× on the train and 72× on the dive. |
+
+On the seven reel towers, choose **1, 2 or 3 lines**. Each line costs the same. The keys show which paths you buy and Spin shows the total in chips. Straight adds the center, top and bottom rows in order. The carpet starts at the bottom and adds rows upward. Where available, Zigzag covers alternating outside rows first and adds the middle last. Each active line can pay on the same pull. A complete match pays the listed multiplier times the line price, and all line wins add up. Wilds replace ordinary symbols. The winning paths light from left to right. Each tower keeps the jackpot directly under the title throughout play.
+
+**Three gold seals** appear on 2% of paid starts. They secure twice the total bet and open the cabinet's bonus. Six towers finish in a single sequence. On the other twelve, an opening payout unlocks the second finish listed below. Otherwise the first finish plays. Each stage gives you three moves. Use **Space** for every move, or tap the single action button on the cabinet.
+
+- **Gold zone** — press when the needle crosses the gold band.
+- **GO** — wait for GO, then press once. The cue repeats if you wait. Reduced motion uses this cue in place of the moving needle.
+- **Rapid taps** — press three, four or five times in two seconds. The first press starts the clock. Holding the key counts once.
+
+Each correct move earns a star and each move reveals part of the chip draw. Stars measure skill and appear in **Recent** for this visit. Your moves never change the chip draw, odds or free finish. **Watch** lets the bonus finish on its own. You can also leave safely. The host settles the draw even if you take longer to play. If a free finish is ready when you complete the opening, play continues immediately. Otherwise **Play free** starts the finish during its countdown. The main board returns after the total appears with your selections intact.
+
+| Tower | Bonus | Opening · first finish · second finish | Chip draw |
+|---|---|---|---|
+| Bitcoin Is Dead Again | The correction desk | Stamp (GO) · Check (gold zone) · Broadcast (rapid taps) | Fact check individual stories or keep every transmitter live. |
+| Wen Moon? | Escape velocity | Fuel (rapid taps) · Orbit (gold zone) · Boost (GO) | Collect satellites on an orbital run or clear the entire slingshot. |
+| Exit Liquidity | Midnight express | Load (rapid taps) · Stop (GO) · Accelerate (gold zone) | Pick up fares at local stops or race the express. |
+| Ban It Again | Appeals court | Stamp (GO) · Rally (rapid taps) · Overturn (gold zone) | Win a majority at jury trial or overturn every veto. |
+| Mostly Stable | Reserve audit | Balance (gold zone) | A majority of five reserve checks pays an extra 6×. |
+| Trust Me Bro | The reserve vault | Unlock (gold zone) · Drill (rapid taps) · Crack (GO) | Drill separate locks or crack the entire safe. |
+| Persian Rug Protocol | The great unravelling | Weave (gold zone) | Each adjacent match across four threads pays an extra 6×. |
+| Dev Left the Chat | Fork the repo | Patch (GO) · Debug (rapid taps) · Deploy (gold zone) | Clear bugs in a streak or pass every deployment check. |
+| Infinite APY | Harvest season | Water (rapid taps) | Each of six seeds that sprouts pays an extra 6×. |
+| Proof of Steak | Rush hour | Flip (gold zone) · Serve (rapid taps) · Sear (GO) | Beat the cold plates to three or keep the flambé going. |
+| One Whale, One Vote | Hostile takeover | Vote (rapid taps) · Rally (gold zone) · Bid (GO) | Race for an alliance or buy every seat. |
+| Decentralized HQ | Executive elevator | Scan (GO) · Climb (rapid taps) · Stop (gold zone) | Collect office floors until stopped or reach the penthouse. |
+| Out of Gas | Mempool drag race | Shift (gold zone) · Launch (GO) · Boost (rapid taps) | Race the other car or fire every nitro boost. |
+| Toll Chain | The bypass | Open (GO) · Collect (gold zone) · Pass (rapid taps) | Collect individual fees or get a convoy through the barriers. |
+| Boil the Oceans | Pressure cooker | Heat (rapid taps) | A majority of five heating checks pays an extra 6×. |
+| Quantum Panic | Entanglement | Link (gold zone) | Each adjacent match across five atoms pays an extra 6×. |
+| Bubble Trouble | Pop the market | Pop (rapid taps) | Each of six successful inflations pays an extra 6×. |
+| Deep Liquidity | Lost city of sats | Ping (GO) · Haul (rapid taps) · Dive (gold zone) | Recover individual wrecks or clear the trench dive. |
+
+Stops are weighted. Each paid start plays out. Ordinary prizes including reel features return 81% of stakes in expectation. A seal bonus returns five times the total bet on average, contributing another 10% across paid starts. Each pull draws once for the jackpot at the total price. A disconnect leaves any free finish running, including across a Worker restart.
+
+| Price in chips | Starting jackpot | Cabinets |
+|---|---:|---|
+| 5, 10, 25 | 750 | Wen Moon?, Ban It Again, Mostly Stable, Proof of Steak |
+| 10 per line | 1,500 | Bitcoin Is Dead Again, Trust Me Bro, Dev Left the Chat |
+| 10, 20, 50 | 1,500 | Out of Gas, Bubble Trouble |
+| 25 per line | 5,000 | One Whale, One Vote |
+| 25, 50, 125 | 5,000 | Infinite APY, Toll Chain, Boil the Oceans, Deep Liquidity |
+| 50 per line | 15,000 | Persian Rug Protocol, Decentralized HQ, Quantum Panic |
+| 50, 100, 250 | 15,000 | Exit Liquidity |
+
+Spend available poker chips. Visit the casino cashier if you need more. Bets never draw chips held at another table. Each cabinet adds 2% of the stake to its meter. A jackpot pays all whole chips in that meter, including the current contribution. Fractional chips carry into the next jackpot. Other wins leave the pot growing. All tiers have a theoretical long-run return of 96% including the player-funded jackpot. Contributions from regulars add to that amount. A larger pot changes the prize while the odds for a given stake stay fixed.
+
+On the hosted floor, sign in to play. Spectators see the board, group, bonus stages and results on the host clock. Your skill controls and stars are private. The standalone page uses the browser's saved practice poker chips. Practice meters last for the visit. Chips have no cash value.
+
 ## Status
 
 This build includes local practice and an **experimental encrypted-deck
@@ -23,27 +95,57 @@ The local poker browser playthrough covers practice hands, the ₿IFRÖST return
 
 ## Exploring Banana Club
 
-Follow the stream of amber blocks past the Bitcoin-orange Charging Bull to the Genesis Vault. Walk through the open door and use **Act** at the eight treasury exhibits. The ledger shows your available chips. Cold Storage opens from the far end of the treasury.
+Watch the embers erupt from the pool by ₿IFRÖST. They cool to gold around the Charging Bull and freeze on the way to the Genesis Vault. The pile under the glass represents pending transactions. Its size follows the mempool, with heavy congestion backing up along the narrower channel. The open door’s time lock shows the last four digits of the block height (thousands and units on Canvas 2D). Tap the time lock to see the full height, the block’s age, how Bitcoin time locks work and what’s engraved on the door. Offline, the assembly pad supplies a historical example.
 
-To find the Cypherpunk Lounge, go through the open double doors in the casino’s west wall. Walk straight across the terrace and follow the 150 m marble bridge to the chapel island. Amber blocks float above scrolling code under the same brass-edged glass as the casino floor. Lanterns stand above bronze rings and gold diamonds along both rails. Farther along the bridge, flecks of amber light resolve into a ₿. Stars, lanterns and the chapel light reflect in the bridge’s softly glowing white marble. The reflections fade as slow banks of fog cross the path. In the thickest stretch you can see just a few spans ahead. The hooded figure’s eyes cast the same amber light in a slow sweep that continues over the forecourt. Follow it until the fog lifts and reveals the chapel, its parapet and the roots hanging below the island. Zoom is held short on the bridge and the bird's-eye view is refused there, and a player in the chapel is not drawn to one in the hall. The doors slide open onto the finished stained-glass nave. Follow the white marble path through the flowering desert garden to walk all the way around the chapel. Hummingbirds visit the trumpet flowers along the path, and from the parapet you can look down at the roots. Look on the front of the central lectern for the founder’s pass, then return to the treasury to enter Cold Storage. Inside the glacier cave, an ice carving of the ₿IFRÖST core glyph turns above a fractured plinth.
+Each new block rolls the dials, cycles the bolts and advances the handwheel by one spoke. The current tip appears quietly when you arrive. **Replay** at the assembly pad repeats the cycle. Face the door within 1.6 metres and use **Turn** to spin the wheel and throw the bolts without changing the height. These actions stay on your page. Reduced motion sets the dials and wheel immediately and skips the boltwork and frost puff.
 
-Once Cold Storage is open there is a second way in, from the island. A ring glows under the back of the ₿IFRÖST islet. Fly up into it on the jetpack and your Ooga rises out of an ice tube in Cold Storage, facing the room. While the room is locked, the ring says so once and the Ooga falls on. The founder’s pass, a big win and the twenty-first visit all open it, and the game reads them in one place, `game.coldStorageOpen()`.
+Walk through the open vault door. When a block is mined, nearby cubes roll into the press, form a 3×3×3 block and get wrapped and stamped. Follow the parcel to the lift. The new block joins the count when it lands. Use **Replay** at the press or the lift to watch again.
 
-Two alcoves are cut into Cold Storage's side walls. In one sits an ice copy of Satoshi's statue from the Temple, the same shape (`satoshi-figure.js`), with `GENESIS` carved on its plinth. In the other a Bitcoin is frozen in a block of ice behind a frosted padlock, which shows a hash. Walk up and use the action button, or tap the coin or the padlock, and the padlock asks for the word whose SHA-256 is that hash. It is a hash time-locked contract in miniature: the coin is locked to a hash, and whoever shows the preimage opens it. A wrong word is refused with a hint. The right one, in any case, shatters the ice and shows a pretend card, PAY 1 SAT. Paying it sends a bolt through the coin and carries the same Ooga to the Lightning Factory, where it hops out at the foot of Channel C's conduit. Nothing is paid and nothing is sent to any wallet or service: the hash is checked on the page, the card is a picture with no invoice or QR code, and at most the Factory's own code is fetched from this site. The opened coin stays open until the page closes; the save does not change.
+Each column represents one difficulty epoch of 2,016 blocks. Inspect the current epoch, the five most recent completed epochs, the first five epochs and the five largest increases and decreases. The plaques show elapsed time and the difficulty change. Green on the live track means ahead of schedule and red marks the gap when behind. Look down through the blue ice to see the columns descend toward the aquarium. At the back, inspect Block 0 to read about the start of the chain.
+
+To find the Cypherpunk Lounge, go through the open double doors in the casino’s west wall. Walk straight across the terrace and follow the 150 m marble bridge to the chapel island. Polished marble cubes float above charcoal code that scrolls over the bridge’s own veined marble, under the same brass-edged glass as the casino floor. Gold trim follows the veined white marble rails around both lookouts. Warm lanterns stand above glass panels, each with an amber star inside a gold-edged teal diamond. On High WebGL outside compact mode, the polished marble rails reflect the scene as you walk past. From the casino, look west to see an amber ₿ sweeping through the fog above the bridge. Stars, lanterns and the chapel light reflect in the bridge’s softly glowing white marble. The reflections fade as slow banks of fog cross the path. In the thickest stretch you can see just a few spans ahead. The hooded figure’s eyes cast the same amber light in a slow sweep that continues over the forecourt. Follow it until the fog lifts and reveals the chapel, its parapet and the roots hanging below the island. Zoom is held short on the bridge and the bird's-eye view is refused there, and a player in the chapel is not drawn to one in the hall. The doors slide open onto the finished stained-glass nave. Follow the white marble path through the flowering desert garden to walk all the way around the chapel. Hummingbirds visit the trumpet flowers along the path, and from the parapet you can look down at the roots. Look on the front of the central lectern for the founder’s pass. It unlocks the shortcuts to and from the Genesis Vault.
+
+The founder’s pass, a big win or the twenty-first visit opens the shortcuts. Fly into the ring underneath the ₿IFRÖST islet to rise out of the ice tube facing Block 0. The main entrance stays open to everyone.
+
+For the Lightning shortcut, stand to the left of Block 0 and use the action button. Enter the word stamped beside the zero. Your browser checks its SHA-256 hash locally. The right word opens a pretend payment card. Paying the pretend sat carries your Ooga to Channel C in the Lightning Factory. No money changes hands.
 
 The hourglass on the west side of the promenade shows the observed block height. Gold sand drains according to the time since the tip and the recent average block interval. When a new tip arrives, the height lifts and a two-tone chime sounds. For 15 seconds, orange light travels across the three chandeliers from the hourglass toward the vault. The block hash selects which crystal facets and table bank catch the light first. With reduced motion, the chandeliers brighten together, hold steady, and fade gradually. On compact screens, one shaft lights up and reflections concentrate on the watched or nearest table. Opening the room on an existing tip is quiet. The sound follows the room audio controls.
 
-Walk through the middle of the even-numbered table wall to reach the marble terrace. Your Ooga gets a jetpack on the terrace and rooftop, around the exterior walkway, across the chapel bridge, on the chapel island and inside the chapel. Hold Jump to climb, use J or the jetpack button to toggle it, and land to walk back through the doorway. The brass telescope has controls for the Moon, black hole and Earth. At the portrait camera, use **Act**, take a picture and select **Save PNG**. Leaving the camera returns you to where you stood. The three Wall of Fame plaques across the terrace from the booth rank settled player awards of at least 100 play chips observed by this browser. Returned bets are excluded. The board resets at 6 a.m. local time.
+Walk through the middle of the even-numbered table wall to reach the marble terrace. Your Ooga gets a jetpack on the terrace and rooftop, around the exterior walkway, across the chapel bridge, on the chapel island and inside the chapel, and on both aquarium floors below. Hold Jump to climb, use J or the jetpack button to toggle it, and land to walk back through the doorway. The brass telescope has controls for the Moon, black hole and Earth. At the portrait camera, use **Act**, take a picture and select **Save PNG**. Leaving the camera returns you to where you stood.
 
-Use **Act** by a booth cushion or select it to sit facing its circular firepit. Move or use **Act** again to stand.
+On the hall side of the terrace near the Aquarium Lifts, the **Wall of Fame** follows hands this browser sees finish at public tables, including computer games. Private rooms are excluded. The board resets at 6 a.m. local time.
 
-At either corner stair, descend through the dry gallery to the public aquarium lounge. Two poker suites open off each level. Sign in and use **Act** at an available door to start a private session. At the door you can issue a single-use invitation, allow a guest by account or online login, or revoke access. A guest redeems the link at the matching door, walks in, then chooses a chair and buy-in at the table. The lounge and stairs are public.
+- **Hand of the Night** shows the strongest winning five at showdown. **Toughest Beat** shows the strongest hand that came away empty and the five cards that beat it. **River Reversal** means the losing hand was ahead of the displayed winner on the turn. A larger pot breaks ties for either record. Both show the table and total pot, and only use cards turned up at showdown.
+- The top row counts poker hands, showdowns and hands with at least one split pot. **Biggest Pot** counts the main and side pots together, including wins by folds. Uncalled bets never count.
+- **Tonight’s Top Payouts** ranks the three largest player awards of at least 100 play chips across poker and blackjack. Computer opponents can make the featured hands but cannot take a payout spot.
 
-Fly above the eastern cornice and release Jump over the glass to land on the curved casino roof. For High Rollers, walk into the staffed lift west of the vault entrance. Walk around inside the parked car, then press **Space** (or **Act**) to have the operator work the lever from a seat facing across the cabin on the right. An Agent Clanker guards each landing. The downstairs guard glances toward nearby visitors. Press **Space** (or **Act**) beside the guard to call the shared car. Downstairs, the guard presses the up-arrow button. It lights until the car reaches the casino. The lower guard also blocks visitors below the admission threshold. A square woven rug covers most of the cabin’s ice floor. At the upper landing the rope posts stand at the two entrance corners. The guard faces the terrace and sidesteps on the visitor side to handle the rope with his left hand. He clips it across the entrance before the car descends and parks both ends on the same post as the car arrives upstairs. You can walk straight onto the terrace the moment the floors meet. The full-height metal scissor gate stays at the casino entrance. On departure the lower guard grips the handle and pulls the gate shut. The car starts rising as the gate reaches the latch. It stacks visibly against the right jamb when the car returns downstairs. You can walk and jump on the moving ice floor. The blue front slab stays fixed. The casino exit leads through the carved doorway when the gate is open. At either stop you stay where you are standing until you walk out or start another ride. Admission requires 100,000 chips. Available chips and your current table stacks count once each. Unsettled bets and pots are excluded. You can stay if you fall below the threshold during the visit. Leaving ends that admission. Returning to the roof or flying over it with fewer than 100,000 chips starts a five-second warning before security intervenes. Inside the vault below, the countdown stays off.
+The browser saves the poker totals and featured cards locally without player names attached. The separate chip leaderboard in the banner still ranks signed-in players by chips.
+
+Four fire lounges stand on the terrace, two either side of the walk from the casino's door to Station 21, whose arch is straight ahead of the door. Each is a low curved couch of five seats round a circular firepit, facing in to that walk. Use **Act** by a cushion, or select it, to sit facing the fire. Move or use **Act** again to stand. The couches can be walked over from either side: up the drinks ledge behind, over the back and down the seat.
+
+Both basement floors appear on the map as **Ember Den Aquarium** at `/emberden-aquarium`. Crossing sea level changes which players you can see and hear.
+
+Each private room has its own address, from `/emberden-p1` through `/emberden-p6`. Signed-in players arrive at the matching door, which opens as they walk up unless a private game has locked it. Press Space at a locked door to use an invitation. Solo players start just inside. The map shows the suite number once you enter. Walking back out restores the aquarium address.
+
+At the east Aquarium Lifts, click the square with both arrows on the left column of either doorway to call that car. Walk into the open car and select a floor on the back wall. The current floor lights up while parked. Selecting a destination immediately lights that button for the entire ride. Live players share both cars. Everyone inside rides together, and each of you can walk around the cabin while the glass doors are closed. The stops are **G** (Casino terrace), **B1** (Upper Gallery) and **B2** (Aquarium Lounge). **Space** or **Lift** at the doors calls the car. Inside, it opens the floor picker for a direct trip. The car waits with the doors open until someone calls it or chooses a destination. Walk out when you arrive.
+
+Walk straight from either aquarium floor onto the ice landings along the north windows. The west landing has a jetpack shaft three tiles wide and five deep. The east shaft is two tiles wide and three deep, with the lifts just to the north. Follow the floor arrows into the open shaft. Hold Jump to rise, release to descend and steer onto your floor.
+
+Follow the stream overhead to the widened channel. Cubes pile up on the glass. Watch them form a package on the nine tiles of the press before it rolls toward the vault. Look north to see the Genesis Vault dipping into the water. Its three clear sections let you look up through the ice into the cavern. The numbered columns descending from the ice are the same difficulty epochs displayed upstairs. The dark ice wraps around both floors and the lift shafts. Look through the thinner ice in the viewing bays to see the reef and the uneven underside of the outdoor walks.
+
+Five windows of clear ice are set into the Upper Gallery floor. Walk onto the two along the north wall to watch the slot players below. Two more beyond the south suite doors overlook the side aisles. Between the sofa groups, the widest window looks down on the lava streams. You can cross all five on foot. To fly between floors, use the central opening around the quantum computer.
+
+The Upper Gallery has six independent poker suites for live players only. In each bay, the north crystal arch leads to Frost Crown (P1 west, P2 east). The coils facing the quantum computer lead into Quantum Relay (P3 west, P4 east). The south lava arch leads to Ember Forge (P5 west, P6 east). Once inside, the other two doorways in that bay become solid ice, even when you zoom out. Walk out the way you came in. The number above the padlock matches the suite in the invitation. An open shackle marks an unlocked room. Each session has its own table, guests, voice and room chat. A voice link with someone elsewhere in the aquarium carries on through the door, even a locked one. The Aquarium Lounge below is open from the west windows to the east windows. Sign in and walk into any unlocked suite. Press **Space** at a chair to sit. Only Ooga Booga team members (and, once there are any, premium members) can open a game: the first of them to sit gets the public tables' rules dialog, without computer opponents and with **Who can join**. A public game leaves the door open, and anyone in the room can take a chair. The host also chooses a cash game, with the largest buy-in and whether players may buy in again, or a tournament, with one buy-in, a start time, rebuys or none, and the minutes between blind levels. A tournament waits for its start and for two players, raises the blinds level by level, allows rebuys (if any) during the first three levels, and ends when one player has every chip. The rooms play with chips of their own: nothing is drawn from or paid to a casino balance, and anyone can play whatever they hold upstairs. While a room has a game, the chips button shows the visitor's chips in it and opens that game's own leaderboard: net winnings in a cash game, chips held in a tournament. With no game it is hidden. There is no house dealer: the player with the dealer button shuffles and deals. **Private · invite only** locks it: whoever is in the room stays on the guest list, and the host can issue a single-use invitation, allow a guest by account or online login, or remove one from the table's dialog. The host can change this later in **Table rules**. A guest redeems the link at the matching door. The door opens by itself for the host and guests. The suite unlocks and forgets its guest list once the table empties. If the host leaves a game under way, whoever has sat longest hosts it. The lifts, gallery and lounge are public. Your jetpack works on both floors: jump or fly over the Upper Gallery's balcony and pass down any side of the hanging quantum computer to reach the lounge, or fly back up the same way. A closed suite door still stops a flyer. The pack comes off inside a lift and at a private suite doorway. You can use it again on the landing or inside the suite.
+
+To run the one-qubit simulation, walk up to either touch screen at the north or south end of the Upper Gallery railing. Tap the screen or press **Space** to inspect the computer. You can walk around the rest of the rail and beneath the processor without activating it.
+
+Look up from the Upper Gallery to see the casino’s transaction channel through its glass bed. It starts at the same glowing orange lake as the one by the Bifrost, at the same size, and forks around the quantum computer’s ceiling mount as the one upstairs forks around the bull, and turns from amber to ice over the same stretch. The ice beneath the Genesis Vault reaches the suspended refrigerator, which turns once a minute with the bull. The Quantum Lattice lights above the sofas and tables have sixteen ice lenses each. When you run a measurement, a pulse travels from the centre to the outer lenses unless reduced motion is on. Every fifteen minutes the Leviathan swims between the iceberg and the volcano. Watch it through the water from the south terrace or through the windows on either gallery level. Each group of curved sofas and armchairs seats sixteen. You can walk or jump over the seats and low tables. Look down through the viewing ice beneath the quantum computer on the lower floor. Two lava falls pour into a meltwater pool. Steam rises where the lava cools into dark basalt, and a new block briefly intensifies the flow.
+
+Fly above the eastern cornice and release Jump over the glass to land on the curved casino roof. For High Rollers, walk into the staffed lift west of the vault entrance. Walk around inside the parked car, then press **Space** (or **Act**) to have the operator work the lever from a seat facing across the cabin on the right. An Agent Clanker guards each landing. The downstairs guard glances toward nearby visitors. Press **Space** (or **Act**) beside the guard to call the shared car. Downstairs, the guard presses the up-arrow button. It lights until the car reaches the casino. The lower guard also blocks visitors below the admission threshold. Until the server confirms a signed-in visitor's chips at the door, the guard and the doorway go by the balance the page shows, and hold a visitor whose balance is not known yet. A square woven rug covers most of the cabin’s ice floor. At the upper landing the rope posts stand at the two entrance corners. The guard faces the terrace and sidesteps on the visitor side to handle the rope with his left hand. He clips it across the entrance before the car descends and parks both ends on the same post as the car arrives upstairs. You can walk straight onto the terrace the moment the floors meet. The full-height metal scissor gate stays at the casino entrance. On departure the lower guard grips the handle and pulls the gate shut. The car starts rising as the gate reaches the latch. It stacks visibly against the right jamb when the car returns downstairs. You can walk and jump on the moving ice floor. The blue front slab stays fixed. The casino exit leads through the carved doorway when the gate is open. At either stop you stay where you are standing until you walk out or start another ride. Admission requires 100,000 chips. Available chips and your current table stacks count once each. Unsettled bets and pots are excluded. You can stay if you fall below the threshold during the visit. Leaving ends that admission. Returning to the roof or flying over it with fewer than 100,000 chips starts a five-second warning before security intervenes. Inside the vault below, the countdown stays off.
 
 For a local lift play-test, open the poker scene on localhost with `debug=1&net=0&liftChips=0` or `liftChips=100000` alongside the same debug and network flags. **Shift+B** switches the test balance during the visit. Saved chips and live accounts keep their own balances.
 
-The 35.5-metre-deep terrace has two rows of three tables. Each row has one blackjack dealer facing inward from the chapel side and two poker tables aligned with the banks downstairs. A rearing ice bear turns on the carved medallion between the four poker tables. Its floating quote follows the bronze bull’s Bitcoin price and switches to the reciprocal price on the opposite face. Each table has a cantilevered bronze lantern with two tiers of cut glass and an opal diffuser. Face a chair to sit down, or watch from the rail, just as on the casino floor. Terrace starting stacks are 50,000, 100,000, 250,000 and 500,000 chips. Poker blinds and blackjack minimum bets use 50 times the downstairs values. The blackjack maximum bet can be 5,000, 25,000, 50,000 or 100,000 chips. Use the lift to ride back down for free. Arriving by jetpack takes the same chip check. Two Agent Clankers patrol the outer aisles upright, starting half a circuit apart. They chase unauthorized visitors and can send them back through the glass to the main floor.
+The curved terrace extends about 42 metres from the casino-side rail to the back of the 34-metre-wide music bay. The quartet plays between the Minuet bar and a listening booth with a four-seat couch. The listening booth and the couch west of the bar angle slightly toward the center of the deck. Seated guests yield their places to players. The main playing floor has two rows of three tables. Each row has one blackjack dealer facing inward from the chapel side and two poker tables aligned with the banks downstairs. A rearing ice bear turns on the carved medallion between the four poker tables. Its floating quote follows the bronze bull’s Bitcoin price and switches to the reciprocal price on the opposite face. The stained-glass pendants above the tables have ruby accents for poker and emerald accents for blackjack, with a compass pattern visible from the seats. Face a chair to sit down, or watch from the rail, just as on the casino floor. Terrace starting stacks are 50,000, 100,000, 250,000 and 500,000 chips. Poker blinds and blackjack minimum bets use 50 times the downstairs values. The blackjack maximum bet can be 5,000, 25,000, 50,000 or 100,000 chips. Use the lift to ride back down for free. Arriving by jetpack takes the same chip check. Three Agent Clankers patrol the deck upright. One pursues an unauthorized visitor while the others cover separate flanks. A guard who catches the visitor throws them back through the glass to the main floor.
 
 The river, dome and Whale Watch aquarium use recent transactions sampled by the existing mempool socket. A passing whale represents a transaction with at least 10 BTC in total outputs, including change. A new high in Kraken’s BTC/USD trading history brings up the hall lights and sounds a short fanfare. The first reading establishes a silent baseline.
 
@@ -213,15 +315,17 @@ table. Taking a second seat requires leaving the first.
 
 **Walk the floor** and Escape ask seated players to confirm their departure.
 **Stay at table** keeps the hand open. Confirming stands your Ooga right behind
-the chair it sat in, facing the table (or on the open floor nearest that). Your
-chips go back to your total (see **Playing from the seat**).
-Practice folds at the next eligible turn and settles the hand immediately.
-Already all-in chips remain eligible. In a live hand, the connected worker
-finishes its card shares, folds at its next legal turn and releases the chair
-when the hand settles. Once the chair is free you can sit at another table.
+the chair it sat in, facing the table (or on the open floor nearest that).
+At the casino and at practice tables, leaving folds the hand immediately, including
+an all-in hand. The confirmation shows how many chips you will lose. Those chips
+stay in the pot, your unbet chips return to your balance, and your chair opens
+for the next player. You can walk away while the others finish the hand.
+On the standalone encrypted service, your browser finishes its card shares
+before the chair is released.
 Unseated visitors can return through the
 mirror to ₿IFRÖST. Leaving the scene pauses its local tables; returning resumes
-them. Reloading resets practice chips.
+them. Returning to OBL in the same browser also restores your last standing position
+and heading in High Rollers or the chapel.
 
 ## Earlier marble hall design
 
@@ -276,27 +380,24 @@ each table lamp's cable from the purlin over its row on slim gold rods.
 
 Outside the glass is ₿IFRÖST's night sky, the same sky its chamber shows, and
 here it goes on below the horizon too, so every direction has stars:
-twinkling stars and the brightest in halos, glinting stars, the galaxy band's
-soft clouds crossing the vault and running on round under the hall, shooting
-stars, and the ₿ ship that sails out of the ringed giant to the glinting stars
-round it and back, with its exhaust. The band's clouds and the halos are drawn
-rounder here than in ₿IFRÖST's chamber. The sky is composed for this hall.
-Walking in from the mirror, the amber ringed giant hangs over the bar end, a
-little to the right, clear of the chandeliers, its rings well open. A world
-hangs low off each long side, so a seated player can look out at one: the red
-world, large, off the left side toward the bar, a small ice world off the left
-side toward the mirror, and the ice world, half lit, off the right side toward
-the bar. The planets hold still while the stars turn slowly behind them. On
-WebGL the renderer's own sky pass adds its deep blue gradient, its star field
-and the moon, full and lit from the front, high to the left over the bar end.
+twinkling stars, halos around the brightest ones, shooting stars and the ₿
+ship flying between the moon and the glinting stars. Walking in from the
+mirror, look above the wooded hills to the right of the bar for the moon
+and the large ice world. Through the left windows the red world hangs above
+the water toward the bar and a smaller ice world toward the mirror.
+The planets hold still while the stars turn slowly behind them. On WebGL
+the renderer's sky pass adds its deep blue gradient and star field.
 
 On WebGL the polished stone mirrors the room, the orange runner included: the
 chandeliers, lamps, tables, chairs, people and the bottle wall show upside down
 in the floor, stronger at a glancing angle, while the carpets and rugs stay
-matte. The reflection is one gloss sheet over the stone, added only on WebGL,
+matte. The hall floor omits the Genesis Vault, its sign and its door.
+The side terraces keep the Vault in the same capture. A plane through the
+reflected eye and the nearer edge of the marble clips only the Vault. The reflection
+is one gloss sheet over the stone, added only on WebGL and never on a touch device,
 sharing the frame's two reflection captures with the
 arrival mirror. The reflection now carries the roof too: the gold ribs as arcs
-across the runner, the stars as specks, the ringed giant's glow in the orange.
+across the runner, the stars as specks and the glow of the moon.
 The night is dark, so the reflected sky adds little light: the floor shows the
 sky where it is darkest, over the nero diamonds and the runner's frame. Canvas
 2D has no reflection.
@@ -309,7 +410,7 @@ than any other light. At the edges, where the marble walls' warm wash was, each
 statue stands lit warm from a light low before its plinth, glowing against the
 night, and that light catches the sill and the glass round it. The main light
 is the moon's: it comes cool through the glass from the moon's direction, high
-over the bar end to the left, as an accent beside the warm lamps; the columns,
+over the bar end to the right, as an accent beside the warm lamps. The columns,
 ribs and furniture cast its soft shadows, while the glass frames and the
 purlins cast none, so no grid lies over the floor. A thin warm haze deepens down the hall, thin enough
 that the bar reads from the mirror, and the crystals, lantern glass, candle
@@ -353,14 +454,22 @@ the tables came down 0.6 m, and closer together over the smaller felt. Guests ga
 table has two rings of watchers' places. The dealer
 gorilla stands full-sized, as every clanker in the room does (the island's
 size), leaning over its rail with its hands at the table's edge: the deck held
-out over the felt in its left hand, the right taking each card off it. Every
-card is dealt in the rules' own order and flies to where it rests (the hole
+out over the felt in its left hand, the right taking each card off it. Before
+the opening draw, the right hand spreads the cards in an arc near the centre
+of the felt and gathers them along the same path. Every card is dealt in the rules' own order and flies to where it rests (the hole
 cards one at a time from left of the button, a burn before each street, the
 folded hands and burns to a messy pile by the dealer), and between hands the
-dealer sets the deck down on that pile, spreads every card face down on the felt
-before it and washes them round under both fists, squares and lifts the deck,
-riffles it with the halves held flat between its fists and cuts it once before
-the next deal (`poker-deal.js`). Bar stools are 0.62 m at a
+dealer sets the deck down on that pile. The dealer leans over the rail to sweep
+the board back, gathers the cards sliding in from the seats and washes them
+face down under both hands. The palms circle in opposite directions, taking
+turns sweeping through the middle. Cards slide and turn under the hands,
+then slow on the felt. The dealer draws the outer cards in first, squares
+the deck, lifts it and curls the inner ends of the two halves. The riffle takes 0.9 seconds, with 12 thin
+groups from each half alternating at the edges. Each riffle ends
+with a bridge as the deck arches between the hands and springs flat from the
+bottom up. To cut the deck, the right hand draws the top half clear and
+passes it under the other half. The left palm cradles the deck while the
+thumb slides each top card to the right hand for the pitch (`poker-deal.js`). Bar stools are 0.62 m at a
 0.95 m counter whose marble is set back under the top; the cashier's counter is
 0.95 m; the lounges' sofas and armchairs seat at 0.40 m with backs at 0.85 m;
 the low tables are 0.38 m and the rope posts 0.9 m. Everyone seated, at a table,
@@ -370,7 +479,7 @@ The furniture, the fountain and the statues' plinths collide with walkers. The l
 still spends its eight point lights on the eight tables; the room's three lights
 follow, then the bar's two and the cage's, and the fountain's soft warm light;
 the statues' eight lights come last, then the lounges' two lamps, used on the
-top WebGL tier only with the four gaming tables' after them (29 lights there, 15 on every other tier), so no tier lights some statues and
+top WebGL tier only (26 lights there, 16 on every other tier), so no tier lights some statues and
 not their neighbours.
 
 ### The fountain
@@ -481,8 +590,8 @@ These are open until checked by eye in the built page:
 - whether the glass reads as glass to a player: face on it is nearly invisible,
   and it shows itself through its frames, the warm sheen low on the panes and
   a pale sheen far down a wall;
-- the ringed giant from the arrival and the promenade still has vault ribs and
-  purlins crossing it (a glass house's lattice); it is clear of the chandeliers;
+- the view of the moon and ice world above the railway ridge from the arrival
+  and the promenade, including where the vault ribs and chandeliers cross the view;
 - the hall's frame cost with the statues' eight lights and the softened sky: the measurements were taken while other programs loaded the
   machine and are noisy (see the Task C report);
 - the sky's composition from every seat (pictured from one side table and the
@@ -616,7 +725,18 @@ about 9 ms a frame (8.85 ms measured; 48 walking measured 9.6 ms).
 
 ## The gaming floor
 
-Between the poker tables stand two roulette tables and two craps tables, for
+The eight poker tables stand centred in the 12 m squares the floor's gold lines
+mark out, at x ±12, z 24, 12, 0 and -12, with 3.5 m between neighbouring rows. The two
+northmost squares, before the vault and the bar, stay open. A
+compass rose with a Bitcoin mark lies on each black diamond down the middle of
+either bank that no table or the high-roller inlay covers. The checker is nero tiles with white diamonds where
+their corners meet, so the tables stand over a dark diamond.
+
+The roulette and craps tables below are off the floor for now:
+`pokerModels.GAMES`, which places them, is empty. The rest of this section
+describes them as they last stood.
+
+Between the poker tables stood two roulette tables and two craps tables, for
 watching. They are set dressing: nobody can bet at them, they take no chips,
 pay nothing, keep no score, save nothing and send nothing anywhere, and nothing
 about them reaches the poker tables or anything a player can win or lose.
@@ -663,12 +783,12 @@ it still runs its cycle with its croupier alone.
   shooter's place (or to himself, with nobody there); the shooter shakes and
   throws; the dice fly down the table, hit the far wall and tumble to rest;
   the crowd leans in and cheers a 7 or 11 on the come-out, groans at 2, 3 or 12
-  or a seven-out, and murmurs at a point (marked by the white puck on its
+  or a seven-out, and leans in at a point (marked by the white puck on its
   number); the stickman rakes the dice back.
 
 Now and then a guest says something ("Red again!", "Seven!", "Come on..."),
-inside the crowd's two-bubble cap. The ball's rattle and drop, the dice on the
-felt and the crowd's roar or murmur come from the room's own pooled voices,
+inside the crowd's two-bubble cap. The ball's rattle and drop, and the dice
+on the felt come from the room's own pooled voices,
 placed by distance and side, well under the music, and not at all from a table
 further than 18 m from the view.
 
@@ -689,34 +809,282 @@ and the Canvas 2D set beyond one picture.
 
 ## Sound
 
-The room plays four recorded lounge tracks by Kevin MacLeod (CC BY 4.0; see
-[CREDITS.md](../CREDITS.md)). “Lobby Time” starts on entry, followed by “Cool Vibes,”
-“Vibing Over Venus,” and “Bossa Antigua” in shuffled order. The hosted site
-streams the stereo recordings through the music mixer, preloading the next recording near the end.
-The downloadable page decodes one embedded mono recording at a time. A browser that requires a separate gesture for a media element can play the hosted recording through its already-unlocked audio context.
-On a direct launch, the first player gesture enables sound. When a track starts, a small line under the header names it for
-six seconds ("♪ "Lobby Time" · Kevin MacLeod"); a tap on it, or on the brass
-**Music** plate on the front of the bar, opens the credits, a page a track. The
-synthesized music is the fallback, and fills the gap between tracks: a bass, a
-piano and brushes in swing time, three tunes in turn with a short rest between
-them. A browser that cannot decode the recordings hears the synthesized music
-alone. Under it is the murmur of
-the room, louder near the bar and the tables, with chips clicking at the tables
-and glasses at the bar. The ladies' heels are heard where they step, quieter further away and to the side they are on.
+Four clankers share the stage between the Genesis Vault door and the High
+Rollers lift. They change instruments during five-second breaks, then take
+fifteen seconds after the closing duet before the whole set repeats.
+Each player settles after their own last phrase. The bass change, stick
+exchange and horn pickup start at different points in each break.
+The trumpeter keeps the horn low in both hands between Late Night Swing
+Lounge and Four-Way and again between In Shadows and Rain at the
+Detective Agency. The pianist brings each hand over its first
+chord separately. The opening notes stay on the recording’s clock, even
+when several players come in together.
 
-The music plays on the speaker panel's **Music** row, the one every place's
-music shares, and while you are in the room the panel shows **Room hum** for
-the murmur and every placed sound. The table's own deal, turn and win sounds
-keep their **Poker table** row. The page mute silences all of them.
+| Piece | Horn | Bass | Drums |
+|---|---|---|---|
+| Late Night Swing Lounge | Trumpet | Upright | Brushes |
+| Four-Way | Trumpet | Electric | Sticks |
+| Saxophone at the Midnight Bar | Tenor sax | Upright | Brushes |
+| In Shadows | Trumpet | Electric | Sticks |
+| Rain at the Detective Agency | Trumpet | Upright | Brushes |
+| Joy | Rest | Upright | Sticks |
+| Fireside Jazz on a Snowy Night | Trumpet | Upright | Brushes |
+| Night on the Docks - Sax | Tenor sax | Rest | Rest |
 
-The music dips while a table's playing view is open, and dips further for a
-moment when a hand ends at the table you sit at or watch, then comes back. It
-does not dip for a hand that had already ended when you came in.
+The keyboard covers piano and the electric piano part on the closing duet.
+The electric bass on the two Nomads cuts and the stick choices on those cuts
+and Joy are staging estimates. The upright parks on the drum side and the
+electric beside the amplifier. The electric player leans into runs and
+taps a heel-planted foot with selected phrases. The bass charts estimate
+attacks and sounding pitches from the stereo mix, following the fundamental
+and its harmonics through each sustain. Shorter windows separate the fast
+runs in the Four-Way solo. Both instruments use E1, A1, D2 and G2.
+Each bassPositions entry sets the index finger's position in semitones
+from the nut for that attack and the notes that follow until the next shift.
+The upright uses fingers 1, 2 and 4 and the electric uses all four. Open
+strings ring free. The plucking hand alternates index and middle fingers. The players turn and nod
+to each other at featured entrances, fills and solos.
+Both horns stay on their stands through Joy.
+The horn player sits only on numbers without a horn part. During a horn
+number the player stands and holds the instrument through every rest.
+The horn chart stores estimated concert pitches and release times. The
+player reads a major second higher for B-flat trumpet and a major ninth
+higher for tenor sax. The wrist prepares the next fingering before the
+attack. Shared keys stay down across short gaps, and the bell follows
+the shape of the phrase.
+The pianist leads wrist shifts with the elbow while the fingers finish
+the previous chord. During piano leads, the shoulders follow the run across
+the keyboard. The pianist lifts his head at phrase peaks and sometimes
+holds his eyes closed through the release. Piano pitches and solo boundaries
+are estimates from the stereo recordings.
+Each hand plays up to two notes together, so denser chords are simplified.
+The band stops marking time after the final phrase.
 
-Everything but the four recordings is synthesized in the page
-(`src/js/poker-audio.js`); the recordings come from the page's own origin, never
-another site. Nothing sounds until the page has had a click or a key, and
-leaving the room stops it.
+The drum chart estimates each cymbal attack from its rise, decay, stereo
+position and timing in the mix. A pedal close or splash moves the left foot.
+For the right foot, the charts use drum and bass tracks separated offline
+with Hybrid Demucs. The transcription discounts energy at the bass note
+and its harmonics and compares the attack and decay with kick samples
+from the same song. A kick can still land with a bass pluck. On soft hits
+the beater starts closer to the head, rebounds less and sets both skins
+moving more gently.
+The fills lane marks the first and last attacks of short snare runs and
+tom fills in pairs of ticks at 50 ticks per second. The elbow and shoulders
+prepare the next reach while each wrist times its rebound to the next
+hit by that hand. Listen for the short tom answers just before and
+between the drum breaks on Four-Way, the first rack tom after the rim
+clicks at 2:17 on In Shadows, the two brushes at 0:57 on Rain, and the
+descent to the floor tom at 3:20 on Joy. These are estimates from the mix.
+On Late Night Swing Lounge the walking sections add a light ride tap on
+the last triplet of beats two and four, with space for fills.
+The trumpet stays at the lips through quiet runs and the closing sustain.
+On Four-Way the trumpeter holds the horn low in both hands during the
+long breaks at 1:53 and 4:35. He raises it before each entrance and
+keeps it up through shorter rests. The drummer’s right hand keeps
+the swing pattern on the ride, moving toward its edge for accents.
+In the drum breaks at 4:26 and 4:35 the sticks share the snare and rack tom. The right hand also covers the
+floor tom and crash. Each stick rebounds according to its next attack,
+with less lift for quiet taps. The foot keeps closing the hi-hat on
+two and four. The sticking is inferred from the stereo recording.
+On In Shadows the right hand crosses to the hi-hat with the palm over
+the stick and the thumb along its side. The left hand stays on the snare. The crossStick ranges mark the first and last snare attacks
+of each rim-click passage, starting around 0:38, 2:49 and 5:33.
+The left hand turns palm down and pinches the shaft between thumb and
+index finger. The other three fingers rest on the snare head while the
+wrist rocks the stick against the far rim. The right hand keeps the live eighth-note pulse on the ride
+in the breaks and on the hi-hat elsewhere. The foot opens the hats for
+splashes and closes them again. The trumpeter holds the horn below the mouth for
+the piano intro and long piano break, raising it before the next entrance.
+On Rain at the Detective Agency both brushes sweep separate halves of
+the snare. The right brush moves to the ride bell for the ringing accents.
+The trumpeter holds the horn low in both hands during the piano
+break from 1:06 to 1:49 and raises it before the first note back.
+On Joy the right hand keeps the ride pulse, moving between the bow,
+bell and edge. It joins the left for short snare fills. The left foot closes
+the hi-hat every beat on Joy, following the tempo of the recording.
+On Fireside the right brush plays mostly closed eighths on the hi-hat.
+The foot holds the pair shut between open accents. It eases off for the
+break around 1:47–2:11, where the hand plays mostly quarters with a few
+gaps and pickups. The open hats give way to a light brush stroke on
+the crash at 2:39.74. The kick follows the low thumps in the separated
+drum track. The left brush covers the hats when the right hand moves
+to the floor tom.
+The left hand clicks the metal sleeve against the snare hoop and plays
+the stronger accents on the head. For the bongos it rolls from the
+traditional grip to the overhand grip, flips the brush end over end,
+strikes with the butt and rolls back for the snare. The high and low
+taps and rolls follow the pitched drum phrases in the mix. The bongos
+stand beside the hats on both versions of the kit in every song.
+On Joy, Four-Way and In Shadows the left stick pivots at the wrist for
+ordinary snare taps. The forearm lifts for strong accents estimated from
+the recording and carries the stick over to the rack tom.
+The drummer transfers the pair in front of the kit and uses the right hand
+alone at the two pockets on the outer side of the floor tom. Each pocket
+holds a matching pair. The drummer keeps the same tools across songs
+or swaps pairs in a single reach. A glancing strike at the crash rim
+rocks the cymbal around its mount. The crash hangs from a boom whose stand clears
+the front of the kick on both versions of the kit. On brush tracks the sustained noise between attacks controls
+snare contact and sweep size independently of the snare accents. The chart
+samples that noise every 100 ms. The stereo mix can mask simultaneous hits.
+
+The band follows the same playhead as the title. Each player reads separate
+cues estimated from the recordings, including the horn’s rests. The band
+takes a break during the synthesized fallback.
+
+Across the hall, a simpler stage and four moving figures follow the same
+track, with poses sampled eight times per second. The detailed players and
+instruments assemble in stages on approach, including the first suit fitting. At normal zoom the switch
+to full models happens within 18 metres of the stage on small screens,
+touch devices, Canvas and low quality, or 27 metres otherwise. The nearest
+ten metres update every frame. Looking away skips the band outside the
+camera bounds. After 30 seconds outside the approach zone or out of view,
+the scene detaches the detailed models and releases their rigs. The renderer
+reclaims unused buffers on its usual cleanup pass.
+
+The program loops on the room clock. Walk in halfway through a track and you
+hear the same passage as the players already at the tables. The hosted site streams six-second stereo
+AAC fragments from its own origin, buffering the next two. After two seconds
+of silence from the room mix or global mute, the idle jazz stream drops those
+buffers and stops fetching until needed. The downloadable
+page plays the same program from embedded fragments. A click or key enables
+audio. Synthesized swing plays while the first jazz fragment loads and serves
+as a fallback if playback fails. [Recording credits and licenses](../CREDITS.md)
+
+On the hosted High Rollers deck, the Musopen String Quartet plays six
+movements in order on the room clock.
+
+1. Mozart — Andante from String Quartet No. 15, K. 421
+2. Borodin — Notturno from String Quartet No. 2
+3. Mozart — Minuetto from String Quartet No. 15, K. 421
+4. Dvořák — Lento from String Quartet No. 12, Op. 96
+5. Haydn — Allegro moderato from The Lark, Op. 64 No. 5
+6. Beethoven — Adagio ma non troppo from String Quartet No. 6, Op. 18 No. 6
+
+Each musician follows a separate part timed to the recording. Join halfway
+through a movement and the bows and fingers pick up at the passage you hear.
+In The Lark, the second violin and viola start together. The cello joins
+before the first violin enters. All four players pluck the last two chords
+of Beethoven's Adagio before turning back to Mozart.
+
+During each ten-second break, the players turn to the next piece one by one.
+Most breaks are quiet. In some, one violinist tunes: they look toward the
+scroll, turn the A-string peg while bowing the open A, then check the D–A and
+G–D fifths. In others the cellist tunes alone, or starts and a violinist joins
+on the cello's A. A player who tunes turns the page first. The sounds are
+recordings of a real violin and cello being tuned ([credits](../CREDITS.md)),
+and every page hears the same break the same way.
+On the downloadable page, or if the recording stream fails, the quartet
+lowers its bows and takes a quiet break. Jazz comes from the bandstand between
+the lift and vault, at full level within eight metres. The strings come
+from the stage upstairs. Both grow quieter and lose some treble across
+the room. Turn while a bell rings and its sound stays with the bell.
+[Player voices](auth-and-presence.md) follow their speakers unless linked.
+
+Outside, the jazz fades
+with distance from the casino entrances and the strings fade with distance
+from the deck. The elevator crossfades between them as the car rises or descends.
+With sound enabled, the quartet starts buffering within 9 metres of the lift
+in the hall or 40 metres of the deck outside. The outdoor fade starts at 34 metres.
+Once you're clear of both the lift and the deck, the stream keeps its
+buffered audio for ten seconds without requesting more.
+
+The music pill shows the title and artist beside the volume and mute controls.
+Between jazz numbers it keeps the previous song up until one second before
+the next starts, then fades in the new credit. Long lines scroll unless you
+prefer reduced motion. Hover over the credit or focus it to pause scrolling.
+Tap the title or the brass **Music** plate on the bar to open
+the music dialog for whichever program the Ooga hears loudest. On the jazz
+floor it is the jazz dialog, in the room's felt green. Its head names the record
+playing, its artist and its licence (a link to the licence), and the program
+lists every jazz recording in playing order. Where the High Rollers quartet
+outweighs the jazz, it is the classical dialog, in midnight blue and ivory. Its
+head names the movement, composer, work and players, with a link to the
+public-domain recording, and the program lists the six movements with their
+lengths. Both have a music level and mute. The playing row is marked with
+moving bars and follows the music, and an open dialog switches between jazz and
+classical as the Ooga walks between them. Between jazz records the head names
+the house trio; between movements it says the next one begins shortly.
+
+The speaker panel’s **Music** row controls both programs, and it alone sets
+their level: sitting down, a hand ending or a train braking never lowers it. **Room hum** controls positional sounds such as
+footsteps, and **Table sounds** controls the spread, gather, wash, deal, turn
+and win sounds. The page mute silences all three. Leaving the scene stops playback.
+
+### Adding a High Rollers quartet movement
+
+The animation follows the recorded performance. Use the shared hand model
+for every movement, including the first frame after a seek. The alignments
+live in [performance.json](../src/audio/quartet/performance.json). Each
+movement contains four parts in order — first violin, second violin, viola
+and cello. Each part is a list of rows in time order.
+
+```text
+[on, off, high, low, flags, intensity, bowStart, bowEnd, tremoloCount?]
+```
+
+- Measure `on` and `off` in centiseconds from the start of this recording,
+  including leading silence. Allow gaps. End each note before or at the
+  start of the next. Put simultaneous pitches in one row, higher MIDI note
+  first, with `low` set to zero for a single note.
+- Use flag 1 for a continued slur and 2 for pizzicato. Intensity runs
+  from 0 to 100. Keep bow positions between −50 and 50 and start each
+  stroke where the last ended. A tremolo row gives the number of strokes
+  on one held note. Count them in the recording, since an unmeasured
+  tremolo runs faster than the written notes suggest. Keep separate
+  attacks in the score even when the fingering stays the same.
+
+#### How the hands follow the score
+
+[The performance sampler](../src/js/poker-performance.js) chooses the
+string and finger for each stop. From the lowest string (G3 for violin,
+C3 for viola or C2 for cello), adjacent strings rise by seven semitones.
+A stop `n` semitones above the open string lies at
+`bridge + (nut - bridge) * 2^(-n/12)` along the fingerboard.
+
+- **Repeats.** Keep the same string, finger and pressure across consecutive
+  identical notes or double stops. The bow or plucking index articulates
+  the repeats. The first violin's five Cs in the Andante, starting at score
+  time 8.37 seconds, are an example. A change in duration alone should
+  never switch an open string to a stopped fifth.
+- **Shifts and rests.** During short gaps keep the current position until
+  the next stop needs preparation. Let free fingers lead a shift and
+  neighbouring fingers follow gently. Avoid a trip back to first position
+  on an open string. Through a short gap the bow holds where the stroke
+  ended, the hair just off the string, then lifts in a small arc onto the
+  next string as the fingers cock against the coming stroke; it never
+  rises clear of the strings between close strokes. When the bow parks
+  for a long rest (currently 4.5 seconds), relax once and prepare the
+  incoming grip directly. Violins and viola park the bow on one diagonal,
+  its tip down across the body.
+- **Double stops.** Use adjacent strings. A single finger can cover a
+  fifth. Roll it onto or off the second string while holding the common
+  pitch. A different chord may require a new finger or string. Keep a
+  lower supporting finger down only when the stops fit the hand.
+- **Bow hold.** In [the concert model](../src/js/poker-concert.js) the
+  back of the hand is one surface. Keep finger bases inside the moving
+  palm and tips on the bow through reversals. The thumb bends at the frog.
+  The little finger balances on top for violin and viola and drapes down
+  the side for cello. During pizzicato the index reaches for the string
+  while the other fingers keep the bow stable.
+
+#### Publishing a recording
+
+1. Add the recording and score sources and their licenses to
+   [CREDITS.md](../CREDITS.md). Keep the movement list above and
+   `poker-music-space.js` in playback order.
+2. Add the 48 kHz stereo AAC-LC recording in ADTS format to `stageQuartet`
+   in `scripts/distribution-audio.mjs`. The first two movements already
+   share `concert.aac`. Enter the movement's cumulative packet offset in
+   `poker-music-stream.js` (1,024 samples per packet). The stage clock adds
+   the pauses between movements separately.
+3. Align `attackLead` in seconds and the phrase peaks and entrance cues
+   in centiseconds in `poker-performance.js`. Update the quartet movement
+   counts and packet boundaries in `test/run.mjs` for the new program.
+4. For review, compare the pitches implied by the stops at each attack
+   with both pitches in the row. Follow the gaps between repeated notes
+   as well as the attacks. In the hosted concert, look at the backs of
+   the bow hands through reversals, a shift in profile, a repeated passage
+   after seeking, and the last chord through the bow release.
 
 ## Chips and rules
 
@@ -732,6 +1100,12 @@ leaving the room stops it.
   hand, collects and shuffles. **Auto top up between hands** in Settings does it after every hand.
 - Free chips bring a signed-in player's total up to 1,000. Once they have had 10,000 in all, they bring it up to 10,000 from
   then on.
+- The chip leaderboard (the chips button in the banner) lists everyone who has played, each total less the free chips
+  they were given, and opens at your own row. **Settle up** in its footer, on your feet, pays those free chips back from
+  your total, as many as you hold, after a question that says what your chips become: your score stays where it was, and
+  once everything is paid back your chips are your score.
+- Amounts of a million chips and more are written in millions (or billions) to two decimals, cut rather than rounded
+  (1,028,830 is 1.02M).
 - Refills are free between hands when below 1,000. A table holds at most 20,000
   chips (`TABLE_MAX`): a join or refill adds only the room left under it, and
   winnings are never cut. A practice table (and a hosted one, with an account's kept chips) makes the room first, so a refill or a
@@ -880,10 +1254,17 @@ Ember Den, the table goes back to the practice tables' own rules and NPCs.
 **Stand up** at a live table offers **Sit out and walk around**: the seat and its
 chips are held for 10 minutes (a hand under way is checked or folded at once) while
 the Ooga walks the Ember Den, blackjack included, however long the page is away from
-the table. **Your seat** at the top right counts the time down, with **Give up seat**
-under it; Return, or Space at the chair, sits back down still sitting out. Stand up
+the table. In place of **Your seat** at the top right, a card counts the time down
+inside a ring, with **Sit back** and **Give up** beside it (smaller on a small phone),
+and the seat's ghost wears the same time over its head for everyone signed in to
+see; Sit back, or Space at the chair, sits back down still sitting out. Stand up
 while already sitting out walks off with the seat held, nothing asked. Ten minutes
-on, the seat is let go and its chips go back to the player's total.
+on, the seat is let go and its chips go back to the player's total. The held seat
+also goes with them out of the Ember Den: through the mirror or any other way out,
+the same card stays at the top right in every place (the main island, Valhodl, the
+Sphere and the rest) until the time runs out. Sit back there brings them back to
+the Ember Den and sits them in the chair; Give up lets the seat go from where they
+are. The card comes back after a reload too, for the same signed-in account.
 
 Seated at a live table, a click on another chair (in 2D, or a tap on it in the
 seated 3D view) opens its menu with **Move to this seat**, or **Swap seats with**
@@ -896,10 +1277,15 @@ holding the fewest chips, who leaves (or, holding fewer than every other NPC, it
 leaves itself). A full table so ends one NPC fewer, and the host's count follows.
 
 Players at a table hear spectators standing within 8 m of them, unless **Hear
-spectators nearby** is off in **Options**. Anyone who walks within 8 m of a table's
-middle hears its players, the nearest table's only, and **Watch** keeps that table's
-voices from anywhere in the room. Neither needs Join voice, and neither opens a
-microphone. The players see how many are listening beside how many are seated.
+spectators nearby** is off in **Options**. On foot, you can hear players at up
+to three tables. Your browser connects within 14 m of each table's centre
+and stays connected until 16 m. **Watch** gives one table priority and keeps
+it connected wherever you walk. Its voices still fade with distance, from
+full within 4.5 m to silence by 16 m or on another floor; its chips, cards
+and dealer play at half the level seated players hear while you stand on its
+rug, then fade to silence 4 m past it.
+Listening this way requires no microphone or **Join voice**.
+The players see how many are listening beside how many are seated.
 
 A seat taken during a hand is not dealt in. When that hand ends it either
 posts a live big blind and plays the next hand, or waits for the big blind to
@@ -927,7 +1313,7 @@ hole cards (only while they hold cards: dealt in, not folded, the hand not
 over), a drag that looks the way it goes, their Ooga sitting square to its
 stretch of rail as every seated figure does, the betting actions (F, C, R) on
 their turn, and a
-turn marker over the acting seat at the tables near the view. While they wait
+turn marker over the acting seat at the table they sit at (no other table shows one). While they wait
 to act in a hand the same betting panel stays up with "Choose now: it plays
 when your turn comes": Fold (Check/Fold while nothing is owed), Check or Call
 of the bet as it stands, or a raise to the amount chosen, each a toggle taken
@@ -951,9 +1337,12 @@ river, then a beat before the hands are turned over. Until the dealer shows the
 result, the table panel and the seated view show the hand as it lies on the
 felt: the board dealt so far, the pot still in the middle, every stack as it
 was, nobody's cards but the visitor's own, and no winner; cheers and slumps
-wait for it too. While a table waits for its next deal the dealer keeps
-shuffling (not under reduced motion), and during the betting it looks at
-whoever's turn it is. In the table panel the visitor's hand is named from the
+wait for it too. At the start of a game a popup in both seated views explains
+the draw for the first dealer. One card goes out every 0.28 seconds. When
+the last one lands, the popup names the winner and shows the high card.
+Between hands the dealer riffles twice, with a third riffle if time allows
+and motion is not reduced, then holds the squared deck for the rest of the
+countdown. During betting the dealer looks at whoever's turn it is. In the table panel the visitor's hand is named from the
 start: before the flop "Pair" or "High card", then their best hand with the
 board. Their own two
 cards also show in 2D in the bottom left corner in both views, and pointing at
@@ -1057,7 +1446,8 @@ round: about half the time before the flop and about one time in seven on a
 later street, never while the hand is still being dealt, and never under
 reduced motion. It lasts 2 seconds and is let go the moment the seat acts. The
 visitor and signed-in players peek only when they choose to (Peek, or Space
-held). Whoever peeks, both fists go to the pair where it bends and the near
+held); on a small phone the rail shows the visitor their cards as they land, with
+no peek. Whoever peeks, both fists go to the pair where it bends and the near
 half of each card curls up toward its player, face down: the faces are printed
 under the curled half on the visitor's own cards only, so every other page and
 every other seat sees paper there. In first person the view ducks in over the

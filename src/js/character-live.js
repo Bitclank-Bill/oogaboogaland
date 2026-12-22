@@ -1,9 +1,11 @@
 // Characters published from their owners' own repositories (docs/character-repos.md), on a page whose Worker reads them
-// (`/api/me`'s `characterRepos`). Once a page life it reads the published list, and the island room tells it of each
-// change after (`net.subscribeCharacters`). A revision the page lacks is fetched once by its digest, checked with the
-// same validator the Worker runs, and takes its character's place in the registry; a withdrawn one gives the page's own
-// back. A character this page has the code of keeps it, with the revision worn over it (characters.js `publish`), so one
-// made from that code can be dressed again on this page. Bodies already shown follow on their next equipment pass
+// (`/api/me`'s `characterRepos`). The page reads the cast list at startup and listens for changes from the island
+// room (`net.subscribeCharacters`). A notice refreshes the handle's optional motion and pets even if the body digest stayed
+// the same. It fetches missing revisions by digest. If a list or revision read fails,
+// the page retries after each delay in RETRY_MS. A newer revision or withdrawal stops retries for the old file.
+// The page runs the same validator as the Worker and never retries a failed character check. A valid revision
+// replaces the registry entry until withdrawn. The page keeps its own code under the look (characters.js `publish`),
+// so a character made from that code can be dressed again here. Bodies already shown follow on their next equipment pass
 // (equipment.js calls `refresh` for the visitor's own Ooga and every other player's, the crew for its own): rebuilt in
 // place where the two builds have the same shape, else built anew where they stand (`outdated`), with a brief sparkle.
 (() => {
@@ -11,7 +13,37 @@
   const BL = window.BL;
   const LIST = "/api/characters/published", DIGEST = /^[a-f0-9]{64}$/, LIMIT = 2 * 1024 * 1024;
   const original = new Map(), wanted = new Map(), bases = new WeakMap(), refused = new WeakMap();
+  // Keep motion independent of geometry. A loop belongs only to the exact
+  // body that passed validation with it, including every copy of that body.
+  const motions = new WeakMap(), pets = new WeakMap(), requested = new Map(), loading = new Map();
+  const applyRow = row => {
+    if (typeof row?.handle !== "string" || !BL.characters.get(row.handle) || !DIGEST.test(row.digest)) return;
+    requested.set(row.handle.toLowerCase(), row);
+    want(row.handle, row.digest);
+  };
+  const bindExtras = (key, current) => {
+    const row = requested.get(key);
+    if (!current?.baked || !row || current.digest !== row.digest) return;
+    if (Object.hasOwn(row, "pets")) {
+      if (row.pets === null) pets.delete(current.baked);
+      else if (row.pets !== pets.get(current.baked)?.text) {
+        try {
+          const choice = BL.equipmentWardrobe.repositoryPet(JSON.parse(row.pets));
+          pets.set(current.baked, { text: row.pets, choice });
+        } catch { /* Keep the last validated companion. */ }
+      }
+    }
+    if (!Object.hasOwn(row, "movements")) return;
+    if (row.movements == null) motions.delete(current.baked);
+    else {
+      let data;
+      try { data = JSON.parse(row.movements); } catch { return; }
+      if (BL.characterMovements.valid(data)) motions.set(current.baked, data);
+    }
+  };
   const listeners = new Set();
+  // A read that failed (a slow start, a limit, a dropped connection) is tried again after each of these, then left.
+  const RETRY_MS = [3000, 15000, 60000];
   let started = false;
 
   const fetchText = async (url, limit) => {
@@ -26,7 +58,7 @@
   const codeOf = (own) => own && own.source ? { ...own, baked: undefined, digest: undefined } : null;
   // A revision as this page shows it: over its code where it has that, else on its own.
   // Its name, look and lines are the revision's own; its code stays the page's.
-  const revision = (own, data, digest) => own && own.source ? { ...own, ...data.character, dress: own.dress, source: own.source, baked: data, digest } : BL.characterBaked.entry(data, digest);
+  const revision = (own, data, digest) => own && own.source ? { ...own, ...data.character, handle: own.handle, github: own.github, dress: own.dress, source: own.source, baked: data, digest } : { ...BL.characterBaked.entry(data, digest), handle: own.handle, github: own.github };
   // The registry back to the page's own character, or on to a published revision of it.
   const show = (handle, character) => {
     const current = BL.characters.get(handle);
@@ -35,7 +67,9 @@
     BL.characters.replace(character);
     BL.models.forgetBaked(character.handle);
     // Its build made now, outside the frame, so a body renewed from it on the next one is a clone (models.js caches it).
-    try { BL.models.templateFor((BL.contributors || BL.characters).traitsFor(character.handle)); } catch { /* Built when first shown. */ }
+    // A revision that cannot be built is never shown: whoever it belongs to keeps the Ooga they had.
+    try { BL.models.templateFor((BL.contributors || BL.characters).traitsFor(character.handle)); }
+    catch { if (character.baked) { BL.characters.replace(current); BL.models.forgetBaked(character.handle); return; } }
     for (const fn of listeners) fn(character.handle);
   };
 
@@ -62,40 +96,122 @@
     return a.length !== b.length || a.some((mesh, i) => PET_FIELDS.some((key) => mesh[key] !== b[i][key]));
   };
 
-  const want = async (handle, digest, live = false) => {
+  const want = async (handle, digest, live = false, tries = 0) => {
     const key = String(handle).toLowerCase(), current = BL.characters.get(key);
     if (!current || (digest !== null && !DIGEST.test(digest))) return;
+    if (wanted.get(key) !== digest) loading.delete(key);
     wanted.set(key, digest);
-    if (digest === null) { const own = original.get(key) || current; if (current.baked) show(current.handle, codeOf(own) || own); return; }
-    if (current.digest === digest) return;
+    if (digest === null) {
+      requested.delete(key);
+      if (current.baked) { motions.delete(current.baked); pets.delete(current.baked); }
+      const own = original.get(key) || current;
+      if (current.baked) show(current.handle, codeOf(own) || own);
+      return;
+    }
+    if (current.digest === digest) return bindExtras(key, current);
+    // The handle list can arrive before a room notice's larger body file.
+    // Share the load, including with a Studio save awaiting the same body.
+    if (loading.has(key)) return loading.get(key);
+    const task = load(key, current, handle, digest, live, tries);
+    loading.set(key, task);
+    try { return await task; }
+    finally { if (loading.get(key) === task) loading.delete(key); }
+  };
+  const load = async (key, current, handle, digest, live, tries) => {
     const own = original.get(key), follow = live && BL.equipment?.onPetPublication?.(current);
     const publish = (next) => {
       const reset = follow && changedPet(current, next.baked);
       show(current.handle, next);
-      if (reset) return follow();
+      if (BL.characters.get(key) !== next) return;
+      // Studio saves and polling can show a revision without a room notice.
+      if (started && requested.get(key)?.digest !== digest) ask(key);
+      else bindExtras(key, next);
+      if (reset && !pets.has(next.baked)) {
+        // A room notice carries only a digest. Never erase the account fallback
+        // while the collection for a newly published body is still in flight.
+        if (requested.get(key)?.digest === digest) return followAccountPet(next, follow);
+        return follow();
+      }
     };
     if (own && own.digest === digest) return publish(own);
     let data;
-    try {
-      const text = await fetchText(`${LIST}/json/${digest}`, LIMIT);
-      data = JSON.parse(text);
-      const problem = BL.characterBaked.validate(data);
-      if (problem) throw new Error(problem);
-    } catch { return; }
+    try { data = JSON.parse(await fetchText(`${LIST}/json/${digest}`, LIMIT)); }
+    catch {
+      // Only while it is still the newest word for this handle.
+      if (tries < RETRY_MS.length) setTimeout(() => { if (wanted.get(key) === digest) want(handle, digest, live, tries + 1); }, RETRY_MS[tries]);
+      return;
+    }
+    try { if (BL.characterBaked.validate(data)) return; } catch { return; }
+    if (BL.characters.get(key)?.digest === digest) return;
     const c = data.character, base = own || current;
-    // Only the newest word for a handle is shown, and only as the character it replaces: the same handle and owner.
-    if (wanted.get(key) !== digest || c.handle !== base.handle || (c.github || c.handle).toLowerCase() !== (base.github || base.handle).toLowerCase()) return;
+    // Only the newest word for a handle is shown, and only as the character it replaces: the same handle and owner, or
+    // the handle it had before, in a file not yet baked again (whose owner the Worker checked by their repository).
+    if (wanted.get(key) !== digest || (c.handle === base.handle ? (c.github || c.handle).toLowerCase() !== (base.github || base.handle).toLowerCase() : c.handle !== BL.characters.seedOf(base.handle))) return;
     return publish(revision(own || current, data, digest));
   };
 
-  const read = async () => {
+  const followAccountPet = async (next, follow) => {
     try {
-      const list = JSON.parse(await fetchText(LIST, 64 * 1024));
+      const status = JSON.parse(await fetchText("/api/characters/repo", 64 * 1024));
+      const row = status.characters.find(r => r.handle === next.handle);
+      if (row?.digest === next.digest && !row.pets && BL.net.ownCharacter() === next) return follow();
+    } catch { /* Unknown authority. Keep the account choice. */ }
+  };
+
+  const read = async (tries = 0) => {
+    try {
+      const list = JSON.parse(await fetchText(LIST + "?movements=1", 640 * 1024));
       // A late, cached startup list must not supersede a room notice received while it was in flight.
       if (list && Array.isArray(list.characters)) for (const row of list.characters.slice(0, 256)) {
-        if (row && typeof row.handle === "string" && !wanted.has(row.handle.toLowerCase())) want(row.handle, row.digest);
+        if (row && typeof row.handle === "string" && !wanted.has(row.handle.toLowerCase())) applyRow(row);
       }
-    } catch { /* The page keeps what it was built with. */ }
+    } catch {
+      // The page keeps what it was built with meanwhile.
+      if (tries < RETRY_MS.length) setTimeout(read, RETRY_MS[tries], tries + 1);
+    }
+  };
+
+  // The players met who are not in the cast, however many the island has: each is asked for by name as its body is built
+  // (remote-players.js), those of one moment in one request, and the room tells of changes after. Past MET_KEEP, the ones
+  // no longer here are forgotten, with what they published.
+  const ASK_MS = 50, ASK_MAX = 40, MET_KEEP = 96;
+  const met = new Set(), asking = new Set();
+  const flush = async () => {
+    const handles = [...asking].slice(0, ASK_MAX);
+    for (const h of handles) asking.delete(h);
+    if (asking.size) setTimeout(flush, ASK_MS);
+    const before = handles.map(h => requested.get(h));
+    const prior = handles.map(h => wanted.get(h));
+    try {
+      const list = JSON.parse(await fetchText(`${LIST}?handles=${handles.map(encodeURIComponent).join(",")}&movements=1`, 128 * 1024));
+      const rows = new Map(list.characters.map((row) => [row.handle.toLowerCase(), row]));
+      // A room notice that came meanwhile is newer than this answer.
+      handles.forEach((h, i) => {
+        if (requested.get(h) !== before[i] || wanted.get(h) !== prior[i]) return;
+        const row = rows.get(h);
+        if (row) applyRow(row);
+        else want(h, null);
+      });
+    } catch { /* Their default Ooga stands; asked again when next met. */ }
+  };
+  const ask = (handle) => {
+    if (!asking.size) setTimeout(flush, ASK_MS);
+    asking.add(handle.toLowerCase());
+  };
+  const meet = (handle) => {
+    if (!started) return;
+    const key = String(handle).toLowerCase();
+    if (BL.characters.meet(handle)) met.add(key);
+    else if (!met.has(key)) return;
+    ask(key);
+    if (met.size <= MET_KEEP) return;
+    const here = new Set([key]);
+    for (const rec of BL.net.remotes.values()) if (rec.bodyName) here.add(rec.bodyName.toLowerCase());
+    for (const gone of met) if (!here.has(gone)) {
+      BL.models.forgetCharacter(BL.characters.get(gone).handle);
+      BL.characters.unmeet(gone);
+      met.delete(gone); loading.delete(gone); requested.delete(gone); wanted.delete(gone); original.delete(gone);
+    }
   };
 
   // A shown body whose character has changed since it was built: rebuilt in place from the new revision, whatever it
@@ -103,7 +219,8 @@
   // runs on every equipment pass.
   const refresh = (cave) => {
     const traits = cave && cave.traits, name = traits && traits.name;
-    if (!name || !started) return false;
+    // The hosted build can deliver a baked look before, or without, a live service.
+    if (!name) return false;
     const character = BL.characters.get(name);
     if (!character || (character.baked || null) === (traits.baked || null) || refused.get(cave) === character) return false;
     if (BL.characterWardrobe && !BL.characterWardrobe.reset(cave)) { refused.set(cave, character); return false; }
@@ -158,7 +275,7 @@
       const status = JSON.parse(await fetchText("/api/characters/repo", 64 * 1024));
       if (ticket !== check || !Array.isArray(status.characters)) return;
       const row = status.characters.find((r) => r.handle === owner.handle);
-      if (!row || !DIGEST.test(row.digest) || !Number.isSafeInteger(row.publishedAt) || row.publishedAt <= 0) return;
+      if (!row || row.pets || !DIGEST.test(row.digest) || !Number.isSafeInteger(row.publishedAt) || row.publishedAt <= 0) return;
       await want(owner.handle, row.digest);
       const current = BL.net.ownCharacter();
       if (ticket !== check || current?.digest !== row.digest || !current.baked) return;
@@ -182,10 +299,15 @@
     if (started) return;
     started = true;
     read();
+    const own = BL.net.ownCharacter();
+    if (own && own.temporary) ask(own.handle);
     BL.net.subscribeCharacters((list) => {
       for (const row of list.slice(0, 8)) if (row && typeof row.handle === "string") {
         if (row.handle === BL.net.ownCharacter()?.handle) check++;
+        if (!BL.characters.get(row.handle)) continue;
+        requested.set(row.handle.toLowerCase(), row);
         want(row.handle, row.digest, true);
+        if (row.digest) ask(row.handle);
       }
     });
     if (BL.equipment) {
@@ -196,10 +318,27 @@
   BL.net?.subscribe((net) => {
     if (net.characterRepos) start();
     if (connected && net.room !== "live") observed = null;
-    if (started && !connected && net.room === "live" && BL.equipment) observePet(BL.equipment.state);
+    if (started && !connected && net.room === "live") {
+      // A motion or companion edit can leave the character digest unchanged.
+      for (const [name, digest] of wanted) if (digest) ask(name);
+      // What a newcomer published while the room was out of reach was told to nobody.
+      const own = BL.net.ownCharacter();
+      if (own && own.temporary) ask(own.handle);
+      if (BL.equipment) observePet(BL.equipment.state);
+    }
     connected = net.room === "live";
   });
   // `subscribe(fn)` hears each handle whose revision this page shows anew (the studio redraws its Ooga).
   // `forget` drops what `refresh` kept of a body its holder has built anew in place (crew.js `renewBody`).
-  BL.characterLive = { start, refresh, want, outdated, sparkle, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
+  const accepts = (handle, digest) => {
+    const key = String(handle).toLowerCase();
+    return !wanted.has(key) || wanted.get(key) === digest;
+  };
+  const retryDeferred = (handle, digest) => {
+    const key = String(handle).toLowerCase();
+    if (wanted.get(key) === digest) return want(handle, digest);
+    // No publication notice yet: check the list, don't let a stale build's digest outrank it.
+    if (!wanted.has(key)) return read();
+  };
+  BL.characterLive = { start, meet, pet: baked => pets.get(baked)?.choice, movements: baked => motions.get(baked), refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
 })();

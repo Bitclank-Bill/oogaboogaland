@@ -1,8 +1,9 @@
 // The layout every page runs (docs/hud-layout.md): the banner's title, zone line, clock, block height, controls and sound
-// buttons give way to a rail of icons at the top right. In order: Sign in while signed out, the Ember Den's chips, the bell
-// (notification-bell.js) and the menu. The menu says where the visitor is and when, and holds Map, the panels, Controls,
-// Sound, Leave and, at its foot, the account, each pressing the control it stands for, so every scene's own wiring is
-// unchanged. Leave goes back to the parent of the
+// buttons give way to a rail of icons at the top right. In order: Sign in while signed out, the Ember Den's chips, the
+// live player's microphone (hud.js `showMicButton`), the bell (notification-bell.js) and the menu. The driven Ooga's
+// face (hud.js: it opens its Character Profile) stands first in the equipment row at the top left. The menu says where
+// the visitor is and when, and holds Map, the panels, Controls, Sound, Leave and, at its foot, the account, each pressing
+// the control it stands for, so every scene's own wiring is unchanged. Leave goes back to the parent of the
 // zone the visitor is in (zone-map.js `parentOf`): where the scene says (`wayOut`), else by the place's Leave button.
 // `create()` once a page from the director; it does nothing on a page that asked for the classic banner.
 (() => {
@@ -26,9 +27,9 @@
     const leaveItem = $("game-menu-leave"), mapItem = $("game-menu-map"), hereList = $("game-menu-here");
     const destination = $("destination-hud"), sheetNode = $("sheet");
     const signIn = $("account-top"), bell = $("notification-bell");
-    // The bell and Sign in join the rail, left of the menu, for as long as the page lives, and the Ember Den's chip
-    // count left of the bell (shown only there, scene-poker.js).
-    rail.prepend(signIn, $("chips-hud"), bell);
+    // The bell and Sign in join the rail, left of the menu, for as long as the page lives, and the Ember Den's
+    // chip count left of the bell (shown only there, scene-poker.js), the microphone between them.
+    rail.prepend(signIn, $("chips-hud"), $("rail-mic"), bell);
     rail.hidden = false;
     const listeners = [];
     const on = (node, type, fn, options) => { node.addEventListener(type, fn, options); listeners.push(() => node.removeEventListener(type, fn, options)); };
@@ -173,7 +174,7 @@
     const render = () => {
       const scene = document.body.dataset.activeScene || "";
       // A game with no line under the banner's title (Ooga Drop, Orbit, Mine, Block Frenzy) goes by its title card's name.
-      const card = scene && document.querySelector(`[data-intro="${scene}"][aria-label], #${CSS.escape(scene)}-intro[aria-label]`);
+      const card = scene ? document.querySelector(`[data-intro="${scene}"][aria-label], #${CSS.escape(scene)}-intro[aria-label]`) : null;
       const name = visibleText(`.brand > p[data-scene="${scene}"]`) || card?.getAttribute("aria-label") || "Ooga Booga Land";
       carve(place, name);
       listHere(scene, name);
@@ -203,23 +204,43 @@
       panel.style.setProperty("--game-menu-top", `${Math.round(r.bottom + 8)}px`);
       panel.style.setProperty("--game-menu-right", `${Math.round(Math.max(8, Math.min(window.innerWidth - r.right, window.innerWidth - width - 8)))}px`);
     };
+    const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+    const focusables = () => [...panel.querySelectorAll(FOCUSABLE)].filter((el) => !el.hidden && el.getClientRects().length > 0);
     const onOutside = (e) => { if (!panel.contains(e.target) && !button.contains(e.target)) close(); };
+    // Escape closes the menu alone; Tab stays inside the open menu dialog.
+    const onKey = (e) => {
+      if (panel.hidden) return;
+      if (e.key === "Escape") {
+        e.preventDefault(); e.stopPropagation();
+        close();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const list = focusables();
+      if (!list.length) { e.preventDefault(); panel.focus({ preventScroll: true }); return; }
+      const first = list[0], last = list[list.length - 1], active = document.activeElement;
+      if (e.shiftKey && (active === first || active === panel || !panel.contains(active))) { e.preventDefault(); last.focus({ preventScroll: true }); }
+      else if (!e.shiftKey && (active === last || !panel.contains(active))) { e.preventDefault(); first.focus({ preventScroll: true }); }
+    };
     const open = () => {
       if (!panel.hidden) return;
       render(); fit();
       panel.hidden = false;
       button.setAttribute("aria-expanded", "true");
       window.addEventListener("resize", fit);
+      window.addEventListener("keydown", onKey, true);
       document.addEventListener("pointerdown", onOutside, true);
       panel.focus({ preventScroll: true });
     };
-    const close = () => {
+    const close = (restore = true) => {
       if (panel.hidden) return;
-      if (panel.contains(document.activeElement)) button.focus({ preventScroll: true });
+      const returnFocus = restore && panel.contains(document.activeElement);
       panel.hidden = true;
       button.setAttribute("aria-expanded", "false");
       window.removeEventListener("resize", fit);
+      window.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onOutside, true);
+      if (returnFocus) button.focus({ preventScroll: true });
     };
     // Each item presses what it stands for, once the menu is out of the way.
     const press = (id) => { const node = $(id); if (node) node.click(); };
@@ -232,19 +253,13 @@
       panel: (row) => pick(row.dataset.panelName),
     };
     on(button, "click", () => { button.blur(); if (panel.hidden) open(); else close(); });
-    on($("game-menu-close"), "click", close);
-    on(accountButton, "click", () => { close(); press("account-top"); });
+    on($("game-menu-close"), "click", () => close());
+    on(accountButton, "click", () => { close(false); press("account-top"); });
     on(panel, "click", (e) => {
       const item = e.target.closest("[data-menu]");
       if (!item || !items[item.dataset.menu]) return;
-      close();
+      close(false);
       items[item.dataset.menu](item);
-    });
-    // Escape closes the menu alone; the scene never hears it.
-    on(panel, "keydown", (e) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault(); e.stopPropagation();
-      close();
     });
     return {
       active: true,

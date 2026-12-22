@@ -5,7 +5,7 @@ import { createGitHub } from "./character-github.mjs";
 import { BOT, OPERATORS, isOperator } from "./character-operators.mjs";
 import { CharacterRejection, touchesCharacters } from "./character-safety.mjs";
 import { inspectAccountRename } from "./character-account-rename.mjs";
-import { LANES, manifestPath, branchPrefix, dayOf, due, digest, inspectSubmission, readManifest, checkRegistry, isBundle, validateBundle, reviewDecision, queuedCharacters, isMaintainer, trustedHead } from "./character-submissions.mjs";
+import { LANES, manifestPath, branchPrefix, dayOf, hourOf, due, digest, inspectSubmission, readManifest, checkRegistry, isBundle, validateBundle, reviewDecision, queuedCharacters, isMaintainer, trustedHead } from "./character-submissions.mjs";
 import { OVERRIDE_PREFIX, OVERRIDE_VERIFIED, isOverride, inspectOverride, overrideAudit, overridePaths, overrideRecord, readRecord, supersededBy, supersededLine } from "./character-override.mjs";
 
 const serializable = (entry) => Object.fromEntries(Object.entries(entry).filter(([key]) => key !== "source"));
@@ -18,16 +18,21 @@ export const DAILY_VERSIONS = 3, SETTLE_HOURS = 24, REPLACED_KEPT = 16;
 // the pacing rules carry no arrival time and count as settled.
 export const settledAt = (state) => Math.max(0, ...state.entries.map((entry) => entry.queuedAt ? Date.parse(entry.queuedAt) + SETTLE_HOURS * 3600000 : 0));
 const STATUS = "Character intake";
+// mergeDaily's refusals that only mean "not yet": checks still running, a branch rule still pending, or a race to retry.
+const NOT_READY = /checks are not all passing yet|not mergeable under branch rules yet|; retry$/;
 const BUNDLE_STATUS = "Character bundle safety";
 const IDENTITY_STATUS = "Character identity ownership";
+const IDENTITY_WORKFLOW = ".github/workflows/character-identities.yml";
 const title = (lane, { entries }) => {
-  const [name, merge] = lane === "daily" ? ["Daily character updates", "automatic at midnight UTC"]
-    : [lane === "rename" ? "Character display names" : "Character updates", "maintainer review required"];
+  const [name, merge] = lane === "daily" ? ["Character data updates", "automatic every hour"]
+    : lane === "rename" ? ["Character display names", "Watchtower review and auto-merge"]
+    : ["Character updates", "maintainer review required"];
   return `[Batch] ${name} (${entries.length} waiting) · ${merge}`;
 };
 const body = (lane, state) => [
-  lane === "daily" ? "Validated data-only character changes. Eligible nonempty bundles merge at the first successful run after midnight UTC."
-    : `${lane === "rename" ? "Display names matching existing GitHub owners; all other character bytes are unchanged." : "Custom character code."} A maintainer must review the exact diff and merge this PR manually. The automation never merges this lane.`,
+  lane === "daily" ? "Validated data-only character changes. Eligible nonempty bundles merge at the first successful run after the next full hour (UTC)."
+    : lane === "rename" ? "Display names must match existing GitHub owners. All other character bytes stay unchanged. Watchtower queues nonempty batches after a clean review of this revision and passing checks. Add the `hold` label before queueing to pause."
+    : "Custom character code. A maintainer must review the exact diff and merge this PR manually. The automation never merges this lane.",
   "An empty bundle stays open for the next submission. The manifest is bookkeeping, not a character contribution.",
   ...state.entries.map((entry) => `- ${entry.path} — ${entry.pr ? `#${entry.pr}` : "standalone commit"} at ${entry.head}`)
 ].join("\n\n");
@@ -150,7 +155,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       if (!previous) throw new Error("Interrupted bundle has no manifest");
       readManifest(previous.source, lane);
     } else {
-      const state = { version: 1, lane, openedOn: dayOf(now()), round: rock, entries: [] };
+      const state = { version: 1, lane, openedOn: hourOf(now()), round: rock, entries: [] };
       // rock holds the lane's last merged manifest: its withdrawn records still pace their authors.
       let merged = null;
       try { merged = previous ? readManifest(previous.source, lane) : null; } catch { merged = null; }
@@ -201,7 +206,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       await gh.api(`pulls/${bundle.number}`, "PATCH", describe(lane, next));
     }
   };
-  const checkAccountRename = async (pr, rock) => {
+  const checkAccountRename = async (pr, rock, standaloneMode = false) => {
     let identified = false;
     try {
       const rename = await inspectAccountRename(gh, pr, rock, () => { identified = true; });
@@ -216,7 +221,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       const latest = await gh.api(`pulls/${pr.number}`);
       if (latest.head.sha !== pr.head.sha || latest.state !== "open" || latest.draft) throw new Error("Account rename changed during verification");
       await status(pr.head.sha, STATUS, "success", "Pinned numeric account and github-only signed history verified; separate PR retained");
-      await status(pr.head.sha, BUNDLE_STATUS, "success", "Verified account rename for this exact head; merge manually");
+      await status(pr.head.sha, BUNDLE_STATUS, "success", standaloneMode ? `Verified account rename PR #${pr.number}; merge manually` : "Verified account rename for this exact head; merge manually");
       return true;
     } catch (error) {
       if (!identified) throw error;
@@ -232,7 +237,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     return checkAccountRename(pr, await ref("rock"));
   };
   // Verify and audit an open override; never extract, close, approve or merge it.
-  const checkOverride = async (pr, rock) => {
+  const checkOverride = async (pr, rock, standaloneMode = false) => {
     if (pr.draft) {
       for (const context of [STATUS, BUNDLE_STATUS]) await status(pr.head.sha, context, "pending", "Draft maintainer override waits until ready for review");
       return;
@@ -261,7 +266,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       throw error;
     }
     await status(pr.head.sha, STATUS, "success", `${OVERRIDE_VERIFIED}: ${audit.changes.length} files, ${audit.superseded.length} superseded, record ${digest(overrideRecord(pr, audit))}`);
-    await status(pr.head.sha, BUNDLE_STATUS, "success", "Override verified for this exact head; normal review, CI and manual merge still apply");
+    await status(pr.head.sha, BUNDLE_STATUS, "success", standaloneMode ? `Verified override PR #${pr.number}; merge manually` : "Override verified for this exact head; normal review, CI and manual merge still apply");
   };
   // After a verified override merges, withdraw the queued revisions it replaced by
   // restoring rock's bytes in their bundles. Old sources are never parsed. A retry
@@ -323,6 +328,73 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     }
     if (failures.length) throw new Error(failures.join("\n"));
   };
+  // Standalone intake owns statuses only. Even rejected or superseded
+  // revisions stay on the original PR, with their review history intact.
+  const standalone = async (number, refresh = false) => {
+    const pr = await gh.api(`pulls/${number}`);
+    if (pr.state !== "open" || pr.base.ref !== "rock") return;
+    const head = pr.head.sha, rock = await ref("rock");
+    if (refresh && (pr.draft || isBundle(pr, bot) || isOverride(pr))) return;
+    if (isOverride(pr)) return checkOverride(pr, rock, true);
+    if (isBundle(pr, bot) || pr.draft) {
+      for (const context of [STATUS, BUNDLE_STATUS]) await status(head, context, "pending",
+        pr.draft ? "Draft waiting for review" : "Batch intake paused. Keep the original character PRs open.");
+      return;
+    }
+    // Review signals may omit the PR (especially forks). Never rewrite
+    // unrelated checks during recovery, or exhaust GitHub's per-SHA cap.
+    if (refresh && !(await gh.list(`pulls/${number}/files`, 30)).some(touchesCharacters)) return;
+    const previous = new Map();
+    if (refresh) for (const row of await gh.list(`commits/${head}/statuses`)) {
+      if (!previous.has(row.context)) previous.set(row.context, row);
+    }
+    const publish = async (context, state, description) => {
+      const old = previous.get(context);
+      if (old?.creator?.login === bot && old.state === state && old.description === description) return;
+      await status(head, context, state, description);
+    };
+    try {
+      if (await checkAccountRename(pr, rock, true)) return;
+      const result = await inspectSubmission(gh, { pr: number, head, standalone: true }, rock);
+      if (!result.hasCharacters) {
+        if (!refresh) await needsWriter(number);
+        return;
+      }
+      if (result.mixed) throw new CharacterRejection("Separate character changes from other work in their own PR.");
+      if (!result.entries.length) throw new CharacterRejection("These characters are already on rock.");
+      if ((await queuedCharacters(gh, bot, rock)).length) throw new CharacterRejection("Reconcile pending character batches before standalone updates.");
+      await checkRegistry(gh, rock, result.entries);
+      const review = await reviewDecision(gh, pr, "standalone");
+      const latest = await gh.api(`pulls/${number}`);
+      if (latest.state !== "open" || latest.draft || latest.base.ref !== "rock" || latest.head.sha !== head
+        || latest.user.id !== pr.user.id || await ref("rock") !== rock) throw new Error("Character PR or rock changed during inspection");
+      await publish(STATUS, "success", `Standalone character PR #${number}: ownership and source verified`);
+      await publish(BUNDLE_STATUS, review.watchtower ? "success" : "pending", review.watchtower
+        ? `Standalone character PR #${number}: clean Watchtower review` : "Waiting for a clean Watchtower review of this commit");
+    } catch (error) {
+      await publish(STATUS, "failure", error instanceof CharacterRejection ? error.message : "Character inspection unavailable or conflicted. Retry on current rock.");
+      await publish(BUNDLE_STATUS, "failure", "Standalone character validation failed");
+      if (!(error instanceof CharacterRejection)) throw error;
+    }
+  };
+  const standaloneEvent = async (event) => {
+    if (event.inputs?.override_pr) throw new Error("Batch recovery is disabled in standalone mode.");
+    if (event.pull_request) return standalone(event.pull_request.number);
+    const run = event.workflow_run;
+    if (run?.event === "push") {
+      if (run.head_branch === "rock") await auditRock(run.head_sha);
+      return;
+    }
+    if (run && run.event !== "pull_request_review") return;
+    const prs = run?.pull_requests?.length ? run.pull_requests : await gh.list("pulls?state=open&base=rock");
+    const errors = [];
+    for (const pr of prs) {
+      if (pr.draft || (pr.user && isBundle(pr, bot)) || isOverride(pr)) continue;
+      try { await standalone(pr.number, true); }
+      catch (error) { errors.push(`#${pr.number}: ${error.message}`); }
+    }
+    if (errors.length) throw new Error(errors.join("\n"));
+  };
   const intake = async (submission) => {
     const rock = await ref("rock");
     const pr = submission.pr ? await gh.api(`pulls/${submission.pr}`) : null;
@@ -330,16 +402,23 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     if (pr && isBundle(pr, bot)) {
       try {
         const checked = await validateBundle(gh, pr, bot, rock);
-        if (await updateBase(pr, rock)) return;
-        const review = await reviewDecision(gh, pr);
+        // The data lane is brought up to rock only once it is due to merge (mergeDaily): each update reruns the whole
+        // unit lane, and rock moves many times an hour. The other lanes keep their heads current for review.
+        if ((checked.lane !== "daily" || due(checked.state, now())) && await updateBase(pr, rock)) return;
+        // Refresh an existing display-name placeholder when the policy changes.
+        if (checked.lane === "rename" && pr.title?.endsWith(" · maintainer review required"))
+          await gh.api(`pulls/${pr.number}`, "PATCH", describe(checked.lane, checked.state));
+        const review = await reviewDecision(gh, pr, checked.lane);
         await status(pr.head.sha, STATUS, "success", "System bundle: source ownership revalidated");
         await status(pr.head.sha, IDENTITY_STATUS, checked.entries.length ? "success" : "pending", checked.entries.length ? "Bundled identities and immutable sources verified" : "Empty placeholder; waiting for submissions");
         // Custom code is put to a maintainer once its author has stopped changing it; their
         // approval of this exact head is the review, so it never waits on the settle.
         const settles = checked.lane === "manual" ? settledAt(checked.state) : 0, settling = settles > now().getTime();
-        const ready = checked.entries.length > 0 && !review.changesRequested && (checked.lane === "daily" || review.approved);
+        const ready = checked.entries.length > 0 && !review.changesRequested && (checked.lane === "daily" || review.approved || review.watchtower);
         await status(pr.head.sha, BUNDLE_STATUS, ready ? "success" : "pending", ready ? "Scanned provenance and review policy satisfied"
           : !checked.entries.length ? "Empty bundle waiting for character submissions"
+          : review.changesRequested ? "An operator requested changes"
+          : checked.lane === "rename" ? "Waiting for a clean Watchtower review of this exact head or operator approval"
           : settling ? `Settling until ${new Date(settles).toISOString().slice(0, 16).replace("T", " ")} UTC: a version changed in the last ${SETTLE_HOURS} hours`
           : "Waiting for w-s-bitcoin or 2140data to approve this exact head");
       } catch (error) {
@@ -375,7 +454,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       const pending = await load("daily");
       if (due(pending.state, now())) {
         await mergeDaily();
-        if (due((await load("daily")).state, now())) throw new Error("Yesterday's bundle is waiting for checks; today's submission will be retried after it merges");
+        if (due((await load("daily")).state, now())) throw new Error("The last hour's bundle is waiting for checks; this submission will be retried after it merges");
       }
     }
     const bundles = [];
@@ -460,8 +539,8 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
         const next = { ...state, entries: [...state.entries.filter((old) => !incomingPaths.has(old.path)), ...additions.map(serializable)], withdrawn: { ...state.withdrawn } };
         for (const path of incomingPaths) delete next.withdrawn[path];
         if (!Object.keys(next.withdrawn).length) delete next.withdrawn;
-        // An empty placeholder reused tomorrow starts its day on the first entry.
-        if (!state.entries.length) next.openedOn = dayOf(now());
+        // An empty placeholder reused later starts its hour on the first entry.
+        if (!state.entries.length) next.openedOn = hourOf(now());
         // A version leaving this lane takes the file back to rock's copy, or out of
         // the bundle altogether when it was a new character.
         const restored = [], dropped = [];
@@ -477,7 +556,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
         ], dropped, `Bundle character changes from ${pr ? `PR #${pr.number}` : submission.head}`);
         await gh.api(`pulls/${bundle.number}`, "PATCH", describe(state.lane, next));
       }
-      if (additions.length) destinations.push(`#${bundle.number} (${state.lane === "daily" ? "daily automatic" : "manual review"})`);
+      if (additions.length) destinations.push(`#${bundle.number} (${state.lane === "daily" ? "daily automatic" : state.lane === "rename" ? "Watchtower review and auto-merge" : "manual review"})`);
       // Bot-authored commits do not start pull_request workflows. Publish the
       // required checks in this run after validating the freshly saved head.
       if (additions.length) await intake({ pr: bundle.number });
@@ -519,10 +598,24 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       || statuses.total_count >= 100 || statuses.state !== "success") throw new Error("Daily bundle checks are not all passing yet");
     const latest = await gh.api(`pulls/${bundle.number}`);
     if (latest.head.sha !== bundle.head.sha || await ref("rock") !== rock) throw new Error("Bundle or rock changed before merge; retry");
-    const result = await gh.api(`pulls/${bundle.number}/merge`, "PUT", { sha: bundle.head.sha, merge_method: "merge", commit_title: "Merge daily validated character updates" });
+    const result = await gh.api(`pulls/${bundle.number}/merge`, "PUT", { sha: bundle.head.sha, merge_method: "merge", commit_title: "Merge validated character data updates" });
     if (!result.merged) throw new Error("GitHub declined the daily merge");
     await deployMerged(await gh.api(`pulls/${bundle.number}`));
     await ensure("daily");
+  };
+  // The data lane's merge gate from events (its own tests finishing, a page build on rock), since GitHub delivers only
+  // a few scheduled sweeps a day here. A bundle that is not ready yet waits briefly for its required statuses (the
+  // reporter posts the unit status as its tests finish), then is left for the next event or sweep, not reported as a
+  // failure. Revalidation failures and GitHub's refusals still fail the run.
+  const settleDaily = async (tries = 4, pause = 15000) => {
+    for (let attempt = 1; ; attempt++) {
+      try { return await mergeDaily(); }
+      catch (error) {
+        if (!NOT_READY.test(error.message)) throw error;
+        if (attempt >= tries) return console.log(`Data bundle left for the next run: ${error.message}`);
+        await new Promise((resolve) => setTimeout(resolve, pause));
+      }
+    }
   };
   const refreshReviews = async () => {
     const failures = [];
@@ -553,19 +646,20 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     }
     // Push signals can be superseded by GitHub's concurrency queue. Recover
     // standalone branch heads as well; fork commits become visible through PRs.
-    // One lookup a branch, three sweeps an hour: 500 branches stay well inside the app's rate limit.
+    // One lookup a branch, a few sweeps an hour: 500 branches stay well inside the app's rate limit.
     for (const branch of await gh.list("branches", 5)) {
       // Override branches act only through their PRs, never as standalone submissions; a pr-assets/ branch only
-      // holds a PR description's pictures, with no history in common with rock to compare.
+      // holds a PR description's pictures, with no history in common with rock to compare; a merge queue branch is a
+      // queued PR, whose character statuses forwardMergeGroup carries.
       if (branch.name === "rock" || branch.name.startsWith("automation/characters-") || branch.name.startsWith("automation/site-artifact-")
-        || branch.name.startsWith("pr-assets/")
+        || branch.name.startsWith("pr-assets/") || branch.name.startsWith("gh-readonly-queue/")
         || branch.name.startsWith(OVERRIDE_PREFIX)) continue;
       const prs = await gh.list(`commits/${branch.commit.sha}/pulls`);
       if (prs.some((pr) => pr.base.ref === "rock")) continue;
       try { await intake({ pr: null, head: branch.commit.sha }); }
       catch (error) { failures.push(`Branch head ${branch.commit.sha}: ${error.message}`); }
     }
-    // Recover dropped/pending workflow events, then perform the midnight gate.
+    // Recover dropped/pending workflow events, then perform the hourly gate.
     try { await mergeDaily(); } catch (error) { failures.push(error.message); }
     if (failures.length) throw new Error(failures.join("\n"));
   };
@@ -578,7 +672,56 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       throw new Error("Direct rock character changes cannot be quarantined after a push. Require PRs and the character checks in branch rules.");
     }
   };
-  return { ensure, intake, mergeDaily, refreshReviews, sweep, auditRock, deployMerged, accountRename, refreshAccountRenames, reconcileOverride, needsWriter, holdForWriter };
+  // rock's merge queue tests each PR merged onto the latest rock, and rock requires the character statuses on that
+  // commit too. The PR's own changes are what its head was checked for, so its passing results carry over: only to a
+  // commit GitHub's queue holds for that PR at that head, and for a PR changing characters only once it already
+  // contains the commit it is queued on, since those checks read rock. Anything else fails the entry with the reason.
+  // `actions` reads workflow runs (the App has no Actions permission): the inspect job's own read-only token.
+  const forwardMergeGroup = async (run, actions, standaloneMode = false) => {
+    const number = Number(/^gh-readonly-queue\/rock\/pr-([1-9][0-9]{0,8})-[0-9a-f]{40}$/.exec(run.head_branch || "")?.[1]);
+    if (!number || run.head_repository?.full_name !== gh.repo) throw new Error("Not a merge queue run on rock");
+    const sha = run.head_sha, pr = await gh.api(`pulls/${number}`);
+    const entry = (await gh.queue("rock"))?.find((row) => row.pullRequest.number === number);
+    if (!entry || entry.headCommit.oid !== sha || entry.pullRequest.headRefOid !== pr.head.sha) return console.log(`PR #${number} is no longer queued at ${sha}`);
+    const refuse = async (reason) => {
+      for (const context of [STATUS, BUNDLE_STATUS, IDENTITY_STATUS]) await status(sha, context, "failure", reason);
+    };
+    const commit = await gh.api(`commits/${sha}?per_page=1`);
+    if (commit.parents.length !== 2 || commit.parents[1].sha !== pr.head.sha) return refuse("The queued commit does not merge this PR's head");
+    const latest = new Map();
+    for (const row of await gh.list(`commits/${pr.head.sha}/statuses`)) if (!latest.has(row.context)) latest.set(row.context, row);
+    const passed = (context) => latest.get(context)?.state === "success" && latest.get(context).creator?.login === bot;
+    const runs = (await gh.api(`commits/${pr.head.sha}/check-runs?check_name=${encodeURIComponent(IDENTITY_STATUS)}&filter=latest`)).check_runs
+      .filter((check) => check.app?.slug === "github-actions");
+    // Only the checker's own runs count: a PR can add an Actions job of the same name, even in the checker's concurrency
+    // group to cancel it. Each pull_request_target event runs the checker again on the same head and a newer event
+    // cancels the older run, so its cancelled runs drop out; every other run must have passed.
+    const checker = [];
+    for (const check of runs) {
+      const origin = (await actions.api(`actions/runs?check_suite_id=${check.check_suite.id}&per_page=1`)).workflow_runs[0];
+      if (origin?.path === IDENTITY_WORKFLOW && origin.event === "pull_request_target") checker.push(check);
+    }
+    const settled = checker.filter((check) => check.conclusion !== "cancelled");
+    const identity = passed(IDENTITY_STATUS) || settled.length > 0 && settled.every((check) => check.conclusion === "success");
+    if (!passed(STATUS) || !passed(BUNDLE_STATUS) || !identity) return refuse(`PR #${number}'s head has not passed the character checks`);
+    // Statuses are commit-wide. A second PR at the same SHA cannot
+    // borrow a review, and a later dismissal or hold still stops the queue.
+    const current = ["ahead", "identical"].includes((await gh.api(`compare/${commit.parents[0].sha}...${pr.head.sha}?per_page=1`)).status);
+    if ((standaloneMode || !current) && (await gh.list(`pulls/${number}/files`, 30)).some(touchesCharacters)) {
+      if (!current) return refuse("Character changes are checked against rock as it is: Update branch, then queue again");
+      const intake = latest.get(STATUS).description, safety = latest.get(BUNDLE_STATUS).description;
+      const manual = pr.head.repo?.full_name === gh.repo && (isOverride(pr)
+        ? intake?.startsWith(OVERRIDE_VERIFIED) && safety === `Verified override PR #${number}; merge manually`
+        : isOperator(pr.user) && safety === `Verified account rename PR #${number}; merge manually`) && await isMaintainer(gh, pr.user.login);
+      if (pr.draft || pr.state !== "open" || pr.labels?.some(label => label.name === "hold")
+        || !manual && (intake !== `Standalone character PR #${number}: ownership and source verified`
+          || safety !== `Standalone character PR #${number}: clean Watchtower review`
+          || !(await reviewDecision(gh, pr, "standalone")).watchtower))
+        return refuse("Character PR needs its own current verification and no hold");
+    }
+    for (const context of [STATUS, BUNDLE_STATUS, IDENTITY_STATUS]) await status(sha, context, "success", `Carried from PR #${number} at ${pr.head.sha.slice(0, 7)}`);
+  };
+  return { standaloneEvent, ensure, intake, mergeDaily, settleDaily, refreshReviews, sweep, auditRock, deployMerged, accountRename, refreshAccountRenames, reconcileOverride, needsWriter, holdForWriter, forwardMergeGroup };
 };
 
 export const runAccountRenameChecks = async (coordinator, event) => {
@@ -589,12 +732,27 @@ export const runAccountRenameChecks = async (coordinator, event) => {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const gh = createGitHub(process.env.GITHUB_REPOSITORY, process.env.CHARACTER_TOKEN);
   const coordinator = createCoordinator(gh, process.env.CHARACTER_BOT_LOGIN);
+  const standalone = process.env.CHARACTER_STANDALONE_PRS === "true";
   const expectedBot = process.env.CHARACTER_APP_SLUG ? `${process.env.CHARACTER_APP_SLUG}[bot]` : BOT;
   if (process.env.CHARACTER_BOT_LOGIN !== expectedBot) throw new Error("Configured bot does not match the workflow's token identity");
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
   if (process.env.GITHUB_EVENT_NAME === "workflow_dispatch" && (!isOperator(event.sender)
     || !OPERATORS.some((operator) => operator.login === process.env.GITHUB_TRIGGERING_ACTOR))) throw new Error("Only w-s-bitcoin and 2140data may operate manual automation runs");
-  if (process.argv.includes("--inspect")) {
+  if (process.argv.includes("--inspect") && event.workflow_run?.event === "merge_group") {
+    // Statuses only: a queued commit never needs the writer.
+    await coordinator.forwardMergeGroup(event.workflow_run, createGitHub(process.env.GITHUB_REPOSITORY, process.env.ACTIONS_TOKEN), standalone);
+    appendFileSync(process.env.GITHUB_OUTPUT, "write=false\n");
+  } else if (standalone && process.argv.includes("--inspect")) {
+    // The read-only inspector handles routine checks and review signals.
+    // Only an override's audit comment needs the privileged writer.
+    const pr = event.pull_request;
+    const write = !!pr && event.action !== "closed" && isOverride(pr);
+    if (!write && (!pr || event.action !== "closed" && await coordinator.needsWriter(pr.number)))
+      await coordinator.standaloneEvent(event);
+    appendFileSync(process.env.GITHUB_OUTPUT, `write=${write}\n`);
+  } else if (standalone) {
+    await coordinator.standaloneEvent(event);
+  } else if (process.argv.includes("--inspect")) {
     const write = process.env.CHARACTER_ACCOUNT_RENAMES_ONLY === "true" || !event.pull_request
       || await coordinator.needsWriter(event.pull_request.number);
     if (write && process.env.CHARACTER_ACCOUNT_RENAMES_ONLY !== "true") await coordinator.holdForWriter(event);
@@ -618,10 +776,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const run = event.workflow_run;
     if (run.event === "pull_request_review") {
       // workflow_run can omit pull_requests for fork/review events. Only the
-      // trusted bundle PRs need their operator review gate refreshed.
+      // trusted bundle PRs need their review gate refreshed.
       await coordinator.refreshReviews();
     }
     if (run.event === "push" && run.head_branch === "rock") await coordinator.auditRock(run.head_sha);
+    // The data lane merges on events, not only sweeps: its own unit lane passing, and each page build on rock (the
+    // base it must be current with, and an event every merge brings).
+    if ((run.name === "Unit tests" && run.event === "pull_request" && run.conclusion === "success" && run.head_branch?.startsWith(branchPrefix("daily")))
+      || (run.name === "Publish the built page" && run.head_branch === "rock")) await coordinator.settleDaily();
     // Ignore PR runs and automation branches. Never read its artifacts or code.
     if (run.event === "push" && run.head_repository?.full_name === gh.repo && run.head_branch !== "rock" && !run.head_branch.startsWith("automation/characters-")) {
       const prs = await gh.list(`commits/${run.head_sha}/pulls`);

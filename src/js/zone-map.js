@@ -8,7 +8,7 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const ROOT = "outside";
-  const LANDS = { outside: "The Island", repos: "Merge Rock", sphere: "Timechain Exterior", rainforest: "Mempool Rainforest", "rainforest-under": "Mempool Cave", bifrost: "₿IFRÖST", lab: "EntropyLab", factory: "Lightning Factory", arcade: "Ooga Arcade", "block-frenzy": "Block Frenzy", "ghost-arena": "Ghost Hunter's Arena", "arcade-hunt": "Ghost Hunter's Arena", hq: "HQ", "hq-basement": "Basement", emberden: "Ember Den", "ember-den": "Ember Den", "byzantine-keep": "Valhodl", between: "Between lands", none: "Between lands", "scene-transition": "Between lands" };
+  const LANDS = { outside: "The Island", repos: "Merge Rock", sphere: "Timechain Exterior", rainforest: "Mempool Rainforest", "rainforest-under": "Mempool Cave", bifrost: "₿IFRÖST", lab: "EntropyLab", factory: "Lightning Factory", arcade: "Ooga Arcade", "block-frenzy": "Block Frenzy", "ghost-arena": "Ghost Hunter's Arena", "arcade-hunt": "Ghost Hunter's Arena", hq: "HQ", "hq-basement": "B1", disc: "Disc", emberden: "Ember Den", "emberden-aquarium": "Ember Den Aquarium", "ember-den": "Ember Den", "byzantine-keep": "Valhodl", between: "Between lands", none: "Between lands", "scene-transition": "Between lands" };
   const landOf = (zone) => {
     if (zone === "factory.hangar") return "Lightning Jet Hangar";
     if (zone === "bifrost.chamber") return "₿IFRÖST chamber";
@@ -34,7 +34,8 @@
     "dsb-transit": "DSB · Arriving", "dsb-studio": "DSB · DSB Studio", "dsb-maxis": "DSB · Maxis Club",
     "dsb-without-rulers": "DSB · Without Rulers", "dsb-proof-of-ink": "DSB · Proof of Ink", "dsb-big-bitcoin": "DSB · Big Bitcoin",
     "dsb-meme-factory": "DSB · Meme Factory", "dsb-stackchain": "DSB · Stackchain Magazine", "dsb-svrn": "DSB · SVRN Society",
-    "dsb-puppy-rescue": "DSB · Puppy Rescue", "dsb-free-wallets": "DSB · Free Wallets"
+    "dsb-puppy-rescue": "DSB · Puppy Rescue", "dsb-free-wallets": "DSB · Free Wallets",
+    "dsb-farmer.shop": "DSB · Farmer Bill’s", "dsb-farmer.ranch": "DSB · Florida Ranch"
   };
   const heading = (group) => Object.hasOwn(HEADINGS, group) ? HEADINGS[group] : landOf(group);
   // The banner's line under its title: where a player is, named as the tab's headings are, the main island's own line
@@ -46,10 +47,15 @@
   // hallway, half by half. Nowhere, and anything unknown, has no way.
   const PARENTS = {
     between: ROOT, lab: ROOT, bca: ROOT, mirror: ROOT, hq: ROOT, factory: ROOT, arcade: ROOT, sphere: ROOT, rainforest: ROOT, bifrost: ROOT, repos: ROOT,
-    "hq-basement": "hq", "rainforest-under": "rainforest", "lab.hall": "lab", "lab.cleanroom": "lab", "factory.hall": "factory", "factory.hangar": "factory.hall", "arcade.hall": "arcade",
+    "hq-basement": "hq", disc: "hq", "rainforest-under": "rainforest", "lab.hall": "lab", "lab.cleanroom": "lab", "factory.hall": "factory", "factory.hangar": "factory.hall", "arcade.hall": "arcade",
     "arcade.haunt": "arcade.hall", "ghost-arena.haunt": "arcade.haunt", "ghost-arena": "ghost-arena.haunt", "arcade-hunt": "ghost-arena", "arcade.arena": "ghost-arena",
-    "bifrost.chamber": "bifrost", emberden: "bifrost.chamber", "ember-den": "emberden", "byzantine-keep": "bifrost.chamber", "byzantine-keep.halls": "byzantine-keep", "dsb-outside": "bifrost.chamber", "dsb-transit": "bifrost.chamber"
+    "bifrost.chamber": "bifrost", emberden: "bifrost.chamber", "emberden-aquarium": "emberden", "ember-den": "emberden", "byzantine-keep": "bifrost.chamber", "byzantine-keep.halls": "byzantine-keep", "dsb-outside": "bifrost.chamber", "dsb-transit": "bifrost.chamber", "dsb-farmer.ranch": "dsb-farmer.shop"
   };
+  for (let i = 1; i <= 6; i++) {
+    const zone = "emberden-p" + i;
+    PARENTS[zone] = "emberden-aquarium";
+    LANDS[zone] = "Ember Den · Poker Suite P" + i;
+  }
   // A zone is whatever a page reports, so the tables are read by their own keys alone, never their prototype's.
   const parentOf = (zone) => Object.hasOwn(PARENTS, zone) ? PARENTS[zone] : keepPlace(zone) && keepPlace(zone) !== zone ? (keepPlace(zone) === "byzantine-keep" ? PARENTS["byzantine-keep"] : "byzantine-keep") : (zone.startsWith("cave-") ? ROOT : /^sphere-[0-9]$/.test(zone) ? "sphere"
     : zone.startsWith("dsb-") ? "dsb-outside" : zone.startsWith("scene-") && zone !== "scene-transition" ? "arcade.hall" : null);
@@ -64,7 +70,7 @@
     return depth;
   };
   // Where a zone's routes start: the land between's as the island's do, a level's as the land over it, whose doors it shares.
-  const START = { between: ROOT, "hq-basement": "hq", "rainforest-under": "rainforest" };
+  const START = { between: ROOT, "hq-basement": "hq", disc: "hq", "rainforest-under": "rainforest" };
   const routeFrom = (zone) => Object.hasOwn(START, zone) ? START[zone] : zone;
   // The zone the route from `from` to `to` enters first, or null when they are the same or either has no way.
   const next = (from, to) => {
@@ -91,20 +97,30 @@
   // Outpost Island's towers' insides, and Cold Storj's ice caves past those.
   // An area is kept until its walker is `FRAME_HOLD` past its own edge, so nobody flickers between two at a boundary.
   const FRAME_SPAN = 300, FRAME_HOLD = 4;
+  const FUD_X = 3680, FUD_SLOTS = 6, FUD_STAGE_MAX = 6, FUD_STAGES = 2;
   const FRAME_SETS = (() => {
     const yard = [];
     for (let c = 0; c < 9; c++) for (let r = 0; r < 4; r++) {
       const x = (c - 5) * FRAME_SPAN, z = (r - 1) * FRAME_SPAN;
       yard.push(Object.freeze({ zone: x === 0 && z === 0 ? "byzantine-keep" : `byzantine-keep.y${c}r${r}`, x, z }));
     }
+    // Two rows south of those, for the water behind the castle island and FUD Island far beyond it.
+    for (let c = 0; c < 9; c++) yard.push(Object.freeze({ zone: `byzantine-keep.y${c}s`, x: (c - 5) * FRAME_SPAN, z: -2 * FRAME_SPAN }));
+    for (let c = 0; c < 9; c++) yard.push(Object.freeze({ zone: `byzantine-keep.y${c}t`, x: (c - 5) * FRAME_SPAN, z: -3 * FRAME_SPAN }));
     const halls = [Object.freeze({ zone: "byzantine-keep.halls", x: 0, z: 0 })];
     for (let i = 0; i < 6; i++) halls.push(Object.freeze({ zone: `byzantine-keep.h${i}`, x: 200 + i * 160, z: 0 }));
     halls.push(Object.freeze({ zone: "byzantine-keep.hcave", x: 1195, z: 0 }));
     halls.push(Object.freeze({ zone: "byzantine-keep.hshards", x: 1356, z: 0 }));
     // Outpost Island's eight towers' insides, past the caves (keep-halls-layout.js `OUTPOST_X`).
     for (let i = 6; i < 14; i++) halls.push(Object.freeze({ zone: `byzantine-keep.h${i}`, x: 1600 + (i - 6) * 160, z: 0 }));
-    // Cold Storj's four ice caves, past them (keep-halls-layout.js `ICE_CAVES`), each from its middle.
-    for (let i = 0; i < 4; i++) halls.push(Object.freeze({ zone: `byzantine-keep.hstorj${i}`, x: 2904 + i * 160, z: 0 }));
+    // Cold Storj's great cave, past them (keep-halls-layout.js `STORJ_CAVE`), from its middle.
+    halls.push(Object.freeze({ zone: "byzantine-keep.hstorj", x: 2944, z: 0 }));
+    // FUD Island's inside, past those (keep-fud-stages.js `FUD_X`, `SPAN`, `SLOTS`, `STAGE_MAX`): its lobby, then for
+    // each of its six slots the rooms of a party's run, one a stage (`FUD_STAGES` built so far).
+    halls.push(Object.freeze({ zone: "byzantine-keep.hfudlobby", x: FUD_X, z: 0 }));
+    for (let s = 0; s < FUD_SLOTS; s++) for (let n = 0; n < FUD_STAGES; n++) halls.push(Object.freeze({ zone: `byzantine-keep.hfud${s}s${n}`, x: FUD_X + 160 * (1 + s * FUD_STAGE_MAX + n), z: 0 }));
+    // And the way out, after the last slot's rooms (keep-fud-stages.js `END`).
+    halls.push(Object.freeze({ zone: "byzantine-keep.hfudend", x: FUD_X + 160 * (1 + FUD_SLOTS * FUD_STAGE_MAX), z: 0 }));
     return Object.freeze({ "keep-yard": Object.freeze(yard), "keep-halls": Object.freeze(halls) });
   })();
   const ORIGINS = new Map();

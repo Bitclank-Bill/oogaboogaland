@@ -74,7 +74,7 @@
     const net = BL.net, sheet = BL.sheet, $ = (id) => document.getElementById(id);
     const panel = $("notifications"), islandHead = $("notifications-island-head"), islandList = $("notifications-island");
     const reviewHead = $("notifications-reviews-head"), reviewList = $("notifications-reviews"), empty = $("notifications-empty");
-    const clear = $("notifications-clear"), count = $("notification-bell-count"), live = $("notification-bell-live"), pops = $("notification-pops");
+    const clear = $("notifications-clear"), count = $("notification-bell-count"), live = $("notification-bell-live"), pops = $("notification-pops"), moveList = $("notifications-move");
     const signin = $("notifications-signin"), signinText = $("notifications-signin-text"), signinGo = $("notifications-signin-go"), foot = $("notifications-foot");
     const params = new URLSearchParams(location.search);
     const fixture = params.get("debug") === "1" && params.get("reviews") === "fixture";
@@ -87,7 +87,15 @@
     const popped = [];
     let hovering = false, popSeq = 0;
     const stats = { reads: 0, pushes: 0, chimes: 0 };
-    const unseen = () => { let n = 0; for (const x of reviews) if (!x.seen) n++; return n; };
+    // The notice that stays until the visitor's Ooga has moved to their own repository (character-move.js): one node, in
+    // the open list or, while that is closed and × has not put it away this visit, under the rail with the cards.
+    let move = null, moveAway = false, moveTold = false;
+    const placeMove = () => {
+      const node = move?.needed ? move.node : null, into = !node ? null : !panel.hidden ? moveList : popsUp() && !moveAway ? pops : null;
+      if (!into) { moveList.replaceChildren(); pops.querySelector(".notification-move")?.remove(); }
+      else if (node.parentNode !== into) into.append(node);
+    };
+    const unseen = () => { let n = move?.needed ? 1 : 0; for (const x of reviews) if (!x.seen) n++; return n; };
     const api = (path, init) => fetch(path, { credentials: "same-origin", headers: { accept: "application/json", ...(init && init.body ? { "content-type": "application/json" } : {}) }, ...init });
 
     const paintButton = () => {
@@ -99,7 +107,8 @@
       button.title = n ? `Notifications · ${n} new` : "Notifications";
       button.setAttribute("aria-label", n ? `Notifications, ${n} new` : "Notifications");
     };
-    const islandRow = (line) => {
+    // An island row, with how long ago its line was heard when `now` is given (the list; a card is always "now").
+    const islandRow = (line, now) => {
       const li = document.createElement("li"), row = document.createElement(line.name ? "button" : "span"), mark = document.createElement("span"), text = document.createElement("span");
       li.className = "notification-row notification-island"; li.dataset.kind = line.kind || "earlier";
       mark.className = "notification-mark"; mark.setAttribute("aria-hidden", "true");
@@ -107,7 +116,13 @@
       text.className = "notification-text"; text.textContent = line.text;
       row.className = "notification-link";
       if (line.name) { row.type = "button"; row.dataset.tab = line.name; row.title = line.name === "chat" ? "Open The Commons" : line.name === "cloud" ? "Open Ooga Chat" : "Open Online Oogas"; }
-      row.append(mark, text); li.append(row);
+      row.append(mark, text);
+      if (now && line.at) {
+        const when = document.createElement("time");
+        when.className = "notification-when"; when.dateTime = new Date(line.at * 1000).toISOString(); when.textContent = ago(line.at, now);
+        row.append(when);
+      }
+      li.append(row);
       return li;
     };
     const reviewRow = (n, now) => {
@@ -138,6 +153,7 @@
     };
     // The rows, made afresh while the list shows: at most ISLAND_KEEP and KEEP of them.
     const render = () => {
+      placeMove();
       if (panel.hidden) return;
       const out = !fixture && !net.state.me;
       signin.hidden = !out; foot.hidden = out;
@@ -151,10 +167,10 @@
       const now = Math.floor(Date.now() / 1000);
       // A count its tab keeps unread (The Commons in its private view) leads the island's rows.
       const shown = sheet.notices().lines.concat(island).slice(0, ISLAND_KEEP);
-      islandList.replaceChildren(...shown.map(islandRow));
+      islandList.replaceChildren(...shown.map((line) => islandRow(line, now)));
       reviewList.replaceChildren(...reviews.map((n) => reviewRow(n, now)));
       islandHead.hidden = !shown.length; reviewHead.hidden = !reviews.length;
-      empty.hidden = shown.length + reviews.length > 0;
+      empty.hidden = shown.length + reviews.length > 0 || !!move?.needed;
       clear.disabled = !reviews.length;
     };
     const unpop = (card) => {
@@ -282,6 +298,8 @@
       panel.style.setProperty("--notifications-top", `${Math.round(r.bottom + 8)}px`);
       panel.style.setProperty("--notifications-right", `${Math.round(Math.max(8, Math.min(window.innerWidth - right, window.innerWidth - width - 8)))}px`);
     };
+    const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+    const focusables = () => [...panel.querySelectorAll(FOCUSABLE)].filter((el) => !el.hidden && el.getClientRects().length > 0);
     const onOutside = (e) => { if (!panel.contains(e.target) && !button.contains(e.target)) close(); };
     const open = () => {
       if (!panel.hidden || button.hidden) return;
@@ -290,24 +308,39 @@
       button.setAttribute("aria-expanded", "true");
       readAll(); paintButton(); render();
       window.addEventListener("resize", place);
+      window.addEventListener("keydown", onKey, true);
       document.addEventListener("pointerdown", onOutside, true);
       panel.focus({ preventScroll: true });
     };
-    function close() {
+    function close(restore = false) {
       if (panel.hidden) return;
-      if (panel.contains(document.activeElement)) document.activeElement.blur();
+      const active = document.activeElement, hadFocus = panel.contains(active);
       panel.hidden = true;
-      island = []; fresh.clear();
+      island = []; fresh.clear(); placeMove();
       button.setAttribute("aria-expanded", "false");
       window.removeEventListener("resize", place);
+      window.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onOutside, true);
+      if (restore && hadFocus) {
+        if (!button.hidden && button.getClientRects().length) button.focus({ preventScroll: true });
+        else active.blur();
+      } else if (hadFocus || (!restore && active === button)) active.blur();
     }
-    const onClick = () => { if (panel.hidden) open(); else close(); };
+    const onClick = (e) => { if (panel.hidden) open(); else close(e.detail === 0); };
     const onSignIn = () => net.login();
     const onKey = (e) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault(); e.stopPropagation();
-      close(); button.focus({ preventScroll: true });
+      if (panel.hidden) return;
+      if (e.key === "Escape") {
+        e.preventDefault(); e.stopPropagation();
+        close(true);
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const list = focusables();
+      if (!list.length) { e.preventDefault(); panel.focus({ preventScroll: true }); return; }
+      const first = list[0], last = list[list.length - 1], active = document.activeElement;
+      if (e.shiftKey && (active === first || active === panel || !panel.contains(active))) { e.preventDefault(); last.focus({ preventScroll: true }); }
+      else if (!e.shiftKey && (active === last || !panel.contains(active))) { e.preventDefault(); first.focus({ preventScroll: true }); }
     };
     const onList = (e) => {
       const drop = e.target.closest(".notification-drop");
@@ -320,8 +353,8 @@
         return;
       }
       const tab = e.target.closest("[data-tab]");
-      if (tab) { close(); sheet.selectTab(tab.dataset.tab); return; }
-      if (e.target.closest("a.notification-link")) window.setTimeout(close, 0);
+      if (tab) { close(false); sheet.selectTab(tab.dataset.tab); return; }
+      if (e.target.closest("a.notification-link")) window.setTimeout(() => close(false), 0);
     };
     const onClear = () => {
       reviews = []; island = []; unpopAll();
@@ -364,6 +397,7 @@
     };
     // A card's click does what its row in the list would; a review opened there is seen.
     const onPops = (e) => {
+      if (e.target.closest(".notification-move .notification-pop-close")) { moveAway = true; placeMove(); return; }
       const li = e.target.closest(".notification-pop"), card = li && popped.find((c) => c.li === li);
       if (!card) return;
       if (e.target.closest(".notification-pop-close")) { unpop(card); return; }
@@ -384,9 +418,9 @@
     const onVisible = () => { if (document.visibilityState === "visible" && account && Date.now() - readAt > STALE_MS) read(); };
 
     button.addEventListener("click", onClick);
-    panel.addEventListener("keydown", onKey);
     panel.addEventListener("click", onList);
-    $("notifications-close").addEventListener("click", close);
+    const onCloseButton = (e) => close(e.detail === 0);
+    $("notifications-close").addEventListener("click", onCloseButton);
     clear.addEventListener("click", onClear);
     signinGo.addEventListener("click", onSignIn);
     pops.addEventListener("click", onPops);
@@ -397,15 +431,19 @@
     const offNet = net.subscribe(onNet), offPush = net.subscribeReviews(onPush), offNotices = sheet.subscribeNotices(onNotices);
     if (fixture) { account = -1; take(sample(Math.floor(Date.now() / 1000))); }
     onNet();
+    move = BL.characterMove.create({ fixture: fixture && params.get("move") === "1", onChange: () => {
+      if (move?.needed && !moveTold && !popsUp()) { moveTold = true; BL.hud?.toast?.(move.rename ? "Rename your Ooga repo. Open the bell to see how." : "Your Ooga can move to your own GitHub. Open the bell to see how.", "move"); }
+      paintButton(); render();
+    } });
+    paintButton(); render();
 
     const dispose = () => {
       disposed = true;
-      close(); unpopAll(); offNet(); offPush(); offNotices();
+      close(); unpopAll(); offNet(); offPush(); offNotices(); move.dispose();
       window.clearTimeout(ringTimer);
       button.removeEventListener("click", onClick);
-      panel.removeEventListener("keydown", onKey);
       panel.removeEventListener("click", onList);
-      $("notifications-close").removeEventListener("click", close);
+      $("notifications-close").removeEventListener("click", onCloseButton);
       clear.removeEventListener("click", onClear);
       signinGo.removeEventListener("click", onSignIn);
       pops.removeEventListener("click", onPops);
@@ -416,7 +454,7 @@
       if (audio) audio.close().catch(() => {});
       audio = null;
     };
-    return { receive, open, close, dispose, read, stats, get shown() { return !panel.hidden; }, get popped() { return popped.map((c) => c.key); },
+    return { receive, open, close, dispose, read, stats, get shown() { return !panel.hidden; }, get move() { return move.needed; }, get popped() { return popped.map((c) => c.key); },
       get reviews() { return reviews.map((n) => ({ ...n })); }, get island() { return island.map((l) => ({ ...l })); } };
   };
   BL.notificationBell = { create, accept, chipOf, popsUp };

@@ -23,7 +23,7 @@
   const BL = window.BL = window.BL || {};
   const net = BL.net;
   const { CHAT_KEEP } = net;
-  const ROOM_WORDS = { off: "Not connected.", connecting: "Joining the island…", paused: "Paused while the tab was hidden.", replaced: "Open in another tab.", full: "The island is full.", revoked: "Your account access was revoked. Sign in again if access is restored." };
+  const ROOM_WORDS = { off: "Not connected.", connecting: "Joining the island…", paused: "Paused while the tab was hidden.", replaced: "Open in another tab.", full: "The island is full. You'll join as soon as there's room.", revoked: "Your account access was revoked. Sign in again if access is restored." };
   const $ = (id) => document.getElementById(id);
   const sheet = $("sheet"), panel = $("chat-panel"), log = $("chat-log");
   const input = $("chat-input"), roomChip = $("chat-room");
@@ -36,9 +36,22 @@
   const setUnread = (count) => { unread = count; BL.sheet.setBadge("chat", count); };
   // The conversation itself, the log and the composer, is commons-log.js's, shared with Ooga Chat; this page's socket
   // carries the lines.
+  const paintFace = (face) => {
+    const handle = face.dataset.handle;
+    if (!handle || !BL.characters.get(handle)) return face.replaceChildren(BL.nativeIcons.svg("roster"));
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = BL.cloudPanel.faceUrl(handle);
+    face.replaceChildren(img);
+  };
+  log.addEventListener("click", (event) => {
+    const author = event.target.closest(".oc-author-profile");
+    if (author?.dataset.handle) BL.profileOpen(author.dataset.handle, { commons: true });
+  });
   const conversation = BL.commonsLog.create({ log, form: $("chat-form"), input, left: $("chat-left"), send: $("chat-send"),
     status: $("chat-status"), statusText: $("chat-status-text"), announcement: $("chat-announcement") },
   { keep: CHAT_KEEP, send: (text, clientId) => net.sendChat(text, clientId), unicode: () => net.state.chatUnicode,
+    decorate: (row, line) => BL.commonsLog.decorate(row, line, null, paintFace),
     escape: () => BL.sheet.tabFor(panel)?.focus({ preventScroll: true }) });
 
   // The emoji button between the input and Send opens the reaction picker (reaction-bar.js `insert`) to put an emoji in
@@ -46,7 +59,7 @@
   const emojiButton = $("chat-emoji");
   const syncEmoji = () => {
     emojiButton.disabled = input.disabled;
-    if (input.disabled && BL.reactions && BL.reactions.inserting) BL.reactions.close();
+    if (input.disabled && emojiButton.getAttribute("aria-expanded") === "true") BL.reactions.close();
   };
   new MutationObserver(syncEmoji).observe(input, { attributes: true, attributeFilter: ["disabled"] });
   syncEmoji();
@@ -59,7 +72,7 @@
     input.focus({ preventScroll: true });
   };
   emojiButton.addEventListener("click", () => {
-    if (BL.reactions.inserting) BL.reactions.close(true);
+    if (emojiButton.getAttribute("aria-expanded") === "true") BL.reactions.close(true);
     else BL.reactions.insert(putEmoji, input, emojiButton);
   });
 
@@ -92,7 +105,10 @@
   const updateShowing = () => {
     showing = BL.sheet.visible(panel);
     conversation.show(showing);
-    if (!showing) setFull(false);
+    if (!showing) {
+      if (emojiButton.getAttribute("aria-expanded") === "true") BL.reactions.close(false);
+      setFull(false);
+    }
   };
   const watch = new MutationObserver(updateShowing);
   watch.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
@@ -123,7 +139,9 @@
     }
     roomChip.dataset.tone = live ? "live" : "idle";
     conversation.setLive({ live, me: player ? player.login : "", words: room === "revoked" ? ROOM_WORDS.revoked
-      : !player ? (logoutEpoch ? "Signed out. Local chat and draft cleared. Sign in to chat." : "Sign in to chat with everyone on the island.") : ROOM_WORDS[room] || "" });
+      : !player ? (logoutEpoch ? "Signed out. Local chat and draft cleared. Sign in to chat." : "Sign in to chat with everyone on the island.")
+      : room === "paused" && net.state.pauseReason === "idle" ? "Paused while idle." : ROOM_WORDS[room] || "" });
+    if (live) input.placeholder = "Message the island";
   };
 
   if (displayForm) {
@@ -174,7 +192,8 @@
     keyboardSheet = null;
   };
   const fit = () => {
-    const owner = panel.closest(".sheet");
+    const field = document.activeElement;
+    const owner = field.closest(".sheet");
     if (keyboardSheet !== owner) { clearFit(); keyboardSheet = owner; }
     if (!owner) return;
     const keyboard = Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop));
@@ -185,25 +204,27 @@
     // The full-screen chat stands in the visible part of the page, which a phone may scroll under its keyboard.
     owner.style.setProperty("--chat-offset", `${Math.max(0, Math.round(viewport.offsetTop))}px`);
     // A short landscape viewport scrolls the panel rather than hiding the focused editor.
-    const field = document.activeElement;
-    if (field === input || field === displayInput) field.scrollIntoView({ block: "nearest", inline: "nearest" });
+    field.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
-  const fitInputs = displayInput ? [input, displayInput] : [input];
-  for (const field of fitInputs) field.addEventListener("focus", () => {
-    if (!viewport) return;
-    fit();
-    viewport.addEventListener("resize", fit);
-    viewport.addEventListener("scroll", fit);
-  });
-  for (const field of fitInputs) field.addEventListener("blur", () => {
-    if (!viewport) return;
-    viewport.removeEventListener("resize", fit);
-    viewport.removeEventListener("scroll", fit);
-    clearFit();
-  });
+  const fitInput = (field) => {
+    field.addEventListener("focus", () => {
+      if (!viewport) return;
+      fit();
+      viewport.addEventListener("resize", fit);
+      viewport.addEventListener("scroll", fit);
+    });
+    field.addEventListener("blur", () => {
+      if (!viewport) return;
+      viewport.removeEventListener("resize", fit);
+      viewport.removeEventListener("scroll", fit);
+      clearFit();
+    });
+  };
+  fitInput(input);
+  if (displayInput) fitInput(displayInput);
   document.addEventListener("sheetchange", () => {
     updateShowing();
-    if (viewport && (document.activeElement === input || document.activeElement === displayInput)) fit();
+    if (viewport && keyboardSheet) fit();
   });
 
   BL.sheet.watchViews(panel, () => { if (unread && panel.dataset.view !== "private") setUnread(0); });
@@ -225,5 +246,5 @@
     const me = net.state.me && net.state.me.login;
     for (const line of list) BL.hud.chat(line.name || line.login, line.text, line.login && line.login !== me ? colorOf(String(line.login)) : "");
   });
-  BL.chat = { account, heard, setFull, get full() { return full; }, get stats() { return { ...conversation.stats, unread, full }; } };
+  BL.chat = { account, heard, setFull, paintFace, fitInput, get full() { return full; }, get stats() { return { ...conversation.stats, unread, full }; } };
 })();

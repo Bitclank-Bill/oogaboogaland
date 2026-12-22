@@ -21,6 +21,7 @@
   const EAT_RATE = 1 / 20;
   const CHEW_PERIOD = 3.2;
   const AMMO_MAX = 30, AMMO_PER_BANANA = 3, RELOAD_PERIOD = 1.2, BURST_ROUNDS = 3, BURST_STEP = 0.09, SHOT_PERIOD = 0.44;
+  const AIM_LAP = SHOT_PERIOD * AMMO_MAX / BURST_ROUNDS;
   const FOCUSED_AUTO_HOLD = 0.12;
   // A push into the hammock (hub-hammock.js `bump`), k from 0 to 1 over PUSH_TIME: how far both arms are taken from whatever the walk
   // or stand pose has them doing to PUSH_REACH (just past level, as pushing someone on a swing). They ease out with the bed's own shove
@@ -46,9 +47,9 @@
   const strikeTime = () => MELEE_STRIKE;
   /** The swing of step `step` of `cave`'s weapon as its own page swings it, for another page to play it on its body
    *  (scene-keep.js's other players): its kind (a chain's step), how long its strike lasts and its whole time. */
-  const strikeOf = (cave, step) => {
-    const kind = cave.wandChain ? cave.chain[Math.max(0, Math.min(cave.chain.length - 1, step))] : cave.clubSwing;
-    const strike = kind === "combo" ? COMBO[Math.max(0, Math.min(3, step))].strike : kind === "cast" ? CAST.strike : kind === "charge" ? chargeOf(cave).time : MELEE_STRIKE;
+  const strikeOf = (cave, step, as) => {
+    const kind = as || (cave.wandChain ? cave.chain[Math.max(0, Math.min(cave.chain.length - 1, step))] : cave.clubSwing);
+    const strike = kind === "combo" ? COMBO[Math.max(0, Math.min(3, step))].strike : kind === "cast" ? CAST.strike : kind === "charge" ? CHARGE.time : MELEE_STRIKE;
     return { kind, strike, total: strike + MELEE_RECOVER };
   };
   const strikeEase = (t) => t * (0.6 + 0.4 * t);
@@ -84,6 +85,7 @@
   // Half the depth of a rifle lying flat on a back, and how far beside a pack it lies, in the body's heights; the
   // most a rifle leans across the back to pass the head (forty-five degrees), the most a primary leans out beside a
   // pack, and how far a rifle beside a pack leans out, the same for every body whatever its head or hair.
+  const RIFLE_SCALE = 0.8;
   const GUN_FLAT = 0.047, GUN_BESIDE = 0.07, GUN_LEAN_EASY = 0.8, GUN_LEAN_MOST = Math.PI / 4, GUN_LEAN_PACKED = 0.05;
   // How far a long primary (an axe, or a stick held as one) leans out beside a pack, the same for every body, and how
   // far it is turned about its length there, so its head, which points in toward the body, angles back off the back.
@@ -203,7 +205,7 @@
   // (`flyCompanion`'s gain), and turns up beside it once `far` behind or held up `held` seconds with no way on.
   const COMPANION_FOLLOW = Object.freeze({ back: 0.95, run: 6.9, ease: 2.6, accel: 6, turn: 7, stuck: 0.4, behind: 2.5, moved: 3, side: 1.2, up: 0.4, far: 30, held: 1.5 });
   const wrapAngle = (a) => a - Math.round(a / TAU) * TAU;
-  // The four-legged gait and its pose (models.js, where Ooga Chat's island view reads them too), kept here by name.
+  // The four-legged gait and its pose (models.js), kept here by name.
   const { QUAD_GAIT, poseQuadruped } = models;
   // Shared dog flight steering, extracted from rescue-dogs.js. Both the authored
   // companion and DSB's adopted dog use this exact clearance/floor/speed path.
@@ -345,12 +347,64 @@
   // Equipment changes are events, not frame work. Keep the pet's loop phase, quaternion and leap state while
   // measuring the newly visible headwear; clones with the same version and size share the bounded cached seat.
   const refreshHatRide = (cave) => { if (cave.pet?.ride) cave.pet.ride.seat = hatSeatOf(cave); };
+  // A one-piece waist between two leg pairs, or two separate girdles
+  // on an articulated torso. Measure at attachment and on size changes only.
+  const fitHarness = (pet, pack) => {
+    const n = pet.node, at = n.packAt, legs = n.legs;
+    if (!at || !pet.saddle || pet.ride || n.petSize === "small" || !BL.petControl.rideable(pet) && n.petSize !== "large") return null;
+    let front = Infinity, rear = -Infinity;
+    for (let i = 0; i < legs.length; i++) {
+      const leg = legs[i], bounds = BL.scene.boundsOf(leg.geometry);
+      const z = leg.position.z + (leg.parent === n ? 0 : leg.parent.position.z);
+      if (i < 2) front = Math.min(front, z + bounds.min[2] * leg.scale.z);
+      else rear = Math.max(rear, z + bounds.max[2] * leg.scale.z);
+    }
+    const body = BL.scene.boundsOf(n.geometry);
+    if (n.spine) {
+      const jets = BL.reptilePets.crocJets(), size = Math.max(at.scale, 1.5);
+      const mid = at.z + jets.centre * at.scale, reach = (jets.along + .072) * size;
+      if (front - rear >= .95 * (body.max[0] - body.min[0]) && mid - reach >= rear && mid + reach <= front) return jets;
+    }
+    // Slice the torso at the waist. Ears, muzzle and tail never size the belt.
+    const z = (front + rear) / 2, v = n.geometry.verts;
+    if (front <= rear || Math.abs(at.z - z) > (front - rear) / 2) return null;
+    let width = 0, low = Infinity, high = -Infinity;
+    for (const face of n.geometry.faces) {
+      const ids = face.i;
+      for (let i = 0, j = ids.length - 1; i < ids.length; j = i++) {
+        const a = ids[j] * 3, b = ids[i] * 3;
+        if ((v[a+2] < z) === (v[b+2] < z)) continue;
+        const t = (z - v[a+2]) / (v[b+2] - v[a+2]), y = lerp(v[a+1], v[b+1], t);
+        width = Math.max(width, Math.abs(lerp(v[a], v[b], t)));
+        low = Math.min(low, y); high = Math.max(high, y);
+      }
+    }
+    const size = width / .25, depth = (high - low) / .34;
+    // Leave a collar radius beyond each side of the tank for leg swing.
+    // Retain the baked pack's validated reach, including the plume.
+    if (!(size > 0 && depth > 0) || front - rear < .288 * size || high > at.y + .04
+      || Math.hypot(.40 * size, .665 * depth, Math.abs(z - at.z) + .072 * size) > 1.2 * at.scale) return null;
+    pack.position.y = high; pack.position.z = z;
+    pack.scale.x = pack.scale.y = size; pack.scale.z = depth;
+    return BL.reptilePets.waistJets();
+  };
   // Use the authored pack anchor or sit on top of the rendered mesh.
-  const fitPetPack = (node, pack) => {
+  const fitPetPack = pet => {
+    const { node, pack, flame } = pet;
     const at = node.packAt, authored = at ? at.scale : 0.25;
+    const jets = pet.jets = fitHarness(pet, pack);
+    pack.geometry = jets ? jets.pack : BL.hubModels.jetpack();
+    if (!jets) addJetGauge(pack);
+    else showJetFuel(pack, 0);
+    flame.geometry = jets ? jets.flame : BL.hubModels.jetFlame();
+    // Scale the plumes together about the nozzle plane, straight down.
+    flame.rotation.x = jets ? -Math.PI / 2 : 0;
+    flame.position.y = jets ? jets.centre : 0;
+    flame.position.z = jets ? jets.drop : 0;
+    if (jets && !jets.along) return;
     // Published crocodiles can still carry the miniature dragon's pack dimensions.
     // Enlarge the tanks about their centre so the exhaust stays behind the shoulders.
-    const size = at && node.reptile && node.petSize === "large" ? Math.max(authored, 1.5) : authored;
+    const size = jets ? Math.max(authored, 1.5) : authored;
     let top = 0;
     if (!at) for (let i = 1; i < node.geometry.verts.length; i += 3) top = Math.max(top, node.geometry.verts[i]);
     pack.position.y = at ? at.y : top;
@@ -367,20 +421,34 @@
     const body = node.geometry && legs?.length === 4 && legs.every((leg) => !!leg.geometry) ? BL.scene.boundsOf(node.geometry) : null;
     pet.runHeight = body ? body.max[1] - Math.min(0, body.min[1]) : 0;
     pet.runLength = body ? body.max[2] - body.min[2] : 0;
+    // A mounted rider sits on the back at the same anchor as the stowed pack.
+    pet.saddle = body && (node.packAt || { y: body.max[1], z: 0 });
+    // Its whole width, legs and all, as it stands: how far a side-on pet waits from ground it is kept off.
+    let half = 0;
+    const span = (n, ox) => {
+      if (n === pet.pack) return;
+      const x0 = ox + n.position.x, v = n.geometry?.verts;
+      if (v) for (let i = 0; i < v.length; i += 3) half = Math.max(half, Math.abs(x0 + v[i]));
+      for (const c of n.children) span(c, x0);
+    };
+    span(node, -node.position.x);
+    pet.halfWidth = half;
   };
   // A published revision changes the pet's authored fit, not its position, gait or ride state in this scene.
   const refreshPet = (cave, source) => {
     const pet = cave.pet, node = pet.node;
-    pet.pitch = source.rotation.x;
+    pet.stopControl?.();
+    pet.restPitch = pet.pitch = source.rotation.x;
     if (pet.reptile) BL.reptileGait.measure(pet.reptile);
     pet.side = source.position.x;
     pet.lift = source.position.y;
     pet.drop = node.legs ? 0.75 * node.legs[0].position.y * node.scale.y : 0;
-    fitPetPack(node, pet.pack);
     measurePetRun(pet);
+    fitPetPack(pet);
   };
   // A worn wardrobe (character-wardrobe.js) gave this body new geometry: what was measured from the old is measured again.
   const refreshBody = (cave) => {
+    if (cave.root.drawPose) cave.root.drawPose = null;
     if (cave.clubSlingProfile) cave.clubSlingProfile = clubSlingProfile(cave.parts.club.geometry);
     if (cave.meleePoints) cave.meleePoints = meleeExtremes(cave.parts.club.geometry);
     if (cave.clubTorsoBounds) cave.clubTorsoBounds = BL.scene.boundsOf(cave.parts.torso.geometry);
@@ -390,7 +458,7 @@
     // At a new height what the crew hung on the body at its old one stands where it would at this one.
     const h = cave.traits.height;
     // Measured on the build at rest, feet at 0, so neither the ground under the body nor its pose counts.
-    if (cave.bodyHeight !== undefined) cave.bodyHeight = bodyHeightOf(cave.template);
+    if (cave.bodyHeight !== undefined) cave.bodyHeight = bodyHeightOf(cave.template) + (cave.legForm?.lift || 0);
     const flash = cave.parts.gunFlash;
     if (flash) { flash.position.y = GUN_MUZZLE_Y * h; flash.position.z = 0.695 * h; flash.scale.x = flash.scale.y = flash.scale.z = h; }
     const birds = cave.stunBirds;
@@ -462,7 +530,7 @@
     node.quaternion = ride.q;
   };
   // Shared by the local crew and live remote rigs; each viewer simulates the pet against its own scene.
-  const createPets = (ctx, root) => {
+  const createPets = (ctx, root, bodyClear = null) => {
     const groundAt = ctx.groundAt || (() => 0), walkable = ctx.walkable || (() => true);
     // A character's pet: the node its file builds as `parts.dog`, on the side of its Ooga it stands on there, is lifted
     // off the body into the crew's root. It follows as DSB's adopted dogs do (`COMPANION_FOLLOW`): on foot a step behind
@@ -470,9 +538,106 @@
     // step; with a jetpack owner aloft, in the air beside it through the shared flight helper, leading its Ooga's move,
     // and drifting with it as it falls; or, with `petRidesHat` in the owner's look, up onto the hat (`rideHat`). Out of
     // reach (`PET_SNAP`, a door, a relocation) it turns up at its spot. Hidden with its Ooga. Allocates nothing.
-    const PET_SNAP = 7, PET_STEP = 0.45, PET_HEIGHT = 0.5, PET_ARRIVE = 0.15;
+    const PET_SNAP = 7, PET_STEP = 0.45, PET_HEIGHT = 0.5, PET_ARRIVE = 0.15, PET_YAW = 1.5;
+    // A long reptile beside a still Ooga keeps its spot through small turns, and closes a short gap by stepping sideways.
+    const PET_REALIGN = 0.7, PET_SIDESTEP = 1.2;
+    // Ground a scene keeps pets off (`ctx.petKeepOff(x, z, feet, reach, out)`, true with a waiting spot in `out` and
+    // `out.yaw` along its edge): they wait there side on to it, keeping that spot until the next one is PET_KEEP_MOVE
+    // away, and are never stood or walked onto it. `reach` is half the pet's width, as it waits side on.
+    const PET_KEEP_MOVE = 1.5, KEEP = { x: 0, z: 0, yaw: 0 };
+    const keptOff = (pet, x, z, feet) => !!ctx.petKeepOff && ctx.petKeepOff(x, z, feet, pet.reach, KEEP);
+    // Mounting checks the short crossing to a flank. While driving, use
+    // the Ooga's step and airborne sweep, keeping a jump at world height.
+    const ridePath = (cave, x, z, y, tx, tz, clearance, rise = null) => {
+      const driving = rise !== null, air = rise > 0, feet = air ? y + rise : y;
+      const step = driving ? WALK.step : PET_STEP, clear = air && ctx.flyable ? ctx.flyable : walkable;
+      const n = Math.max(1, Math.ceil(Math.hypot(tx - x, tz - z) / PLAYER_STEP));
+      let ax = x, az = z;
+      for (let i = 1; i <= n; i++) {
+        const bx = lerp(x, tx, i / n), bz = lerp(z, tz, i / n);
+        const probe = air ? feet : driving ? y : y + PET_STEP;
+        const floor = groundAt(bx, bz, probe, probe, cave), bottom = air ? feet : floor;
+        if (!Number.isFinite(floor) || (air ? floor > feet : floor - y > step || !driving && y - floor > step)
+          || driving && ctx.abyssAt && ctx.abyssAt(bx, bz, floor, cave)
+          || keptOff(cave.pet, bx, bz, floor)
+          || !clear(ax, az, bx, bz, air ? feet : y, clearance, cave)
+          || !air && !walkable(bx, bz, bx, bz, floor, clearance, cave)
+          || ctx.ceilingAt && ctx.ceilingAt(bx, bz, bottom, cave) < bottom + clearance
+          || bodyClear && !bodyClear(cave, ax, az, bx, bz, bottom, clearance, air)) return NaN;
+        ax = bx; az = bz; y = floor;
+      }
+      return y;
+    };
+    // A scene with moving decks (`ctx.deckAt(x, z, feet)`: the ship under a body, its `x`, `z` and `yaw`, or null): a pet
+    // aboard is carried by the ship's own move and turn since the last frame (`DECK`) before it follows, so it walks only
+    // as its Ooga moves about the deck. While its Ooga stands, it keeps one place on the deck until that Ooga is
+    // PET_BERTH away from where it was, so a remote Ooga's sampled position sliding over the deck never sets it walking.
+    const PET_BERTH = 2;
+    const DECK = { x: 0, z: 0, toX: 0, toZ: 0, turn: 0, sin: 0, cos: 1,
+      // The place in `o`'s fields `kx` and `kz`, carried with the deck; `slide` turns a direction alone.
+      move(o, kx, kz) {
+        const dx = o[kx] - DECK.x, dz = o[kz] - DECK.z;
+        o[kx] = DECK.toX + dx * DECK.cos + dz * DECK.sin; o[kz] = DECK.toZ - dx * DECK.sin + dz * DECK.cos;
+      },
+      slide(o, kx, kz) { const x = o[kx], z = o[kz]; o[kx] = x * DECK.cos + z * DECK.sin; o[kz] = z * DECK.cos - x * DECK.sin; } };
+    const carryPet = (cave) => {
+      const pet = cave.pet, g = pet.deck, node = pet.node, ride = pet.ride;
+      if (!g || !pet.warm) return;
+      const turn = wrapAngle(g.yaw - pet.deckYaw);
+      if (g.x === pet.deckX && g.z === pet.deckZ && !turn) return;
+      // Put somewhere else altogether (her rig taken for another ship): she carries nobody there.
+      if (Math.hypot(g.x - pet.deckX, g.z - pet.deckZ) > PET_SNAP) { pet.deck = null; return; }
+      DECK.x = pet.deckX; DECK.z = pet.deckZ; DECK.toX = g.x; DECK.toZ = g.z; DECK.turn = turn; DECK.sin = Math.sin(turn); DECK.cos = Math.cos(turn);
+      DECK.move(pet, "x", "z"); DECK.move(pet, "ownX", "ownZ"); DECK.move(pet, "berthX", "berthZ"); DECK.move(pet, "askX", "askZ");
+      DECK.move(node.position, "x", "z");
+      pet.heading += turn; pet.course += turn; pet.yaw += turn; pet.berthYaw += turn; node.rotation.y += turn;
+      if (ride) { DECK.move(ride, "sx", "sz"); DECK.move(ride, "ex", "ez"); }
+      if (pet.mount) { DECK.move(pet.mount, "x", "z"); pet.mount.yaw += turn; }
+      if (pet.drive) { DECK.move(pet.drive, 0, 2); pet.drive[3] = wrapAngle(pet.drive[3] + turn); }
+      if (pet.reptile) BL.reptileGait.carry(pet.reptile, DECK);
+      if (pet.python) pet.python.carry(DECK);
+    };
+    const boardPet = (cave) => {
+      const pet = cave.pet, p = pet.node.position, hat = pet.mode > 2;
+      const g = pet.deck = pet.warm ? ctx.deckAt(hat ? p.x : pet.x, hat ? p.z : pet.z, hat ? p.y - cave.baseY - pet.lift : pet.feet) : null;
+      if (g) { pet.deckX = g.x; pet.deckZ = g.z; pet.deckYaw = g.yaw; }
+    };
     const RUN = { height: 0.64, length: 0.52, walk: 8.2, sprint: 14.4, start: 2.6, stop: 1.0, settle: 0.5,
       blocked: 0.85, beyond: 3, walkStride: 4.6, stride: 2.8, bob: 0.095 };
+    // A pet whose file sets `hop` (a frog, a rabbit) hops after its Ooga instead of walking: crouched between hops, it
+    // leaps a stretch at a time, hind legs kicking back and fore legs reaching for the landing, nose up and then down. Each
+    // hop is chosen at take-off: `reach` seconds of the speed it wants, between `shortest` and `longest` metres and never
+    // past where its spot will be when it lands (its Ooga's pace carries the spot on while it is aloft), `air` of the hop's time aloft (within `airMin` and `airMax` seconds) and the rest crouched, so it keeps
+    // the walker's average pace; the arc rises `arc` of the hop's length, `high` metres at most. Hurrying (its Ooga running,
+    // or the pet fallen behind: the follower's `running`, which a hopper shares with the large pets) each hop is chosen
+    // from the `hurry` set instead: longer, higher and with hardly a pause. The legs' angles aloft run
+    // from `kick` to `trail` (hind) and from `launch` to `reach` (fore), crouched they are `sitFront` and `sitHind` with
+    // the body `crouch` of its lying drop down, and the body pitches `tilt` either way.
+    // Following freely it never takes off for less than `least` metres: it sits until a full leap is due, and stays where
+    // it sat when its Ooga stops nearer than that. A spot a scene puts it on (a hold, beside the bed) it hops right onto.
+    const HOP = { min: 1.1, reach: 0.65, least: 1.5, shortest: 0.28, longest: 3.6, air: 0.72, airMin: 0.16, airMax: 0.55, arc: 0.32, high: 0.7,
+      hurry: { reach: 0.5, longest: 5.5, air: 0.88, high: 1 },
+      kick: 1.35, trail: 0.75, launchFront: 0.45, reachFront: -0.95, sitFront: -0.12, sitHind: 0.55, crouch: 0.35, tilt: 0.32 };
+    // Its horizontal speed this frame: a hop under way carries on to its landing, a crouched pet waits out its pause, and
+    // one that wants to move (`want` the follower's speed, `d` how far its spot is, `lead` its Ooga's pace, `hurry` whether
+    // it is running, `exact` whether its spot must be reached) takes off.
+    const hopSpeed = (hop, dt, want, d, lead, hurry, exact) => {
+      if (hop.air > 0) {
+        if ((hop.t += dt / hop.air) >= 1) { hop.t = 0; hop.air = 0; hop.wait = hop.rest; }
+        return hop.v;
+      }
+      if ((hop.wait -= dt) > 0) return 0;
+      hop.blocked = false;
+      if (!(want > 0.05)) return 0;
+      const set = hurry ? HOP.hurry : HOP, v = Math.max(want, HOP.min), full = clamp(v * set.reach, HOP.shortest, set.longest);
+      const length = Math.min(full, d + lead * clamp(set.air * full / v, HOP.airMin, HOP.airMax));
+      if (length < (exact ? 0.05 : HOP.least)) return 0;
+      hop.air = clamp(set.air * length / v, HOP.airMin, HOP.airMax);
+      hop.rest = Math.max(0, length / v - hop.air);
+      hop.v = length / hop.air; hop.t = 0; hop.high = Math.min(set.high, length * HOP.arc);
+      return hop.v;
+    };
+    const landHop = (hop) => { if (hop) { hop.air = hop.t = hop.wait = 0; hop.blocked = false; } };
     const resetPetRun = (pet) => {
       pet.running = pet.ownerRunning = false;
       pet.ownerPace = pet.runMix = pet.runDelay = 0;
@@ -485,12 +650,12 @@
       addChild(root, node);
       node.visible = false;
       // The pack sits on top of the pet, or where the pet's file puts it (`packAt`: its height, how far along, its size).
-      const pack = createNode({ geometry: BL.hubModels.jetpack(), rotation: { x: Math.PI / 2, y: 0, z: 0 }, visible: false });
-      const flame = createNode({ geometry: BL.hubModels.jetFlame(), visible: false });
-      fitPetPack(node, pack); addChild(pack, flame); addChild(node, pack);
+      const pack = createNode({ rotation: { x: Math.PI / 2, y: 0, z: 0 }, visible: false });
+      const flame = createNode({ visible: false });
+      addChild(pack, flame); addChild(node, pack);
       // Its spot: `back` behind its Ooga, as DSB's adopted dogs keep (`COMPANION_FOLLOW`), and `side` to its own side.
       const pet = cave.pet = { node, pack, flame, side: p.x, back: COMPANION_FOLLOW.back, lift: p.y, x: 0, y: 0, z: 0, feet: 0, heading: 0, step: 0, wag: 0, puff: 0,
-        speed: 0, phase: 0, mode: 0, fall: 0, stuck: 0, warm: false, ride: (node.petSize ? node.petSize === "small" : cave.traits.petRidesHat) ? hatRide(cave) : null,
+        jets: null, outlet: 0, speed: 0, phase: 0, mode: 0, fall: 0, stuck: 0, warm: false, ride: (node.petSize ? node.petSize === "small" : cave.traits.petRidesHat) ? hatRide(cave) : null,
         // How far it has lain down (0 standing, 1 down), how far its body comes down when it has, and how long a step
         // it could not take has kept it from its spot by the bed.
         down: 0, sit: 0, pitch: node.rotation.x, drop: node.legs ? 0.75 * node.legs[0].position.y * node.scale.y : 0, wait: 0,
@@ -500,9 +665,30 @@
         // portrait booth sets it, null to let go), and the hold it last answered, so a new one or a let-go snaps it there.
         // A hold on another floor than its Ooga's names that floor's height too (`y`, as the EntropyLab clean room's
         // viewing deck does for a pet whose Ooga is down on the lab floor): it then turns up only at that spot.
-        hold: null, held: null };
+        // A hold that says `walk` (the Ember Den lift's seats) is walked to and back from instead, and is snapped to only
+        // when the way there stays blocked.
+        hold: null, held: null, ridePath, mount: null, solo: null, rider: { x: 0, y: 0, z: 0 },
+        // Ease the heel's heading so it need not chase every turn of its owner's rifle.
+        yaw: NaN, realign: false, course: 0, reach: 0.3, halfWidth: 0, keeping: false, keepX: 0, keepZ: 0, keepYaw: 0,
+        // The ship it is aboard and how she lay last frame (`carryPet`), and the place on her deck it keeps beside a
+        // standing Ooga (`berth`), chosen for the spot asked for then (`ask`).
+        deck: null, deckX: 0, deckZ: 0, deckYaw: 0, berthed: false, berthX: 0, berthZ: 0, berthYaw: 0, askX: 0, askZ: 0 };
+      pet.restPitch = node.rotation.x;
+      const bounds = node.geometry && BL.scene.boundsOf(node.geometry);
+      pet.eye = bounds ? { x: bounds.center[0], y: bounds.max[1] * 0.84, z: bounds.max[2] * 0.82 } : { x: 0, y: 0.18, z: 0 };
+      // The articulated reptiles keep their head in the third spine joint.
+      // Place the eye near the back of the skull without inheriting gait sway.
+      const skull = node.reptile && node.spine?.[2];
+      if (skull?.geometry) {
+        const head = BL.scene.boundsOf(skull.geometry);
+        pet.eye.y = skull.parent.position.y + skull.position.y + head.max[1] * .86;
+        pet.eye.z = skull.parent.position.z + skull.position.z + head.max[2] * .2;
+      }
       pet.reptile = node.reptile ? BL.reptileGait.create(node) : null;
+      pet.hop = node.hop && !node.reptile ? { t: 0, air: 0, wait: 0, rest: 0, v: 0, high: 0, blocked: false } : null;
       measurePetRun(pet);
+      fitPetPack(pet);
+      if (node.skins?.neck) pet.python = BL.pythonPet.create(cave);
       resetPetRun(pet);
       pet.floorAt = (x, z, y) => groundAt(x, z, y, y, cave);
       pet.clear = (ax, az, bx, bz, y) => (ctx.flyable || walkable)(ax, az, bx, bz, y, PET_HEIGHT, cave);
@@ -516,8 +702,9 @@
         const x = i === 0 ? tx : i === 1 ? p.x : p.x + Math.sin(angle) * 1.2;
         const z = i === 0 ? tz : i === 1 ? p.z : p.z + Math.cos(angle) * 1.2;
         const y = groundAt(x, z, feet + PET_STEP, feet + PET_STEP, cave);
-        if (!Number.isFinite(y) || y < -100 || !walkable(x, z, x, z, y, PET_HEIGHT, cave)) continue;
+        if (!Number.isFinite(y) || y < -100 || !walkable(x, z, x, z, y, PET_HEIGHT, cave) || keptOff(pet, x, z, y)) continue;
         if (pet.reptile) BL.reptileGait.release(pet.reptile);
+        landHop(pet.hop);
         pet.x = x; pet.z = z; pet.feet = y; pet.heading = heading; pet.warm = true;
         return true;
       }
@@ -582,6 +769,19 @@
       return true;
     };
     const updatePet = (cave, dt, resting = undefined) => {
+      const pet = cave.pet;
+      if (cave.petAway) { pet.node.visible = pet.warm = false; return; }
+      if (ctx.deckAt) carryPet(cave);
+      if ((pet.drive || pet.remote) && cave.root.visible) {
+        pet.node.visible = true;
+        BL.petControl.update(cave, dt, ctx.ceilingAt);
+      } else followPet(cave, dt, resting);
+      if (!pet.jets && pet.pack.visible) showJetFuel(pet.pack, cave.jetFuel);
+      if (pet.python) pet.python.update(dt);
+      if (pet.arriving) BL.petPresence.arrive(pet);
+      if (ctx.deckAt) boardPet(cave);
+    };
+    const followPet = (cave, dt, resting) => {
       const seat = cave.camp?.seat;
       if (resting === undefined) resting = !!(seat?.kind === "hammock" && !seat.entry && !seat.exit && !seat.fall);
       const pet = cave.pet, r = cave.root, node = pet.node;
@@ -592,25 +792,67 @@
         if (pet.ride) { pet.ride.kind = 0; node.quaternion = null; node.cameraHidden = false; }
         return;
       }
-      const F = COMPANION_FOLLOW, h = r.rotation.y, sh = Math.sin(h), ch = Math.cos(h);
-      let tx = r.position.x - sh * pet.back + ch * pet.side, tz = r.position.z - ch * pet.back - sh * pet.side;
+      const F = COMPANION_FOLLOW;
       // Its Ooga's move since last frame; a jump further than a frame's walk is a relocation, which leads nothing.
-      const mx = r.position.x - pet.ownX, my = r.position.y - pet.ownY, mz = r.position.z - pet.ownZ, relocated = !(Math.abs(mx) + Math.abs(mz) <= F.moved);
+      let mx = r.position.x - pet.ownX, mz = r.position.z - pet.ownZ;
+      const my = r.position.y - pet.ownY, relocated = !(Math.abs(mx) + Math.abs(mz) <= F.moved);
+      // Standing or sat aboard a ship, its Ooga goes nowhere but with her.
+      const aboard = !!pet.deck && !relocated && (!!seat || cave.gait === GAIT.stand);
+      if (aboard) mx = mz = 0;
       pet.ownX = r.position.x; pet.ownY = r.position.y; pet.ownZ = r.position.z;
+      const longBody = pet.reptile && node.petSize === "large";
+      // A fall sets the landing direction while the body rolls. The roll isn't a walk or a turn in place.
+      if (relocated || seat?.fall || !pet.warm || !(pet.yaw === pet.yaw)) { pet.yaw = r.rotation.y; pet.realign = false; }
+      else if (pet.python || (!pet.reptile && !cave.jet)) {
+        // A turn in place (notably facing the pile) can change the way a pet looks
+        // without sweeping its resting spot around the owner's heels.
+        pet.yaw = wrapAngle(pet.yaw + wrapAngle(r.rotation.y - pet.yaw) * Math.min(1, dt * PET_YAW, Math.hypot(mx, mz)));
+      } else if (dt > 0) {
+        // On a stationary turn the crocodile's wide offset would keep moving after it brakes.
+        // Let the target turn at the same rate as its resting pose, keeping the gait's turn cap.
+        // Beside a still Ooga it only follows a real turn, so small turns do not keep it shuffling.
+        const still = longBody && Math.abs(mx) + Math.abs(mz) < 1e-7;
+        const off = wrapAngle(r.rotation.y - pet.yaw);
+        if (!still) pet.realign = false;
+        else if (Math.abs(off) > PET_REALIGN) pet.realign = true;
+        else if (Math.abs(off) < 0.002) pet.realign = false;
+        if (!still || pet.realign) pet.yaw = wrapAngle(pet.yaw + off * Math.min(1, dt * (still ? 3 : PET_YAW)));
+      }
+      const h = pet.yaw, sh = Math.sin(h), ch = Math.cos(h);
+      let tx = r.position.x - sh * pet.back + ch * pet.side, tz = r.position.z - ch * pet.back - sh * pet.side;
       // A legged companion keeps off the bed its Ooga is in: its spot is the ground beside the bed.
       const beside = node.legs && !pet.ride && ctx.petLanding && (resting || seat?.kind === "hammock") ? ctx.petLanding(r.position.x, r.position.z, true) : null;
       if (beside) { tx = beside.x; tz = beside.z; }
-      const hold = pet.hold, face = hold ? hold.yaw : h, rehold = hold !== pet.held;
+      if (aboard) {
+        const facing = pet.reptile || cave.jet ? h : r.rotation.y;
+        if (!pet.berthed || Math.hypot(tx - pet.askX, tz - pet.askZ) > PET_BERTH) { pet.berthX = pet.askX = tx; pet.berthZ = pet.askZ = tz; pet.berthYaw = facing; }
+        else if (Math.abs(wrapAngle(facing - pet.berthYaw)) > PET_REALIGN) pet.berthYaw = facing;
+        tx = pet.berthX; tz = pet.berthZ;
+      }
+      pet.berthed = aboard;
+      const hold = pet.hold, rehold = hold !== pet.held && !(hold || pet.held).walk;
+      let face = hold ? hold.yaw : aboard ? pet.berthYaw : pet.reptile || cave.jet ? h : r.rotation.y;
       pet.held = hold;
       if (hold) { tx = hold.x; tz = hold.z; }
+      pet.reach = Math.max(0.3, pet.halfWidth * node.scale.x);
+      if (keptOff(pet, tx, tz, r.position.y - cave.baseY)) {
+        if (!pet.keeping || Math.hypot(KEEP.x - pet.keepX, KEEP.z - pet.keepZ) > PET_KEEP_MOVE) {
+          // Along the edge, whichever way round is nearer its Ooga's heading.
+          pet.keepX = KEEP.x; pet.keepZ = KEEP.z;
+          pet.keepYaw = Math.abs(wrapAngle(KEEP.yaw - h)) <= Math.PI / 2 ? KEEP.yaw : wrapAngle(KEEP.yaw + Math.PI);
+        }
+        pet.keeping = true; tx = pet.keepX; tz = pet.keepZ; face = pet.keepYaw;
+      } else pet.keeping = false;
       const feet = r.position.y - cave.baseY;
       // The floor it turns up on: its Ooga's, or a held spot's own, where that is the only place it may.
       const apart = !!hold && hold.y !== undefined, level = apart ? hold.y : feet, spots = apart ? 1 : 10;
       const equipped = !!cave.jet, powered = equipped && !cave.jetRecovering && cave.jetFuel > 0 && (cave.jet.thrust || cave.jet.power > 0);
       const ownerFloor = groundAt(r.position.x, r.position.z, feet, feet, cave);
-      const airborne = equipped && feet > ownerFloor + (powered ? 0.02 : 1.2);
+      // A tap can end thrust well below 1.2 m. Keep the crocodile flying through the rest of the climb.
+      const coasting = longBody && pet.mode === 1 && cave.hopV > 0;
+      const airborne = equipped && feet > ownerFloor + (powered || coasting ? 0.02 : 1.2);
       // A pet riding the hat never wears its own little jetpack.
-      pet.pack.visible = equipped && !pet.ride;
+      pet.pack.visible = equipped && !pet.ride && !pet.python;
       if (pet.ride) {
         if (rideHat(cave, dt, equipped, tx, tz, resting)) {
           const ride = pet.ride;
@@ -622,11 +864,12 @@
           resetPetRun(pet);
           return;
         }
-      } else if (airborne && (powered || cave.hopV >= -0.05)) pet.mode = 1;
+      } else if (!pet.python && airborne && (powered || cave.hopV >= -0.05)) pet.mode = 1;
       else if (pet.mode === 1) { pet.mode = 2; pet.fall = Math.min(0, cave.hopV); }
       if (pet.mode && !(dt > 0)) return;
       if (pet.mode && dt > 0) {
         if (pet.reptile) BL.reptileGait.release(pet.reptile);
+        landHop(pet.hop);
         resetPetRun(pet);
         pet.down = 0;
         if (!pet.warm) {
@@ -661,10 +904,19 @@
         pet.flame.scale.y = 0.7 + Math.sin(pet.phase * 10) * 0.3;
         node.position.x = pet.x; node.position.z = pet.z; node.position.y = cave.baseY + pet.feet + pet.lift;
         node.rotation.y = pet.heading; node.rotation.z = 0;
-        if (pet.flame.visible && ctx.fx && (pet.puff -= dt) <= 0) {
+        if (pet.flame.visible && !cave.ghostTrack && ctx.fx && (pet.puff -= dt) <= 0) {
           pet.puff = PET_PUFF;
-          const k = node.scale.y, back = pet.pack.position.z * k - 0.12;
-          ctx.fx.burst(node.position.x + Math.sin(pet.heading) * back, node.position.y + pet.pack.position.y * k, node.position.z + Math.cos(pet.heading) * back, 1, JET_SPARKS, 0.8, cave);
+          const k = node.scale.y, pack = pet.pack, jets = pet.jets, sin = Math.sin(pet.heading), cos = Math.cos(pet.heading);
+          let side = 0, back = pack.position.z * k - 0.12, height = pack.position.y * k;
+          if (jets) {
+            // Take turns so four outlets still cost one spark per puff.
+            const size = pack.scale.x;
+            side = (pet.outlet & 1 ? jets.side : -jets.side) * size * node.scale.x;
+            back = (pack.position.z + (jets.centre + (pet.outlet & 2 ? jets.along : -jets.along)) * size) * node.scale.z;
+            height -= (jets.drop + 0.12 * pet.flame.scale.y) * pack.scale.z * k;
+            pet.outlet = (pet.outlet + 1) & 3;
+          }
+          ctx.fx.burst(node.position.x + sin * back + cos * side, node.position.y + height, node.position.z + cos * back - sin * side, 1, JET_SPARKS, 0.8, cave);
         }
         if (node.legs) {
           pet.wag += dt;
@@ -682,9 +934,10 @@
       const dx = tx - pet.x, dz = tz - pet.z, d = Math.hypot(dx, dz);
       let moving = false, distance = 0, snap = d > PET_SNAP, along = 0;
       const large = !!pet.reptile || pet.runHeight * node.scale.y >= RUN.height && pet.runLength * node.scale.z >= RUN.length;
-      const longBody = pet.reptile && node.petSize === "large";
-      const canRun = large && !hold && !resting && !seat && !beside && !airborne;
-      const reset = !pet.warm || relocated || rehold;
+      // Pythons and hoppers share the dog's catch-up pace, but drive their own wave or hops from actual travel.
+      const canRun = (large || !!pet.python || !!pet.hop) && !hold && !resting && !seat && !beside && !airborne;
+      // Found standing where it is kept off (landed there, or the ground came to it), it turns up at its spot.
+      const reset = !pet.warm || relocated || rehold || keptOff(pet, pet.x, pet.z, pet.feet);
       pet.lag = 0;
       if (canRun && !reset && dt > 0) {
         // Measure what this rig actually did, so remote interpolated bodies do not need the driver's key state.
@@ -705,45 +958,71 @@
       if (reset || snap) {
         resetPetRun(pet);
         if (!placePet(cave, tx, tz, level, face, spots)) { node.visible = false; return; }
-        pet.speed = pet.stuck = 0;
+        pet.speed = pet.stuck = 0; pet.course = pet.heading;
       } else if (dt > 0) {
         // Easing into a speed that falls as it nears its spot, and turning toward it as it goes.
+        let atRest = false;
         const cap = canRun ? (pet.running ? RUN.sprint : RUN.walk) : F.run;
         if (longBody) {
           // A long muzzle exaggerates every correction. Follow the gap smoothly even with sampled
           // owner poses, braking into tight turns so the pet never circles its stopping point.
-          const turn = d > PET_ARRIVE ? wrapAngle(Math.atan2(dx, dz) - pet.heading) : 0;
-          pet.heading += clamp(turn * (1 - Math.exp(-12 * dt)), -4.5 * dt, 4.5 * dt);
-          const want = d <= PET_ARRIVE ? 0 : Math.min(cap, (d - 0.08) * 5.5) * Math.max(0, Math.cos(turn));
-          pet.speed += (want - pet.speed) * (1 - Math.exp(-17 * dt));
+          const bearing = Math.atan2(dx, dz), turn = d > PET_ARRIVE ? wrapAngle(bearing - pet.heading) : 0;
+          if (d > PET_ARRIVE && d < PET_SIDESTEP && pet.speed < 1.5 && Math.abs(turn) > 1) {
+            // A short gap off to its side or behind: step across to it facing its Ooga's way, never wheeling round.
+            pet.course = bearing;
+            pet.heading += clamp(wrapAngle(face - pet.heading) * (1 - Math.exp(-6 * dt)), -2 * dt, 2 * dt);
+            pet.speed += (Math.min(0.8, (d - 0.08) * 3) - pet.speed) * (1 - Math.exp(-12 * dt));
+          } else {
+            pet.heading += clamp(turn * (1 - Math.exp(-12 * dt)), -4.5 * dt, 4.5 * dt);
+            const want = d <= PET_ARRIVE ? 0 : Math.min(cap, (d - 0.08) * 5.5) * Math.max(0, Math.cos(turn));
+            pet.speed += (want - pet.speed) * (1 - Math.exp(-17 * dt));
+            // Arrived, it brakes along the way it was going rather than its heading, which may face away.
+            if (d > PET_ARRIVE) pet.course = pet.heading;
+          }
         } else {
-          const want = d < 0.12 ? 0 : Math.min(cap, along + (d - 0.08) * F.ease);
-          pet.speed += (want - pet.speed) * Math.min(1, dt * F.accel);
-          if (d > 0.12) pet.heading += wrapAngle(Math.atan2(dx, dz) - pet.heading) * Math.min(1, dt * F.turn);
+          // Stop at the mark, then leave a little room for the target to settle as an NPC
+          // turns at the pile. A seat still needs the pet inside its arrival radius.
+          const arrive = pet.speed > 0 ? 0.12 : hold || beside ? PET_ARRIVE - 0.01 : 0.25;
+          if (d <= arrive) { pet.speed = 0; atRest = true; }
+          else {
+            const turn = wrapAngle(Math.atan2(dx, dz) - pet.heading);
+            pet.heading += clamp(turn * Math.min(1, dt * F.turn), -7 * dt, 7 * dt);
+            pet.course = pet.heading;
+            const want = Math.min(cap, along + (d - 0.08) * F.ease) * Math.max(0, Math.cos(turn));
+            pet.speed += (want - pet.speed) * Math.min(1, dt * F.accel);
+          }
         }
-        if (pet.speed > 0.01) {
-          const step = Math.min(pet.speed * dt, d), nx = pet.x + Math.sin(pet.heading) * step, nz = pet.z + Math.cos(pet.heading) * step;
+        const pace = pet.hop ? hopSpeed(pet.hop, dt, pet.speed, d, pet.ownerPace, pet.running, !!(hold || beside)) : pet.speed;
+        // A hop cut short by a wall stays blocked through the rest of its arc and its pause, all of it time stuck, until
+        // it may take off again (`hopSpeed`).
+        let blocked = !!pet.hop?.blocked;
+        if (pace > 0.01) {
+          const step = Math.min(pace * dt, d), nx = pet.x + Math.sin(pet.course) * step, nz = pet.z + Math.cos(pet.course) * step;
           const floor = groundAt(nx, nz, pet.feet + PET_STEP, pet.feet + PET_STEP, cave);
           if (Number.isFinite(floor) && Math.abs(floor - pet.feet) <= PET_STEP
             && walkable(pet.x, pet.z, nx, nz, pet.feet, PET_HEIGHT, cave)
-            && walkable(nx, nz, nx, nz, floor, PET_HEIGHT, cave)) {
+            && walkable(nx, nz, nx, nz, floor, PET_HEIGHT, cave) && !keptOff(pet, nx, nz, floor)) {
             pet.x = nx; pet.z = nz; distance = step; moving = true;
-            pet.feet = floor; pet.stuck = 0;
-          } else {
-            // A running companion gets longer to recover before using the checked placement by its owner.
-            pet.speed = 0;
-            if ((pet.stuck += dt) > (canRun ? RUN.blocked : F.stuck)
-              && Math.hypot(r.position.x - pet.x, r.position.z - pet.z) > F.behind
-              && placePet(cave, tx, tz, level, face, spots)) {
-              pet.stuck = 0;
-              resetPetRun(pet);
-            }
+            pet.feet = floor; pet.stuck = 0; blocked = false;
+            if (pet.hop) pet.hop.blocked = false;
+          } else { blocked = true; pet.speed = 0; }
+        }
+        if (blocked) {
+          // A running companion gets longer to recover before using the checked placement by its owner.
+          if (pet.hop) { pet.hop.v = 0; pet.hop.blocked = true; }
+          // Her rail or her mast in the way of its place on the deck: it stays where it got to.
+          if (aboard && !hold && Math.hypot(r.position.x - pet.x, r.position.z - pet.z) <= F.behind) { pet.berthX = pet.x; pet.berthZ = pet.z; }
+          if ((pet.stuck += dt) > (canRun ? RUN.blocked : F.stuck)
+            && (hold?.walk || Math.hypot(r.position.x - pet.x, r.position.z - pet.z) > F.behind)
+            && placePet(cave, tx, tz, level, face, spots)) {
+            pet.stuck = 0;
+            resetPetRun(pet);
           }
         }
         // At its spot and still, it turns the way its Ooga faces (or the way a held spot says).
-        if (!planted && d < (longBody ? PET_ARRIVE : 0.25) && pet.speed < 0.2) {
+        if (!pet.python && !planted && (longBody ? d < PET_ARRIVE && pet.speed < 0.2 : atRest)) {
           const turn = wrapAngle(face - pet.heading) * Math.min(1, dt * 3);
-          pet.heading += longBody ? clamp(turn, -4.5 * dt, 4.5 * dt) : turn;
+          pet.heading += clamp(turn, -4.5 * dt, 4.5 * dt);
         }
       }
       // A paused gait keeps its lateral offset, too.
@@ -772,6 +1051,17 @@
         const down = pet.down, sit = Math.min(pet.sit, down), lie = down - sit;
         const run = pet.runMix * (1 - down), phase = pet.step;
         if (pet.reptile) { BL.reptileGait.pose(cave, distance, dt); return; }
+        if (pet.hop) {
+          // Aloft it arcs and stretches out; on the ground it crouches, and lies or sits down as any legged pet does.
+          const hop = pet.hop, a = hop.air > 0 ? hop.t : -1, up = 1 - down;
+          const front = a >= 0 ? lerp(HOP.launchFront, HOP.reachFront, a) : HOP.sitFront;
+          const hind = a >= 0 ? lerp(HOP.kick, HOP.trail, a) : HOP.sitHind;
+          node.position.y = cave.baseY + pet.feet + pet.lift + (a >= 0 ? 4 * hop.high * a * (1 - a) : -HOP.crouch * pet.drop) * up
+            - lie * pet.drop - sit * 0.5 * pet.drop;
+          node.rotation.z = 0; node.rotation.x = pet.pitch + (a >= 0 ? -HOP.tilt * Math.cos(Math.PI * a) : 0) * up - 0.4 * sit;
+          poseQuadruped(node, front * up + QUAD_GAIT.lieFront * lie + 0.35 * sit, hind * up + QUAD_GAIT.lieHind * down, 0, Math.sin(pet.wag * 7) * 0.25 * up, 0);
+          return;
+        }
         const bound = (0.5 + 0.5 * Math.cos(phase)) * RUN.bob;
         node.position.y = cave.baseY + pet.feet + pet.lift
           + lerp(Math.abs(Math.cos(phase)) * QUAD_GAIT.bob * walk, bound, run) - lie * pet.drop - sit * 0.5 * pet.drop;
@@ -817,14 +1107,7 @@
   };
   // A pet's little jetpack sparks as DSB's adopted dogs' do: one spark every PET_PUFF, just behind its pack.
   const PET_PUFF = 0.08;
-  const MASK_SMOKE = { ...models.particleGeometry("#c9cbce", 0.09, 0.15) };
-  const MASK_PORTS = [[0, 0], ...[0, 1, 2, 3, 4, 5].map((i) => [Math.cos(i / 6 * Math.PI * 2) * 0.065, Math.sin(i / 6 * Math.PI * 2) * 0.065])];
-  const MASK_SMOKE_PER_PORT = 2, MASK_SMOKE_SMALL_PER_PORT = 4;
-  const MASK_SMOKE_CAP = MASK_PORTS.length * Math.max(36 * MASK_SMOKE_PER_PORT, 12 * MASK_SMOKE_SMALL_PER_PORT);
-  // Smoke cubes have half-width 0.045; this spacing leaves a little overlap.
-  const MASK_SMOKE_SMALL = 0.34, MASK_SMOKE_MERGE_MAX = 12, MASK_SMOKE_SEPARATION = 0.04;
-  const MASK_SMOKE_MAX = MASK_SMOKE_SMALL * Math.cbrt(MASK_SMOKE_MERGE_MAX);
-  const MASK_SMOKE_RISE = 0.06, MASK_SMOKE_LIFT = 0.12;
+
   const BURN_FLAMES = [models.particleGeometry("#ff8a2a", 0.14, 1), models.particleGeometry("#ffc148", 0.12, 1)];
   const BURN_SMOKE = models.particleGeometry("#70685f", 0.18, 0);
   const ROLL_SECONDS = 3, SOOT_SECONDS = 10, EMBER_HEAT_SECONDS = 4;
@@ -841,7 +1124,6 @@
     }
     return points;
   };
-  const SMOKE_LOCAL = new Float32Array(3), SMOKE_INVERSE = math.mat4.create();
   const GUN_ARM = math.quat.create(), GUN_GRIP = math.quat.create(), GUN_SWAP_TARGET = math.quat.create(), GUN_SIGHT = math.quat.create();
   const MELEE_REST_ARM = math.quat.create(), MELEE_REST_CLUB = math.quat.create(), MELEE_REST_GRIP = new Float64Array(3);
   const AXE_FORWARD_ROTATION = math.quat.create(), AXE_UPRIGHT_ROTATION = math.quat.create(), AXE_ARM_INVERSE = math.quat.create();
@@ -958,33 +1240,31 @@
   const SLEEP_BASE = math.quat.create(), SLEEP_TILT = math.quat.create(), SLEEP_INVERSE = math.quat.create();
   const LOOK_ROTATION = math.quat.create();
   const PILLOW_CLIP_A = new Float64Array(48), PILLOW_CLIP_B = new Float64Array(48);
-  const PILLOW_FRAME = { x: 0, y: 0, z: 0, sr: 0, cr: 1, minX: 0, maxX: 0, minZ: 0, maxZ: 0, minimum: Infinity };
-  const pillowCursors = new WeakMap();
+  const PILLOW_FRAME = { x: 0, y: 0, z: 0, sr: 0, cr: 1, minX: 0, maxX: 0, minZ: 0, maxZ: 0, minimum: Infinity, enough: -Infinity };
   const clipHeadToPillow = (node) => {
     if (!node.visible) return;
     const frame = PILLOW_FRAME;
     if (node.geometry) {
       const geometry = node.geometry, verts = geometry.verts, m = node.world;
-      let cursor = null;
-      if (geometry.compactGeometry) {
-        cursor = pillowCursors.get(geometry);
-        if (!cursor) { cursor = BL.compactGeometry.createCursor(geometry); pillowCursors.set(geometry, cursor); }
-      }
-      for (let index = 0; index < geometry.faces.length; index++) {
-        const face = cursor ? BL.compactGeometry.readFace(geometry, index, cursor) : geometry.faces[index];
-        let src = PILLOW_CLIP_A, dst = PILLOW_CLIP_B, count = face.i.length;
+      const compact = geometry.compactGeometry ? BL.compactGeometry.storageOf(geometry) : null, faces = compact ? null : geometry.faces;
+      for (let index = 0, total = compact ? compact.count : faces.length; index < total; index++) {
+        const corners = compact ? compact.indices : faces[index].i, from = compact ? compact.offsets[index] : 0;
+        let src = PILLOW_CLIP_A, dst = PILLOW_CLIP_B, count = compact ? compact.offsets[index + 1] - from : corners.length;
+        // Clipping only cuts between a face's corners, so a face whose lowest corner is no lower than the lowest point
+        // found so far cannot lower it.
+        let lowest = Infinity;
         for (let i = 0; i < count; i++) {
-          const v = face.i[i] * 3, x = m[0] * verts[v] + m[4] * verts[v + 1] + m[8] * verts[v + 2] + m[12] - frame.x;
+          const v = corners[from + i] * 3, y = m[1] * verts[v] + m[5] * verts[v + 1] + m[9] * verts[v + 2] + m[13] - frame.y;
+          if (y < lowest) lowest = y;
+        }
+        if (lowest >= frame.minimum) continue;
+        for (let i = 0; i < count; i++) {
+          const v = corners[from + i] * 3, x = m[0] * verts[v] + m[4] * verts[v + 1] + m[8] * verts[v + 2] + m[12] - frame.x;
           const z = m[2] * verts[v] + m[6] * verts[v + 1] + m[10] * verts[v + 2] + m[14] - frame.z;
           src[i * 3] = x * frame.cr - z * frame.sr;
           src[i * 3 + 1] = m[1] * verts[v] + m[5] * verts[v + 1] + m[9] * verts[v + 2] + m[13] - frame.y;
           src[i * 3 + 2] = x * frame.sr + z * frame.cr;
         }
-        // Clipping only cuts between a face's corners, so a face whose lowest corner is no lower than the lowest point
-        // found so far cannot lower it.
-        let lowest = Infinity;
-        for (let i = 0; i < count; i++) lowest = Math.min(lowest, src[i * 3 + 1]);
-        if (lowest >= frame.minimum) continue;
         for (let edge = 0; edge < 4 && count >= 3; edge++) {
           const axis = edge < 2 ? 0 : 2, sign = edge & 1 ? -1 : 1;
           const bound = edge === 0 ? frame.maxX : edge === 1 ? frame.minX : edge === 2 ? frame.maxZ : frame.minZ;
@@ -1007,15 +1287,17 @@
           minimum = Math.min(minimum, src[a + 1]);
         }
         if (Math.abs(area) > 1e-12) frame.minimum = Math.min(frame.minimum, minimum);
+        if (frame.minimum < frame.enough) return;
       }
     }
-    for (const child of node.children) clipHeadToPillow(child);
+    for (const child of node.children) { clipHeadToPillow(child); if (frame.minimum < frame.enough) return; }
   };
-  const pillowMinimum = (cave, bed, fitting) => {
+  // `below` asks only whether any face reaches under it: faces above it are passed over, and the first one under it answers.
+  const pillowMinimum = (cave, bed, fitting, below = Infinity) => {
     const frame = PILLOW_FRAME, box = bed.collisionBoxes, travel = cave.bedTravel;
     frame.x = fitting ? 0 : bed.x; frame.y = fitting ? -travel.restY : bed.y; frame.z = fitting ? -travel.restZ : bed.z;
     frame.sr = fitting ? 0 : bed.sr; frame.cr = fitting ? 1 : bed.cr;
-    frame.minX = box[6]; frame.maxX = box[9]; frame.minZ = box[8]; frame.maxZ = box[11]; frame.minimum = Infinity;
+    frame.minX = box[6]; frame.maxX = box[9]; frame.minZ = box[8]; frame.maxZ = box[11]; frame.minimum = below; frame.enough = below === Infinity ? -Infinity : below;
     clipHeadToPillow(cave.parts.head);
     return frame.minimum;
   };
@@ -1036,6 +1318,7 @@
     for (const child of node.children) measureSleeper(child, head || child === headNode, headNode, feet || child === legR || child === legL, legR, legL);
   };
   const measureSleepPitch = (cave, pitch) => {
+    BL.characterPower.rest(cave);
     const scale = cave.parts.torso.scale.y;
     cave.parts.torso.scale.y = 0.985;
     math.quat.fromAxisAngle(SLEEP_TILT, 1, 0, 0, pitch);
@@ -1067,7 +1350,18 @@
       }
     });
   };
-  // A jetpack on a caveman's back with its flame, hidden, as its only child: the crew's own, and another player's
+  const addJetGauge = node => {
+    if (node.jetFuel) return;
+    node.jetFuel = createNode({ geometry: BL.hubModels.jetFuel(), position: { x: 0, y: 0.132, z: 0 }, visible: false });
+    addChild(node, node.jetFuel);
+  };
+  const showJetFuel = (node, level) => {
+    const fill = node?.jetFuel;
+    if (!fill) return;
+    fill.visible = level > 0;
+    fill.scale.y = fill.visible ? Math.min(level, 1) : 1;
+  };
+  // A jetpack on a caveman's back with the flame as its first child: the crew's own, and another player's
   // (remote-players.js). `lift` raises it with the caveman's view.
   const jetpackNode = (root, height, lift, geometry, flameGeometry) => {
     const node = createNode({ position: { x: 0, y: 0.06 * height + lift, z: -0.18 * height }, scale: { x: height, y: height, z: height }, geometry });
@@ -1078,19 +1372,93 @@
   // On a modelled body the pack sits on the back itself; `side` and `depth` on its `jet` are how far it reaches to
   // either side and behind, for what is slung beside it and over it. Shared with other players' copies.
   const seatJetpack = (cave, node, geometry, jet) => {
+    addJetGauge(node);
+    showJetFuel(node, cave.jetFuel ?? 1);
     if (!cave.modelled) return;
-    const bounds = BL.scene.boundsOf(geometry), h = cave.traits.height;
-    node.position.z = -cave.back - bounds.max[2] * h;
-    jet.side = bounds.max[0] * h; jet.depth = (bounds.max[2] - bounds.min[2]) * h;
+    // Align the cap with the unposed shoulder crown, independent of tank size.
+    const bounds = BL.scene.boundsOf(geometry), height = cave.traits.height;
+    const size = cave.parts.shinR ? Math.min(1.08, height) : height;
+    node.scale.x = node.scale.y = node.scale.z = size;
+    const arm = cave.parts.armL;
+    node.position.y = arm.position.y + BL.scene.boundsOf(arm.geometry).max[1] * arm.scale.y - bounds.max[1] * size;
+    node.position.z = -cave.back - bounds.max[2] * size;
+    if (appleRig(cave)) {
+      node.position.z += 0.011 * height;
+      if (jet) {
+        jet.mountY = node.position.y - cave.parts.head.position.y;
+        jet.mountZ = node.position.z - cave.parts.head.position.z;
+      }
+    }
+    if (jet) {
+      jet.side = bounds.max[0] * size;
+      jet.depth = (bounds.max[2] - bounds.min[2]) * size;
+    }
   };
   // What other pages need to draw a caveman's jetpack (`net.sendPose`'s `jet`): 1 while worn, plus its flame's power
   // (0 to 3) times 2.
   const jetFlags = (cave) => cave && cave.jet ? 1 | cave.jet.power << 1 : 0;
+  // A character's signature: the one move its key plays for it, chosen from what it has, a second form before a gas mask
+  // before a second colourway before nunchaku (`SIGNATURES`). `signatureFlags` is what other pages need to show it, sent
+  // as the pose's `sg` (net.js): the colourway worn or the form powered up (1), a count of the puffs played (2 to 126,
+  // wrapping), and a foot rocket's burn (128), which is no signature but has no other way to reach them. The twirl rides
+  // the visual flags.
+  // The articulated apple uses the signature slot it already has. Carry its choice between visits on this page.
+  let longLegs = false;
+  const stretches = cave => appleRig(cave) && !!cave.parts.shinR && !cave.traits.power;
+  const SIGNATURES = Object.freeze({ legs: "Grow or shorten legs", power: "Power up or down", puff: "Puff a ₿ from your mask", tint: "Change colourway", twirl: "Twirl nunchaku" });
+  // A character's look.signatureKey wins. 2140data chose C while it was the default, so its file omits the key.
+  const SIGNATURE_KEYS = Object.freeze(["b", "c", "k", "o", "u", "z"]);
+  const signatureKey = (cave) => {
+    const traits = cave?.traits;
+    if (SIGNATURE_KEYS.includes(traits?.signatureKey)) return traits.signatureKey;
+    return traits?.name === "2140data" ? "c" : "b";
+  };
+  const signatureMatch = (e, cave) => !e.metaKey && !e.ctrlKey && !e.altKey && !!signatureOf(cave) && e.key.toLowerCase() === signatureKey(cave);
+  const signatureOf = (cave) => !cave ? null : stretches(cave) ? "legs" : cave.traits.power ? "power" : cave.traits.gasMask ? "puff" : cave.tint ? "tint" : cave.traits.nunchaku ? "twirl" : null;
+  // The places past the island share these two: the key's press, asked for after their own keys (true when it was the
+  // signature's), and its row in the controls help.
+  const signatureKeyDown = (e, crew) => {
+    if (!crew || !signatureMatch(e, crew.player)) return false;
+    if (!e.repeat) crew.signature();
+    return true;
+  };
+  const signatureHelp = (help, player, touch) => {
+    const kind = touch ? null : signatureOf(player);
+    if (kind) help.rows.push(BL.controlsHelp.row([signatureKey(player)], SIGNATURES[kind]));
+    return help;
+  };
+  // A sleeper is never powered up: its head would not fit the bed.
+  const poweredUp = (cave) => cave.powered && cave.state !== "sleeping";
+  const signatureFlags = (cave) => !cave ? 0 : (stretches(cave) ? +BL.appleLegs.extended(cave) : cave.traits.power ? poweredUp(cave) : cave.tintState & 1) | (cave.signatureCount & 63) << 1 | (cave.rocketJumpTime > 0 ? 128 : 0);
+  // Every voxel part is paired with its twin both ways, so one pass over the body changes the colourway and a
+  // second pass changes it back. `wearTint` puts on the one asked for, on a crew's body or another page's copy.
+  const swapTint = (cave) => {
+    const tint = cave.tint;
+    const visit = (node) => {
+      const twin = node.geometry && tint.get(node.geometry);
+      if (twin) node.geometry = twin;
+      for (let i = 0; i < node.children.length; i++) visit(node.children[i]);
+    };
+    visit(cave.root);
+    cave.headOpen = tint.get(cave.headOpen) || cave.headOpen;
+    cave.headClosed = tint.get(cave.headClosed) || cave.headClosed;
+    cave.portraitHead = tint.get(cave.portraitHead) || cave.portraitHead;
+    cave.parts.head.geometry = cave.state === "sleeping" ? cave.headClosed : cave.headOpen;
+  };
+  const wearTint = (cave, state) => {
+    if (!cave.tint || (cave.tintState | 0) === state) return;
+    swapTint(cave);
+    cave.tintState = state;
+  };
+  // Other pages have no seat object. Hide the rifle there too, without
+  // changing the player's selection, ammunition or owned equipment.
+  const seatStowsGun = cave => cave.camp.seat && (cave.parts.loin?.studyWrap || cave.camp.seat.hearthChair) && !cave.camp.seat.allowWeapons;
   // What other pages need to draw a caveman's weapons (`net.sendPose`'s `weapon`): the one in hand (1 its primary,
   // 2 the gun, 0 neither), 4 while aiming, and the gun's rounds (0 to 31) from bit 3.
   const weaponFlags = (cave) => {
     if (!cave || !cave.weapon) return 0;
     const w = cave.weapon, rounds = w.unlimited ? AMMO_MAX : Math.max(0, Math.min(31, w.ammo | 0));
+    if (w.equipped && seatStowsGun(cave)) return rounds << 3;
     return (w.equipped ? 2 : w.primaryEquipped ? 1 : 0) | (w.aiming ? 4 : 0) | rounds << 3;
   };
   // Cache the head's full pitch envelope once, attachments included; ceiling look-up must fit the movement body.
@@ -1140,6 +1508,52 @@
     for (let i = 1; i < ammo.length; i++) if (ammo[i] > ammo[selected]) selected = i;
     return selected;
   };
+  // Mirror the reach after the ammunition changes hands. The glove arrives
+  // before the spare lifts, and leaves only after putting the old one away.
+  const swapPhase = time => 1 - Math.abs(1 - 2 * time / MAGAZINE_SWAP_TIME);
+  const swapEase = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+  const hipReach = phase => swapEase(phase / 0.41);
+  // The curved spare's lower cap sits 0.045 forward of its upper cap.
+  // Align the cap centres vertically while the magazine hangs on the hip.
+  const HIP_MAGAZINE_PITCH = Math.atan2(0.045, 0.214);
+  // Keep the wide gloves on the wood, clear of the receiver and rear sight.
+  // The same anchors start the swap and finish the reload.
+  const APPLE_STOCK = -0.368, APPLE_GUARD = 0.289;
+  const appleMagazine = (holder, model, index, swapping) => {
+    const parts = holder.parts, gun = parts.gun, w = holder.weapon, h = holder.traits.height;
+    const node = model.node, q = model.handRotation;
+    // The default belt is inside the fruit. Keep two fixed slots on the
+    // outer hip so exchanging the ammo counts cannot reorder the shells.
+    const x = (index ? 0.405 : 0.376) * h, y = -0.043 * h, z = (index ? 0.033 : 0.206) * h;
+    math.quat.fromAxisAngle(q, 1, 0, 0, HIP_MAGAZINE_PITCH);
+    node.quaternion = q;
+    setVec(node.position, x, y, z);
+    setVec(node.scale, h, h, h);
+    if (!swapping) return;
+
+    const phase = swapPhase(w.swapTime), reach = hipReach(phase);
+    const lift = swapEase((phase - 0.46) / 0.51), k = gun.scale.x * h;
+    if (lift > 0) {
+      // Sweep out around the cheek, then fit the shell to the receiver.
+      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.1825 * k, 0.0675 * k);
+      const arc = lift * (1 - lift);
+      setVec(node.position, lerp(x, gun.position.x + MUZZLE[0], lift) + 0.36 * h * arc,
+        lerp(y, gun.position.y + MUZZLE[1], lift),
+        lerp(z, gun.position.z + MUZZLE[2], lift) + 0.29 * h * arc);
+      math.quat.slerpTo(q, gun.quaternion, lift);
+      const scale = lerp(h, k, lift);
+      setVec(node.scale, scale, scale, scale);
+    }
+    // Trace the empty hand from the actual handguard through a low,
+    // outboard arc. Never move the shoulder to make the last bit of reach.
+    math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.012 * k, APPLE_GUARD * k);
+    const sx = w.aiming ? 0.444 : gun.position.x + MUZZLE[0];
+    const sy = w.aiming ? -0.105 : gun.position.y + MUZZLE[1];
+    const sz = w.aiming ? 0.274 : gun.position.z + MUZZLE[2];
+    const arc = w.aiming ? 0 : reach * (1 - reach);
+    reachArm(holder, parts.armL, parts.forearmL, holder.reachL, lerp(sx, node.position.x, reach) + 0.255 * h * arc,
+      lerp(sy, node.position.y, reach) - 0.17 * h * arc, lerp(sz, node.position.z, reach) + 0.155 * h * arc, w.aiming ? 1 : reach, -1, 0);
+  };
   const poseMagazine = (holder, index) => {
     if (index >= holder.weapon.spareAmmo.length) {
       const model = holder.magazineModels[index];
@@ -1155,13 +1569,20 @@
     const node = magazineModel.node, loading = (holder.weapon.spareAmmo.length > 0 && holder.weapon.reloadSpare) && holder.weapon.reloadMagazine === index;
     node.visible = !(holder.state === "sleeping" && holder.bedroll?.outdoor);
     const swapping = holder.weapon.swapTime > 0 && holder.weapon.swapMagazine === index;
-    const parent = swapping ? holder.root : loading ? holder.parts.armR : holder.parts.torso;
+    const apple = appleRig(holder) && !loading;
+    const parent = swapping || apple ? holder.root : loading ? holder.parts.armR : holder.parts.torso;
     const attached = !node.parent;
     if (node.parent !== parent) {
       if (node.parent) removeChild(node.parent, node);
       if (parent) addChild(parent, node);
     }
     const h = holder.traits.height;
+    if (apple) {
+      node.poseYaw = holder.parts.torso.poseYaw;
+      appleMagazine(holder, magazineModel, index, swapping);
+      magazineModel.setAmmo(holder.weapon.spareAmmo[index]);
+      return attached;
+    }
     const hip = holder.clubTorsoBounds.max[0];
     const beltZ = holder.parts.legL.position.z + (holder.weapon.spareAmmo.length === 2 ? index === fullestMagazine(holder) ? 0.095 : -0.085 : 0) * h;
     node.poseYaw = swapping ? holder.parts.torso.poseYaw : 0;
@@ -1176,7 +1597,7 @@
       math.quat.fromEuler(magazineHandRotation, torso.rotation.x, torso.rotation.y, torso.rotation.z);
       math.quat.rotateVec(MUZZLE, magazineHandRotation, hip * torso.scale.x + 0.039 * h, 0.035 * h * torso.scale.y, beltZ);
       const hipX = torso.position.x + MUZZLE[0], hipY = torso.position.y + MUZZLE[1], hipZ = torso.position.z + MUZZLE[2];
-      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.1825 * h, 0.0675 * h);
+      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.1825 * h * gun.scale.y, 0.0675 * h * gun.scale.z);
       setVec(node.position, lerp(hipX, gun.position.x + MUZZLE[0] + 0.1 * h, blend), lerp(hipY, gun.position.y + MUZZLE[1], blend), lerp(hipZ, gun.position.z + MUZZLE[2], blend));
       math.quat.slerpTo(magazineHandRotation, gun.quaternion, blend);
       node.quaternion = magazineHandRotation;
@@ -1198,11 +1619,17 @@
       if (!parent.quaternion) math.quat.fromEuler(GUN_ARM, parent.rotation.x, parent.rotation.y, parent.rotation.z);
       const q = parent.quaternion || GUN_ARM;
       FINGER_INVERSE[0] = -q[0]; FINGER_INVERSE[1] = -q[1]; FINGER_INVERSE[2] = -q[2]; FINGER_INVERSE[3] = q[3];
-      math.quat.fromEuler(GUN_GRIP, -Math.PI / 2, Math.PI / 2, 0);
+      if (appleRig(holder)) math.quat.fromEuler(GUN_GRIP, 0, -1.3, -0.32);
+      else math.quat.fromEuler(GUN_GRIP, -Math.PI / 2, Math.PI / 2, 0);
       math.quat.multiply(magazineHandRotation, FINGER_INVERSE, GUN_GRIP);
       node.quaternion = magazineHandRotation;
       math.quat.rotateVec(MUZZLE, magazineHandRotation, 0, -0.07 * h, 0);
-      setVec(node.position, MUZZLE[0], -0.58 * h + MUZZLE[1], 0.25 * h + MUZZLE[2]);
+      if (appleRig(holder)) {
+        const e = holder.elbow, bend = holder.parts.forearmR.rotation.x;
+        // Hold the lower end so the top and the banana window remain visible.
+        math.quat.rotateVec(MUZZLE, magazineHandRotation, 0, 0.065 * h / holder.armScale, 0);
+        setVec(node.position, MUZZLE[0], e.y - e.length * Math.cos(bend) + MUZZLE[1], e.z - e.length * Math.sin(bend) + MUZZLE[2]);
+      } else setVec(node.position, MUZZLE[0], -0.58 * h + MUZZLE[1], 0.25 * h + MUZZLE[2]);
       setVec(node.scale, h, h, h);
     } else {
       // Both spares sit side by side on the anatomical left hip. The
@@ -1224,7 +1651,13 @@
   // The local and remote third-person equipment use one pose path. Only the local crew supplies
   // hooks for its inventory models, work targets and camera presentation.
   const backPack = (cave) => !!cave.jet && !cave.parts.jetpack;
-  const carryingAxe = (cave, controlled) => cave.weapon.primaryOwned && cave.traits.stoneAxe && cave.root.visible && cave.state !== "sleeping"
+  // Whether the primary is held, planted and slung as an axe: the character's own is, by its `stoneAxe` trait; a place's
+  // weapon in its stead (`setClub`) never is, and is carried as on any other Ooga.
+  const heldAsAxe = (cave) => cave.traits.stoneAxe && !cave.ownClub;
+  // A character's own club whose geometry is `keptInHand` (YellowBrokeIt's can) is a thing carried, not only a weapon:
+  // a place with no weapons (`parkWeapons`) leaves it in the hand, with nothing to swing. A worn or place weapon never is.
+  const clubInHand = (cave) => cave.weapon.primaryOwned || !!cave.weapon.parked && !!cave.parts.club.geometry.keptInHand;
+  const carryingAxe = (cave, controlled) => cave.weapon.primaryOwned && heldAsAxe(cave) && cave.root.visible && cave.state !== "sleeping"
     && (controlled ? !cave.weapon.equipped : cave.state === "chilling")
     && !cave.weapon.aiming && cave.weapon.meleeTime <= 0 && !cave.weapon.reloading && !cave.weapon.reloadHandoff
     && !cave.build && !cave.bedTravel.mode && !cave.camp.seat
@@ -1527,17 +1960,12 @@
   // A weapon set to swing as `frost` (the Byzantine Keep's sword at its top level) chains the same way: the sword's
   // first three cuts, the spin coiled after the backhand as it is in a combo, and the wand's charge for its fourth.
   const FROST_CHAIN = Object.freeze(["combo", "combo", "combo", "charge"]);
-  // A weapon set to swing as `staff` (the Byzantine Keep's staff) casts twice, then whirls (the sword's spin taken
-  // round `WHIRL_SPIN` instead, fast) and charges as the wand does.
-  const STAFF_CHAIN = Object.freeze(["cast", "cast", "whirl", "charge"]);
   // A weapon set to swing as a `volley` (the Byzantine Keep's wand from its second level) casts three times (the scene
   // makes the second three balls in a V and the third a ball lobbed in an arc) and charges as the wand does.
   const VOLLEY = Object.freeze(["cast", "cast", "cast", "charge"]);
-  const WHIRL_SPIN = Math.PI * 6;
+  // How long a combo's first cut is held before a `loadCast` weapon goes over to the cast held drawn up (setClub).
+  const LOAD_CAST = 0.25;
   const CHARGE = Object.freeze({ raise: 0.2, fire: 0.7, thrust: 0.12, hold: 2.32, time: 2.6, right: [2.95, 0.12, 0.12, -Math.PI / 2], left: [0.45, 0.15, 0.5], look: 0.75, tip: -0.12, shake: [0.05, 38] });
-  // The frost chain's charge holds its thrust while its lightning strikes, 5 s past the thrust.
-  const FROST_CHARGE = Object.freeze({ ...CHARGE, hold: CHARGE.fire + CHARGE.thrust + 5, time: CHARGE.fire + CHARGE.thrust + 5 + (CHARGE.time - CHARGE.hold) });
-  const chargeOf = (cave) => cave.chain === FROST_CHAIN ? FROST_CHARGE : CHARGE;
   // The fourth cut, the slam: a jump (`hop`, of JUMP_SPEED) with the sword raised over the head in both hands over the
   // first `lead` of its strike, brought down through the rest to the ground as the body lands.
   // A weapon set to swing as a `combo` (crew `setClub`'s `swing`: the Byzantine Keep's sword) has three cuts, taken in
@@ -1548,11 +1976,11 @@
   // `COMBO_SPIN_HOP`, head and all), which a charged strike also is. A cut
   // starts no sooner than COMBO_GAP after the last one did. Each is its strike's length and two poses, drawn up and struck through: how far the arm is lifted
   // from hanging, turned across the body (+ toward the left), its elbow's bend, the blade tipped on the fist (0 square
-  // to the forearm, -pi/2 along it) and the body's turn with the cut. A tap draws up over the first COMBO_LEAD of its strike.
+  // to the forearm, -pi/2 along it) and the body's turn with the cut. A `level` cut keeps a sword's edge level. A tap draws up over the first COMBO_LEAD of its strike.
   const COMBO = Object.freeze([
     { strike: 0.2, wind: [2.25, -0.55, 1.0, -0.3, -0.4], end: [0.55, 0.95, 0.3, -1.0, Math.PI / 2] },
-    { strike: 0.22, wind: [1.1, 1.15, 1.4, -1.55, Math.PI / 2], end: [1.3, -0.5, 0.1, -1.5, -Math.PI / 2] },
-    { strike: 0.85, quick: 0.55, wind: [1.35, -0.75, 0.5, -1.5, 0], end: [1.4, -0.55, 0.05, -1.55, 0] },
+    { strike: 0.22, level: true, wind: [1.1, 1.15, 1.4, -1.55, Math.PI / 2], end: [1.3, -0.5, 0.1, -1.5, -Math.PI / 2] },
+    { strike: 0.85, quick: 0.55, level: true, wind: [1.35, -0.75, 0.5, -1.5, 0], end: [1.4, -0.55, 0.05, -1.55, 0] },
     { strike: 0.88, lead: 0.55, hop: 1.69, both: true, wind: [2.75, 0.1, 0.8, 0.35, 0], end: [0.7, 0.05, 0.1, -1.0, 0] },
   ]);
   const COMBO_FIST = new Float64Array(3);
@@ -1584,9 +2012,11 @@
   // The weapon in the right fist, at its middle, square to the forearm bent by `flex`, the hand turned on its forearm
   // as it hangs, so the weapon stands in the elbow's plane: in the arm's frame, the forearm's bend, then the hand's hold.
   // A weapon's `combatTurn` turns it that much more about its own length in this hold (Joe's scales, front to back).
-  const COMBAT_TURN = math.quat.create();
-  const restInFist = (cave, flex, tip = 0) => {
-    const club = cave.parts.club, e = cave.elbow, turn = club.geometry.combatTurn;
+  // A sword (a weapon slung hilt up, broad along its z) turns a quarter, its edge ahead as in its carry; `edge` is how
+  // much of that quarter it takes, 0 for a cut swept level.
+  const COMBAT_TURN = math.quat.create(), EDGE_TURN = -Math.PI / 2;
+  const restInFist = (cave, flex, tip = 0, edge = 1) => {
+    const club = cave.parts.club, e = cave.elbow, turn = club.geometry.combatTurn || (club.geometry.slingHiltUp ? EDGE_TURN * edge : 0);
     cave.handTurnR = Math.PI / 2;
     math.quat.fromAxisAngle(cave.axeRotation, 1, 0, 0, -flex - tip);
     math.quat.multiply(cave.axeRotation, cave.axeRotation, SWING_CLUB);
@@ -1600,9 +2030,30 @@
   // An arm of a body sitting on the ground: straight down from the shoulder, the forearm forward to the fist on the
   // ground (`ground`, the fist's middle's height in the body's frame).
   const sitArm = (cave, arm, forearm, out, ground) => {
+    // The sculpt's open fingertips hang lower than the fist. Lift the club just far
+    // enough for the end of its handle, and give the feet room between both wrists.
+    const sculpted = forearm.studyElbow;
+    const slim = sculpted && cave.template.traits.slim, broad = sculpted && cave.template.traits.bodyShape === "big";
+    if (sculpted) {
+      const club = arm === cave.parts.armR && cave.weapon?.primaryOwned;
+      const lift = slim ? (club ? .012 : broad ? .0276 : .0263) : (club ? .04 : .0496);
+      ground += lift * cave.traits.height;
+    }
     const e = cave.elbow, fore = e.length * cave.armScale, elbowY = arm.position.y - Math.hypot(e.y, e.z) * cave.armScale;
     const drop = Math.min(fore, elbowY - ground), reach = Math.sqrt(fore * fore - drop * drop);
-    reachArm(cave, arm, forearm, out, arm.position.x, elbowY - drop, arm.position.z + reach, 0, -1, 0);
+    const side = Math.sign(arm.position.x);
+    const spread = broad ? .45 : slim ? .35 : .405;
+    const x = sculpted ? side * spread * cave.traits.height : arm.position.x;
+    reachArm(cave, arm, forearm, out, x, elbowY - drop, arm.position.z + reach, sculpted ? side * .32 : 0, -1, 0);
+  };
+  const poseSeatedLegs = (parts, pose) => {
+    if (parts.shinR) return BL.bodyFrameV2.poseSeatedLegs(parts, pose);
+    const r = parts.legR, l = parts.legL;
+    if (r.skins?.seated && l.skins?.seated) {
+      r.geometry = r.skins[pose];
+      l.geometry = l.skins[pose];
+    }
+    r.rotation.x = l.rotation.x = pose === "stand" ? 0 : -Math.PI / 2;
   };
   // Sitting on the ground as an idle Ooga sits by a fire, for a body the crew does not run (remote-players.js's Ooga Chat
   // speakers on clouds): legs out before it, each arm hanging from the shoulder with its forearm reaching forward until
@@ -1611,7 +2062,8 @@
   const poseGroundSit = (cave) => {
     const parts = cave.parts, h = cave.traits.height;
     poseGait(cave, GAIT.stand);
-    parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
+    if (cave.legForm) parts.legR.seatHeight = .08 * h;
+    poseSeatedLegs(parts, "ground");
     parts.armL.quaternion = parts.armR.quaternion = null;
     const ground = -h * 0.08 + SIT_FIST * h;
     sitArm(cave, parts.armL, parts.forearmL, cave.reachL, ground);
@@ -1620,7 +2072,8 @@
   // `wind` and `stroke` as the cut has them; `stance`, 1 until the weapon goes back to its carry and 0 there.
   const swingArm = (cave, wind, stroke, stance) => {
     const parts = cave.parts, w = cave.weapon, arm = parts.armR, fore = parts.forearmR, club = parts.club, e = cave.elbow;
-    const carryFlex = -fore.rotation.x, hang = e.relaxed !== undefined ? e.relaxed : e.rest, yaw = (w.aiming ? w.aimYaw : 0) - arm.poseYaw;
+    const appleAxe = appleRig(cave) && heldAsAxe(cave);
+    const carryFlex = -fore.rotation.x, hang = appleAxe ? 1.15 : e.relaxed !== undefined ? e.relaxed : e.rest, yaw = (w.aiming ? w.aimYaw : 0) - arm.poseYaw;
     // A weapon set to swing `back` (crew `setClub`'s `swing`) is drawn back over the shoulder, the elbow folded and the
     // blade tipped back behind it, and driven forward through the cut, the arm out and the blade pointing ahead.
     const back = cave.clubSwing === "back", combo = cave.clubSwing === "combo" ? COMBO[w.comboStep || 0] : null;
@@ -1640,7 +2093,7 @@
       arm.quaternion = cave.reachR;
       const flex = lerp(hang, lerp(a[2], b[2], stroke), wind);
       fore.rotation.x = -flex;
-      restInFist(cave, flex, lerp(a[3], b[3], stroke) * wind);
+      restInFist(cave, flex, lerp(a[3], b[3], stroke) * wind, 1 - wind * (combo.level ? 1 : heavy));
       // The cross slash finishes turned a quarter to the left, the right shoulder to the attack, and the backhand sweep a
       // quarter to the right, the left shoulder to it; each holds there while the chain may go on (the next cut taking
       // the body from there), easing back once it can't.
@@ -1651,9 +2104,9 @@
       // charged strike coils as it charges.
       const spinning = w.comboStep === 2 && !w.meleeHeld && cave.comboProgress < 1;
       cave.comboStroke = spinning ? stroke : 0;
-      cave.comboSpin = spinning ? COMBO_COIL * (w.comboCoiled ? 1 : wind) + ((w.whirl ? WHIRL_SPIN : COMBO_SPIN) - COMBO_COIL) * ease.inOutQuad(stroke) : w.meleeHeld && w.comboStep === 2 && w.comboCoiled ? COMBO_COIL : w.meleeHeld ? COMBO_COIL * wind * heavy : 0;
+      cave.comboSpin = spinning ? COMBO_COIL * (w.comboCoiled ? 1 : wind) + (COMBO_SPIN - COMBO_COIL) * ease.inOutQuad(stroke) : w.meleeHeld && w.comboStep === 2 && w.comboCoiled ? COMBO_COIL : w.meleeHeld ? COMBO_COIL * wind * heavy : 0;
       // The little jump as the unwinding starts.
-      if (spinning && w.comboHop && stroke > 0) { w.comboHop = false; if (!cave.hop && !cave.hopV) { cave.hopV = JUMP_SPEED * COMBO_SPIN_HOP; cave.jumps = 1; } }
+      if (spinning && w.comboHop && stroke > 0) { w.comboHop = false; if (!cave.hop && !cave.hopV) { cave.hopV = JUMP_SPEED * COMBO_SPIN_HOP; cave.jumps = 1; cave.leap.vx = Math.sin(w.comboYaw || 0) * COMBO_LEAP; cave.leap.vz = Math.cos(w.comboYaw || 0) * COMBO_LEAP; } }
       if (stance < 1) {
         const carry = 1 - stance;
         math.quat.slerpTo(cave.reachR, MELEE_REST_ARM, carry);
@@ -1680,11 +2133,10 @@
       // The charge: the wand raised to the sky over its `raise`, the head tipped up, trembling harder as the charge
       // builds, then at `fire` thrust forward over `thrust` into the cast's own throw, pointed straight at the enemy,
       // its pulse let go as the thrust lands; its `stroke` comes in seconds.
-      const charging = cave.clubSwing === "charge", secs = stroke;
+      const charging = cave.clubSwing === "charge", secs = stroke, sky = !charging && w.loadCast && cave.loadSky, raised = charging || sky;
       let tremble = 0;
       if (charging) {
-        // The frost chain's stays raised to the sky while its lightning strikes, never thrust.
-        stroke = cave.chain === FROST_CHAIN ? 0 : strikeEase(clamp((secs - CHARGE.fire) / CHARGE.thrust, 0, 1));
+        stroke = strikeEase(clamp((secs - CHARGE.fire) / CHARGE.thrust, 0, 1));
         if (secs < CHARGE.fire) tremble = CHARGE.shake[0] * clamp((secs - CHARGE.raise) / (CHARGE.fire - CHARGE.raise), 0, 1) * Math.sin(secs * CHARGE.shake[1]);
         // Squared to the front out of the last cut's turn as the wand goes up, and kept so after.
         const square = ease.inOutQuad(clamp(secs / CHARGE.raise, 0, 1));
@@ -1692,7 +2144,7 @@
         if (square >= 1) w.spellTwist = 0;
         if (w.chargeArmed && secs >= CHARGE.fire + CHARGE.thrust) { w.chargeArmed = false; cave.spellBlast = true; }
       }
-      const k = wind * stance, a = CAST_WIND, b = CAST_END, R = CAST.right, Lf = CAST.left, R0 = charging ? CHARGE.right : R[0], L0 = charging ? CHARGE.left : Lf[0];
+      const k = wind * stance, a = CAST_WIND, b = CAST_END, R = CAST.right, Lf = CAST.left, R0 = raised ? CHARGE.right : R[0], L0 = raised ? CHARGE.left : Lf[0];
       for (let i = 0; i < 4; i++) { a[i] = R0[i]; b[i] = R[1][i]; }
       a[0] += tremble;
       comboArm(COMBO_A, a); comboArm(COMBO_B, b);
@@ -1728,10 +2180,10 @@
       cave.castForeL = foreL.rotation.x;
       foreL.rotation.x = lerp(foreL.rotation.x, -lerp(L0[2], Lf[1][2], stroke), k);
       cave.castOn = true; cave.castK = k;
-      cave.castTwist = lerp(charging ? 0 : CAST.twist[0], CAST.twist[1], stroke) * k;
-      cave.castTip = lerp(charging ? CHARGE.tip : CAST.tip[0], CAST.tip[1], stroke) * k;
-      cave.castLegR = lerp(charging ? 0 : CAST.legR[0], CAST.legR[1], stroke); cave.castLegL = lerp(charging ? 0 : CAST.legL[0], CAST.legL[1], stroke);
-      cave.spellLook = charging ? k * (1 - stroke) : 0;
+      cave.castTwist = lerp(raised ? 0 : CAST.twist[0], CAST.twist[1], stroke) * k;
+      cave.castTip = lerp(raised ? CHARGE.tip : CAST.tip[0], CAST.tip[1], stroke) * k;
+      cave.castLegR = lerp(raised ? 0 : CAST.legR[0], CAST.legR[1], stroke); cave.castLegL = lerp(raised ? 0 : CAST.legL[0], CAST.legL[1], stroke);
+      cave.spellLook = raised ? k * (1 - stroke) : 0;
       // The fireball leaves the wand once, as the throw comes through.
       if (!charging && w.castArmed && !w.meleeHeld && stroke >= CAST.fire) { w.castArmed = false; cave.castFire = true; }
       return;
@@ -1740,7 +2192,7 @@
     const lift = stab ? wind * lerp(STAB_DRAW - STAB_DRAW_CHARGE * w.meleeCharge, STAB_OUT, stroke)
       : back ? wind * ((1 - stroke) * -(SWING_BACK + SWING_BACK_CHARGE * w.meleeCharge) + stroke * SWING_THRUST) : lerp(SWING_LOW, SWING_HIGH, w.meleeCharge) * (1 - stroke) * wind;
     // Ready, the arm as it hangs now, with its walk's sway; swinging, the hanging arm lifted from the shoulder.
-    math.quat.fromEuler(SWING_LIVE, arm.rotation.x, arm.rotation.y + yaw, arm.rotation.z);
+    math.quat.fromEuler(SWING_LIVE, appleAxe ? Math.min(0.24, arm.rotation.x) - Math.max(0, arm.poseLean || 0) * 1.12 : arm.rotation.x, arm.rotation.y + yaw, arm.rotation.z);
     math.quat.fromAxisAngle(SWING_TURN, 1, 0, 0, -lift);
     math.quat.multiply(cave.reachR, SWING_TURN, SWING_REST);
     math.quat.fromAxisAngle(SWING_TURN, 0, 1, 0, yaw);
@@ -1751,7 +2203,9 @@
     const flex = lerp(hang, stab ? lerp(STAB_DRAW_ELBOW, STAB_OUT_ELBOW, stroke) : back ? lerp(SWING_BACK_ELBOW, SWING_THRUST_ELBOW, stroke) : SWING_ELBOW, wind);
     fore.rotation.x = -flex;
     // A stab's blade turns down out of the fist to run on along the forearm as it drives out.
-    restInFist(cave, flex, stab ? STAB_TIP * wind : 0);
+    // Roll the head forward through contact, keeping the shaft in the glove.
+    const chop = appleAxe ? -(1.14 + clamp(w.aiming ? w.aimPitch : 0, -0.46, 0.46)) * stroke * wind : 0;
+    restInFist(cave, flex, stab ? STAB_TIP * wind : chop);
     // Back to the carry: the arm, the elbow's bend and the weapon ease into it together.
     if (stance < 1) {
       const carry = 1 - stance;
@@ -1797,12 +2251,15 @@
     return cave.slingRoll = Math.max(roll, -SLING_TURN);
   };
   // Points along every edge of a mesh, no further apart than `step`: enough to find where it would lie in something.
+  // Null past EDGE_POINTS of them: a published weapon may be any shape, and the cast's take under 7,000.
+  const EDGE_POINTS = 20000, LEAN_TESTS = 16e6;
   const edgePoints = (g, step) => {
     const v = g.verts, out = [], cursor = g.compactGeometry ? BL.compactGeometry.createCursor(g) : null;
     for (let f = 0; f < g.faces.length; f++) {
       const ids = (cursor ? BL.compactGeometry.readFace(g, f, cursor) : g.faces[f]).i;
       for (let k = 0; k < ids.length; k++) {
         const a = ids[k] * 3, b = ids[(k + 1) % ids.length] * 3, n = Math.max(1, Math.ceil(Math.hypot(v[b] - v[a], v[b + 1] - v[a + 1], v[b + 2] - v[a + 2]) / step));
+        if (!(out.length / 3 + n <= EDGE_POINTS)) return null;
         for (let i = 0; i < n; i++) out.push(lerp(v[a], v[b], i / n), lerp(v[a + 1], v[b + 1], i / n), lerp(v[a + 2], v[b + 2], i / n));
       }
     }
@@ -1850,7 +2307,10 @@
   const slungLean = (cave, x, z, from, key) => {
     if (cave[key] !== undefined) return cave[key];
     const h = cave.traits.height, tris = headTriangles(cave), y = 0.24 * h, slack = SLING_SLACK * h;
+    const scale = cave.parts.gun.scale.x;
     const points = cave.gunPoints || (cave.gunPoints = edgePoints(cave.parts.gunBody.geometry, 0.03 * h));
+    // Too much to try each lean (the cast's is half of it at the most): it takes the furthest.
+    if (!points || points.length / 3 * (tris.length / 9) > LEAN_TESTS) return cave[key] = GUN_LEAN_MOST;
     let clear = 0;
     for (let lean = from; lean <= GUN_LEAN_MOST + 1e-9 && !clear; lean += 0.05) {
       math.quat.fromEuler(GUN_ARM, 0, 0, -lean);
@@ -1858,7 +2318,7 @@
       math.quat.multiply(GUN_SIGHT, GUN_ARM, GUN_GRIP);
       let inside = false;
       for (let i = 0; i < points.length && !inside; i += 3) {
-        math.quat.rotateVec(MUZZLE, GUN_SIGHT, points[i], points[i + 1], points[i + 2]);
+        math.quat.rotateVec(MUZZLE, GUN_SIGHT, points[i] * scale, points[i + 1] * scale, points[i + 2] * scale);
         inside = y + MUZZLE[1] > tris.low && inHead(tris, x + MUZZLE[0], y + MUZZLE[1], z + MUZZLE[2], slack);
       }
       if (!inside) clear = lean;
@@ -1871,6 +2331,7 @@
   const besideLean = (cave, x, z, middle) => {
     if (cave.clubLeanPacked !== undefined) return cave.clubLeanPacked;
     const h = cave.traits.height, tris = headTriangles(cave), y = BACK_MIDDLE * h, slack = SLING_SLACK * h, points = edgePoints(cave.parts.club.geometry, 0.08 * h);
+    if (!points || points.length / 3 * (tris.length / 9) > LEAN_TESTS) return cave.clubLeanPacked = 0;
     let clear = 0;
     for (let lean = 0.05; lean <= GUN_LEAN_EASY + 1e-9 && !clear; lean += 0.05) {
       const sin = Math.sin(lean), cos = Math.cos(lean);
@@ -1962,13 +2423,27 @@
     }
     return handTurn(arm, forearm, ax, ay, az);
   };
+  // A cap centred on the joint needs no translational correction. Only the
+  // round apple rig has its head and torso in one shell around those joints.
+  // The apple's head mesh is also its back. Keep the gear in root space
+  // for first person, but rotate its resting offsets about the fruit's pivot.
+  const followApple = (head, node) => {
+    const r = head.rotation, p = node.position, o = head.position;
+    if (!node.quaternion) setVec(node.rotation, r.x, r.y, r.z);
+    if (!r.x && !r.y && !r.z) return;
+    math.quat.fromEuler(GUN_ARM, r.x, r.y, r.z);
+    math.quat.rotateVec(MUZZLE, GUN_ARM, p.x - o.x, p.y - o.y, p.z - o.z);
+    setVec(p, o.x + MUZZLE[0], o.y + MUZZLE[1], o.z + MUZZLE[2]);
+    if (node.quaternion) math.quat.multiply(node.quaternion, GUN_ARM, node.quaternion);
+  };
+  const appleRig = cave => cave.traits?.name === "w-s-bitcoin" && !!cave.parts.fingersR?.skins?.closed && !!cave.parts.fingersL?.skins?.closed;
   // A modelled body's hands on its rifle, wherever the rifle has been put. Aiming, the right is round the pistol
   // grip, and with `straight` that arm is held straight out, the rifle going out along it to the end of its reach.
   // Carrying (`both`), the right holds the neck of the stock just behind the grip and the left the handguard,
   // elbows down and out, each fist's thumb toward the muzzle; the rifle then moves across the body until the two
   // fists are as far either side of its middle, and the hands take it again there.
   const gripRifle = (cave, both, straight) => {
-    const parts = cave.parts, gun = parts.gun, g = gun.quaternion, h = cave.traits.height, p = gun.position;
+    const parts = cave.parts, gun = parts.gun, g = gun.quaternion, h = cave.traits.height * gun.scale.x, p = gun.position;
     math.quat.rotateVec(MUZZLE, g, 0, -0.14 * h, -0.184 * h);
     let rx = p.x + MUZZLE[0], ry = p.y + MUZZLE[1], rz = p.z + MUZZLE[2];
     if (straight) {
@@ -1976,6 +2451,15 @@
       const dx = (rx - s.x) * k, dy = (ry - s.y) * k, dz = (rz - s.z) * k;
       p.x += dx; p.y += dy; p.z += dz; rx += dx; ry += dy; rz += dz;
       reachArm(cave, parts.armR, parts.forearmR, cave.reachR, rx, ry, rz, -0.8, -1, -0.4);
+    }
+    if (both && appleRig(cave)) {
+      // Let the elbows hang below the shoulders. Flaring them out forces
+      // both wrists to bend sideways to line the gloves up with the stock.
+      math.quat.rotateVec(MUZZLE, g, 0, -0.02 * h, APPLE_STOCK * h);
+      reachArm(cave, parts.armR, parts.forearmR, cave.reachR, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], 0, -1, 0);
+      math.quat.rotateVec(MUZZLE, g, 0, -0.012 * h, APPLE_GUARD * h);
+      reachArm(cave, parts.armL, parts.forearmL, cave.reachL, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], 0, -1, 0);
+      return;
     }
     if (both) {
       math.quat.rotateVec(MUZZLE, g, 0, 0, 1);
@@ -2002,6 +2486,10 @@
       cave.handTurnR = handTurn(parts.armR, parts.forearmR, ax, ay, az);
     }
   };
+  const openHand = (fingers, open) => {
+    const skins = fingers.skins;
+    if (skins?.open) fingers.geometry = open ? skins.open : skins.fist;
+  };
   const poseFingers = (arm, fingers, held, side, turn = null) => {
     fingers.highlight = arm.highlight;
     // Select a square side with an exact quarter turn about the palm. The
@@ -2009,27 +2497,225 @@
     // Weapon grips already roll the whole wrist inward, using the front side.
     math.quat.fromEuler(fingers.quaternion, 0, turn !== null ? turn : held && arm.quaternion ? 0 : side * Math.PI / 2, 0);
   };
-  const poseHands = (cave, leftSupportsGun = false) => {
+  // Keep the change of bend smooth through takeoff and stopping. The swing is
+  // tied to the existing step phase, so the leading forearm folds a little more.
+  const strideFlex = (cave, side) => (cave.strideBend ?? lerp(cave.elbow.walk, cave.elbow.run ?? cave.elbow.walk, cave.gaitMix))
+    + side * 0.14 * Math.sin(cave.gaitPhase);
+  const looseElbow = (cave, side) => {
+    const seat = cave.camp.seat;
+    if (seat && !seat.lying && !seat.ground && models.deepBody(cave)) return seat.counterHeight ? 1.02 : .86;
+    if (cave.elbow.walk !== undefined) {
+      if (cave.gait === GAIT.walk) return strideFlex(cave, side);
+      if (cave.gait === GAIT.stand && !cave.camp.seat && !cave.bedTravel.mode && !cave.restLower) return cave.strideBend ?? cave.elbow.rest;
+    }
+    return cave.elbow.relaxed;
+  };
+  const STAND_ARM = 0.31;
+  const looseArm = (cave, arm, fore, side) => {
+    const bend = looseElbow(cave, side);
+    fore.rotation.x = -bend;
+    // Only lower a free apple arm still in its standing pose. The upper
+    // sleeve runs back from the shoulder, so tip it forward as the walk settles.
+    if (appleRig(cave) && cave.gait === GAIT.stand && arm.rotation.x === STAND_ARM
+      && !cave.camp.seat && !cave.bedTravel.mode && !cave.restLower) {
+      const rest = clamp((cave.elbow.walk - bend) / (cave.elbow.walk - cave.elbow.rest), 0, 1);
+      // Fold the downhill arm forward as the shoulder drops in a peek.
+      const lean = Math.sqrt(clamp(side * arm.poseLean * 2, 0, 1));
+      arm.rotation.x = lerp(STAND_ARM, -0.075 - 0.58 * lean, rest);
+      arm.rotation.z = lerp(arm.rotation.z, -side * 0.053, rest);
+      fore.rotation.x = -lerp(bend, 0.064 + 1.21 * lean, rest);
+    }
+  };
+  // Align the channel through the fingers (local X) with the handle.
+  // The axis arrives in the parent arm's space for an axe and root space
+  // for a rifle. Undo the forearm's bend before solving wrist roll and tilt.
+  const wrapGrip = (fingers, fore, arm, q, y, z) => {
+    math.quat.rotateVec(MUZZLE, q, 0, y, z);
+    alignGrip(fingers, fore, arm, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
+  };
+  const alignGrip = (fingers, fore, arm, x, y, z) => {
+    if (arm) {
+      const a = arm.quaternion;
+      FINGER_INVERSE[0] = -a[0]; FINGER_INVERSE[1] = -a[1]; FINGER_INVERSE[2] = -a[2]; FINGER_INVERSE[3] = a[3];
+      math.quat.rotateVec(MUZZLE, FINGER_INVERSE, x, y, z);
+      x = MUZZLE[0]; y = MUZZLE[1]; z = MUZZLE[2];
+    }
+    const c = Math.cos(fore.rotation.x), s = Math.sin(fore.rotation.x);
+    const rise = y * c + z * s, depth = z * c - y * s;
+    math.quat.fromEuler(fingers.quaternion, 0, Math.atan2(-depth, x), Math.atan2(rise, Math.hypot(x, depth)));
+  };
+  const poseHands = (cave, leftSupportsGun = false, elapsed) => {
     const parts = cave.parts, drawn = cave.weapon.carry === "hands";
     const rightHeld = parts.club.visible && parts.club.parent === parts.armR || drawn || (cave.weapon.reloadSpare && cave.weapon.spareAmmo.length > 0);
     const leftHeld = parts.snack.visible || cave.traits.cigarette || leftSupportsGun
+      || appleRig(cave) && (cave.weapon.reloading || cave.weapon.reloadHandoff)
       || parts.club.visible && parts.club.parent === parts.armL;
     // A modelled body with a relaxed bend of its own lets an empty hand hang by it, down at its side, wherever
     // nothing else has placed that arm.
-    if (cave.modelled && cave.elbow.relaxed !== undefined && !cave.weapon.reloading && !cave.weapon.reloadHandoff && !cave.weapon.swapTime) {
-      const rest = -cave.elbow.rest;
-      if (!rightHeld && !parts.armR.quaternion && parts.forearmR.rotation.x === rest) parts.forearmR.rotation.x = -cave.elbow.relaxed;
-      if (!leftHeld && !parts.armL.quaternion && parts.forearmL.rotation.x === rest) parts.forearmL.rotation.x = -cave.elbow.relaxed;
+    const relaxed = cave.modelled && cave.elbow.relaxed !== undefined;
+    if ((relaxed || cave.traits.baked) && !cave.weapon.reloading && !cave.weapon.reloadHandoff && !cave.weapon.swapTime) {
+      const rest = -cave.elbow.rest, w = cave.weapon;
+      const freeR = !rightHeld && !parts.armR.quaternion && parts.forearmR.rotation.x === rest;
+      const freeL = !leftHeld && !parts.armL.quaternion && parts.forearmL.rotation.x === rest;
+      const motion = elapsed !== undefined && cave.traits.baked && (cave.gait === GAIT.walk || cave.gait === GAIT.stand)
+        && !cave.camp.seat && !cave.bedTravel.mode && !cave.restLower && !(cave.cheer > 0) && !cave.build
+        && !(cave.catchT > 0 || cave.yawn > 0 || cave.hop > 0) && !cave.camp.burning && !cave.camp.rolling
+        && !cave.shownLean && !w.aiming && !w.meleeTime && !w.meleeReadyTime && !w.bashTime && !leftSupportsGun
+        && !cave.remoteSeated && !w.burstRemaining && !(w.recoil > 0) && cave.work.phase !== "shoot"
+        && cave.state !== "sleeping" && !cave.skate && !cave.pet?.mount && !cave.pet?.remoteRide && !cave.pushT && !cave.camp.panic.active
+        && !parts.snack.visible && !w.meleeHeld && BL.characterLive?.movements?.(cave.traits.baked);
+      if (motion) {
+        const pose = cave.personalPose || (cave.personalPose = makeDrawPose(cave));
+        pose.motion = motion; pose.elapsed = elapsed;
+        pose.right = freeR && parts.armR.rotation.x === cave.freeArmR;
+        pose.left = freeL && parts.armL.rotation.x === cave.freeArmL;
+        cave.root.drawPose = pose;
+      }
+      if (relaxed && freeR) looseArm(cave, parts.armR, parts.forearmR, 1);
+      if (relaxed && freeL) looseArm(cave, parts.armL, parts.forearmL, -1);
+    }
+    const grip = cave.camp.seat?.grip;
+    const controls = grip && appleRig(cave) && !leftHeld && !rightHeld;
+    if (controls) {
+      // Both hands follow the actual bar, including the rower's moving handle.
+      const seat = cave.camp.seat, wheel = seat.appleForward, y = wheel ? 0.337 - seat.appleLift : grip.y;
+      const z = wheel ? 1.173 - wheel : seat.crank ? 0.52 : grip.z, shift = wheel ? 0.023 : 0;
+      const span = wheel ? grip.x : 0.322, pole = wheel ? 0.85 : -0.13;
+      reachArm(cave, parts.armR, parts.forearmR, cave.reachR, shift - span, y, z, -pole, -1, 0);
+      reachArm(cave, parts.armL, parts.forearmL, cave.reachL, shift + span, y, z, pole, -1, 0);
+    } else if (grip && models.deepBody(cave)) {
+      if (!rightHeld) reachArm(cave, parts.armR, parts.forearmR, cave.reachR, -grip.x, grip.y, grip.z, -.8, -1, -.16);
+      if (!leftHeld) reachArm(cave, parts.armL, parts.forearmL, cave.reachL, grip.x, grip.y, grip.z, .8, -1, -.16);
     }
     poseFingers(parts.armR, parts.fingersR, rightHeld, 1, cave.handTurnR);
     poseFingers(parts.armL, parts.fingersL, leftHeld, -1, cave.handTurnL);
+    if (appleRig(cave)) {
+      const w = cave.weapon;
+      const loading = w.reloading || w.reloadHandoff > 0 || w.reloadHandoff < 0 && (w.reloadSpare || !leftSupportsGun);
+      let angle = 0;
+      if (loading) {
+        // One banana enters per half-period. Pull the empty glove back
+        // along the same arc between successive rounds and handoffs.
+        const spare = w.reloadSpare && w.spareAmmo.length > 0, phase = cave.glovePhase ?? 0;
+        const handoff = clamp(w.reloadHandoffTime / RELOAD_HANDOFF_TIME, 0, 1);
+        const t = w.reloadHandoff < 0 ? ease.inOutQuad(Math.abs(2 * handoff - 1))
+          : w.reloadHandoff ? ease.inOutQuad(clamp((w.reloadHandoffTime - RELOAD_HANDOFF_TIME) / RELOAD_FULL_HOLD, 0, 1))
+            + ease.inOutQuad(Math.max(0, 1 - 2 * handoff))
+          : phase < 0.34 ? 1 - ease.inOutQuad(phase / 0.34) : ease.inOutQuad((phase - 0.34) / 0.66);
+        parts.snack.visible = !w.reloadHandoff && phase >= 0.32;
+        // Aim the inner tip at the mouth of the spare or at the end of
+        // the rifle magazine. Account for the banana curve and wrist roll.
+        const gun = parts.gun, k = cave.traits.height * gun.scale.x;
+        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.294 * k, 0.09 * k);
+        let x = gun.position.x + MUZZLE[0], y = gun.position.y + MUZZLE[1], z = gun.position.z + MUZZLE[2];
+        if (spare && parts.armR.quaternion) {
+          const mag = cave.magazineModels[w.reloadMagazine], p = mag.node.position;
+          math.quat.rotateVec(MUZZLE, mag.handRotation, 0, 0.11 * cave.traits.height, -0.022 * cave.traits.height);
+          math.quat.rotateVec(MUZZLE, parts.armR.quaternion, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2]);
+          const a = parts.armR.position;
+          x = a.x + cave.armScale * MUZZLE[0];
+          y = a.y + cave.armScale * MUZZLE[1];
+          z = a.z + cave.armScale * MUZZLE[2];
+        }
+        angle = lerp(0.09, spare ? 0.39 : 0.42, t);
+        reachArm(cave, parts.armL, parts.forearmL, cave.reachL, lerp(0.414, x + 0.196 * Math.cos(angle), t),
+          lerp(0.064, y - 0.085, t), lerp(0.422, z + 0.196 * Math.sin(angle), t), 0.32, -1, 0);
+      }
+      if (loading || parts.snack.visible) {
+        const snack = parts.snack, e = cave.elbow, fore = parts.forearmL;
+        setVec(snack.scale, 0.4, 0.4, 0.4);
+        // The banana's long axis runs across the body. Express that turn in
+        // the upper arm's frame, then seat the curved centre in the glove.
+        const arm = parts.armL, a = fore.rotation.x;
+        if (!arm.quaternion) math.quat.fromEuler(GUN_ARM, arm.rotation.x, arm.rotation.y, arm.rotation.z);
+        const q = arm.quaternion || GUN_ARM;
+        FINGER_INVERSE[0] = -q[0]; FINGER_INVERSE[1] = -q[1]; FINGER_INVERSE[2] = -q[2]; FINGER_INVERSE[3] = q[3];
+        math.quat.fromEuler(GUN_GRIP, 0, -angle, 0);
+        math.quat.multiply(cave.snackTurn, FINGER_INVERSE, GUN_GRIP);
+        snack.quaternion = cave.snackTurn;
+        math.quat.rotateVec(MUZZLE, snack.quaternion, -0.04, -0.044, 0);
+        setVec(snack.position, MUZZLE[0], e.y - e.length * Math.cos(a) + MUZZLE[1], e.z - e.length * Math.sin(a) + MUZZLE[2]);
+        math.quat.fromEuler(GUN_GRIP, 0, Math.PI / 2, 0);
+        math.quat.multiply(GUN_ARM, snack.quaternion, GUN_GRIP);
+        wrapGrip(parts.fingersL, fore, null, GUN_ARM, 0, -1);
+      }
+      if (controls) {
+        // The thumbs are mirrored in the meshes. Both overhand grips need
+        // the same -X axis. The wheel faces the driver, reversing its tilt.
+        const wheel = cave.camp.seat.appleForward;
+        math.quat.fromEuler(GUN_GRIP, wheel ? -0.95 : 0, wheel ? 0 : Math.PI / 2, 0);
+        wrapGrip(parts.fingersR, parts.forearmR, parts.armR, GUN_GRIP, 0, -1);
+        wrapGrip(parts.fingersL, parts.forearmL, parts.armL, GUN_GRIP, 0, wheel ? 1 : -1);
+      }
+      if (parts.club.visible && parts.club.parent === parts.armR && heldAsAxe(cave)) {
+        const club = parts.club, r = club.rotation;
+        if (!club.quaternion) math.quat.fromEuler(GUN_GRIP, r.x, r.y, r.z);
+        wrapGrip(parts.fingersR, parts.forearmR, null, club.quaternion || GUN_GRIP, -1, 0);
+      } else if (cave.weapon.reloadSpare && cave.magazineModels[cave.weapon.reloadMagazine]) {
+        wrapGrip(parts.fingersR, parts.forearmR, null, cave.magazineModels[cave.weapon.reloadMagazine].handRotation, -1, 0);
+      } else if (drawn && parts.gun.visible && parts.armR.quaternion) {
+        const carry = leftSupportsGun && !loading && (!w.swapTime || !w.aiming);
+        const q = parts.gun.quaternion;
+        wrapGrip(parts.fingersR, parts.forearmR, parts.armR, q, carry ? 0 : -1, carry ? -1 : 0);
+        if (carry && !w.swapTime && parts.armL.quaternion) wrapGrip(parts.fingersL, parts.forearmL, parts.armL, q, 0, 1);
+        if (cave.weapon.swapTime > 0 && parts.armL.quaternion) {
+          const magazine = cave.magazineModels[cave.weapon.swapMagazine];
+          if (magazine) {
+            const hand = parts.fingersL;
+            if (carry) wrapGrip(hand, parts.forearmL, parts.armL, q, 0, 1);
+            GUN_GRIP.set(hand.quaternion);
+            wrapGrip(hand, parts.forearmL, parts.armL, magazine.handRotation, 1, 0);
+            math.quat.slerpTo(hand.quaternion, GUN_GRIP, 1 - hipReach(swapPhase(w.swapTime)));
+          }
+        }
+      }
+    }
+    // An empty hand opens at rest and closes fully on the move if the glove has that shape.
+    const idle = cave.gait === GAIT.stand && !cave.camp.seat && !cave.bedTravel.mode;
+    openHand(parts.fingersR, idle && !rightHeld);
+    openHand(parts.fingersL, idle && !leftHeld);
+    if (appleRig(cave) && !idle && !controls) {
+      // Turn free palms inward on a stride. The thumb leads as the arm
+      // swings forward and the wrist rolls back a little on the return.
+      const stride = cave.gait === GAIT.walk;
+      const turn = stride ? lerp(1.75, 1.56, cave.gaitMix) : 2.69;
+      const roll = stride ? 0.12 * Math.sin(cave.gaitPhase) : 0;
+      if (!rightHeld) {
+        parts.fingersR.geometry = parts.fingersR.skins.closed;
+        math.quat.fromEuler(parts.fingersR.quaternion, 0, turn - roll, 0);
+      }
+      if (!leftHeld) {
+        parts.fingersL.geometry = parts.fingersL.skins.closed;
+        math.quat.fromEuler(parts.fingersL.quaternion, 0, -turn - roll, 0);
+      }
+    }
   };
   const reloadHandoffBlend = (w) => ease.inOutQuad(1 - Math.abs(1 - 2 * Math.min(RELOAD_HANDOFF_TIME, w.reloadHandoffTime) / RELOAD_HANDOFF_TIME));
   const poseEquipment = (cave, controlled, elapsed, hooks = null, sightCamera = null, sightMix = 0) => {
+    if (cave.root.drawPose) cave.root.drawPose = null;
+    poseHeld(cave, controlled, elapsed, hooks, sightCamera, sightMix);
+    cave.camp.seat?.poseArms?.(cave);
+    // First-person aim places the weapon again. Always fit the fingers last,
+    // without advancing the cloth or the sleep transition a second time.
+    if (cave.parts.loin?.studyWrap) {
+      BL.oogaRig.poseGrip(cave);
+      const seat = cave.camp.seat;
+      if (seat?.grip && !seat.allowWeapons && !seat.grip.moving) {
+        const g = seat.grip;
+        BL.oogaRig.bar(cave, g.x, seat.y + g.above - cave.root.position.y, g.z, g);
+      } else if (seat?.handProp) BL.oogaRig.hold(cave);
+    }
+  };
+  const poseHeld = (cave, controlled, elapsed, hooks, sightCamera, sightMix) => {
     if (cave.health.stunned || cave.grabbedBy) return;
     const w = cave.weapon, parts = cave.parts, gun = parts.gun, h = cave.traits.height;
     clearGunBashThrust(cave);
     clearMeleeThrust(cave);
+    if (cave.gunSightStretch) {
+      setVec(parts.armR.scale, cave.armScale, cave.armScale, cave.armScale);
+      setVec(parts.fingersR.scale, 1, 1, 1);
+      cave.gunSightStretch = false;
+    }
     const sightArmOffset = cave.gunSightArmOffset;
     parts.armR.position.x -= sightArmOffset.x; parts.armR.position.y -= sightArmOffset.y; parts.armR.position.z -= sightArmOffset.z;
     sightArmOffset.x = sightArmOffset.y = sightArmOffset.z = 0;
@@ -2046,6 +2732,11 @@
       setVec(banana.scale, models.GUN_BANANA_SCALE.x * h * pop, models.GUN_BANANA_SCALE.y * h * pop, models.GUN_BANANA_SCALE.z * h * pop);
     }
     gun.ammoReloading = w.reloading;
+    if (backPack(cave) && appleRig(cave) && cave.jet.node?.parent === cave.root) {
+      const jet = cave.jet, pivot = parts.head.position;
+      setVec(jet.node.position, 0, pivot.y + jet.mountY, pivot.z + jet.mountZ);
+      followApple(parts.head, jet.node);
+    }
     if (cave.restEquipment) { parts.gunFlash.visible = false; w.carry = "rest"; return; }
     if (cave.sleepWeapons.visible || gun.parent === cave.sleepWeapons) {
       cave.sleepWeapons.visible = cave.root.visible && !cave.bedroll?.outdoor;
@@ -2054,8 +2745,12 @@
       return;
     }
     const awakeTravel = !cave.bedTravel.mode || cave.bedTravel.mode === "walk" && !cave.bedTravel.toBed;
-    // A controlled Ooga keeps its rifle on its back while using its primary weapon.
-    const ready = w.secondaryOwned && (controlled || w.equipped || cave.state === "working") && cave.root.visible && cave.state !== "sleeping" && awakeTravel
+    // Stow long guns clear of the chair back or ground. Leave the hands
+    // free at controls, and keep the normal combat pose on armed seats.
+    const sitting = cave.camp.seat;
+    const stowed = seatStowsGun(cave);
+    const atControls = stowed && (sitting.grip || sitting.handProp || sitting.hearthChair);
+    const ready = w.secondaryOwned && !stowed && (controlled || w.equipped || cave.state === "working") && cave.root.visible && cave.state !== "sleeping" && awakeTravel
       && (controlled || !cave.camp.burning && !cave.camp.rolling && !cave.camp.panic.active);
     const working = !controlled && cave.state === "working";
     const celebrating = working && cave.cheer > 0;
@@ -2063,6 +2758,9 @@
     const drawn = ready && !spareLoading && !meleePresented(cave, controlled, elapsed) && (working || controlled && w.equipped || !w.reloading && (!!cave.build || w.recoil > 0));
     parts.gunFlash.visible = drawn && w.recoil > GUN_HOLD - GUN_FLASH_TIME;
     gun.visible = ready;
+    // Only resize the shared model. Custom props and the first-person view retain their own framing.
+    const size = cave.gunSkin || !parts.gunBody.visible ? 1 : lerp(RIFLE_SCALE, 1, drawn ? sightMix : 0);
+    setVec(gun.scale, size, size, size);
     const slungClub = (drawn || spareLoading) && (controlled || working);
     const primaryHeld = w.primaryOwned && controlled && w.primaryEquipped && !cave.camp.seat && !cave.bedTravel.mode;
     const primaryReady = primaryHeld && (w.aiming || w.meleeTime > 0 || w.meleeReadyTime > 0);
@@ -2072,8 +2770,8 @@
     // before possession and when moving in the initial navigation view.
     const primaryCarry = !slungClub && carryingAxe(cave, controlled);
     // A pack takes the centre of the back, and the nunchaku rides the hip either way.
-    const sideSling = slungClub && (cave.traits.nunchaku || cave.traits.stoneAxe && backPack(cave) && !cave.modelled);
-    const twirling = !slungClub && !primaryReady && cave.traits.nunchaku && meleePresented(cave, controlled, elapsed);
+    const sideSling = slungClub && (cave.traits.nunchaku || heldAsAxe(cave) && backPack(cave) && !cave.modelled);
+    const twirling = !cave.pullingChair && !slungClub && !primaryReady && cave.traits.nunchaku && meleePresented(cave, controlled, elapsed);
     const clubParent = slungClub ? cave.root : twirling && cave.twirlHand ? parts.armL : parts.armR;
     if (parts.club.parent !== clubParent) {
       removeChild(parts.club.parent, parts.club);
@@ -2109,11 +2807,12 @@
       const lowered = !seat ? cave.restLower : seat.ground ? Math.max(0, cave.baseY - h * 0.08) : 0;
       if (lowered > 0) {
         const ground = lowered - cave.baseY + SIT_FIST * h;
-        if (!parts.snack.visible) sitArm(cave, parts.armL, parts.forearmL, cave.reachL, ground);
-        sitArm(cave, parts.armR, parts.forearmR, cave.reachR, ground);
-        // The right arm mirrors the left, its hand unturned, and the weapon in it stands where that hand holds it.
-        if (parts.club.parent === parts.armR) {
-          restInFist(cave, -parts.forearmR.rotation.x);
+        if (!parts.snack.visible) sitArm(cave, parts.armL, parts.forearmL, cave.reachL, ground + (appleRig(cave) ? 0.009 * h : 0));
+        const axeLift = appleRig(cave) && heldAsAxe(cave) && parts.club.visible && parts.club.parent === parts.armR;
+        sitArm(cave, parts.armR, parts.forearmR, cave.reachR, ground + (axeLift ? 0.12 * h : 0));
+        // Stand the weapon where the fist holds it, leaving space for the butt.
+        if (parts.club.parent === parts.armR && (w.primaryOwned || !parts.forearmR.studyElbow)) {
+          restInFist(cave, -parts.forearmR.rotation.x, 0, 0);
           if (parts.club.geometry.slingTurn !== undefined) math.quat.multiply(cave.axeRotation, cave.axeRotation, SIT_BLADE);
           restingClub = true;
         }
@@ -2125,17 +2824,21 @@
       // Walking, the axe swings with the arm, its head ahead. Standing still he plants it in one move: the elbow
       // bends the forearm up from its carry to level, the haft turning upright with it, and the hand slides along the
       // haft to where it rests on it. A remote copy has no `stick` and goes by its idle time.
-      const move = w.stick === undefined ? clamp((w.axeIdle - AXE_STICK_DELAY) / AXE_STICK_BLEND, 0, 1) : w.stick, stick = ease.inOutQuad(move);
+      // The extended apple cannot plant a short axe from that height. Keep the carry grip.
+      const move = cave.legForm ? 0 : w.stick === undefined ? clamp((w.axeIdle - AXE_STICK_DELAY) / AXE_STICK_BLEND, 0, 1) : w.stick, stick = ease.inOutQuad(move);
       // The shoulder's height over the ground, less what a body sitting on the ground is lowered by.
       const elbow = cave.elbow, arm = parts.armR.rotation, shoulder = (cave.hip || HIP * h) - (cave.restLower || 0) + parts.armR.position.y;
       // The elbow's distance from the shoulder, and how far behind straight down it hangs.
       const armK = cave.armScale, reach = Math.hypot(elbow.y, elbow.z) * armK, fore = elbow.length * armK, lean = Math.atan2(-elbow.z, -elbow.y);
-      const pitch = lerp(STICK_HANG, Math.PI / 2, stick);
-      const grip = lerp(7 / 16 * h, shoulder - reach * Math.cos(-STICK_RAISE - lean) - AXE_BUTT * h, stick), length = grip + AXE_BUTT * h;
+      const carry = elbow.walk !== undefined && cave.gait === GAIT.walk ? strideFlex(cave, 1) : STICK_HANG;
+      // The short apple needs room for the blade below the haft at ankle height.
+      const short = appleRig(cave);
+      const pitch = lerp(short ? Math.max(1.04, carry) : carry, Math.PI / 2, stick);
+      const grip = lerp((short ? 0.25 : 7 / 16) * h, shoulder - reach * Math.cos(-STICK_RAISE - lean) - AXE_BUTT * h - (short ? 0.002 : 0), stick), length = grip + AXE_BUTT * h;
       // The upper arm only eases to its small lean forward. It leaves its walking swing for that over the first third
       // of the move, so posing twice in a frame changes nothing.
       const forward = -STICK_RAISE * stick;
-      arm.x = lerp(arm.x, -forward, Math.min(1, move * 3));
+      arm.x = lerp(short ? clamp(arm.x, -0.34, 0.24) : arm.x, -forward, Math.min(1, move * 3));
       arm.y = arm.z = 0;
       const flex = Math.max(STICK_STRAIGHT, pitch - forward);
       parts.forearmR.rotation.x = -flex;
@@ -2144,7 +2847,9 @@
       // risen far enough, as it has by the end, where the butt rests on the ground. `raised` is the forearm's pitch
       // from hanging and `fist` the fist's height over the ground.
       const raised = flex - arm.x, fist = shoulder - reach * Math.cos(-arm.x - lean) - fore * Math.cos(raised);
-      const tilt = Math.min(raised, Math.asin(clamp((fist - STICK_CLEAR * h * (1 - stick)) / length, -1, 1)));
+      // Leave clearance for the flared butt while it tilts toward the ground.
+      const margin = short ? 0.058 * Math.sqrt(1 - stick) : 0;
+      const tilt = Math.min(raised, Math.asin(clamp((fist - STICK_CLEAR * h * (1 - stick) - margin) / length, -1, 1)));
       math.quat.fromEuler(AXE_ARM_INVERSE, Math.PI / 2 - tilt - arm.x, 0, 0);
       math.quat.multiply(cave.axeRotation, AXE_ARM_INVERSE, AXE_UPRIGHT_ROTATION);
       math.quat.rotateVec(MUZZLE, cave.axeRotation, 0, grip, 0);
@@ -2198,7 +2903,7 @@
       setVec(parts.club.rotation, Math.PI / 2, spin, 0);
       for (let i = 0; i < parts.chukTrail.length; i++) {
         const ghost = parts.chukTrail[i];
-        ghost.visible = true;
+        ghost.visible = !cave.ownClub;
         setVec(ghost.position, out, -0.62 * h, 0.08 * h);
         setVec(ghost.rotation, Math.PI / 2, spin + side * (i + 1) * CHUK_TRAIL, 0);
       }
@@ -2208,9 +2913,9 @@
       setVec(parts.club.position, slungClub ? slingX * h : 0,
         (slungClub ? slingY : raisedPrimary ? -0.625 : -0.62) * h,
         (slungClub ? -0.3 : raisedPrimary ? 0.15 : 0.08) * h);
-      setVec(parts.club.rotation, slungClub ? cave.traits.stoneAxe ? 0 : CLUB_SLING_TILT : raisedPrimary ? 0 : cave.clubCarry.x,
+      setVec(parts.club.rotation, slungClub ? heldAsAxe(cave) ? 0 : CLUB_SLING_TILT : raisedPrimary ? 0 : cave.clubCarry.x,
         slungClub || raisedPrimary ? 0 : cave.clubCarry.y || 0, slungClub ? CLUB_SLING_ANGLE : raisedPrimary ? Math.PI / 2 : cave.clubCarry.z);
-      if (cave.modelled && !slungClub && !raisedPrimary && clubParent === parts.armR) {
+      if (cave.modelled && !slungClub && !raisedPrimary && clubParent === parts.armR && (clubInHand(cave) && !atControls || !parts.forearmR.studyElbow && cave.elbow.walk === undefined)) {
         // A modelled arm bends at the elbow until the forearm is square to what the hand carries, and the grip goes
         // with the hand. A forearm that leans further than that at rest stays there, and what it carries leans
         // less to stay square to the fist.
@@ -2219,7 +2924,7 @@
         parts.forearmR.rotation.x = -flex;
         parts.club.rotation.x = Math.min(lean, Math.PI / 2 - flex);
         // An axe, or any stick held as one, keeps its head ahead in the hand, never across.
-        if (cave.traits.stoneAxe || carry.y) setVec(parts.club.rotation, 0, Math.PI / 2, parts.club.rotation.x);
+        if (heldAsAxe(cave) || carry.y) setVec(parts.club.rotation, 0, Math.PI / 2, parts.club.rotation.x);
         setVec(parts.club.position, 0, elbow.y - elbow.length * Math.cos(flex), elbow.z + elbow.length * Math.sin(flex));
       }
     }
@@ -2241,7 +2946,7 @@
         const depth = (quarter ? profile[k + 1] - profile[k] : profile[k + 5] - profile[k + 4]) / 2, packed = backPack(cave) && cave.jet.side;
         // With a pack on, it hangs beside the pack against the back, leaning out past the head; a long one (an axe,
         // or a stick held as one) at the same lean and turn on every body, its head in toward the body and angled back.
-        const long = cave.traits.stoneAxe, besideX = packed ? cave.jet.side + GUN_BESIDE * h : 0;
+        const long = heldAsAxe(cave), besideX = packed ? cave.jet.side + GUN_BESIDE * h : 0;
         const beside = packed ? long ? CLUB_LEAN_PACKED : besideLean(cave, besideX, -cave.back - depth, middle) : 0;
         // A weapon slung hilt up (`slingHiltUp`) lies the other way up along the same slant, mirrored, so its grip
         // comes up over the drawing hand's shoulder.
@@ -2253,12 +2958,21 @@
         parts.club.position.y = BACK_MIDDLE * h - Math.cos(angle) * middle;
         // Where no lean beside the pack clears the head, it lies across the pack.
         parts.club.position.z = -cave.back - (packed && !beside ? cave.jet.depth : 0) - depth;
+        // Beside a pack the attachment is on the receding flank of the apple.
+        if (appleRig(cave) && long) parts.club.position.z += (packed ? 0.084 : 0.019) * h;
         if (roll) {
           // Turned about its own length first, then leaned across the back.
           math.quat.fromEuler(GUN_ARM, 0, 0, angle);
           math.quat.fromEuler(GUN_GRIP, 0, roll, 0);
           math.quat.multiply(cave.axeRotation, GUN_ARM, GUN_GRIP);
           parts.club.quaternion = cave.axeRotation;
+        }
+        if (long && appleRig(cave)) {
+          if (!roll) {
+            math.quat.fromEuler(cave.axeRotation, 0, 0, angle);
+            parts.club.quaternion = cave.axeRotation;
+          }
+          followApple(parts.head, parts.club);
         }
       }
       clubSlingAxes(parts.club);
@@ -2271,7 +2985,7 @@
         sideSling ? parts.club.position.z : clubRearContact(cave, parts.torso, cave.clubTorsoBounds));
       if (contact !== Infinity) parts.club.position.z = contact;
     }
-    parts.club.visible = w.primaryOwned && (slungClub || !drawn);
+    parts.club.visible = clubInHand(cave) && !atControls && (slungClub || !drawn);
     if (!primaryReady) cave.comboTwist = cave.comboSpin = cave.comboStroke = 0;
     // A cast's pose is laid on afresh each frame it lasts (`swingArm`); its left arm handed back as it was.
     if (cave.castOn) {
@@ -2296,12 +3010,12 @@
       if (cave.clubSwing === "charge") {
         // Raised over its start, held through the charge and the blast, lowered at its end; `stroke` in seconds.
         if (w.meleeTime > MELEE_RECOVER) {
-          const C = chargeOf(cave);
+          const C = CHARGE;
           stroke = (release - w.meleeTime) / w.meleeStrikeTime * C.time;
           wind = ease.inOutQuad(clamp(stroke / C.raise, 0, 1)) * (1 - ease.inOutQuad(clamp((stroke - C.hold) / (C.time - C.hold), 0, 1)));
         }
       } else if (w.meleeHeld) {
-        wind = ease.inOutQuad(clamp(w.meleeHeldTime / (cast ? CAST.wind : MELEE_WIND), 0, 1));
+        wind = cast && w.loadCast && cave.loadSky ? ease.inOutQuad(clamp(w.loadHeld / CHARGE.raise, 0, 1)) : ease.inOutQuad(clamp(w.meleeHeldTime / (cast ? CAST.wind : MELEE_WIND), 0, 1));
       } else if (cast && w.meleeTime > MELEE_RECOVER) {
         // A cast draws up over the start of its strike (at once if held), throws, and holds the throw a moment.
         const u = clamp((release - w.meleeTime) / w.meleeStrikeTime, 0, 1), drawn = w.meleeHeldTime > 0 ? ease.inOutQuad(clamp(w.meleeHeldTime / CAST.wind, 0, 1)) : 0;
@@ -2336,20 +3050,20 @@
     if (!ready) {
       if (hooks && controlled) hooks.posePeek(cave, 0);
       else if (cave.shownLean !== undefined) leanBody(cave, cave.shownLean);
-      poseHands(cave, leftSupportsGun);
+      poseHands(cave, leftSupportsGun, elapsed);
       return;
     }
     if (drawn) {
       if (!w.reloading) parts.snack.visible = false;
       // Keep the loading hand free while workers carry their rifle for
       // the whole trip, including an empty magazine and each banana load.
-      const lowCarry = !w.reloading && !celebrating && (controlled ? !w.aiming : working
+      const lowCarry = !cave.pullingChair && !w.reloading && !celebrating && (controlled ? !w.aiming : working
         && (cave.work.phase !== "shoot" || hooks && hooks.workBodyTarget && !cave.work.targetReady) && !cave.build)
         && !w.burstRemaining && w.recoil <= 0;
       leftSupportsGun = lowCarry;
       // Facing +Z, the character's right hand is armR (-X), and their
       // left hand is armL (+X). Keep the left hand high and the right low.
-      const gripRight = w.reloading || !lowCarry && (controlled || working);
+      const gripRight = cave.pullingChair || w.reloading || !lowCarry && (controlled || working);
       const arm = gripRight ? parts.armR : parts.armL;
       const steadyAim = controlled && w.aiming && !w.reloading && !w.reloadHandoff;
       if (!gripRight) leftSupportsGun = true;
@@ -2388,7 +3102,7 @@
         math.quat.multiply(gun.quaternion, GUN_ARM, GUN_GRIP);
       }
       // Aim and recoil pivot the rifle around the grip held in the palm.
-      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h, -0.184 * h);
+      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h * gun.scale.y, -0.184 * h * gun.scale.z);
       setVec(gun.position, palmX - MUZZLE[0], palmY - MUZZLE[1], palmZ - MUZZLE[2]);
       if (lowCarry) {
         // Lower the character's right arm without stretching it.
@@ -2408,7 +3122,7 @@
         const rightX = rightArm.position.x + MUZZLE[0] * ARM, rightY = rightArm.position.y + MUZZLE[1] * ARM, rightZ = rightArm.position.z + MUZZLE[2] * ARM;
         // Carry stock-down from the right hand toward the raised left palm.
         math.quat.fromEuler(gun.quaternion, -0.53, Math.PI - 2.23, 0);
-        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h, -0.184 * h);
+        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h * gun.scale.y, -0.184 * h * gun.scale.z);
         setVec(gun.position, rightX - MUZZLE[0], rightY - MUZZLE[1], rightZ - MUZZLE[2]);
         // Turn the whole left arm around its long axis toward the wood.
         // Its palm stays in place and the nubs stay on the hand's edge.
@@ -2441,11 +3155,70 @@
         math.quat.normalize(FINGER_TARGET);
         math.quat.multiply(cave.gunHandRotation, FINGER_TARGET, q);
         // A modelled body takes the rifle where that leaves it, in both hands.
+        if (appleRig(cave)) {
+          // Carry across the lower edge of the fruit, ahead of the peel.
+          const bash = w.bashTime > 0 ? Math.sin(Math.PI * (1 - w.bashTime / GUN_BASH_TIME)) : 0;
+          math.quat.fromEuler(gun.quaternion, -0.17 + 0.17 * bash, 1.51, 0);
+          const floor = cave.camp.seat?.ground || cave.restLower > 0;
+          setVec(gun.position, 0.016 * h, (0.112 + 0.131 * bash + (floor ? 0.062 : 0)) * h, (0.459 + 0.118 * bash) * h);
+        }
         if (cave.modelled) gripRifle(cave, true);
-      // Aiming it, the arm is straight out to it (but left as it is under the first-person sights, which place
-      // the arm themselves).
-      } else if (cave.modelled && !w.reloading) gripRifle(cave, false, !(controlled && sightMix > 0));
-      if (!celebrating && (w.swapTime > 0 || w.reloadHandoff)) {
+      } else if (appleRig(cave) && controlled && !w.reloading && !celebrating) {
+        // Run the stock just inside the elbow. Leave enough bend for the
+        // bash, and a little more space beside the cheek on upward shots.
+        const s = parts.armR.position, e = cave.elbow;
+        const thrust = w.bashTime > 0 ? Math.sin(Math.PI * (1 - w.bashTime / GUN_BASH_TIME)) : 0;
+        // Draw the stock inward as the camera reaches the eyes.
+        const eye = cave.gunSightCamera?.position, root = cave.root.position;
+        const close = w.aiming && eye ? clamp(1.5 - Math.hypot(eye.x - root.x, eye.z - root.z) / h * 2, 0, 1) : 0;
+        const reach = (Math.hypot(e.y, e.z) + e.length) * cave.armScale * lerp(0.93, 0.991, thrust);
+        const side = lerp(0.12 + 0.07 * thrust, 0.28, close), drop = lerp(-0.37, -0.43, close);
+        math.quat.rotateVec(MUZZLE, gun.quaternion, side * reach, drop * reach, Math.sqrt(1 - side * side - drop * drop) * reach);
+        const x = s.x + MUZZLE[0], y = s.y + MUZZLE[1], z = s.z + MUZZLE[2];
+        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h * size, -0.184 * h * size);
+        setVec(gun.position, x - MUZZLE[0], y - MUZZLE[1], z - MUZZLE[2]);
+        reachArm(cave, parts.armR, parts.forearmR, cave.reachR, x, y, z, -1, -1, 0);
+        gripRifle(cave, false, false);
+      } else if (cave.modelled && !w.reloading) {
+        // Other modelled arms extend to the grip unless first-person sights place them.
+        gripRifle(cave, false, !(controlled && sightMix > 0));
+      }
+      if (appleRig(cave) && w.reloadHandoff < 0 && lowCarry) {
+        // At the end of a refill, bring the stock and handguard directly
+        // back to carry from the handoff. Keep the butt by the right hand.
+        const tuck = reloadHandoffBlend(w), k = h * size;
+        math.quat.fromEuler(GUN_ARM, -0.69, 1.55, 0.21);
+        math.quat.slerpTo(gun.quaternion, GUN_ARM, tuck);
+        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.02 * k, APPLE_STOCK * k);
+        const p = gun.position;
+        setVec(p, lerp(p.x, -0.388 - MUZZLE[0], tuck), lerp(p.y, 0.063 - MUZZLE[1], tuck), lerp(p.z, 0.358 - MUZZLE[2], tuck));
+        gripRifle(cave, true);
+        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.012 * k, APPLE_GUARD * k);
+        reachArm(cave, parts.armL, parts.forearmL, cave.reachL, lerp(p.x + MUZZLE[0], 0.414, tuck),
+          lerp(p.y + MUZZLE[1], 0.064, tuck), lerp(p.z + MUZZLE[2], 0.422, tuck), tuck, -1, 0);
+      } else if (appleRig(cave) && !celebrating && (w.reloading || w.reloadHandoff)) {
+        // Locate the pistol grip first, with the butt clear of the elbow.
+        const tuck = w.reloadHandoff ? reloadHandoffBlend(w) : 0;
+        const x = -0.236 - 0.152 * tuck, y = 0.179 - 0.116 * tuck, z = 0.476 - 0.118 * tuck;
+        math.quat.fromEuler(gun.quaternion, -0.69, 1.55, 0.21);
+        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h * size, -0.184 * h * size);
+        setVec(gun.position, x - MUZZLE[0], y - MUZZLE[1], z - MUZZLE[2]);
+        reachArm(cave, parts.armR, parts.forearmR, cave.reachR, x, y, z, -0.16, -1, 0);
+      } else if (appleRig(cave) && !celebrating && w.swapTime > 0) {
+        // Keep the magazine well out in front, clear of the nose and gloves.
+        const blend = swapEase(swapPhase(w.swapTime));
+        math.quat.fromEuler(GUN_SWAP_TARGET, -0.37, 1.665, 0.035);
+        math.quat.slerpTo(gun.quaternion, GUN_SWAP_TARGET, blend);
+        const x = lerp(gun.position.x, (w.aiming ? 0.002 : 0.052) * h, blend);
+        const y = lerp(gun.position.y, 0.33 * h, blend);
+        const z = lerp(gun.position.z, (w.aiming ? 0.537 : 0.568) * h, blend);
+        setVec(gun.position, x, y, z);
+        // A swap from carry keeps the support at the stock neck. A swap
+        // from aim keeps the hand around the vertical pistol grip instead.
+        const k = h * size;
+        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, (w.aiming ? -0.14 : -0.02) * k, (w.aiming ? -0.184 : APPLE_STOCK) * k);
+        reachArm(cave, parts.armR, parts.forearmR, cave.reachR, x + MUZZLE[0], y + MUZZLE[1], z + MUZZLE[2], w.aiming ? -1 : 0.06 * blend, -1, 0);
+      } else if (!celebrating && (w.swapTime > 0 || w.reloadHandoff)) {
         // Lower the right hand diagonally across the body, bringing the
         // rifle's magazine toward the spare on the anatomical left hip.
         // Blend from the current carry/aim pose and keep the grip attached.
@@ -2467,7 +3240,7 @@
         math.quat.slerpTo(gun.quaternion, GUN_SWAP_TARGET, blend);
         math.quat.rotateVec(MUZZLE, right.quaternion, 0, (w.reloading ? lerp(-0.58, -0.625, blend) : -0.625) * h, (w.reloading ? lerp(0.25, 0.15, blend) : 0.15) * h);
         const handX = right.position.x + MUZZLE[0] * ARM, handY = right.position.y + MUZZLE[1] * ARM, handZ = right.position.z + MUZZLE[2] * ARM;
-        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h, -0.184 * h);
+        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h * gun.scale.y, -0.184 * h * gun.scale.z);
         setVec(gun.position, handX - MUZZLE[0], handY - MUZZLE[1], handZ - MUZZLE[2]);
       }
     } else {
@@ -2483,17 +3256,19 @@
         // forty-five degrees; beside its pack against the back it stands nearly upright, alike on every body.
         const packed = sideCarry && cave.jet && cave.jet.side;
         if (packed) gunX = cave.jet.side + GUN_BESIDE * h;
-        gunZ = -cave.back - GUN_FLAT * h;
+        gunZ = -cave.back - GUN_FLAT * h * size;
+        if (appleRig(cave)) gunZ += (packed ? 0.052 : 0.007) * h;
         lean = packed ? GUN_LEAN_PACKED : slungLean(cave, gunX, gunZ, lean, sideCarry ? "gunLeanSide" : "gunLean");
       }
       setVec(gun.position, gunX, 0.24 * h + cave.viewLift, gunZ);
       math.quat.fromEuler(GUN_ARM, 0, 0, -lean);
       math.quat.fromEuler(GUN_GRIP, -Math.PI / 2, Math.PI, -Math.PI / 2);
       math.quat.multiply(gun.quaternion, GUN_ARM, GUN_GRIP);
+      if (appleRig(cave)) followApple(head, gun);
       if (spareLoading) {
         const arm = parts.armR;
         // Raise the hand to the height of the magazine in the upright AK.
-        arm.rotation.x = -1.976; arm.rotation.y = 0;
+        arm.rotation.x = appleRig(cave) ? -1.04 : -1.976; arm.rotation.y = 0;
         math.quat.fromEuler(GUN_ARM, arm.rotation.x, 0, arm.rotation.z);
         math.quat.fromEuler(GUN_GRIP, 0, Math.PI / 2, 0);
         math.quat.multiply(cave.gunHandRotation, GUN_ARM, GUN_GRIP);
@@ -2502,6 +3277,10 @@
           math.quat.fromEuler(GUN_ARM, -0.25, 0, 0.9);
           math.quat.multiply(GUN_SWAP_TARGET, GUN_ARM, GUN_GRIP);
           math.quat.slerpTo(arm.quaternion, GUN_SWAP_TARGET, reloadHandoffBlend(w));
+        }
+        if (appleRig(cave)) {
+          const tuck = w.reloadHandoff ? reloadHandoffBlend(w) : 0;
+          reachArm(cave, arm, parts.forearmR, cave.reachR, -0.098 - 0.29 * tuck, 0.109 - 0.046 * tuck, 0.432 - 0.074 * tuck, -0.68, -1, 0);
         }
         if (hooks) hooks.syncMagazine(cave); else poseMagazineSlots(cave);
       }
@@ -2534,7 +3313,7 @@
       // The gun moves to the eye in this pose; carry the gripping hand with
       // it instead of leaving the arm at its pre-sight position.
       const arm = parts.armR;
-      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h, -0.184 * h);
+      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h * gun.scale.y, -0.184 * h * gun.scale.z);
       const tx = gun.position.x + MUZZLE[0] - arm.position.x;
       const ty = gun.position.y + MUZZLE[1] - arm.position.y;
       const tz = gun.position.z + MUZZLE[2] - arm.position.z;
@@ -2548,17 +3327,34 @@
       math.quat.multiply(cave.gunHandRotation, GUN_ARM, arm.quaternion);
       arm.quaternion = cave.gunHandRotation;
       math.quat.rotateVec(MUZZLE, arm.quaternion, 0, -0.625 * h, 0.15 * h);
-      sightArmOffset.x = tx - MUZZLE[0]; sightArmOffset.y = ty - MUZZLE[1]; sightArmOffset.z = tz - MUZZLE[2];
-      arm.position.x += sightArmOffset.x; arm.position.y += sightArmOffset.y; arm.position.z += sightArmOffset.z;
+      if (appleRig(cave)) {
+        // The centered sights put the grip beyond the apple's normal reach.
+        // Extend only in the eye pass, keeping the shoulder fixed, the glove
+        // at its usual size and a little elbow bend below the sight line.
+        const e = cave.elbow, length = (Math.hypot(e.y, e.z) + e.length) * cave.armScale;
+        const reach = length * lerp(0.9995, 0.94, sightMix);
+        const k = Math.min(1, reach / Math.hypot(tx, ty, tz));
+        if (k < 1) {
+          const scale = cave.armScale / k;
+          setVec(arm.scale, scale, scale, scale);
+          setVec(parts.fingersR.scale, k, k, k);
+          cave.gunSightStretch = true;
+        }
+        reachArm(cave, arm, parts.forearmR, cave.reachR, arm.position.x + k * tx, arm.position.y + k * ty,
+          arm.position.z + k * tz, -1, -1 - 3 * sightMix, 0);
+      } else {
+        sightArmOffset.x = tx - MUZZLE[0]; sightArmOffset.y = ty - MUZZLE[1]; sightArmOffset.z = tz - MUZZLE[2];
+        arm.position.x += sightArmOffset.x; arm.position.y += sightArmOffset.y; arm.position.z += sightArmOffset.z;
+      }
     }
-    if (controlled && drawn && w.bashTime > 0) {
+    if (controlled && drawn && w.bashTime > 0 && !appleRig(cave)) {
       const lunge = 0.16 * h * Math.sin(Math.PI * (1 - w.bashTime / GUN_BASH_TIME));
       gun.position.z += lunge;
       parts.armR.position.z += lunge;
       parts.armL.position.z += lunge;
       w.bashOffset = lunge;
     }
-    poseHands(cave, leftSupportsGun);
+    poseHands(cave, leftSupportsGun, elapsed);
   };
 
   // Compact semantic presentation, sampled on the existing pose channel. Angles are centiradians and
@@ -2569,23 +3365,112 @@
   // the body stands, and remembers the gait for the room (`visualState`). The arms start from the splay the model was
   // built with (`armRZ`, `armLZ`), whatever the last frame left them at.
   const GAIT = Object.freeze({ stand: 0, walk: 1, fly: 2, fall: 3, ladder: 4 });
-  const poseGait = (cave, gait, phase = 0, mix = 1) => {
+  // One cycle from heel strike to toe-off to recovery. Each row is thigh pitch, knee flexion
+  // and foot pitch in radians, first walking then sprinting. Positive pitch is forward.
+  const STRIDE = [
+    [0.42, 0.20, 0.23, 0.61, 0.28, 0.15], [0.34, 0.33, 0.04, 0.46, 0.42, 0.05],
+    [0.24, 0.36, 0, 0.31, 0.52, 0], [0.10, 0.24, 0, 0.09, 0.43, -0.056],
+    [-0.12, 0.17, -0.08, -0.19, 0.34, -0.22], [-0.25, 0.30, -0.32, -0.41, 0.44, -0.76],
+    [-0.31, 0.60, -0.77, -0.49, 0.88, -1.44], [-0.2, 1.16, -1.14, -0.24, 1.46, -1.65],
+    [0.14, 1.55, -1.12, 0.38, 1.75, -1.27], [0.41, 1.32, -0.53, 0.82, 1.68, -0.68],
+    [0.55, 0.82, -0.09, 0.99, 1.2, -0.13], [0.54, 0.38, 0.15, 0.88, 0.62, 0.13]
+  ];
+  const strideAngle = (i, t, j, run) => {
+    const n = STRIDE.length, a = STRIDE[(i + n - 1) % n], b = STRIDE[i], c = STRIDE[(i + 1) % n], d = STRIDE[(i + 2) % n];
+    const p = lerp(a[j], a[j + 3], run), q = lerp(b[j], b[j + 3], run);
+    const r = lerp(c[j], c[j + 3], run), s = lerp(d[j], d[j + 3], run);
+    return q + (r - q) * t * t * (3 - 2 * t) + 0.5 * t * (1 - t) * ((1 - t) * (r - p) - t * (s - q));
+  };
+  const showStride = (leg, shin) => {
+    leg.geometry = leg.skins.thigh;
+    shin.geometry = shin.skins.calf;
+    shin.visible = true;
+  };
+  const strideStep = phase => ((phase / TAU - 0.25) % 1 + 1) % 1 * STRIDE.length;
+  const strideLeg = (leg, knee, shin, foot, toes, step, run, anchored, longWalk, thigh = 0, flex = 0, ankle = 0) => {
+    const i = Math.floor(step), t = step - i;
+    const hip = strideAngle(i, t, 0, run) + thigh, bend = strideAngle(i, t, 1, run) + flex, pitch = strideAngle(i, t, 2, run) + ankle;
+    showStride(leg, shin);
+    // Roll from heel to the ball and then the long toe. The sprint has a shorter contact
+    // window and an airborne phase. Move at the hip without stretching the shin or foot.
+    const roll = easeInOut(step - 3) * easeInOut((lerp(8, 7, run) - step) / 2);
+    toes.rotation.x = clamp(pitch, -0.72, 0) * roll;
+    const walk = easeInOut(7 - step) + easeInOut(step - 11);
+    const sprint = easeInOut(step / 1.5) * easeInOut(5.5 - step);
+    const support = lerp(walk, sprint, run);
+    const unit = -toes.position.y / 1.02;
+    const clearance = 0.24 * unit * easeInOut(step - 6) * easeInOut(11 - step);
+    if (anchored) return BL.appleLegs.stride(leg, knee, shin, foot, toes, hip, bend, pitch, support, clearance, step * TAU / STRIDE.length, longWalk);
+    leg.rotation.x = -hip;
+    BL.bodyFrameV2.bendKnee(knee, shin, bend);
+    foot.rotation.x = hip - bend - pitch;
+    const toePitch = pitch - toes.rotation.x, s = Math.sin(pitch), c = Math.cos(pitch);
+    // Heights below the ankle, in model units. The longest toe reaches 0.9021 past the ball.
+    const tip = Math.max(0, -0.02 * Math.cos(toePitch) - 0.9021 * Math.sin(toePitch));
+    const sole = 1.02 * c + Math.max(1.4973 * s, tip - 2.1669 * s);
+    // Read both segment lengths from the rig. Earlier V2 bakes have shorter bones but the same feet.
+    const depth = -shin.position.y * (Math.cos(hip) - 1) - foot.position.y * (Math.cos(hip - bend) - 1) + (sole - 1.02) * unit;
+    BL.bodyFrameV2.setStrideLift(leg, lerp(Math.max(0, depth + clearance), depth, support));
+  };
+  // Open each thigh out from the hip, with the lower leg hanging down on articulated bodies.
+  // The leg crossing the back leads the other. The same pose runs on the driver and the room's copy.
+  const riderLeg = (leg, knee, shin, foot, toes, side, cross, sit, swing, load, height) => {
+    const reach = cross - .18 * sit + .32 * swing;
+    leg.rotation.y = side * (1.22 * cross + .22 * swing);
+    if (!shin) { leg.rotation.x = -1.54 * reach + .21 * sit - .28 * load; return; }
+    const hip = 1.78 * reach + .46 * load, bend = 1.26 * cross + .38 * swing + .92 * load;
+    showStride(leg, shin);
+    toes.rotation.x = 0;
+    const lift = height ? BL.appleLegs.riderLift(shin, foot, toes, height + leg.position.y, hip, bend, .25 * cross) : 0;
+    leg.rotation.x = -hip - lift;
+    BL.bodyFrameV2.bendKnee(knee, shin, bend + lift);
+    foot.rotation.x = hip - bend - .25 * cross;
+  };
+  const poseRider = (cave, cross, sit, side, swing, load, sway) => {
+    const p = cave.parts;
+    // Measure from the pet's foot plane, including its jump and the animated saddle offset.
+    const height = cave.legForm ? cave.root.position.y + cave.root.poseOffset.y - cave.pet.node.position.y + cave.baseY + cave.pet.lift : 0;
+    riderLeg(p.legR, p.kneeR, p.shinR, p.footR, p.toesR, -1, cross, sit, side > 0 ? swing : 0, load, height);
+    riderLeg(p.legL, p.kneeL, p.shinL, p.footL, p.toesL, 1, cross, sit, side < 0 ? swing : 0, load, height);
+    if (p.shinR) BL.bodyFrameV2.drape(p, -p.legR.rotation.x, -p.legL.rotation.x, 0);
+    p.torso.rotation.x = .16 * cross + .26 * load + .14 * swing;
+    p.torso.rotation.z = -.13 * side * swing + .045 * sway * sit;
+    if (cave.weapon?.equipped || cave.weapon?.meleeTime || cave.weapon?.meleeHeld) return;
+    const brace = .65 * cross + .35 * swing + .28 * load;
+    if (!p.armL.quaternion) p.armL.rotation.x = -.2 - brace;
+    if (!p.armR.quaternion) p.armR.rotation.x = -.2 - brace;
+  };
+  const poseGait = (cave, gait, phase = 0, mix = gait === GAIT.ladder ? 1 : 0) => {
     const parts = cave.parts, stepped = gait === GAIT.walk || gait === GAIT.ladder;
-    cave.gait = gait; cave.gaitPhase = stepped ? phase : 0; cave.gaitMix = gait === GAIT.ladder ? mix : 0;
+    if (cave.root.drawPose) cave.root.drawPose = null;
+    cave.gait = gait; cave.gaitPhase = stepped ? phase : 0; cave.gaitMix = stepped ? mix : 0;
     cave.closeSide = 0; cave.closeBack = false;
+    if (parts.legR.highSeat) BL.appleLegs.seat(parts, false);
+    if (parts.shinR && gait !== GAIT.walk) poseSeatedLegs(parts, "stand");
+    parts.legR.rotation.y = parts.legL.rotation.y = 0;
     parts.legR.rotation.z = parts.legL.rotation.z = 0;
     parts.torso.rotation.x = parts.torso.rotation.z = 0;
     parts.armR.rotation.y = parts.armL.rotation.y = 0;
     parts.armR.rotation.z = cave.armRZ; parts.armL.rotation.z = cave.armLZ;
     if (gait === GAIT.walk) {
       const swing = Math.sin(phase);
-      parts.legR.rotation.x = swing * 0.55;
-      parts.legL.rotation.x = -swing * 0.55;
-      parts.armR.rotation.x = -0.2 - swing * 0.3;
-      parts.armL.rotation.x = -0.2 + swing * 0.3;
+      if (parts.shinR) {
+        const n = STRIDE.length, step = strideStep(phase);
+        const anchored = !!cave.legForm || stretches(cave);
+        const longWalk = (cave.legForm?.fraction || 0) * (1 - mix);
+        strideLeg(parts.legL, parts.kneeL, parts.shinL, parts.footL, parts.toesL, step, mix, anchored, longWalk);
+        strideLeg(parts.legR, parts.kneeR, parts.shinR, parts.footR, parts.toesR, (step + n / 2) % n, mix, anchored, longWalk);
+      } else {
+        parts.legR.rotation.x = swing * 0.55;
+        parts.legL.rotation.x = -swing * 0.55;
+      }
+      const folded = cave.modelled && cave.elbow.walk !== undefined;
+      const centre = folded ? lerp(0.23, 0.34, mix) : -0.2, arc = swing * (folded ? lerp(0.39, 0.58, mix) : 0.3);
+      parts.armR.rotation.x = centre - arc;
+      parts.armL.rotation.x = centre + arc;
     } else if (gait === GAIT.stand) {
       parts.legR.rotation.x = parts.legL.rotation.x = 0;
-      parts.armR.rotation.x = parts.armL.rotation.x = -0.2;
+      parts.armR.rotation.x = parts.armL.rotation.x = cave.modelled && cave.elbow.walk !== undefined ? STAND_ARM : -0.2;
     } else if (gait === GAIT.ladder) {
       const wave = Math.sin(phase);
       parts.torso.rotation.x = -0.12 * mix;
@@ -2598,6 +3483,94 @@
       parts.legL.rotation.x = -0.3;
       parts.armR.rotation.x = parts.armL.rotation.x = gait === GAIT.fall ? -2.1 : -1.1;
     }
+    // Only an arm still at this frame's gait angle can take a custom loop.
+    cave.freeArmR = parts.armR.rotation.x; cave.freeArmL = parts.armL.rotation.x;
+    if (parts.shinR && gait !== GAIT.stand) drapeStride(parts);
+  };
+  const drapeStride = parts => {
+    const r = parts.legR.rotation.x, l = parts.legL.rotation.x;
+    BL.bodyFrameV2.drape(parts, Math.max(0, -r * 0.98), Math.max(0, -l * 0.98), Math.max(0, r, l) * 0.82);
+  };
+  // A render pass can visit an actor several times (mirrors, portals). Keep
+  // one reversible pose per body, never an incremental edit to the next step.
+  const makeDrawPose = cave => {
+    const root = cave.root, angles = new Float64Array(16);
+    // Torso, head, both arms, two tools, pack and two spare magazines.
+    const upper = new Array(9), turns = new Float64Array(27);
+    let count = 0;
+    let hip, knee, shin, foot, toes, legY, lift, thigh, flex, ankle, toe;
+    let armR, armL, foreR, foreL, pitch, yaw, roll, front, right, left, back;
+    const carry = node => {
+      if (!node || node.parent !== root) return;
+      const i = count * 3;
+      upper[count++] = node;
+      turns[i] = node.poseTip; turns[i + 1] = node.poseYaw; turns[i + 2] = node.poseLean;
+      node.poseTip += angles[4];
+      node.poseYaw += angles[5];
+      node.poseLean += angles[6];
+    };
+    const pose = { root, active: false, next: null, motion: null, elapsed: 0, right: false, left: false,
+      apply() {
+        const p = cave.parts, motion = pose.motion, sample = BL.characterMovements.sample;
+        const walk = cave.gait === GAIT.walk, cycle = walk ? cave.gaitPhase / TAU : pose.elapsed / motion.idleSeconds;
+        for (let i = 0; i < motion.idle[0].length; i++) {
+          angles[i] = walk ? lerp(sample(motion.walk, cycle, i), sample(motion.run, cycle, i), cave.gaitMix)
+            : sample(motion.idle, cycle, i);
+        }
+        armR = p.armR.rotation.x; foreR = p.forearmR.rotation.x;
+        armL = p.armL.rotation.x; foreL = p.forearmL.rotation.x;
+        if (pose.right) { p.armR.rotation.x += angles[0]; p.forearmR.rotation.x -= angles[1]; }
+        if (pose.left) { p.armL.rotation.x += angles[2]; p.forearmL.rotation.x -= angles[3]; }
+        if (motion.format === 1) return;
+        // Turn about the hips as one piece, including any tool carried in a
+        // hand. A child already inherits its parent's transform.
+        carry(p.torso); carry(p.head); carry(p.armR); carry(p.armL);
+        carry(p.gun); carry(p.club); carry(cave.jet?.node);
+        for (let i = 0; i < cave.magazineModels.length; i++) carry(cave.magazineModels[i]?.node);
+        const head = p.head.rotation;
+        pitch = head.x; yaw = head.y; roll = head.z;
+        head.x += angles[7]; head.y += angles[8]; head.z += angles[9];
+        if (!walk) return;
+        // Only one foot can be in recovery. Never offset the planted leg.
+        const n = STRIDE.length, l = strideStep(cave.gaitPhase), r = (l + n / 2) % n;
+        const step = Math.max(l, r), weight = easeInOut(step - lerp(7, 6, cave.gaitMix)) * easeInOut(11 - step);
+        if (!weight) return;
+        const isRight = r > l, i = isRight ? 10 : 13;
+        hip = isRight ? p.legR : p.legL;
+        thigh = hip.rotation.x;
+        // An older, one-piece leg can swing at the hip only.
+        if (!p.shinR) { hip.rotation.x -= angles[i] * weight; return; }
+        knee = isRight ? p.kneeR : p.kneeL;
+        shin = isRight ? p.shinR : p.shinL; foot = isRight ? p.footR : p.footL; toes = isRight ? p.toesR : p.toesL;
+        legY = hip.position.y; lift = hip.strideLift;
+        flex = shin.rotation.x; ankle = foot.rotation.x; toe = toes.rotation.x;
+        front = p.loin.rotation.x; right = p.fringeR.rotation.x; left = p.fringeL.rotation.x; back = p.fringeBack.rotation.x;
+        strideLeg(hip, knee, shin, foot, toes, step, cave.gaitMix, !!cave.legForm || stretches(cave),
+          (cave.legForm?.fraction || 0) * (1 - cave.gaitMix), angles[i] * weight, angles[i + 1] * weight, angles[i + 2] * weight);
+        drapeStride(p);
+      },
+      restore() {
+        const p = cave.parts;
+        p.armR.rotation.x = armR; p.forearmR.rotation.x = foreR;
+        p.armL.rotation.x = armL; p.forearmL.rotation.x = foreL;
+        if (pose.motion.format === 1) return;
+        while (count) {
+          const node = upper[--count], i = count * 3;
+          node.poseTip = turns[i]; node.poseYaw = turns[i + 1]; node.poseLean = turns[i + 2];
+          upper[count] = null;
+        }
+        setVec(p.head.rotation, pitch, yaw, roll);
+        if (!hip) return;
+        hip.rotation.x = thigh;
+        if (!shin) { hip = null; return; }
+        hip.position.y = legY; hip.strideLift = lift;
+        BL.bodyFrameV2.bendKnee(knee, shin, flex);
+        foot.rotation.x = ankle; toes.rotation.x = toe;
+        p.loin.rotation.x = front; p.fringeR.rotation.x = right; p.fringeL.rotation.x = left; p.fringeBack.rotation.x = back;
+        hip = knee = shin = foot = toes = null;
+      }
+    };
+    return pose;
   };
   // A walk seen close up keeps a step sideways (`side`, -1 to 1) or back readable in a mirror without turning the body.
   const poseCloseWalk = (cave, side, back) => {
@@ -2646,10 +3619,34 @@
     }
   };
   // The visual state: 17 numbers, then (from pages that send them) the body's own pose: its gait (0 standing, the
-  // walk's step phase in centiradians plus 1, 1000 flying, 1001 falling, 2000 plus a ladder's phase), the peek's
+  // walk's step phase in centiradians plus 1, 1000 flying, 1001 falling, 1002 seated, 1003 on the ground, 2000 plus a ladder's phase), the peek's
   // lean, a close walk's step sideways and back, the shoulder's turn round an obstacle, and how far onto a ladder.
-  const VISUAL_SIZE = 23, VISUAL_BODY = 17;
+  const VISUAL_SIZE = 23, VISUAL_BODY = 17, BED_GAIT = 1004;
   const visualMillis = (value, max) => Math.round(clamp(value || 0, 0, max) * 1000);
+  // A deep body's cushion on its seat (models.deepBody), `lift` metres of it under the hip, hidden at 0, the root
+  // standing SEAT_PAD_HIP over its top. Its own page sets it in `fitDeep`; other pages from its pose's seated gait,
+  // 1100 and the lift in centimetres (`visualState`, remote-players.js), so everyone draws what holds it up.
+  const SEAT_PAD_HIP = .026;
+  const padHip = cave => appleRig(cave) ? .04 : SEAT_PAD_HIP;
+  let seatPadGeometry = null;
+  const seatPad = (cave, lift) => {
+    cave.padLift = lift;
+    if (!cave.seatPad) {
+      if (lift <= 0) return;
+      seatPadGeometry ||= models.merge(
+        models.box({ w: .55, h: .82, d: .36, color: "#533638", offset: { y: -.09 } }),
+        models.box({ w: .56, h: .05, d: .37, color: "#e0ae62", offset: { y: .34 } }),
+        models.box({ w: .57, h: .14, d: .38, color: "#995140", offset: { y: .43 } }));
+      cave.seatPad = createNode({ geometry: seatPadGeometry });
+      cave.seatPad.seatSupport = true;
+      addChild(cave.root, cave.seatPad);
+    }
+    const pad = cave.seatPad;
+    pad.visible = lift > 0;
+    if (!pad.visible) return;
+    pad.scale.y = lift;
+    pad.position.y = -padHip(cave) - lift * .5;
+  };
   const visualState = (cave) => {
     if (!cave || !cave.weapon) return null;
     const w = cave.weapon, v = cave.visualData || (cave.visualData = new Int16Array(VISUAL_SIZE));
@@ -2659,7 +3656,7 @@
     v[1] = Math.round(clamp(w.aimPitch, -1.57, 1.57) * 100);
     v[2] = Math.round(clamp(lying ? cave.restLookYaw : w.aimYaw, -3.14, 3.14) * 100);
     const handoff = w.reloadHandoff < 0 ? 1 : w.reloadHandoff === 1 ? 2 : w.reloadHandoff === 2 ? 3 : 0;
-    v[3] = (w.primaryOwned ? 1 : 0) | (w.secondaryOwned ? 2 : 0) | (cave.jetpackOwned || cave.parts.jetpack ? 4 : 0)
+    v[3] = (w.primaryOwned ? 1 : 0) | (w.secondaryOwned && !seatStowsGun(cave) ? 2 : 0) | (cave.jetpackOwned || cave.parts.jetpack ? 4 : 0)
       | (w.reloading ? 8 : 0) | (w.reloadSpare ? 16 : 0) | (w.meleeHeld ? 32 : 0) | (cave.skate > 0 && cave.skateRiding ? 8192 : 0)
       | handoff << 8 | (cave.twirlHand ? 1024 : 0) | (w.reloadMagazine ? 2048 : 0) | (w.swapMagazine ? 4096 : 0);
     v[4] = visualMillis(w.recoil, GUN_HOLD);
@@ -2678,11 +3675,33 @@
     const gait = cave.gait;
     const step = Math.min(628, Math.round((cave.gaitPhase % TAU + TAU) % TAU * 100));
     v[17] = gait === GAIT.walk ? 1 + step : gait === GAIT.ladder ? 2000 + step : gait === GAIT.fly ? 1000 : gait === GAIT.fall ? 1001 : 0;
+    // Use two spare gait codes. Older pages see a stationary player, with the same position.
+    if (cave.parts.shinR && !lying) {
+      const leg = cave.parts.legR;
+      if (leg.geometry === leg.skins.seated) v[17] = cave.padLift > 0 ? 1100 + Math.min(99, Math.round(cave.padLift * 100)) : 1002;
+      else if (leg.geometry === leg.skins.ground) v[17] = 1003;
+    }
+    if (cave.pet?.mount) v[17] = BL.petControl.gait(cave.pet.mount);
+    else if (cave.pet?.solo?.flight) v[17] = 1300;
     v[18] = Math.round(clamp((cave.peek || 0) * 0.5, -0.5, 0.5) * 100);
     v[19] = Math.round(clamp(cave.closeSide || 0, -1, 1) * 100);
     v[20] = cave.closeBack ? 1 : 0;
     v[21] = Math.round(clamp(cave.shoulder ? cave.shoulder.yaw : 0, -1.57, 1.57) * 100);
-    v[22] = Math.round(clamp(cave.gaitMix || 0, 0, 1) * 100);
+    // No stride mix while sitting. Send the hip-to-floor distance for the same knee bend on other pages.
+    v[22] = cave.legForm && (v[17] === 1002 || v[17] === 1003 || v[17] >= 1100 && v[17] <= 1199)
+      ? Math.floor(clamp(cave.parts.legR.seatHeight ?? .55, 0, 1.5) * 100 / 1.5) : Math.round(clamp(cave.gaitMix || 0, 0, 1) * 100);
+    // Share the pet's ground contact in the unused stride mix. A solo pet can land while its owner hovers.
+    if (cave.pet?.mount || cave.pet?.solo?.flight) v[22] = (cave.pet.solo || cave).hop > 0 ? 100 : 0;
+    // In bed the gait names the side a roll started on. Its mix is progress lying down or turning,
+    // so a page joining mid-motion can fit the same pose without restarting the animation.
+    const travel = cave.bedTravel;
+    if (travel?.manual && cave.state === "sleeping") {
+      v[17] = BED_GAIT + SLEEP_POSES.indexOf(travel.roll < 1 ? travel.fromPose : travel.pose);
+      v[22] = Math.floor((travel.mode === "lie" ? travel.phase : travel.roll) * 100);
+    }
+    // Not a visual number: the signature flags ride along as their own pose field (net.js `sg`).
+    v.signature = signatureFlags(cave);
+    v.jetFuel = cave.jetFuel;
     return v;
   };
   // A remote owns only this small visual state, never the crew's inventory, health, AI or NPC stream.
@@ -2691,7 +3710,7 @@
       weapon: { primaryOwned: true, secondaryOwned: true, equipped: false, primaryEquipped: false, aiming: false,
         ammo: AMMO_MAX, spareAmmo: [], reloadMagazine: 0, swapMagazine: 0, recoil: 0, reloadSpare: false, reloading: false, reloadHandoff: 0,
         reloadHandoffTime: 0, swapTime: 0, burstRemaining: 0, aimPitch: 0, aimYaw: 0, meleeHeld: false,
-        meleeTime: 0, meleeHeldTime: 0, meleeReadyTime: 0, meleeCharge: 0,
+        meleeTime: 0, meleeHeldTime: 0, meleeReadyTime: 0, meleeCharge: 0, loadCast: false, loadHeld: 0, loadSlammed: false,
         meleeStrikeTime: MELEE_STRIKE, meleeStop: 1, meleeOffsetX: 0, meleeOffsetY: 0, meleeOffsetZ: 0,
         bashTime: 0, bashOffset: 0, axeIdle: 0, carry: "hidden" },
       health: { stunned: false }, camp: { seat: null, burning: false, rolling: false, panic: { active: false } },
@@ -2701,7 +3720,7 @@
       // Its body as its own page poses it (remote-players.js): the gait and the peek's lean.
       gait: 0, gaitPhase: 0, gaitMix: 0, closeSide: 0, closeBack: false, shownLean: 0, armRZ: cave.parts.armR.rotation.z, armLZ: cave.parts.armL.rotation.z,
       axeRotation: math.quat.create(), gunHandRotation: math.quat.create(), gunSupportRotation: math.quat.create(),
-      reachR: math.quat.create(), reachL: math.quat.create(), handTurnR: null, handTurnL: null,
+      reachR: math.quat.create(), reachL: math.quat.create(), snackTurn: math.quat.create(), handTurnR: null, handTurnL: null,
       gunSightArmOffset: { x: 0, y: 0, z: 0 }, clubSlingProfile: clubSlingProfile(cave.parts.club.geometry),
       clubTorsoBounds: BL.scene.boundsOf(cave.parts.torso.geometry), magazineModels: [null, null], jet: null, jetpackOwned: false
     });
@@ -2712,6 +3731,8 @@
   };
   const poseReload = (cave, chew, head = true) => {
     const parts = cave.parts;
+    // Both local and remote poses receive the same two-banana cycle.
+    if (appleRig(cave)) cave.glovePhase = (2 * chew) % 1;
     parts.armL.rotation.x = chew < 0.55 ? lerp(-0.2, -2.3, chew / 0.55) : lerp(-2.3, -0.2, (chew - 0.55) / 0.45);
     if (head) parts.head.rotation.x = Math.sin(chew * Math.PI) * 0.15;
     parts.snack.visible = chew < 0.6;
@@ -2753,7 +3774,9 @@
     const groundAt = ctx.groundAt || (() => 0);
     const walkable = ctx.walkable || (() => true);
     const npcWalkable = ctx.npcWalkable || walkable;
-    const pets = createPets(ctx, root), attachPet = pets.attach, updatePet = pets.update;
+    const pets = createPets(ctx, root, (c, ax, az, x, z, y, height, air) =>
+      (air || shoulderClear(c, x, z)) && outsideClear(ax, az, x, z, y, height, c.bodyRadius, false, air));
+    const attachPet = pets.attach, updatePet = pets.update;
     const inBananas = ctx.inBananas || (() => false);
     const npcDestinationBlocked = ctx.npcDestinationBlocked || inBananas;
     const flyable = ctx.flyable || walkable;
@@ -2800,7 +3823,11 @@
     const npcWorld = separateBodies ? { weapons: new Map(), health: new Map() } : world;
     const buildCave = (contributor, i, body = false) => {
       const maps = body ? world : npcWorld;
-      const cave = !body && ctx.characterModel ? ctx.characterModel(contributor.name) : models.caveman(contributors.traitsFor(contributor.name));
+      // An Ooga away as its scene opens has no model built for it: it keeps a hidden stand-in until `embody`.
+      const standIn = !body && ctx.standIns === true && contributor.local !== true && contributors.stateFor(contributor) === "away";
+      const cave = standIn ? models.standIn(contributors.traitsFor(contributor.name))
+        : !body && ctx.characterModel ? ctx.characterModel(contributor.name) : models.caveman(contributors.traitsFor(contributor.name));
+      cave.standIn = standIn;
       const h = cave.traits.height;
       // The model's own nodes, which a renewed build swaps (`renewBody`), apart from what the crew hangs on the root.
       cave.modelNodes = cave.root.children.slice();
@@ -2869,7 +3896,7 @@
       weapon.stick = cave.traits.stoneAxe ? 1 : 0;
       Object.assign(cave, {
         weapon,
-        tintTime: cave.tint ? tintWait() : 0, tintState: 0, tintHold: 0,
+        tintTime: cave.tint ? tintWait() : 0, tintState: 0, tintHold: 0, signatureCount: 0, powered: false,
         chukAngle: CHUK_FOLD,
         meleeOut: false,
         meleeSwap: swapWait(false),
@@ -2888,15 +3915,17 @@
         axeRotation: math.quat.create(),
         gunHandRotation: math.quat.create(),
         gunSupportRotation: math.quat.create(),
-        reachR: math.quat.create(), reachL: math.quat.create(), handTurnR: null, handTurnL: null,
+        reachR: math.quat.create(), reachL: math.quat.create(), snackTurn: math.quat.create(), handTurnR: null, handTurnL: null,
         gunSightArmOffset: { x: 0, y: 0, z: 0 },
         gunSightCamera: null,
-        gunSightMix: 0,
+        gunSightMix: 0, gunSightStretch: false,
         magazineModels: [weapon.spareAmmo.length > 0 ? createMagazineModel() : null, weapon.spareAmmo.length > 1 ? createMagazineModel() : null],
         meleePoints: meleeExtremes(cave.parts.club.geometry),
         clubSlingProfile: clubSlingProfile(cave.parts.club.geometry),
         clubTorsoBounds: BL.scene.boundsOf(cave.parts.torso.geometry),
-        work: { phase: "", site: 0, plannedSite: -1, targetReady: false, aimReady: false, aimSample: i, index: 0, place: -1, blocked: false, blockedTime: 0, gait: 0, timer: i * 0.137, emptyTime: 0, rest: 0, reloadSlot: false, reservedAt: Infinity, direct: false, position: { x: 0, y: 0, z: 0 }, target: { x: 0, y: 0, z: 0 } },
+        work: { phase: "", site: 0, plannedSite: -1, targetReady: false, aimReady: false, aimSample: i, index: 0, place: -1, blocked: false, blockedTime: 0, gait: 0, timer: i * 0.137, emptyTime: 0, rest: 0, reloadSlot: false, reservedAt: Infinity, direct: false, position: { x: 0, y: 0, z: 0 }, target: { x: 0, y: 0, z: 0 },
+          sight: { x: 0, y: 0, z: 0 }, sightSite: -1, drawnTarget: null,
+          aimSeed: math.fnv1a(contributor.name), aimAt: -1, loop: 0, offset: 0, direction: 1 },
         slot: null,
         pileApproach: false,
         index: i,
@@ -2904,7 +3933,7 @@
         bedroll: null,
         // Where the island's world puts it (island-world.js `follow`: x, z, heading, act, site) and the state it gives.
         follow: null, followAct: -1, followGait: 0, worldState: null,
-        bedTravel: { mode: "", route: null, plan: null, index: 0, surface: 0, toBed: false, bed: null, manual: false, pose: "left", roll: 1, phase: 0, blocked: 0, retry: 0, fromX: 0, fromY: 0, fromZ: 0, fromYaw: 0, fromHeadX: 0, fromHeadY: 0, fromHeadZ: 0, fromArmRX: 0, fromArmLX: 0, fromArmRZ: 0, fromArmLZ: 0, armRX: 0, armLX: 0, armRZ: 0, armLZ: 0, compression: SLEEP_COMPRESSION, fromCompression: SLEEP_COMPRESSION, restY: 0, restZ: 0, pitch: 0, headDrop: 0, headDropX: 0, headDropY: 0, headDropZ: 0 },
+        bedTravel: { mode: "", route: null, plan: null, index: 0, surface: 0, toBed: false, bed: null, manual: false, pose: "left", roll: 1, phase: 0, blocked: 0, retry: 0, fromX: 0, fromY: 0, fromZ: 0, fromYaw: 0, fromHeadX: 0, fromHeadY: 0, fromHeadZ: 0, fromPose: "left", fromArmRX: 0, fromArmLX: 0, fromArmRZ: 0, fromArmLZ: 0, armRX: 0, armLX: 0, armRZ: 0, armLZ: 0, compression: SLEEP_COMPRESSION, fromCompression: SLEEP_COMPRESSION, restY: 0, restZ: 0, pitch: 0, headDrop: 0, headDropX: 0, headDropY: 0, headDropZ: 0 },
         sleepHead: { x: 0, y: 0, z: 0 },
         sleepWeapons: createNode({ visible: false }),
         headLookRotation: math.quat.create(), headLookPosition: { x: 0, y: 0, z: 0 },
@@ -2913,6 +3942,7 @@
         // Knockout effects are not equipment: waking or resetting a pose must never show them.
         sleepParts: { armRX: cave.parts.armR.position.x, armLX: cave.parts.armL.position.x, headX: cave.parts.head.position.x, headY: cave.parts.head.position.y, headZ: cave.parts.head.position.z, equipment: cave.root.children.filter((node) => node !== stunBirds && !BODY_PARTS.some((key) => cave.parts[key] === node)) },
         phase: i * 1.37,
+        idleSeed: math.fnv1a(contributor.name + "/fireside") / 4294967296, blinking: false,
         baseY: cave.root.position.y,
         restLower: 0,
         camp: { seat: null, burning: false, rolling: false, burnAge: 0, reactionDelay: 0, ignitions: 0, contactBurning: false, contactBounds: new Float64Array(6), panic: { active: false, threat: null, remembered: false, memory: new Float64Array(contributors.roster.length * 4), gorillaMemory: new Float64Array(contributors.roster.length * 4), speed: 0, heading: 0, turnAt: 0, phase: 0, escapeX: 0, escapeZ: 0, resumeSleep: false, resumeWalk: null, rand: math.mulberry32(math.fnv1a(contributor.name + "/panic")) }, rollTime: 0, soot: 0, fadeTime: 0, puff: 0, smokeTime: 0, cooldown: 0, spread: new Float32Array(BODY_PARTS.length), burnTime: new Float32Array(BODY_PARTS.length), scorch: new Float32Array(BODY_PARTS.length), rollScorch: new Float32Array(BODY_PARTS.length), x: 0, z: 0, floor: 0, heading: 0, rotation: math.quat.create(), base: math.quat.create(), turn: math.quat.create() },
@@ -2945,24 +3975,14 @@
           navigation: {
             mode: 0, x: 0, z: 0, count: 0, index: 0, searches: 0, expansions: 0,
             jumpCandidate: 0, jumps: 0, jumpX: 0, jumpZ: 0, clearance: 0, double: false, boosted: false, moving: false,
-            costs: new Float32Array(NAV_SIZE), parents: new Int16Array(NAV_SIZE), heights: new Float32Array(NAV_SIZE), closed: new Uint8Array(NAV_SIZE), path: new Int16Array(NAV_SIZE)
+            costs: null, parents: null, heights: null, closed: null, path: null
           }
         },
         hop: 0,
         hopV: 0,
         jumps: 0,
         rocketJumpTime: 0, rocketJumpHeld: false, rocketPuff: 0,
-        breathAt: 15 + Math.random() * 15,
-        breathPuffs: 0,
-        breathTotal: 12,
-        breathCount: 0,
-        breathHugeAt: 4 + Math.floor(Math.random() * 3),
-        breathHuge: false,
-        breathMerge: 0,
-        breathSerial: 0,
-        breathSmoke: [],
-        breathClusters: null,
-        breathBatch: null,
+        maskBreath: null, breathBatch: null,
         cheer: 0,
         catchT: 0,
         pushT: 0,
@@ -2983,7 +4003,7 @@
         viewLift: 0,
         peek: 0,
         // The gait the crew last posed (`poseGait`) and a close walk's step sideways and back, for the room.
-        gait: 0, gaitPhase: 0, gaitMix: 0, closeSide: 0, closeBack: false, armRZ: cave.parts.armR.rotation.z, armLZ: cave.parts.armL.rotation.z,
+        gait: 0, gaitPhase: 0, gaitMix: 0, strideBend: cave.elbow?.rest, closeSide: 0, closeBack: false, armRZ: cave.parts.armR.rotation.z, armLZ: cave.parts.armL.rotation.z,
         act: { kind: "eat", until: 0, trips: 0, sayAt: 0, said: true, phase: 0, spot: { x: 0, z: 0, ry: NaN, sit: false } }
       });
       // Non-enumerable policy stays out of saved state. The driven Ooga (control()
@@ -3001,25 +4021,8 @@
       // A pet a character builds (`parts.dog`) walks at its heel rather than riding on the body.
       cave.attachCompanion = attachPet;
       if (cave.parts.dog) attachPet(cave);
-      breatheFor(cave);
       registerHits(cave);
       return cave;
-    };
-    // The mask's breath for a character that wears one (`gasMask`), once a body.
-    const breatheFor = (cave) => {
-      if (cave.traits.gasMask && !cave.breathBatch) {
-        // Fixed-capacity reusable puffs keep normal and huge exhales from growing the FX pool; geometry stays resident.
-        cave.breathBatch = createNode({ geometry: MASK_SMOKE, sightHidden: true, instanceData: new Float32Array(MASK_SMOKE_CAP * 20), instanceCount: 0, instanceVersion: 0, fixedInstanceCapacity: true });
-        cave.breathClusters = new Uint16Array(MASK_SMOKE_CAP);
-        addChild(root, cave.breathBatch);
-        for (let j = 0; j < MASK_SMOKE_CAP; j++) {
-          const node = createNode({ geometry: MASK_SMOKE, sightHidden: true, smokeOpacity: 0, scale: { x: 0, y: 0, z: 0 } });
-          cave.breathSmoke.push({
-            node, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0, size: 0, cubes: 1, serial: 0,
-            born: 0, anchor: -1, anchorBorn: 0, phase: j * 2.399, wrapSide: j & 1 ? -1 : 1
-          });
-        }
-      }
     };
     // Its body's parts as pick and hit targets.
     const registerHits = (cave) => {
@@ -3045,16 +4048,21 @@
     // measured or hung on them taken over, so the Ooga goes on with its routine, its seat, its weapon and its pet where
     // it was. What it wore comes off first and goes back on at its next equipment pass (equipment.js `clear`).
     const renewBody = (cave) => {
+      if (cave.legForm || cave.legDirection) BL.appleLegs.set(cave, false);
       BL.equipment?.clear(cave);
       // A body asleep in a bed has its club and gun standing at the bed (`putBedWeapons`): they come back to it for the
       // swap, and the fresh build's go down there again after it.
       const atBed = cave.parts.gun.parent === cave.sleepWeapons;
       if (atBed) takeBedWeapons(cave);
+      // A place's weapon is put by for the swap too, and goes into the fresh build's hand after it.
+      const placeClub = cave.placeClub;
+      if (placeClub) setClub(cave, null);
+      cave.clubHung = null;
       const fresh = !cave.npc && ctx.characterModel ? ctx.characterModel(cave.contributor.name) : models.caveman(contributors.traitsFor(cave.contributor.name));
       const old = cave.parts, root = cave.root, flash = old.gunFlash, lift = fresh.root.position.y - cave.template.root.position.y;
       for (const node of cave.hitNodes) input.remove(node);
       const oldPet = cave.pet;
-      if (oldPet) { removeChild(oldPet.node.parent, oldPet.node); cave.pet = null; }
+      if (oldPet) { oldPet.stopControl?.(); removeChild(oldPet.node.parent, oldPet.node); cave.pet = null; }
       if (cave.jet && cave.jet.node === old.jetpack) cave.jet = null;
       removeChild(flash.parent, flash);
       for (const node of cave.modelNodes) removeChild(root, node);
@@ -3075,18 +4083,47 @@
       cave.slingRoll = undefined;
       if (parts.jetpack && !cave.traits.footRockets && !cave.jet) cave.jet = { node: parts.jetpack, flame: parts.jetFlame, thrust: false, spending: false, power: 0, puff: 0 };
       if (parts.dog) { attachPet(cave); pets.resume(cave.pet, oldPet); cave.pet.node.visible = root.visible; }
-      breatheFor(cave);
       refreshBody(cave);
+      if (cave === player && longLegs && stretches(cave) && cave.state !== "sleeping" && !cave.camp.seat?.lying) BL.appleLegs.set(cave, true);
       registerHits(cave);
+      if (placeClub) setClub(cave, placeClub);
       if (atBed && cave.bedroll) putBedWeapons(cave);
     };
+    // Its own body for an Ooga that has stood in as the shared one, before anything shows or poses it. The scene's
+    // registries hear of every body since the last time at once (`tellModels`): a refresh may bring back several.
+    let modelsChanged = false;
+    const embody = (cave) => {
+      if (!cave.standIn) return;
+      cave.standIn = false;
+      renewBody(cave);
+      cave.tintTime = cave.tint ? tintWait() : 0;
+      cave.strideBend = cave.elbow?.rest;
+      if (ctx.refreshMirrorObject) ctx.refreshMirrorObject(cave.root);
+      modelsChanged = true;
+    };
+    const tellModels = () => {
+      if (!modelsChanged) return;
+      modelsChanged = false;
+      if (ctx.onModelChange) ctx.onModelChange();
+    };
+    // The same over two frames, for an Ooga still hidden (island-world.js): its model is built in the first, and hung and
+    // told of in the second, so neither lands in the frame that shows it.
+    let rigged = null;
+    const readyBody = (cave) => {
+      if (rigged !== cave) { rigged = cave; models.templateFor(contributors.traitsFor(cave.contributor.name)); return; }
+      rigged = null;
+      embody(cave);
+      tellModels();
+    };
+    const stopRoster = separateBodies && BL.equipment?.watchRoster?.();
     // Characters the page shows anew while the crew runs (character-live.js `subscribe`), whose bodies are renewed at
     // the top of the next update: the roster's and any separate body of the same character.
     const renewed = new Set();
     const stopRenewing = BL.characterLive ? BL.characterLive.subscribe((handle) => renewed.add(handle.toLowerCase())) : null;
     const renewNamed = () => {
       for (const name of renewed) for (const cave of members) {
-        if (cave.traits.name.toLowerCase() !== name) continue;
+        // A stand-in has nothing of the old build to renew.
+        if (cave.standIn || cave.traits.name.toLowerCase() !== name) continue;
         BL.equipment?.clear(cave);
         BL.characterLive.refresh(cave);
         if (BL.characterLive.outdated(cave)) renewBody(cave);
@@ -3128,17 +4165,23 @@
       (a.contributor.lastContributionAt || a.contributor.lastCommitAt) || a.index - b.index;
     // Rooms are reserved only for this nap; the lab keeps its existing bedrolls.
     const claimBedroll = (cave) => {
+      if (cave.homeBed && (!cave.homeBed.sleeper || cave.homeBed.sleeper === cave)) {
+        releaseBedroll(cave);
+        cave.bedroll = cave.homeBed;
+        cave.bedroll.sleeper = cave;
+        return true;
+      }
       if (cave.bedroll && !cave.bedroll.outdoor) return true;
       if (ctx.bedRoute) {
         let available = 0;
-        for (const bed of bedrolls) if (!bed.sleeper) available++;
+        for (const bed of bedrolls) if (!bed.privateRoom && !bed.sleeper) available++;
         // Reserve vacancies for more recent sleepers even when their update
         // comes later in stable roster order. Never evict an occupied bed.
         if (available) for (const other of crewList) {
-          if (other !== cave && other !== player && (!other.bedroll || other.bedroll.outdoor) && !other.camp.burning && !other.camp.panic.active
+          if (other !== cave && other !== player && !other.homeBed && (!other.bedroll || other.bedroll.outdoor) && !other.camp.burning && !other.camp.panic.active
             && stateOf(other) === "sleeping" && sleepPriority(other, cave) < 0) available--;
         }
-        if (available > 0) for (const bed of bedrolls) if (!bed.sleeper) {
+        if (available > 0) for (const bed of bedrolls) if (!bed.privateRoom && !bed.sleeper) {
           releaseBedroll(cave); cave.bedroll = bed; bed.sleeper = cave; return true;
         }
         if (cave.bedroll) return true;
@@ -3157,6 +4200,46 @@
         cave.bedroll.sleeper = null;
       }
       cave.bedroll = null;
+    };
+    // A visitor drives a separate body. Its roster Ooga keeps the assignment.
+    const mayUseBed = (bed, cave) => !bed.privateRoom || bed.hearth && bed === (cave.npc || cave).homeBed;
+    // Install every room change before assigning any vacated beds. This
+    // also handles two owners asleep in one another's rooms. A puppet's
+    // host moves it. The present player's separate body never owns a home.
+    const assignRooms = sites => {
+      const homes = new Map(), displaced = [];
+      for (const bed of bedrolls) {
+        const site = sites.get(bed.room);
+        if (!!bed.privateRoom !== !!site) {
+          bed.privateRoom = !!site;
+          if (bed.bunk) bed.node.visible = bed.bunk.visible = !site;
+          else bed.standAt = site ? null : bed.walkAt;
+        }
+        if (site && !bed.bunk) homes.set(site.owner.toLowerCase(), bed);
+      }
+      for (const cave of crewList) {
+        cave.homeBed = homes.get(BL.characters.ownerOf(cave.traits.name));
+        if (cave.puppet || cave.follow || cave === player || cave.state !== "sleeping") continue;
+        if (cave.homeBed ? cave.bedroll === cave.homeBed : !cave.bedroll?.privateRoom) continue;
+        standFromBed(cave);
+        releaseBedroll(cave);
+        displaced.push(cave);
+      }
+      if (player?.bedTravel.manual && player.bedroll && !mayUseBed(player.bedroll, player)) {
+        const bed = bedrolls.find(b => !b.privateRoom && !b.sleeper);
+        if (!bed) wakePlayer();
+        else {
+          standFromBed(player);
+          releaseBedroll(player);
+          player.bedroll = player.bedTravel.bed = bed;
+          bed.sleeper = player;
+          player.bedTravel.manual = true;
+          lieDown(player);
+          player.bedTravel.phase = 1;
+          runBed(player, 0);
+        }
+      }
+      for (const cave of displaced) startSleep(cave, true);
     };
     const stateCounts = () => {
       const counts = { working: 0, chilling: 0, sleeping: 0, away: 0 };
@@ -3222,16 +4305,20 @@
       }
       setVec(node.position, x, -bottom, wall - rear);
     };
+    const BED_WEAPONS_X = [-0.48, 0.48];
     const putBedWeapons = (cave) => {
       const rest = cave.sleepWeapons, parts = cave.parts, bed = cave.bedroll;
       removeChild(parts.club.parent, parts.club); addChild(rest, parts.club);
       removeChild(parts.gun.parent, parts.gun); addChild(rest, parts.gun);
-      setVec(rest.position, bed.x, bed.y === undefined ? 0 : bed.y, bed.z);
+      // A top bunk's sleeper stands theirs on the floor too (`weaponsY`), just past the bunk's open side (`weaponsX`).
+      setVec(rest.position, bed.x, bed.weaponsY ?? (bed.y === undefined ? 0 : bed.y), bed.z);
       setVec(rest.rotation, 0, bed.node ? bed.node.rotation.y : (bed.ry || 0) - Math.PI / 2, 0);
       rest.visible = cave.root.visible && !bed.outdoor;
       rest.matrixLiving = !!cave.root.matrixLiving;
-      parts.club.visible = cave.weapon.primaryOwned;
-      parts.gun.visible = cave.weapon.secondaryOwned;
+      // The hearth bed has a solid headboard. Stow both weapons out
+      // of sight, keeping their normal parents for the wake-up path.
+      parts.club.visible = cave.weapon.primaryOwned && !bed.hearth;
+      parts.gun.visible = cave.weapon.secondaryOwned && !bed.hearth;
       parts.club.quaternion = null;
       parts.gunFlash.visible = false;
       if (cave.jetpackOwned && !cave.jet && cave.jetpackGeometry && !builtInJetpack(cave)) makeJetpack(cave, cave.jetpackGeometry, cave.jetpackFlameGeometry);
@@ -3247,9 +4334,10 @@
       const wall = bed.sleep ? -bed.sleep.depth / 2 - bed.sleep.wallInset + 0.015 : -1.15;
       setVec(parts.club.rotation, -0.18, 0, 0);
       math.quat.fromEuler(parts.gun.quaternion, -Math.PI / 2 - 0.18, 0, Math.PI / 2);
-      leanBedWeapon(parts.club, parts.club.geometry, -0.48, wall);
-      leanBedWeapon(parts.gun, parts.gunBody.geometry, 0.48, wall);
-      if (cave.jet && !builtInJetpack(cave)) leanBedWeapon(cave.jet.node, cave.jet.node.geometry, 0, wall);
+      const across = bed.weaponsX || BED_WEAPONS_X;
+      leanBedWeapon(parts.club, parts.club.geometry, across[0], wall);
+      leanBedWeapon(parts.gun, parts.gunBody.geometry, across[1], wall);
+      if (cave.jet && !builtInJetpack(cave)) leanBedWeapon(cave.jet.node, cave.jet.node.geometry, across[2] ?? 0, wall);
       if (ctx.refreshMirrorObject) ctx.refreshMirrorObject(cave.root);
     };
     const resetPose = (cave) => {
@@ -3266,8 +4354,7 @@
       Object.assign(cave.parts.armR.rotation, { x: -0.2, y: 0, z: -0.12 });
       Object.assign(cave.parts.armL.rotation, { x: -0.2, y: 0, z: 0.12 });
       cave.parts.armL.quaternion = cave.parts.armR.quaternion = null;
-      cave.parts.legR.rotation.x = 0;
-      cave.parts.legL.rotation.x = 0;
+      poseSeatedLegs(cave.parts, "stand");
       cave.parts.legR.rotation.z = cave.parts.legL.rotation.z = 0;
       cave.parts.head.rotation.x = 0;
       cave.parts.head.rotation.y = 0;
@@ -3485,12 +4572,52 @@
       travel.plan = null;
       travel.manual = false;
     };
+    // Fit a deep body (models.deepBody) to a static seat once, keeping the exit and the furniture in place: forward of
+    // the seat's back, and on a cushion that lifts its eyes over the counter it faces (`counterHeight`, from the floor).
+    const fitDeep = (cave, seat) => {
+      const room = seat.sphereRoom, studio = seat.studioId !== undefined;
+      const lounge = studio || seat.viewYaw !== undefined && seat.allowWeapons;
+      const front = seat.frontClearance ?? (lounge ? (studio && seat.viewYaw !== undefined ? .32 : seat.viewYaw !== undefined ? .29 : .21)
+        : room === "conference" ? .17 : room === "lecture" || room === "theater" || room === "planetarium" ? .18
+        : seat.kind === "rail" || seat.kind === "booth" ? .19 : seat.kind === "spectator" && seat.place.top < .6 ? .14 : 0);
+      const p = cave.root.position;
+      p.x += front * Math.sin(seat.ry);
+      p.z += front * Math.cos(seat.ry);
+      const head = cave.template.parts.head, bounds = cave.gunHeadBounds;
+      const eyes = head.position.y + bounds.center[1] * head.scale.y * Math.cos(.32) - bounds.max[2] * head.scale.z * Math.sin(.32);
+      const top = seat.y + (seat.trimHeight || 0);
+      const lift = seat.counterHeight ? seat.floor + seat.counterHeight + .29 - top - padHip(cave) - eyes : 0;
+      if (lift <= 0) return;
+      seatPad(cave, lift);
+      p.y = top + lift + padHip(cave);
+    };
+    // Distances from the seat anchor to the forward edge of the cushion or its base.
+    // A lounger supports the calves on its footrest. Moving stations own their placement.
+    const fitLegs = (cave, seat) => {
+      const room = seat.sphereRoom, p = cave.root.position;
+      const edge = seat.seatFront ?? (room === "conference" ? .41 : room === "lecture" ? .34
+        : room === "theater" ? .4 : room === "temple" ? .335 : room === "genesis" ? .22
+        : room === "workout" && !seat.grip ? .21 : seat.kind === "bench" ? .31 : 0);
+      const top = seat.y + (seat.trimHeight || 0);
+      if (!cave.padLift && seat.trimHeight) p.y += seat.trimHeight;
+      if (!edge) return;
+      const sx = Math.sin(seat.ry), sz = Math.cos(seat.ry);
+      const ahead = (p.x - seat.x) * sx + (p.z - seat.z) * sz;
+      const shift = BL.bodyFrameV2.seatForward(cave, edge, p.y - top) - ahead;
+      if (seat.forward !== undefined) seat.forward = Math.max(0, shift);
+      if (shift > 0) { p.x += shift * sx; p.z += shift * sz; }
+    };
     const clearSeat = cave => {
       const seat = cave.camp.seat;
       if (!seat) return;
+      seatPad(cave, 0);
       if (seat.sitter === cave) seat.sitter = null;
-      seat.poseLegs?.(cave.parts, false);
+      if (seat.poseLegs) seat.poseLegs(cave.parts, false);
+      else if (cave.parts.shinR) poseSeatedLegs(cave.parts, "stand");
+      if (seat.forward !== undefined) seat.forward = 0;
+      cave.parts.legR.seatHeight = undefined;
       cave.camp.seat = null;
+      if (seat.lying && cave.humanControlled && longLegs && stretches(cave)) BL.appleLegs.set(cave, true);
     };
     const startSleep = (cave, settle = false) => {
       // A passive NPC beams into bed: no walk from the pile, no seat kept.
@@ -3541,6 +4668,7 @@
       refreshRosterRow(cave);
     };
     const applyState = (cave, state, settle = false) => {
+      if (state !== "away") embody(cave);
       if (cave.grabbedBy) {
         if (cave.state === state) return;
         if (ctx.releaseGrabbed) ctx.releaseGrabbed(cave);
@@ -3819,6 +4947,7 @@
         refreshRosterRow(cave);
         if (cave.traits.stoneAxe) poseWeapon(cave);
       }
+      tellModels();
     };
     // A page following the room's host takes its Oogas' status from the frames and leaves its own bed trip as it was.
     // Handed back awake, that trip would hold the Ooga in `runBed`, rifle hidden and club in hand. Still sleeping,
@@ -3899,18 +5028,8 @@
       math.mat4.transformPoint(MUZZLE, node.world, 0, melee ? 0 : GUN_MUZZLE_Y * h, melee ? 0 : GUN_MUZZLE_Z * h);
       return setVec(out, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
     };
-    // The frost chain's charge (the Byzantine Keep's level 3 sword's fourth strike) cut short: its hold over the sky
-    // brought to an end now, the blade lowered back to its carry over the rest of its time, as it would be at `hold`.
-    // False when it is not held there.
-    const endCharge = (cave) => {
-      const w = cave && cave.weapon;
-      if (!w || cave.clubSwing !== "charge" || cave.chain !== FROST_CHAIN || w.meleeTime <= MELEE_RECOVER) return false;
-      const release = w.meleeStrikeTime + MELEE_RECOVER, stroke = (release - w.meleeTime) / w.meleeStrikeTime * FROST_CHARGE.time;
-      if (stroke >= FROST_CHARGE.hold) return false;
-      w.meleeTime = release - FROST_CHARGE.hold / FROST_CHARGE.time * w.meleeStrikeTime;
-      return true;
-    };
-    const meleeReach = (cave = player) => Math.hypot(0.625, 0.15) * cave.traits.height + BL.scene.boundsOf(cave.parts.club.geometry).max[1];
+    // A weapon drawn smaller than it strikes gives its own `reach` (keep-models.js `heldWeapon`).
+    const meleeReach = (cave = player) => Math.hypot(0.625, 0.15) * cave.traits.height + (cave.parts.club.geometry.reach || BL.scene.boundsOf(cave.parts.club.geometry).max[1]);
     const findMeleeTarget = (cave) => {
       const hit = cave.weapon.meleeTarget;
       if (!weaponContactsEnabled() || !ctx.meleeTarget || !ctx.meleeTarget(hit, cave) || !weaponContactAllowed(hit)) hit.node = hit.owner = null;
@@ -4010,12 +5129,12 @@
       if (node.geometry.straight) setVec(node.rotation, Math.atan2(-dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0);
       else setVec(node.rotation, 0, Math.atan2(dx, dz), 0.6);
     };
-    // Passive NPCs generate no projectiles; their work routine keeps its poses. A ghost track's round (npc-ghosts.js,
-    // while a player drives that Ooga elsewhere) is shown and sent to the room's followers as the replay is: flight
-    // only, no hits, no reach, no reactions.
+    // Doorway sweeps and ghost tracks show only the flight. The host records it for followers like any
+    // other visual replay, with no hits, reach or reactions.
+    const visibleWorkShot = (cave) => cave.ghostTrack || cave.work.phase === "shoot" && workSites?.[cave.work.site]?.aimLoops;
     const fireBullet = (cave, spot) => {
       if (cave.nonInteractive) {
-        if (!cave.ghostTrack) return;
+        if (!visibleWorkShot(cave)) return;
         BL.scene.updateWorld(cave.root);
         const h = cave.traits.height;
         math.mat4.transformPoint(MUZZLE, cave.parts.gun.world, 0, GUN_MUZZLE_Y * h, GUN_MUZZLE_Z * h);
@@ -4078,7 +5197,7 @@
     // A shot replayed from the NPC host: the same flight, with no hits, no mirror crossing and no gorilla
     // impact (the host's events carry those).
     const showShot = (cave, fx, fy, fz, tx, ty, tz) => {
-      if (cave?.nonInteractive && !cave.ghostTrack) return;
+      if (cave?.nonInteractive && !visibleWorkShot(cave)) return;
       const bullet = bulletPool[bulletIdx++ % bulletPool.length], node = bullet.node;
       node.geometry = models.bananaGeometry(); setVec(node.scale, models.BANANA_AMMO_SCALE, models.BANANA_AMMO_SCALE, models.BANANA_AMMO_SCALE);
       if (ctx.shotGeometry?.(cave)) { node.geometry = ctx.shotGeometry(cave); setVec(node.scale, 1, 1, 1); } // HALLOWEEN: the hunt's rocks
@@ -4294,36 +5413,56 @@
     };
     // A place's own weapon in the primary's place (the Byzantine Keep's sword and axe): `club` is its geometry and the
     // angles it rests and is carried at, and `swing: "back"` for a cut drawn back over the shoulder and driven forward;
-    // null puts the character's own back. Slung and drawn as any club is.
+    // null puts the character's own back, with all that hangs on it. Slung and drawn as any club is.
     const setClub = (cave, club) => {
       const parts = cave.parts;
       if (!club && !cave.ownClub) return;
-      if (!cave.ownClub) cave.ownClub = { geometry: parts.club.geometry, rest: cave.clubRest, carry: cave.clubCarry };
+      if (!cave.ownClub) {
+        cave.ownClub = { geometry: parts.club.geometry, rest: cave.clubRest, carry: cave.clubCarry };
+        // What hangs on the character's own club (a torch's flames, a nunchaku's free stick) comes off with it. Listed
+        // once, the first time, so nothing a place hangs on its weapon is ever taken for the character's.
+        if (!cave.clubHung) cave.clubHung = parts.club.children.slice();
+        for (const node of cave.clubHung) removeChild(parts.club, node);
+      }
       const use = club || cave.ownClub;
+      cave.placeClub = club;
       parts.club.geometry = use.geometry; cave.clubRest = use.rest; cave.clubCarry = use.carry || use.rest; cave.clubSwing = club ? club.swing : undefined;
       // A `spell` chains its steps (`SPELL`), each swung as its own kind; it starts on the cast.
-      cave.wandChain = cave.clubSwing === "spell" || cave.clubSwing === "frost" || cave.clubSwing === "staff" || cave.clubSwing === "volley";
-      cave.chain = cave.clubSwing === "frost" ? FROST_CHAIN : cave.clubSwing === "staff" ? STAFF_CHAIN : cave.clubSwing === "volley" ? VOLLEY : SPELL;
+      cave.wandChain = cave.clubSwing === "spell" || cave.clubSwing === "frost" || cave.clubSwing === "volley";
+      cave.chain = cave.clubSwing === "frost" ? FROST_CHAIN : cave.clubSwing === "volley" ? VOLLEY : SPELL;
       if (cave.wandChain) cave.clubSwing = cave.chain[0];
       // `steps`: how many moves of its chain it swings (the first ones, 0 for all), and a held strike goes over to the
       // spin only once the chain reaches it.
       cave.comboSteps = club && club.steps || 0;
       // `pause`: seconds after the chain's last move is done before it can start again (the Keep's level 1).
       cave.chainPause = club && club.pause || 0;
-      cave.weapon.chainWait = 0;
+      // `loadCast`: a combo's first cut held past LOAD_CAST s goes over to the cast held drawn up (the Keep's level 3
+      // maul's and sword's loadups), and back to the combo as it is let go: with a `loadSlam`, its last cut, the slam,
+      // once held that many seconds or more since it went over (`loadSlammed`, which the scene reads as the slam is
+      // heard), else its first; with none, thrown as a cast and back to the combo once it is done.
+      cave.loadCast = !!(club && club.loadCast); cave.loadSlam = club && club.loadSlam || 0;
+      // `loadSky`: its cast held drawn up with the weapon raised to the sky as the charge raises it (`CHARGE`), going
+      // up over `CHARGE.raise` s once it has gone over, and thrown forward from there.
+      cave.loadSky = !!(club && club.loadSky);
+      cave.weapon.chainWait = 0; cave.weapon.loadCast = false;
       const was = cave.weapon;
       if (was.chargeArmed && ctx.onSpell && cave === player) ctx.onSpell(cave, "cancel");
-      was.spellStep = cave.chain.length - 1; was.spellAge = COMBO_WINDOW; was.spellBuffer = was.chargeArmed = was.whirl = false; was.spellTwist = 0;
-      cave.comboTwist = cave.comboSpin = cave.comboStroke = 0; cave.comboProgress = 1; cave.weapon.comboHop = cave.weapon.comboCoiled = cave.weapon.comboChained = false; cave.weapon.comboStep = 0; cave.weapon.comboAge = COMBO_WINDOW; cave.weapon.comboBuffer = false;
+      was.spellStep = cave.chain.length - 1; was.spellAge = COMBO_WINDOW; was.spellBuffer = was.chargeArmed = false; was.spellTwist = 0;
+      cave.comboTwist = cave.comboSpin = cave.comboStroke = 0; cave.comboProgress = 1; cave.weapon.comboHop = cave.weapon.comboCoiled = cave.weapon.comboChained = false; cave.weapon.comboStep = 0; cave.weapon.comboAge = COMBO_WINDOW; cave.weapon.comboBuffer = false; cave.weapon.comboYaw = 0;
       cave.clubSlingProfile = clubSlingProfile(use.geometry); cave.slingRoll = undefined; cave.clubLeanPacked = undefined;
-      if (!club) cave.ownClub = null;
+      if (!club) {
+        cave.ownClub = null;
+        for (const node of cave.clubHung) addChild(parts.club, node);
+      }
       poseWeapon(cave);
     };
-    // A combo's cut on its way: the chain's clock started again, the first cut's leap forward off the ground and the spin's little jump.
+    // A combo's cut on its way: the chain's clock started again, the first two cuts' leap forward off the ground and the
+    // spin's little jump, which carries it forward too.
     const comboStruck = (cave) => {
       const w = cave.weapon;
       w.comboAge = 0;
-      if (w.comboStep === 0 && cave === player && !cave.hop && !cave.hopV && !cave.camp.seat && !cave.ladder?.plane) {
+      w.comboYaw = cave.root.rotation.y;
+      if (w.comboStep < 2 && cave === player && !cave.hop && !cave.hopV && !cave.camp.seat && !cave.ladder?.plane) {
         const yaw = cave.root.rotation.y;
         cave.hopV = JUMP_SPEED * COMBO_HOP; cave.jumps = 1;
         cave.leap.vx = Math.sin(yaw) * COMBO_LEAP; cave.leap.vz = Math.cos(yaw) * COMBO_LEAP;
@@ -4338,6 +5477,7 @@
       if (!cave || cave.grabbedBy || cave.health.stunned || !cave.weapon.primaryOwned || !cave.weapon.primaryEquipped || cave !== player && (cave.camp.burning || cave.camp.rolling) || cave.camp.seat || cave.bedTravel.mode) return false;
       const w = cave.weapon, arm = cave.parts.armR, club = cave.parts.club;
       if (w.meleeHeld) return false;
+      w.loadSlammed = false;
       // The chain's last move done, it waits out its pause before another; a press meanwhile is dropped.
       if (w.chainWait > 0) return false;
       if (cave.wandChain) {
@@ -4347,11 +5487,8 @@
         w.spellAge = 0; w.spellTwist = cave.comboTwist || 0;
         cave.clubSwing = cave.chain[w.spellStep];
         // A spell's second and third steps are the sword's first two cuts, the third following on from the second; a
-        // frost chain's first three are the sword's own, its spin coiled from the backhand; the staff's whirl is the
-        // sword's spin taken round fast, uncoiled.
-        w.whirl = cave.clubSwing === "whirl";
-        if (w.whirl) { cave.clubSwing = "combo"; w.comboStep = 2; w.comboCoiled = false; w.comboChained = true; }
-        else if (cave.clubSwing === "combo") {
+        // frost chain's first three are the sword's own, its spin coiled from the backhand.
+        if (cave.clubSwing === "combo") {
           const off = cave.chain === SPELL ? 1 : 0;
           w.comboStep = w.spellStep - off; w.comboCoiled = !off && w.comboStep === 2; w.comboChained = off ? w.spellStep === 2 : w.comboStep >= 1;
         }
@@ -4359,7 +5496,7 @@
         if (cave.clubSwing === "charge") {
           w.meleeTarget.node = null;
           w.meleeReadyTime = 0; w.meleeHeld = false; w.meleeHeldTime = w.meleeCharge = 0;
-          w.meleeStrikeTime = chargeOf(cave).time; w.meleeTime = chargeOf(cave).time + MELEE_RECOVER;
+          w.meleeStrikeTime = CHARGE.time; w.meleeTime = CHARGE.time + MELEE_RECOVER;
           w.chargeArmed = true; w.meleeHit = false; w.meleeStop = 1; w.meleePower = meleePower(cave);
           if (cave === player && BL.net) BL.net.sendSwing();
           if (cave === player && ctx.onSpell) ctx.onSpell(cave, "charge", CHARGE.fire + CHARGE.thrust);
@@ -4425,6 +5562,11 @@
         if (cave === player && ctx.onSpell) ctx.onSpell(cave, "cancel");
       }
       if (!w.meleeHeld) return false;
+      // With no `loadSlam` the cast is let go as one (the Keep's level 3 sword's loadup).
+      if (w.loadCast && !cancel && cave.loadSlam) {
+        w.loadCast = false; cave.clubSwing = "combo"; w.loadSlammed = !!cave.loadSlam && w.loadHeld >= cave.loadSlam;
+        w.comboStep = w.loadSlammed ? (cave.comboSteps || COMBO.length) - 1 : 0; w.comboCoiled = w.comboChained = false; w.meleeCharge = 0;
+      }
       w.meleeTarget.node = null;
       if (!cancel) findMeleeTarget(cave);
       w.meleeHeld = false;
@@ -4501,8 +5643,38 @@
       cave.twirlUntil = elapsed + seconds;
       return true;
     };
+    // Cue the mask's Bitcoin mark between regular breaths unless one is already in the air.
+    const puff = (cave = player) => !!cave && !!cave.traits.gasMask && cave.state !== "sleeping" && !!cave.maskBreath?.cue();
+    // The ceiling a powered-up head fits under, at any body here (a scene's `headCeiling(x, z, feet)`; outdoors none).
+    const headCeiling = (cave) => {
+      if (!ctx.headCeiling || !cave.powered || cave.traits.power <= 1) return Infinity;
+      const p = cave.root.position;
+      return ctx.headCeiling(p.x, p.z, p.y - cave.baseY);
+    };
+    // The signature key plays the driven Ooga's signature (`signatureOf`); a puff is counted so other pages play it too.
+    const signature = (cave = player) => {
+      const kind = signatureOf(cave);
+      if (kind === "legs") {
+        if (cave.state === "sleeping" || cave.camp.seat?.lying || cave.grabbedBy || cave.camp.rolling) return false;
+        elevatePlayer(0);
+        longLegs = !longLegs;
+        BL.appleLegs.start(cave, longLegs);
+        return true;
+      }
+      if (kind === "power") {
+        if (cave.state === "sleeping" || BL.characterPower.busy(cave)) return false;
+        cave.powered = !cave.powered;
+        return true;
+      }
+      if (kind === "puff") {
+        if (!puff(cave)) return false;
+        cave.signatureCount = cave.signatureCount + 1 & 63;
+        return true;
+      }
+      return kind === "tint" ? toggleTint(cave) : kind === "twirl" ? twirl(cave) : false;
+    };
     const poseWorkAim = (cave) => {
-      const arm = cave.parts.armR, gun = cave.parts.gun, p = cave.root.position, target = cave.work.target, h = cave.traits.height;
+      const arm = cave.parts.armR, gun = cave.parts.gun, p = cave.root.position, target = cave.work.drawnTarget, h = cave.traits.height;
       const turn = cave.root.rotation.y + arm.poseYaw, sr = Math.sin(turn), cr = Math.cos(turn);
       const wx = target.x - p.x, wz = target.z - p.z;
       const dx = cr * wx - sr * wz - arm.position.x, dy = target.y - p.y - arm.position.y, dz = sr * wx + cr * wz - arm.position.z;
@@ -4521,7 +5693,7 @@
       arm.quaternion = cave.gunHandRotation;
       math.quat.rotateVec(MUZZLE, arm.quaternion, 0, -0.625 * h, 0.15 * h);
       const px = arm.position.x + MUZZLE[0], py = arm.position.y + MUZZLE[1], pz = arm.position.z + MUZZLE[2];
-      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h, -0.184 * h);
+      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h * gun.scale.y, -0.184 * h * gun.scale.z);
       setVec(gun.position, px - MUZZLE[0], py - MUZZLE[1], pz - MUZZLE[2]);
       cave.weapon.aimPitch = pitch;
       // That places the rifle for a one-piece arm; a modelled body (every Ooga's) then reaches its own arm, elbow and
@@ -4564,10 +5736,10 @@
       poseWeapon(cave);
       return true;
     };
-    const emitWeaponShot = (cave) => {
+    const emitWeaponShot = (cave, late = 0) => {
       const w = cave.weapon, p = cave.root.position, spot = w.burstTarget;
       if (w.burstWork && workBodyTarget) {
-        if (!aimWork(cave, workSites[cave.work.site])) return false;
+        if (!aimWork(cave, workSites[cave.work.site], late)) return false;
         setVec(spot, cave.work.target.x, cave.work.target.y, cave.work.target.z);
       }
       const spread = w.burstPlayerAim && cave === player && w.aiming;
@@ -4747,7 +5919,7 @@
       // Keep the normal magazine-sized catch-up bound in unlimited debug mode.
       let shots = 0;
       while ((w.burstRemaining || w.triggerHeld) && (w.unlimited || w.ammo > 0) && w.burstTimer <= 1e-9 && shots++ < AMMO_MAX) {
-        if (!emitWeaponShot(cave)) { stopBurst(cave); break; }
+        if (!emitWeaponShot(cave, -w.burstTimer)) { stopBurst(cave); break; }
         if (w.burstRemaining) w.burstRemaining--;
         w.burstTimer += BURST_STEP;
         if (w.triggerHeld) w.cooldown = Math.max(0, w.burstTimer);
@@ -4874,9 +6046,9 @@
         }
       }
     };
-    const walkPose = (cave, phase) => {
-      poseGait(cave, GAIT.walk, phase);
-      cave.root.position.y = groundY(cave) + Math.abs(Math.sin(phase)) * 0.04;
+    const walkPose = (cave, phase, run = 0) => {
+      poseGait(cave, GAIT.walk, phase, run);
+      cave.root.position.y = groundY(cave) + (cave.parts.shinR ? 0 : Math.abs(Math.sin(phase)) * 0.04);
     };
     const standPose = (cave) => {
       cave.root.position.y += cave.restLower; cave.restLower = 0;
@@ -4950,11 +6122,14 @@
       return animate && seat.leave ? seat.leave(cave, { x: seat.walkAt.x, y: seat.floor + cave.baseY, z: exitZ,
         ry: moving ? Math.atan2(steer.x, steer.z) : cave.root.rotation.y }, finish) : finish();
     };
-    const sitPlayer = (seat) => {
+    // `anywhere`: sat down wherever they are, off the ground too and with nowhere yet to stand up (a scene putting
+    // its player back in a boat out on the water).
+    const sitPlayer = (seat, anywhere = false) => {
       const cave = player;
-      if (!cave || cave.grabbedBy || cave.camp.burning || cave.camp.rolling || cave.camp.seat || seat.sitter || !grounded(cave)) return false;
-      if (!walkable(seat.walkAt.x, seat.walkAt.z, seat.walkAt.x, seat.walkAt.z, seat.floor, cave.bodyHeight, cave)) return false;
+      if (!cave || cave.grabbedBy || cave.camp.burning || cave.camp.rolling || cave.camp.seat || seat.sitter || (!anywhere && !grounded(cave))) return false;
+      if (!anywhere && !walkable(seat.walkAt.x, seat.walkAt.z, seat.walkAt.x, seat.walkAt.z, seat.floor, cave.bodyHeight, cave)) return false;
       elevatePlayer(0);
+      if (cave.legDirection || seat.lying && cave.legForm) BL.appleLegs.set(cave, !seat.lying && longLegs);
       if (seat.keepEquipment && cave.jet) cutJet(cave);
       else removeJetpack(cave);
       releaseBuild(cave);
@@ -4967,6 +6142,12 @@
       seat.sitter = cave;
       cave.root.rotation.y = seat.ry;
       setVec(cave.root.position, seat.x, seat.y + cave.traits.height * (seat.hipLift ?? .08), seat.z);
+      if (seat.appleForward && appleRig(cave)) {
+        cave.root.position.y += seat.appleLift;
+        cave.root.position.x += seat.appleForward * Math.sin(seat.ry);
+        cave.root.position.z += seat.appleForward * Math.cos(seat.ry);
+      } else if (!seat.lying && !seat.ground && (models.deepBody(cave) || appleRig(cave))) fitDeep(cave, seat);
+      if (cave.parts.shinR && !seat.lying && !seat.ground) fitLegs(cave, seat);
       return true;
     };
     const beginPanic = (cave) => {
@@ -5188,6 +6369,14 @@
       cave.root.quaternion = c.rotation;
       return true;
     };
+    const blinkAtFire = (cave) => {
+      // Sample on the simulation clock, even when a distant body skips a pose. Unequal intervals, no AI dice.
+      const blink = (elapsed + cave.idleSeed * 12) % (9 + 3 * cave.idleSeed);
+      if ((blink < 0.13 || blink >= 4.1 && blink < 4.23) && cave.parts.head.geometry === cave.headOpen) {
+        cave.parts.head.geometry = cave.headClosed;
+        cave.blinking = true;
+      }
+    };
     const runCamp = (cave, dt) => {
       cave.root.position.y += cave.restLower; cave.restLower = 0;
       const c = cave.camp, parts = cave.parts, p = cave.root.position;
@@ -5208,9 +6397,26 @@
       if (c.seat) {
         if (cave === player && !c.seat.lockMovement && Math.hypot(steer.x, steer.z) > 0.05 && standPlayer(cave, true) && !c.seat) return false;
         standPose(cave);
+        if (cave.legForm) parts.legR.seatHeight = Math.max(0, cave.root.position.y - (c.seat.footFloor ?? c.seat.floor));
         if (c.seat.poseLegs) c.seat.poseLegs(parts, true);
-        else parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
-        parts.armR.rotation.x = parts.armL.rotation.x = -0.75;
+        else if (c.seat.ground) {
+          poseSeatedLegs(parts, "ground");
+          blinkAtFire(cave);
+        }
+        else if (c.seat.kind === "bench" || c.seat.kind === "chair" || parts.shinR && !c.seat.lying) {
+          const low = parts.shinR && c.seat.sphereRoom === "planetarium" && !cave.legForm ||
+            !cave.padLift && c.seat.y - (c.seat.footFloor ?? c.seat.floor) < cave.traits.height * (parts.shinR ? 0.23 : 0.3);
+          poseSeatedLegs(parts, low ? "ground" : "seated");
+        } else parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
+        parts.armR.rotation.x = parts.armL.rotation.x = parts.shinR && !c.seat.lying ? BL.bodyFrameV2.restArm : -0.75;
+        if (!c.seat.lying && !c.seat.ground && models.deepBody(cave)) {
+          parts.armR.rotation.x = parts.armL.rotation.x = c.seat.counterHeight ? -.52 : -.45;
+          if (c.seat.crank) {
+            const angle = .22 * Math.cos(c.seat.crank.rotation.x);
+            parts.legR.rotation.x -= angle;
+            parts.legL.rotation.x += angle;
+          }
+        }
         // A modelled body lying in its seat has its elbows nearly straight, so its arms rest at its sides.
         if (cave.modelled) parts.forearmR.rotation.x = parts.forearmL.rotation.x = c.seat.lying ? -LYING_ELBOW : -cave.elbow.rest;
         parts.snack.visible = false;
@@ -5394,6 +6600,21 @@
         }
       }
     };
+    // Give both elbows a resting bend independent of the previous weapon.
+    // Lying on a side, reach the lower arm forward and fold the upper over it.
+    const appleRest = (parts, left, right, back) => {
+      const side = left + right;
+      parts.armL.rotation.x = 0.23 * back - 0.68 * left - 0.63 * right;
+      parts.armR.rotation.x = 0.23 * back - 0.68 * right - 0.63 * left;
+      parts.armL.rotation.z = 0.10 * (1 - side) - 0.32 * right;
+      parts.armR.rotation.z = -0.10 * (1 - side) + 0.32 * left;
+      parts.forearmL.rotation.x = -0.34 - 0.48 * right;
+      parts.forearmR.rotation.x = -0.34 - 0.48 * left;
+      openHand(parts.fingersL, true);
+      openHand(parts.fingersR, true);
+      math.quat.fromEuler(parts.fingersL.quaternion, 0, -Math.PI / 2, 0);
+      math.quat.fromEuler(parts.fingersR.quaternion, 0, Math.PI / 2, 0);
+    };
     const sleepParts = (cave, k) => {
       clearHeadLook(cave);
       const parts = cave.parts, travel = cave.bedTravel;
@@ -5406,7 +6627,9 @@
       parts.armR.rotation.x = parts.armL.rotation.x = lerp(-0.2, 0, k);
       parts.armR.rotation.z = lerp(-0.12, travel.armRZ, k);
       parts.armL.rotation.z = lerp(0.12, travel.armLZ, k);
-      parts.legR.rotation.x = parts.legR.rotation.z = parts.legL.rotation.x = parts.legL.rotation.z = 0;
+      if (appleRig(cave)) appleRest(parts, k, 0, 0);
+      poseSeatedLegs(parts, "stand");
+      parts.legR.rotation.z = parts.legL.rotation.z = 0;
       parts.head.position.x = cave.sleepParts.headX + travel.headDropX * k;
       parts.head.position.y = cave.sleepParts.headY + travel.headDropY * k;
       parts.head.position.z = cave.sleepParts.headZ + travel.headDropZ * k;
@@ -5433,11 +6656,24 @@
       else if (pose === "stomach") setVec(r.rotation, Math.PI / 2, Math.PI, 0);
       else setVec(r.rotation, -Math.PI / 2, 0, 0);
       math.quat.fromEuler(SLEEP_BASE, r.rotation.x, r.rotation.y, r.rotation.z);
-      measureSleepPitch(cave, 0);
-      if (bed.outdoor) {
-        // Bare rock supports the whole body: no mattress compression or pillow.
-        travel.pitch = travel.restZ = travel.compression = 0;
-        travel.restY = 0.03 - Math.min(SLEEP_BOUNDS.min, SLEEP_BOUNDS.headMin);
+      const rigid = appleRig(cave);
+      if (rigid) {
+        appleRest(cave.parts, +(pose === "left"), +(pose === "right"), +(pose === "back"));
+        // One rigid shell from crown to hips. Centre its full length on the
+        // sheet and support the lowest mesh without moving the head or arms.
+        travel.pitch = bed.outdoor ? 0 : side ? 0.31 : 0.22;
+        measureSleepPitch(cave, travel.pitch);
+        travel.restZ = bed.outdoor ? 0 : 0.115 * bed.sleep.depth;
+        travel.compression = bed.outdoor ? 0 : SLEEP_COMPRESSION;
+        travel.restY = (bed.outdoor ? 0.03 : bed.sleep.surface - travel.compression) - Math.min(SLEEP_BOUNDS.min, SLEEP_BOUNDS.headMin);
+        if (!bed.outdoor) travel.restY += Math.max(0, bed.sleep.pillowTop - SLEEP_COMPRESSION * 0.6 - pillowMinimum(cave, bed, true));
+      } else measureSleepPitch(cave, 0);
+      if (bed.outdoor || rigid) {
+        if (!rigid) {
+          // Bare rock supports the whole body without a pillow.
+          travel.pitch = travel.restZ = travel.compression = 0;
+          travel.restY = 0.03 - Math.min(SLEEP_BOUNDS.min, SLEEP_BOUNDS.headMin);
+        }
         math.quat.fromAxisAngle(SLEEP_TILT, 0, 1, 0, bed.node.rotation.y);
         math.quat.multiply(cave.sleepTargetRotation, SLEEP_TILT, cave.sleepTargetRotation);
         setVec(r.position, px, py, pz);
@@ -5448,6 +6684,8 @@
         travel.pose = pose;
         return;
       }
+      // Leave room for a deep body's crown in every roll, including the pillow contact solve.
+      const pillowZ = bed.sleep.pillowZ + (models.deepBody(cave) ? 0.4 : 0);
       let pitch = 0;
       if (side) {
         // Neck and legs share one rigid body transform; solve pitch from the real pillow face and supporting foot.
@@ -5458,8 +6696,9 @@
           measureSleepPitch(cave, pitch);
           travel.restY = bed.sleep.surface - SLEEP_COMPRESSION - SLEEP_BOUNDS.feetMin;
           math.quat.rotateVec(MUZZLE, cave.sleepTargetRotation, cave.sleepParts.headX, cave.sleepParts.headY + cave.traits.height * 3.5 / 16, cave.sleepParts.headZ);
-          travel.restZ = bed.sleep.pillowZ - MUZZLE[2];
-          if (pillowMinimum(cave, bed, true) < bed.sleep.pillowTop - SLEEP_COMPRESSION * 0.6) lo = pitch;
+          travel.restZ = pillowZ - MUZZLE[2];
+          const rest = bed.sleep.pillowTop - SLEEP_COMPRESSION * 0.6;
+          if (pillowMinimum(cave, bed, true, rest) < rest) lo = pitch;
           else hi = pitch;
         }
         pitch = hi;
@@ -5480,7 +6719,7 @@
       // Only head faces over the pillow give support; overhanging hair may rest lower on the sheet.
       const q = cave.sleepTargetRotation;
       math.quat.rotateVec(MUZZLE, q, cave.sleepParts.headX, cave.sleepParts.headY + cave.traits.height * 3.5 / 16, cave.sleepParts.headZ);
-      travel.restZ = bed.sleep.pillowZ - MUZZLE[2];
+      travel.restZ = pillowZ - MUZZLE[2];
       travel.compression = SLEEP_COMPRESSION;
       if (side) {
         // Left pose rests armL: the lower arm hugs the torso instead of driving its shoulder through the mattress.
@@ -5536,6 +6775,7 @@
       travel.fromArmRX = cave.parts.armR.position.x; travel.fromArmLX = cave.parts.armL.position.x; travel.fromCompression = travel.compression;
       travel.fromArmRZ = cave.parts.armR.rotation.z; travel.fromArmLZ = cave.parts.armL.rotation.z;
       math.quat.copy(cave.sleepFromRotation, cave.sleepRotation);
+      travel.fromPose = travel.pose;
       fitSleepPose(cave, pose);
       travel.roll = 0;
     };
@@ -6169,6 +7409,12 @@
       else a.stalled += dt;
       if (!nav.mode && a.stalled > 0.75 && distance > 0.15) {
         // A small fixed local search escapes a cul-de-sac; spread over frames, unobstructed walking never searches.
+        // Allocate each Ooga's grid on its first search so concurrent multi-frame searches never overwrite each other.
+        if (!nav.costs) {
+          nav.costs = new Float32Array(NAV_SIZE); nav.parents = new Int16Array(NAV_SIZE);
+          nav.heights = new Float32Array(NAV_SIZE); nav.closed = new Uint8Array(NAV_SIZE);
+          nav.path = new Int16Array(NAV_SIZE);
+        }
         nav.mode = 1; nav.x = p.x; nav.z = p.z; nav.count = nav.index = 0; nav.searches++;
         nav.costs.fill(Infinity); nav.parents.fill(-1); nav.closed.fill(0);
         nav.costs[NAV_CENTER] = 0; nav.heights[NAV_CENTER] = p.y - cave.baseY;
@@ -6462,6 +7708,19 @@
         let remaining = dt * 2 * (inBananas(cave) ? 0.5 : 1), recoveryChecked = false;
         while (remaining > 1e-8 && travel.index < travel.route.length) {
           const target = travel.route[travel.index], dx = target.x - p.x, dz = target.z - p.z, distance = Math.hypot(dx, dz);
+          // HQ flight links are validated in both directions when the graph
+          // is built. Follow the vertical and horizontal legs without snapping
+          // to support under the open balcony.
+          if (target.flight || travel.route[travel.index - 1]?.flight) {
+            const dy = target.y + cave.baseY - p.y, length = Math.hypot(distance, dy);
+            const t = length > 1e-6 ? Math.min(1, remaining * 2 / length) : 1;
+            p.x += dx * t; p.y += dy * t; p.z += dz * t;
+            if (distance > 1e-6) cave.root.rotation.y = Math.atan2(dx, dz);
+            if (t === 1) travel.index++;
+            travel.blocked = 0;
+            standPose(cave);
+            return;
+          }
           if (distance < 1e-6) { travel.index++; continue; }
           if (travel.index + 1 < travel.route.length && ctx.npcRouteBlocked && ctx.npcRouteBlocked(cave, target.x, target.y, target.z)
             && ctx.bedRouteClear(cave, travel.route[travel.index + 1])) { travel.index++; continue; }
@@ -6505,11 +7764,17 @@
         }
         return;
       }
-      const bed = cave.bedroll;
+      moveSleeper(cave, dt);
+    };
+    // A body in its bed: lying down, at rest, or turning over.
+    const moveSleeper = (cave, dt, progress = 0) => {
+      const travel = cave.bedTravel, p = cave.root.position, bed = cave.bedroll;
       if (travel.mode === "lie") {
-        travel.phase = Math.min(1, travel.phase + dt / 0.85);
+        travel.phase = Math.max(progress, Math.min(1, travel.phase + dt / 0.85));
         const k = ease.inOutQuad(travel.phase), angle = bed.node.rotation.y;
-        setVec(p, lerp(travel.fromX, bed.x + Math.sin(angle) * travel.restZ, k), lerp(travel.fromY, bed.y + travel.restY, k), lerp(travel.fromZ, bed.z + Math.cos(angle) * travel.restZ, k));
+        // A late arrival starts at the position already reached, with only the remaining distance to go.
+        const move = travel.lieStart ? (k - travel.lieStart) / (1 - travel.lieStart) : k;
+        setVec(p, lerp(travel.fromX, bed.x + Math.sin(angle) * travel.restZ, move), lerp(travel.fromY, bed.y + travel.restY, move), lerp(travel.fromZ, bed.z + Math.cos(angle) * travel.restZ, move));
         math.quat.copy(cave.sleepRotation, cave.sleepFromRotation);
         math.quat.slerpTo(cave.sleepRotation, cave.sleepTargetRotation, k);
         sleepParts(cave, k);
@@ -6523,7 +7788,7 @@
           else if (Math.abs(steer.strafe) > 0.05) turnSleep(cave, steer.strafe < 0 ? "right" : "left");
         }
         if (travel.roll < 1) {
-          travel.roll = Math.min(1, travel.roll + dt / 0.55);
+          travel.roll = Math.max(progress, Math.min(1, travel.roll + dt / 0.55));
           const k = ease.inOutQuad(travel.roll);
           math.quat.copy(cave.sleepRotation, cave.sleepFromRotation);
           math.quat.slerpTo(cave.sleepRotation, cave.sleepTargetRotation, k);
@@ -6535,6 +7800,11 @@
           cave.parts.armL.position.x = lerp(travel.fromArmLX, travel.armLX, k);
           cave.parts.armR.rotation.z = lerp(travel.fromArmRZ, travel.armRZ, k);
           cave.parts.armL.rotation.z = lerp(travel.fromArmLZ, travel.armLZ, k);
+          if (appleRig(cave)) {
+            const a = travel.fromPose, b = travel.pose;
+            appleRest(cave.parts, lerp(+(a === "left"), +(b === "left"), k),
+              lerp(+(a === "right"), +(b === "right"), k), lerp(+(a === "back"), +(b === "back"), k));
+          }
           // A side-to-back roll is taller than either end pose: lift from the real meshes while turning, then settle.
           BL.scene.updateWorld(cave.root);
           SLEEP_BOUNDS.min = SLEEP_BOUNDS.headMin = Infinity;
@@ -6544,7 +7814,7 @@
           p.y += lift;
         }
       }
-      if (cave.animation.due) {
+      if (!cave.animation || cave.animation.due) {
         cave.parts.torso.scale.y = 1 + Math.sin(elapsed * 1.4 + cave.phase) * 0.015;
         updateSleepHead(cave);
       }
@@ -6553,6 +7823,97 @@
         if (cave.zzzTimer <= 0) { cave.zzzTimer = 1.6; ctx.fx.zzzAt(cave.sleepHead.x, cave.sleepHead.y + 0.35, cave.sleepHead.z, cave); }
       }
     };
+    // Rest names the bed and target side. The gait, when present, lets a viewer arrive partway through
+    // lying down or rolling over. The body holds the bed here until `wakeSleeper`.
+    const poseSleeper = (cave, bed, rec, dt) => {
+      const travel = cave.bedTravel, r = cave.root, pose = SLEEP_POSES[rec.rest[2]], settled = rec.rest[1] === 2;
+      const gait = rec.visualBody && rec.visual ? rec.visual[17] : 0;
+      const timed = gait >= BED_GAIT && gait < BED_GAIT + SLEEP_POSES.length;
+      const progress = timed ? rec.visual[22] / 100 : 0;
+      if (cave.bedroll !== bed) {
+        wakeSleeper(cave);
+        cave.sleepRotation ||= math.quat.create(); cave.sleepFromRotation ||= math.quat.create(); cave.sleepTargetRotation ||= math.quat.create();
+        cave.sleepHead ||= { x: 0, y: 0, z: 0 };
+        if (!cave.sleepWeapons.children) cave.sleepWeapons = createNode({ visible: false, sightHidden: true });
+        cave.bedroll = bed;
+        cave.state = "sleeping";
+        cave.zzzTimer = 0;
+        addChild(root, cave.sleepWeapons);
+        cave.restEquipment = SLEEPER_GEAR;
+        parkSleeperGear(cave);
+        travel.fromX = r.position.x; travel.fromY = r.position.y; travel.fromZ = r.position.z;
+        math.quat.fromEuler(cave.sleepFromRotation, 0, timed ? rec.yaw : r.rotation.y, 0);
+        math.quat.copy(cave.sleepRotation, cave.sleepFromRotation);
+        fitSleepPose(cave, settled && timed && progress < 1 ? SLEEP_POSES[gait - BED_GAIT] : pose);
+        travel.mode = settled ? "rest" : "lie";
+        travel.phase = settled ? 1 : Math.min(progress, 0.99);
+        travel.lieStart = settled ? 0 : ease.inOutQuad(travel.phase);
+        travel.roll = 1;
+        if (settled) cave.parts.head.geometry = cave.headClosed;
+      }
+      if (!bed.sleeper) bed.sleeper = cave;
+      if (cave.jet && !builtInJetpack(cave) && cave.jet.node.parent !== cave.sleepWeapons) parkSleeperGear(cave);
+      if (builtInJetpack(cave)) cave.parts.jetpack.visible = false;
+      cave.sleepWeapons.visible = r.visible;
+      r.quaternion = cave.sleepRotation;
+      // Advance smoothly between samples, catching up on a late one without rewinding on repeats.
+      if (timed && settled && travel.mode === "lie") {
+        travel.mode = "rest";
+        cave.parts.head.geometry = cave.headClosed;
+      }
+      if (travel.mode === "rest" && travel.pose !== pose) {
+        holdSleeper(cave, 0);
+        turnSleep(cave, pose);
+      }
+      holdSleeper(cave, dt, progress);
+    };
+    // The pool stands the body up every frame, so the whole pose is laid again, then moved on by `dt`.
+    const holdSleeper = (cave, dt, progress) => {
+      const travel = cave.bedTravel, bed = cave.bedroll, angle = bed.node.rotation.y;
+      if (travel.mode === "rest") {
+        sleepParts(cave, 1);
+        if (appleRig(cave) && travel.roll === 1) appleRest(cave.parts, +(travel.pose === "left"), +(travel.pose === "right"), +(travel.pose === "back"));
+        setVec(cave.root.position, bed.x + Math.sin(angle) * travel.restZ, bed.y + travel.restY, bed.z + Math.cos(angle) * travel.restZ);
+        math.quat.copy(cave.sleepRotation, cave.sleepTargetRotation);
+      }
+      moveSleeper(cave, dt, progress);
+      if (cave.parts.loin?.studyWrap) BL.oogaRig.restPose(cave);
+    };
+    // Its weapons and pack stand at the bed as a sleeper's do; the pool's pack goes back on as it was worn.
+    const parkSleeperGear = (cave) => {
+      const jet = cave.jet;
+      if (jet && !builtInJetpack(cave)) {
+        const { node } = jet;
+        cave.bedPack = { node, position: { ...node.position }, rotation: { ...node.rotation }, quaternion: node.quaternion };
+      }
+      putBedWeapons(cave);
+    };
+    const wakeSleeper = (cave) => {
+      if (cave.restEquipment !== SLEEPER_GEAR) return;
+      const { parts, root: r, sleepParts: rest } = cave, pack = cave.bedPack;
+      takeBedWeapons(cave);
+      if (pack) {
+        if (pack.node.parent) removeChild(pack.node.parent, pack.node);
+        addChild(r, pack.node);
+        Object.assign(pack.node.position, pack.position); Object.assign(pack.node.rotation, pack.rotation);
+        pack.node.quaternion = pack.quaternion;
+        cave.bedPack = null;
+      }
+      removeChild(root, cave.sleepWeapons);
+      releaseBedroll(cave);
+      cave.restEquipment = null;
+      cave.state = "chilling";
+      cave.bedTravel.mode = "";
+      r.quaternion = null;
+      r.rotation.x = r.rotation.z = 0;
+      setVec(parts.head.position, rest.headX, rest.headY, rest.headZ);
+      parts.armR.position.x = rest.armRX; parts.armL.position.x = rest.armLX;
+      parts.torso.scale.y = 1;
+      parts.head.geometry = cave.headOpen;
+      if (parts.loin?.studyWrap) BL.oogaRig.restPose(cave);
+    };
+    // What the pool lets go of with a body it drops (`restEquipment.release`).
+    const SLEEPER_GEAR = { release: wakeSleeper };
     // Keep backward and lateral steps readable in a mirror without turning the body.
     const closeWalkPose = (cave) => poseCloseWalk(cave, steer.strafe, steer.forward < -0.05);
     const posePeek = (cave, dt) => {
@@ -6750,11 +8111,50 @@
       p.y = groundY(cave);
       return Math.hypot(target.x - p.x, target.z - p.z) < 0.12;
     };
-    const aimWork = (cave, site) => {
+    const faceWork = (cave, target) => {
+      const p = cave.root.position, dx = target.x - p.x, dz = target.z - p.z, distance = Math.hypot(dx, dz);
+      cave.work.drawnTarget = target;
+      cave.root.rotation.y = Math.atan2(dx, dz);
+      cave.weapon.aimPitch = -Math.atan2(target.y - p.y - cave.traits.height * 0.45, distance);
+      if (workBodyTarget) {
+        cave.parts.head.rotation.x = -Math.atan2(target.y - p.y - cave.parts.head.position.y, distance);
+        cave.parts.head.rotation.y = 0;
+      }
+    };
+    // Mix the handle with the station arrival time once per visit. The island's clock is shared by pages
+    // following the same trip. Use separate bits for the loop, direction and starting fraction.
+    const startAim = (cave, site) => {
+      if (!site.aimLoops) return;
+      const work = cave.work;
+      work.aimAt = cave.follow ? cave.follow.aimAt : elapsed * 1000;
+      let seed = work.aimSeed ^ Math.round(work.aimAt);
+      seed = Math.imul(seed ^ seed >>> 16, 0x7feb352d);
+      seed = Math.imul(seed ^ seed >>> 15, 0x846ca68b);
+      seed ^= seed >>> 16;
+      work.loop = (seed & 255) % site.aimLoops;
+      work.direction = seed & 256 ? 1 : -1;
+      work.offset = (seed >>> 9) / 0x800000;
+    };
+    // Ease between body parts once per frame. A doorway already moves continuously, so following its
+    // current point directly keeps the displayed rifle on the same path as the shots.
+    const trackWork = (cave, dt) => {
+      const work = cave.work, target = work.target, sight = work.sight;
+      const sweep = work.targetReady && workSites[work.site]?.aimLoops;
+      const k = !sweep && work.sightSite === work.site ? 1 - Math.exp(-10 * dt) : 1;
+      work.sightSite = work.site;
+      setVec(sight, lerp(sight.x, target.x, k), lerp(sight.y, target.y, k), lerp(sight.z, target.z, k));
+      faceWork(cave, sight);
+    };
+    const aimWork = (cave, site, late = 0) => {
       const work = cave.work, p = cave.root.position;
       work.targetReady = work.aimReady = false;
       if (workBodyTarget) {
-        work.aimSample = cave.weapon.shotsFired + cave.index;
+        if (site.aimLoops) {
+          // Every bullet keeps the loop and fraction from its own shot, including two rounds in one frame.
+          const age = (cave.follow ? cave.follow.clock : elapsed) - work.aimAt / 1000 - late;
+          const phase = work.offset + work.direction * age / AIM_LAP;
+          work.aimSample = work.loop + (phase - Math.floor(phase));
+        } else work.aimSample = cave.weapon.shotsFired + cave.index;
         work.targetReady = !!workBodyTarget(cave, work.target, work.aimSample);
         if (!work.targetReady) {
           // Carry the rifle while watching the approaching companion. This
@@ -6766,12 +8166,7 @@
         }
       } else if (site.target) site.target(cave, work.target);
       else setVec(work.target, work.position.x + Math.sin(elapsed + cave.phase) * 2, p.y + 0.8, work.position.z - 3);
-      cave.root.rotation.y = Math.atan2(work.target.x - p.x, work.target.z - p.z);
-      cave.weapon.aimPitch = -Math.atan2(work.target.y - p.y - cave.traits.height * 0.45, Math.hypot(work.target.x - p.x, work.target.z - p.z));
-      if (workBodyTarget) {
-        cave.parts.head.rotation.x = -Math.atan2(work.target.y - p.y - cave.parts.head.position.y, Math.hypot(work.target.x - p.x, work.target.z - p.z));
-        cave.parts.head.rotation.y = 0;
-      }
+      faceWork(cave, work.target);
       work.aimReady = !workBodyTarget || work.targetReady;
       return !workBodyTarget || work.targetReady;
     };
@@ -6832,6 +8227,7 @@
         }
         if (walkWorkTo(cave, work.position, dt, !site.approachDistance)) {
           work.phase = "shoot"; work.direct = false; work.timer = 0.2 + cave.index * 0.07; work.emptyTime = work.blockedTime = 0;
+          startAim(cave, site);
           aimWork(cave, site);
         }
       } else if (work.phase === "shoot") {
@@ -6954,8 +8350,8 @@
         const site = workSites && workSites[f.site];
         work.phase = "shoot"; a.kind = "work"; w.equipped = true;
         if (site && site.target) {
-          site.target(cave, work.target);
-          w.aimPitch = -Math.atan2(work.target.y - p.y - cave.traits.height * 0.45, Math.hypot(work.target.x - p.x, work.target.z - p.z));
+          if (site.aimLoops && work.aimAt !== f.aimAt) startAim(cave, site);
+          aimWork(cave, site);
           if (f.act === FOLLOW_FIRE && canFire(cave)) fireWeapon(cave, work.target);
         }
         return;
@@ -6992,8 +8388,10 @@
       const parts = cave.parts, a = cave.act;
       cave.root.position.y = groundY(cave) + cave.hop;
       const sitting = cave.state === "chilling" && a.spot.sit && cave.hop === 0;
-      if (cave.animation.due) parts.legR.rotation.x = parts.legL.rotation.x = sitting ? -Math.PI / 2 : 0;
+      if (sitting && cave.legForm) parts.legR.seatHeight = .08 * cave.traits.height;
+      if (cave.animation.due) poseSeatedLegs(parts, sitting ? "ground" : "stand");
       if (sitting) {
+        blinkAtFire(cave);
         // Only the resting pose is lowered; support and hops still use standing feet.
         cave.restLower = Math.max(0, cave.baseY - cave.traits.height * 0.08);
         cave.root.position.y -= cave.restLower;
@@ -7015,8 +8413,16 @@
       }
       if (cave.state !== "chilling" && runYawn(cave)) return;
       if (cave.animation.due) {
-        parts.head.rotation.y = Math.sin(elapsed * 0.9 + cave.phase) * 0.55;
-        parts.head.rotation.x = 0.08 + Math.sin(elapsed * 0.5 + cave.phase) * 0.1;
+        if (sitting) {
+          // Watch the fire between glances. Ease out, hold, then return without sweeping through to the other side.
+          const seed = cave.idleSeed, t = elapsed + 18 * seed, glance = t % 9;
+          const k = CALM.matches ? 0 : ease.inOutQuad(clamp(Math.min(glance, 2.8 - glance) / 0.85, 0, 1));
+          parts.head.rotation.y = (t % 18 < 9 ? 0.13 : -0.1) * k;
+          parts.head.rotation.x = 0.1 - 0.032 * k;
+        } else {
+          parts.head.rotation.y = Math.sin(elapsed * 0.9 + cave.phase) * 0.55;
+          parts.head.rotation.x = 0.08 + Math.sin(elapsed * 0.5 + cave.phase) * 0.1;
+        }
         const arm = sitting ? -0.75 : -0.2, step = cave.animation.dt;
         parts.armL.rotation.x = damp(parts.armL.rotation.x, arm, 10, step);
         parts.armR.rotation.x = damp(parts.armR.rotation.x, arm, 10, step);
@@ -7065,8 +8471,12 @@
       const jet = cave.jet;
       if (!jetpackRefills(cave)) cave.jetRecovering = false;
       if (cave.jetRecovering) jet.thrust = false;
-      const moving = !liftOnly && driving && !cave.jetRecovering && (cave.hop > 0 || cave.hopV > 0) && Math.hypot(steer.x, steer.z) > 0.05;
-      jet.power = (jet.thrust ? 2 : 0) + (moving ? 1 : 0);
+      const hover = cave.pet?.solo?.flight && cave.jetFuel > 0 && !cave.jetRecovering;
+      const moving = !liftOnly && driving && !cave.jetRecovering && (cave.hop > 0 || cave.hopV > 0) && (cave.pet?.mount || hover
+        ? Math.hypot(cave.pet.drive[0] - cave.pet.x, cave.pet.drive[2] - cave.pet.z) > 0
+        : Math.hypot(steer.x, steer.z) > 0.05);
+      // One tank. The parked pilot burns at idle even with the pet throttle released.
+      jet.power = hover && !jet.thrust ? 1 : (jet.thrust ? 2 : 0) + (moving ? 1 : 0);
       jet.spending = jet.power > 0;
       // A character's own thrusters can hold less than the standard pack: the gauge
       // still reads its own tank, that tank is just a shorter burn.
@@ -7074,7 +8484,7 @@
       if (cave.jetFuel < 1e-10) { cave.jetFuel = 0; jet.thrust = false; jet.power = 0; }
       // A throw can already be rising faster than the pack's powered speed.
       // Thrust must not erase that momentum when the visitor first presses it.
-      if (jet.thrust && cave.hopV < JET_RISE) {
+      if (!hover && jet.thrust && cave.hopV < JET_RISE) {
         cave.hopV = Math.min(cave.hopV + JET_ACCEL * dt, JET_RISE);
       }
       if (jet.power) {
@@ -7088,7 +8498,9 @@
       if (jet.power) jet.flame.scale.y = (0.7 + Math.sin(elapsed * 40 + cave.phase) * 0.3) * jet.power / 2;
     };
     // Flying is also blocked by rock standing above him.
-    const canStep = (cave, flying, fromX, fromZ, toX, toZ) => {
+    const canStep = (cave, flying, fromX, fromZ, toX, toZ) =>
+      (cave !== player || !ctx.lounge?.dragging || ctx.lounge.canTow(toX, toZ)) && clearStep(cave, flying, fromX, fromZ, toX, toZ);
+    const clearStep = (cave, flying, fromX, fromZ, toX, toZ) => {
       const y = cave.root.position.y - cave.baseY;
       const height = cave.bodyHeight + Math.max(0, cave.viewLift);
       // On foot, the scene's own walkers are bodies to walk round, not through.
@@ -7127,7 +8539,8 @@
     const clampPlayerCeiling = (cave, ground, feet = cave.root.position.y - cave.baseY) => {
       if (!ctx.ceilingAt) return;
       const p = cave.root.position, ceiling = ctx.ceilingAt(p.x, p.z, feet, cave);
-      const height = cave.bodyHeight + Math.max(0, cave.viewLift);
+      const m = cave.pet?.mount;
+      const height = m ? m.clearance + (m.t < 1 || m.off ? .3 * cave.traits.height : 0) : cave.bodyHeight + Math.max(0, cave.viewLift);
       const limit = Math.max(0, ceiling - (ground - cave.baseY) - height);
       // Held thrust keeps contact instead of integrating a gravity drop between impulses; a higher roof releases it.
       const held = cave.jet && cave.jet.thrust && feet + height >= ceiling - 1e-7;
@@ -7144,9 +8557,9 @@
       cave.parts.head.rotation.x = -0.1 * mix;
       cave.parts.snack.visible = false;
     };
-    const leaveLadder = (cave) => {
+    const leaveLadder = (cave, cooldown = 0.35) => {
       const l = cave.ladder;
-      l.plane = null; l.cooldown = 0.35; l.mix = 0; l.descentHeld = false;
+      l.plane = null; l.cooldown = cooldown; l.mix = 0; l.descentHeld = false;
       cave.hop = Math.max(0, cave.root.position.y - groundY(cave));
       cave.hopV = 0; cave.jumps = cave.hop > 0 ? 1 : 0;
       standPose(cave);
@@ -7156,17 +8569,21 @@
       if (!l) return false;
       const p = cave.root.position, feet = p.y - cave.baseY;
       l.cooldown = Math.max(0, l.cooldown - dt);
-      if (!l.plane && driving && l.cooldown === 0 && !(cave.jet && cave.jet.thrust)) {
+      if (!l.plane && driving && l.cooldown === 0 && (steer.x || steer.z) && !cave.jet?.thrust) {
         for (const plane of ctx.ladders) {
+          if (feet < plane.bottom - 0.1 || feet > plane.top + 0.15) continue;
+          if (plane.bunk && (!plane.bunk.visible || cave.leap.thrown || cave.hopV !== 0)) continue;
           const dx = p.x - plane.x, dz = p.z - plane.z, along = dx * plane.nx + dz * plane.nz;
           const across = dx * plane.nz - dz * plane.nx, outward = steer.x * plane.nx + steer.z * plane.nz;
-          const gap = cave.bodyRadius * 0.5, half = plane.width / 2;
+          const gap = plane.gap ?? cave.bodyRadius * 0.5, half = plane.width / 2;
           // At the top the outward walking command becomes descent until released, so a held W cannot
           // immediately reverse the mount and put the character back on the deck.
           const fromTop = Math.abs(feet - plane.top) < 0.15 && outward > 0.05;
-          const fromFace = feet >= plane.bottom - 0.1 && feet < plane.top - 0.15 && outward < -0.05;
-          if ((!fromTop && !fromFace) || Math.abs(across) > half - 0.1
-            || along < -cave.bodyRadius || along > gap + 0.08) continue;
+          const fromFace = feet < plane.top - 0.15 && outward < -0.05;
+          // Catch a stride crossing the rungs before a short Ooga can step onto the mattress underneath.
+          const reach = plane.bunk ? Math.max(0.08, -outward * PLAYER_SPEED * steer.speed * dt) : 0.08;
+          if ((!fromTop && !fromFace) || Math.abs(across) > (plane.bunk ? half : half - 0.1)
+            || along < -cave.bodyRadius || along > gap + reach) continue;
           l.plane = plane; l.across = across; l.along = along;
           l.descentHeld = fromTop && steer.forward > 0.05;
           l.flat.width = l.vertical.width = cave.bodyRadius * 2;
@@ -7178,20 +8595,29 @@
         }
       }
       if (!l.plane) return false;
+      if (l.plane.bunk && !l.plane.bunk.visible) { leaveLadder(cave); return false; }
       const plane = l.plane, height = l.vertical.height;
       if (steer.forward <= 0.05) l.descentHeld = false;
-      const axis = driving ? (l.descentHeld ? -steer.forward : steer.forward) : -1;
-      const side = driving ? steer.strafe : 0, length = Math.max(1, Math.hypot(axis, side));
-      const speed = LADDER_SPEED * (driving ? steer.speed : 1), step = speed * dt / length;
-      const nextFeet = clamp(feet + axis * step, plane.bottom, plane.top);
-      const across = clamp(l.across - side * step, -plane.width / 2 + 0.1, plane.width / 2 - 0.1);
-      // The exposed vertical fraction and the footprint's landing fraction are kept separate. Start moving
-      // over the lip at 25% exposure, with no flip animation or pause in the held movement.
+      const gap = plane.gap ?? cave.bodyRadius * 0.5, inset = plane.inset;
+      const speed = LADDER_SPEED * (driving ? steer.speed : 1);
+      // Narrow bunk ladders follow pressure into or away from the rungs even with the camera turned.
+      const inward = -(steer.x * plane.nx + steer.z * plane.nz);
+      const axis = !driving ? -1 : plane.bunk ? (Math.abs(inward) > 0.05 ? inward : 0)
+        : l.descentHeld ? -steer.forward : steer.forward;
+      const side = driving && !plane.bunk ? steer.strafe : 0, step = speed * dt / Math.max(1, Math.hypot(axis, side));
+      // Clear the solid mattress edge before moving vertically. On reaching its top, step across.
+      const landing = plane.bunk && feet >= plane.top - 1e-7 && axis > 0;
+      const align = plane.bunk && !landing && Math.abs(l.along - gap) > 1e-6;
+      const nextFeet = align ? feet : clamp(feet + axis * step, plane.bottom, plane.top);
+      const across = plane.bunk ? l.across - clamp(l.across, -Math.abs(axis) * step, Math.abs(axis) * step)
+        : clamp(l.across - side * step, -plane.width / 2 + 0.1, plane.width / 2 - 0.1);
+      // Open landings start blending onto the deck at 25% exposure.
       const exposed = clamp((nextFeet + height - plane.top) / height, 0, 1);
       const blend = clamp((exposed - 0.25) / 0.75, 0, 1);
-      const gap = cave.bodyRadius * 0.5, inset = plane.inset, landingTarget = lerp(gap, -inset, blend);
-      const target = axis < 0 ? Math.max(l.along, landingTarget) : axis > 0 ? Math.min(l.along, landingTarget) : l.along;
-      const along = l.along + clamp(target - l.along, -speed * dt, speed * dt);
+      const landingTarget = lerp(gap, -inset, blend);
+      const target = plane.bunk ? (landing ? -inset : gap)
+        : axis < 0 ? Math.max(l.along, landingTarget) : Math.min(l.along, landingTarget);
+      const along = axis === 0 ? l.along : l.along + clamp(target - l.along, -speed * dt, speed * dt);
       const nx = plane.x + plane.nz * across + plane.nx * along;
       const nz = plane.z - plane.nx * across + plane.nz * along;
       // Check scenery at the actual feet height; a ladder never grants passage through a machine or wall.
@@ -7201,11 +8627,11 @@
       cave.root.rotation.y = Math.atan2(-plane.nx, -plane.nz);
       l.vertical.overlap = 1 - exposed;
       l.flat.overlap = clamp((l.flat.depth / 2 - along) / l.flat.depth, 0, 1);
-      l.mix = 1 - blend;
+      l.mix = plane.bunk ? clamp((along + inset) / (gap + inset), 0, 1) : 1 - blend;
       cave.act.phase += Math.hypot(axis, side) * dt * 8;
       ladderPose(cave);
       if (axis > 0 && nextFeet >= plane.top && along <= -inset + 1e-6
-        || axis < 0 && nextFeet <= plane.bottom && along >= gap - 1e-6) leaveLadder(cave);
+        || axis < 0 && nextFeet <= plane.bottom && along >= gap - 1e-6) leaveLadder(cave, plane.bunk ? 0 : 0.35);
       return true;
     };
     const runPlayer = (cave, dt, driving = true) => {
@@ -7219,7 +8645,7 @@
       else if (cave.traits.footRockets) runRocketJump(cave, dt);
       clampPlayerCeiling(cave, wasGround);
       p.y = wasGround + cave.hop;
-      if (!liftOnly && cave.jet && cave.jet.thrust && ctx.glideJetCeiling && ctx.glideJetCeiling(cave, dt)) cave.hopV = Math.max(cave.hopV, JET_RISE);
+      if (!liftOnly && !cave.pet?.drive && cave.jet && cave.jet.thrust && ctx.glideJetCeiling && ctx.glideJetCeiling(cave, dt)) cave.hopV = Math.max(cave.hopV, JET_RISE);
       // A lift-only pack leaves walking, sprinting and ordinary air control intact.
       const flying = !liftOnly && !!cave.jet && !cave.jetRecovering && cave.jetFuel > 0 && (cave.jet.thrust || cave.hop > 0.05);
       const len = driving ? Math.hypot(steer.x, steer.z) : 0;
@@ -7243,7 +8669,8 @@
         } else {
           const k = Math.min(1, len) * (flying ? JET_SPEED : PLAYER_SPEED * steer.speed) * dt;
           pushBlock = null;
-          movePlayer(cave, flying, steer.x / len * k, steer.z / len * k);
+          if (cave !== player || !ctx.lounge?.dragging || ctx.lounge.turnTow(flying, steer.x, steer.z, clearStep))
+            movePlayer(cave, flying, steer.x / len * k, steer.z / len * k);
           if (cave === player) pushOn(flying ? 0 : k, fromX, fromZ, dt);
         }
         const heading = Math.atan2(steer.x, steer.z);
@@ -7251,7 +8678,7 @@
         else if (!cave.weapon.aiming) cave.root.rotation.y += Math.atan2(Math.sin(heading - cave.root.rotation.y), Math.cos(heading - cave.root.rotation.y)) * Math.min(1, 12 * dt) * (1 - steer.view);
         cave.act.phase += dt * 10 * steer.speed * (steer.view > 0 && steer.forward < -0.05 ? -1 : 1);
         const positionY = p.y;
-        walkPose(cave, cave.act.phase);
+        walkPose(cave, cave.act.phase, cave.parts.shinR ? clamp((steer.speed - 1) / (WALK.run - 1), 0, 1) : 0);
         p.y = positionY;
         if (steer.view > 0) closeWalkPose(cave);
         cave.parts.snack.visible = false;
@@ -7261,7 +8688,7 @@
         standPose(cave);
         cave.parts.torso.scale.y = 1 + Math.sin(elapsed * 2.2 + cave.phase) * 0.015;
       }
-      if (cave.hop > 0 && (leap.vx || leap.vz) && !jetSteering) {
+      if (cave.hop > 0 && !cave.pet?.drive && (leap.vx || leap.vz) && !jetSteering) {
         const dx = leap.vx * dt, dz = leap.vz * dt;
         movePlayer(cave, flying, dx, dz);
         if (!leap.thrown) {
@@ -7374,27 +8801,8 @@
       cave.parts.snack.visible = false;
       return true;
     };
-    // Every voxel part is paired with its twin both ways, so one pass over the
-    // body changes the colourway and a second pass changes it back.
-    const swapTint = (cave) => {
-      const tint = cave.tint;
-      const visit = (node) => {
-        const twin = node.geometry && tint.get(node.geometry);
-        if (twin) node.geometry = twin;
-        for (let i = 0; i < node.children.length; i++) visit(node.children[i]);
-      };
-      visit(cave.root);
-      cave.headOpen = tint.get(cave.headOpen) || cave.headOpen;
-      cave.headClosed = tint.get(cave.headClosed) || cave.headClosed;
-      cave.portraitHead = tint.get(cave.portraitHead) || cave.portraitHead;
-      cave.parts.head.geometry = cave.state === "sleeping" ? cave.headClosed : cave.headOpen;
-    };
     // The NPC host's colourway, on a page following it.
-    const setTint = (cave, state) => {
-      if (!cave.tint || cave.tintState === state) return;
-      swapTint(cave);
-      cave.tintState = state;
-    };
+    const setTint = wearTint;
     // A hand toggle restarts the timer too, so it does not flip again seconds later.
     const toggleTint = (cave) => {
       if (!cave || !cave.tint) return false;
@@ -7469,7 +8877,8 @@
           cave.tintTime = tintWait();
         }
       }
-      if (!(cave.ladder && cave.ladder.plane) && (cave.hopV > 0 || cave.hop > 0)) {
+      const hovering = cave.pet?.solo?.flight && cave.jet && !cave.jetRecovering && cave.jetFuel > 0;
+      if (!hovering && !(cave.ladder && cave.ladder.plane) && (cave.hopV > 0 || cave.hop > 0)) {
         // The slam's jump (`COMBO`'s `rise` and `drop`) is pulled down harder than any other, up and on the way down.
         cave.hopV -= WALK.gravity * (cave.slamming ? (cave.hopV > 0 ? COMBO_RISE : COMBO_DROP) : 1) * dt;
         // Fruit halves vertical travel without changing ballistic momentum; leaving restores normal movement at once.
@@ -7957,7 +9366,7 @@
 
     const sleepPlayer = (bed) => {
       const cave = player;
-      if (!cave || cave.grabbedBy || cave.camp.burning || cave.camp.seat || cave.state === "sleeping" || !bed || bed.sleeper && bed.sleeper !== cave) return false;
+      if (!cave || cave.grabbedBy || cave.camp.burning || cave.camp.seat || cave.state === "sleeping" || !bed || !mayUseBed(bed, cave) || bed.sleeper && bed.sleeper !== cave) return false;
       // Step smoothing may still be settling when SLEEP appears; admission uses planted feet, before clearing it.
       if (!grounded(cave)) return false;
       elevatePlayer(0);
@@ -7965,6 +9374,7 @@
       removeJetpack(cave);
       cave.walk = null;
       cave.hop = cave.hopV = cave.cheer = cave.catchT = 0;
+      if (cave.legForm || cave.legDirection) BL.appleLegs.set(cave, false);
       cave.override = cave.state = "sleeping";
       cave.bedroll = bed;
       bed.sleeper = cave;
@@ -7984,6 +9394,9 @@
       cave.override = cave.state = (cave.controlOverride || contributors.stateFor(cave.contributor)) === "working" ? "working" : "chilling";
       cave.bedTravel.bed = null;
       cave.parts.head.geometry = cave.headOpen;
+      // A bed with no room to stand on it (a lower bunk) is left from the spot beside it.
+      if (bed.standAt) { cave.root.position.x = bed.standAt.x; cave.root.position.z = bed.standAt.z; }
+      if (longLegs && stretches(cave)) BL.appleLegs.set(cave, true);
       cave.root.position.y = groundY(cave);
       cave.root.rotation.y = bed.node ? bed.node.rotation.y : bed.ry || 0;
       cave.act.kind = "player";
@@ -8029,6 +9442,7 @@
     // Null when no clear spot is found: the NPC, its flags and its ghost stay exactly as they were.
     const spawnBody = (npc) => {
       const body = buildCave(npc.contributor, npc.index, true);
+      embody(npc);
       body.npc = npc;
       body.override = body.state = npc.state === "working" ? "working" : "chilling";
       body.act.kind = "idle";
@@ -8137,6 +9551,7 @@
       cave.parts.snack.visible = false;
       cave.parts.head.rotation.x = 0;
       cave.parts.head.rotation.y = 0;
+      if (longLegs && stretches(cave)) BL.appleLegs.set(cave, true);
       standPose(cave);
       if (!placed && (!ctx.abyssAt || !ctx.abyssAt(cave.root.position.x, cave.root.position.z, cave.root.position.y - cave.baseY, cave))) cave.root.position.y = groundY(cave) + cave.hop;
       if (cave.jet && cave.jetFuel < JET_LAUNCH_FUEL && jetpackRefills(cave) && grounded(cave)) cave.jetRecovering = true;
@@ -8144,10 +9559,12 @@
       return true;
     };
     const release = () => {
+      player?.pet?.stopControl?.();
       if (player?.grabbedBy && ctx.releaseGrabbed) ctx.releaseGrabbed(player);
       if (player) clearHeadLook(player);
       if (!player) return;
       const cave = player;
+      if (cave.legForm || cave.legDirection) BL.appleLegs.set(cave, false);
       BL.equipment?.clear(cave);
       if (passiveNpcs && !ctx.playerName) clearCombatEffects(cave);
       clearGunBashThrust(cave);
@@ -8251,10 +9668,20 @@
     const relocatePlayer = (position, heading) => {
       const cave = player;
       if (!cave) return;
+      cave.pet?.stopControl?.();
       if (cave.grabbedBy && ctx.releaseGrabbed) ctx.releaseGrabbed(cave);
       if (cave.ladder) { cave.ladder.plane = null; cave.ladder.mix = 0; cave.ladder.cooldown = 0; }
       stopReload(cave);
       clearShoulder(cave);
+      // Relocation skips the normal stand-up animation. Release a reclining seat's
+      // rotation before the destination supplies its heading.
+      const previousSeat = cave.camp.seat;
+      if (previousSeat?.lying) {
+        if (previousSeat.releaseEquipment) previousSeat.releaseEquipment(cave);
+        previousSeat.entry = previousSeat.exit = null;
+        cave.root.quaternion = null;
+        cave.parts.head.quaternion = null;
+      }
       clearSeat(cave);
       if (cave.camp.rolling) { cave.camp.rolling = false; cave.root.quaternion = null; }
       if (cave.bedTravel.manual) wakePlayer();
@@ -8354,8 +9781,17 @@
         ctx.onJump?.(player);
         return true;
       }
+      // Solo jumps move only the pet. A rider uses the usual jump counter
+      // and gravity below unless a ready pack took the press.
+      const solo = player.pet?.solo, mount = player.pet?.mount;
+      if (solo) {
+        if (solo.jumps >= 2) return false;
+        solo.jumps++; solo.hopV = JUMP_SPEED;
+        return true;
+      }
+      if (mount && (mount.t < 1 || mount.off)) return false;
       if (player.jet && !player.jetRecovering) return false;
-      if (player.traits.footRockets && !player.jet && jetpackRefills(player)) {
+      if (!mount && player.traits.footRockets && !player.jet && jetpackRefills(player)) {
         if (!grounded(player)) return false;
         elevatePlayer(0);
         player.jumps = 1;
@@ -8379,8 +9815,24 @@
     };
     // The pack's weight halves a tap jump; holding continues thrust.
     // A nearby action consumes the press, and airborne presses add no impulse.
+    // The same launch impulse and held throttle on foot and in the saddle.
+    const launchJet = () => {
+      if (player.jetFuel > 0 && grounded(player)) {
+        elevatePlayer(0);
+        player.jumps = 1;
+        player.hopV = JUMP_SPEED * Math.SQRT1_2;
+        ctx.onJump?.(player);
+      }
+      return false;
+    };
     const playerAction = () => {
       if (!player || player.grabbedBy || player.health.stunned) return false;
+      const mount = player.pet?.mount;
+      if (mount) {
+        if (player.jet && !player.jetRecovering) return launchJet();
+        jumpPlayer();
+        return true;
+      }
       if (player.camp.burning) return dropRoll();
       // A seat may take the act itself (`seat.act`, true when it did), as the forklift's starts it; else it stands up.
       if (player.camp.seat) return player.camp.seat.act && player.camp.seat.act() || standPlayer(player, true);
@@ -8394,15 +9846,7 @@
       }
       const p = player.root.position, feet = p.y - player.baseY;
       if (!player.weapon.reloading && !player.weapon.swapTime && !player.weapon.reloadHandoff && ctx.useNear && ctx.useNear(p.x, p.z, REACH + 0.6, feet)) return true;
-      if (player.jet && !player.jetRecovering) {
-        if (player.jetFuel > 0 && grounded(player)) {
-          elevatePlayer(0);
-          player.jumps = 1;
-          player.hopV = JUMP_SPEED * Math.SQRT1_2;
-          ctx.onJump?.(player);
-        }
-        return false;
-      }
+      if (player.jet && !player.jetRecovering) return launchJet();
       const jumped = jumpPlayer();
       // Let the held Space reach the rocket jump after the initial press.
       return !(jumped && player.traits.footRockets && !player.jet && jetpackRefills(player));
@@ -8453,246 +9897,6 @@
       }
       ctx2d.restore();
     };
-    const wrapMaskSmoke = (cave, puff) => {
-      const node = puff.node, p = node.position, bounds = cave.gunHeadBounds, m = cave.parts.head.world;
-      math.mat4.transformPoint(SMOKE_LOCAL, SMOKE_INVERSE, p.x, p.y, p.z);
-      const radius = 0.09 * node.scale.x * Math.sqrt(3), x = SMOKE_LOCAL[0], y = SMOKE_LOCAL[1], z = SMOKE_LOCAL[2];
-      const minX = bounds.min[0] - radius, maxX = bounds.max[0] + radius;
-      const minY = bounds.min[1] - radius, maxY = bounds.max[1] + radius;
-      const minZ = bounds.min[2] - radius, maxZ = bounds.max[2] + radius;
-      if (y < minY || y > maxY || z < minZ - 0.15 || z > maxZ + 0.2 || x < minX - 0.15 || x > maxX + 0.15) return;
-      // Turn approaching wisps toward either temple before the face catches
-      // them. Keep the same side for a puff as it curls past the head.
-      const side = puff.wrapSide;
-      let nx = x;
-      if (nx > minX && nx < maxX && z > minZ && z < maxZ) nx = side < 0 ? minX - 0.001 : maxX + 0.001;
-      if (nx === x) return;
-      math.mat4.transformPoint(MUZZLE, m, nx, y, z);
-      setVec(p, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
-      const along = puff.vx * m[0] + puff.vy * m[1] + puff.vz * m[2];
-      if (along * side < 0.2) {
-        const push = side * 0.2 - along;
-        puff.vx += m[0] * push; puff.vy += m[1] * push; puff.vz += m[2] * push;
-      }
-    };
-    const runMaskBreath = (cave, dt) => {
-      if (!cave.traits.gasMask) return false;
-      const breathing = cave.root.visible && (cave.state === "working" || cave.state === "chilling");
-      // The last pack counts every live puff. Keep both clocks running through
-      // empty pauses without refreshing the rig or scanning the smoke pool.
-      if (cave.breathBatch.instanceCount === 0 && (!breathing || cave.breathAt > dt)) {
-        cave.breathMerge -= dt;
-        if (cave.breathMerge <= 0) cave.breathMerge = 0.14;
-        if (breathing) cave.breathAt -= dt;
-        return false;
-      }
-      // Refresh the head after movement and animation, even offscreen.
-      BL.scene.updateWorld(cave.root);
-      math.mat4.invert(SMOKE_INVERSE, cave.parts.head.world);
-      const motion = cave.shoulder, walkingSpeed = Math.hypot(motion.motionX, motion.motionZ);
-      const walking = walkingSpeed > 0.25 && cave.hop === 0;
-      const forwardX = walking ? motion.motionX / walkingSpeed : 0;
-      const forwardZ = walking ? motion.motionZ / walkingSpeed : 0;
-      const head = cave.parts.head.world;
-      math.mat4.transformPoint(MUZZLE, head, 0, 0.27 * cave.traits.height, 0);
-      const headX = MUZZLE[0], headY = MUZZLE[1], headZ = MUZZLE[2];
-      for (let i = 0; i < cave.breathSmoke.length; i++) {
-        const puff = cave.breathSmoke[i];
-        if (puff.life <= 0) continue;
-        puff.life = Math.max(0, puff.life - dt);
-        const node = puff.node;
-        const time = puff.maxLife - puff.life;
-        // Keep the initial exhale, then let both sizes settle into a slow upward drift.
-        const exhaling = time < 0.25;
-        const drag = Math.exp(-(exhaling ? 1.3 : 3.2) * dt);
-        puff.vx *= drag; puff.vz *= drag;
-        puff.vy = damp(puff.vy, exhaling ? 0.15 : MASK_SMOKE_RISE, exhaling ? 0.9 : 3.2, dt);
-        if (walking && puff.cubes === 1 && time > 0.12 && time < 2.2) {
-          const p = node.position;
-          const dx = p.x - headX, dz = p.z - headZ;
-          const along = dx * forwardX + dz * forwardZ;
-          if (along > -2.5 && along < 1.5) {
-            // The walking direction shapes the wake without passing the Ooga's
-            // velocity to smoke. Wisps fan around the head, then meet behind it.
-            const across = -dx * forwardZ + dz * forwardX;
-            const wake = clamp((0.1 - along) / 0.7, 0, 1);
-            const spread = lerp(0.42, 0.03, wake);
-            const side = clamp((Math.cos(puff.phase) * spread - across) * 3, -0.9, 0.9);
-            const rise = clamp((Math.sin(puff.phase) * spread * 0.7 - (p.y - headY)) * 2, -0.5, 0.5);
-            puff.vx = damp(puff.vx, -forwardX * 0.22 - forwardZ * side, 4, dt);
-            puff.vy = damp(puff.vy, MASK_SMOKE_RISE + rise, 4, dt);
-            puff.vz = damp(puff.vz, -forwardZ * 0.22 + forwardX * side, 4, dt);
-          }
-        }
-        node.position.x += (puff.vx + Math.sin(time * 3 + puff.phase) * 0.025) * dt;
-        node.position.y += puff.vy * dt;
-        node.position.z += (puff.vz + Math.cos(time * 2.5 + puff.phase) * 0.025) * dt;
-        node.rotation.y += 1.2 * dt;
-        // Individual puffs keep expanding even when the walking wake converges.
-        const age = 1 - puff.life / puff.maxLife;
-        const s = Math.min(MASK_SMOKE_MAX, puff.size * (1 + age * 1.8));
-        node.scale.x = node.scale.y = node.scale.z = s;
-        node.smokeOpacity = 0.85 * Math.min(1, puff.life / (puff.maxLife * 0.65));
-        wrapMaskSmoke(cave, puff);
-      }
-      cave.breathMerge -= dt;
-      if (cave.breathMerge <= 0) {
-        cave.breathMerge = 0.14;
-        // Wisps coalesce before the resulting clusters exert pressure.
-        const smoke = cave.breathSmoke;
-        for (let i = 0; i < smoke.length; i++) {
-          const a = smoke[i];
-          if (a.life <= 0) continue;
-          for (let j = i + 1; j < smoke.length; j++) {
-            const b = smoke[j];
-            if (b.life <= 0) continue;
-            const ap = a.node.position, bp = b.node.position;
-            const dx = bp.x - ap.x, dy = bp.y - ap.y, dz = bp.z - ap.z;
-            const distance2 = dx * dx + dy * dy + dz * dz;
-            const scales = a.node.scale.x + b.node.scale.x;
-            const reach = 0.09 * scales * 1.35;
-            if (distance2 > reach * reach) continue;
-            const av = a.node.scale.x ** 3, bv = b.node.scale.x ** 3;
-            if (a.maxLife - a.life >= 0.2 && b.maxLife - b.life >= 0.2 && a.cubes + b.cubes <= MASK_SMOKE_MERGE_MAX) {
-              const size = Math.cbrt(av + bv);
-              if (size <= MASK_SMOKE_MAX) {
-                const weight = bv / (av + bv);
-                ap.x += dx * weight; ap.y += dy * weight; ap.z += dz * weight;
-                a.vx = lerp(a.vx, b.vx, weight); a.vy = lerp(a.vy, b.vy, weight); a.vz = lerp(a.vz, b.vz, weight);
-                a.serial = lerp(a.serial, b.serial, weight);
-                a.life = Math.max(a.life, b.life); a.maxLife = Math.max(a.maxLife, b.maxLife);
-                a.cubes += b.cubes;
-                a.size = size / (1 + (1 - a.life / a.maxLife) * 1.8);
-                setVec(a.node.scale, size, size, size);
-                a.node.smokeOpacity = Math.max(a.node.smokeOpacity, b.node.smokeOpacity);
-                if (a.anchor === j) a.anchor = -1;
-                if (a.anchor < 0 && b.anchor >= 0 && b.anchor !== i) {
-                  a.anchor = b.anchor; a.anchorBorn = b.anchorBorn;
-                }
-                if (b.cubes > 1) for (let k = 0; k < smoke.length; k++) {
-                  const child = smoke[k];
-                  if (child.anchor === j && child.anchorBorn === b.born) {
-                    child.anchor = k === i ? -1 : i; child.anchorBorn = a.born;
-                  }
-                }
-                b.life = 0; b.node.smokeOpacity = 0;
-                continue;
-              }
-            }
-          }
-        }
-      }
-      // Only formed clusters repel. Compact their indices into reusable scratch
-      // so filter wisps can gather without taking part in the pressure pass.
-      const smoke = cave.breathSmoke, clusters = cave.breathClusters;
-      let clusterCount = 0;
-      for (let i = 0; i < smoke.length; i++) if (smoke[i].life > 0 && smoke[i].cubes > 1) clusters[clusterCount++] = i;
-      const pressure = 1 - Math.exp(-4 * dt);
-      for (let i = 0; i < clusterCount; i++) {
-        const a = smoke[clusters[i]], ap = a.node.position;
-        for (let j = i + 1; j < clusterCount; j++) {
-          const b = smoke[clusters[j]], bp = b.node.position;
-          let dx = bp.x - ap.x, dy = bp.y - ap.y, dz = bp.z - ap.z;
-          let distance2 = dx * dx + dy * dy + dz * dz;
-          const spacing = MASK_SMOKE_SEPARATION * (a.node.scale.x + b.node.scale.x);
-          if (distance2 >= spacing * spacing) continue;
-          if (distance2 < 1e-10) {
-            dx = Math.cos(a.phase) * 0.001; dy = 0; dz = Math.sin(a.phase) * 0.001;
-            distance2 = dx * dx + dz * dz;
-          }
-          const push = (spacing / Math.sqrt(distance2) - 1) * pressure;
-          // Emission order survives merging and pool reuse; incoming clusters
-          // displace older smoke more than they displace themselves.
-          const aShare = a.serial < b.serial ? 0.85 : a.serial > b.serial ? 0.15 : 0.5;
-          const bShare = 1 - aShare;
-          if (a.serial <= b.serial) { a.anchor = clusters[j]; a.anchorBorn = b.born; }
-          else { b.anchor = clusters[i]; b.anchorBorn = a.born; }
-          ap.x -= dx * push * aShare; ap.y -= dy * push * aShare; ap.z -= dz * push * aShare;
-          bp.x += dx * push * bShare; bp.y += dy * push * bShare; bp.z += dz * push * bShare;
-        }
-      }
-      // A displaced cluster stays joined to its pusher instead of drifting
-      // beyond contact. Birth IDs prevent links surviving a pooled puff's reuse.
-      for (let i = 0; i < clusterCount; i++) {
-        const puff = smoke[clusters[i]];
-        if (puff.anchor < 0) continue;
-        const anchor = smoke[puff.anchor];
-        if (anchor.life <= 0 || anchor.born !== puff.anchorBorn) { puff.anchor = -1; continue; }
-        const p = puff.node.position, q = anchor.node.position;
-        const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z;
-        const distance = Math.hypot(dx, dy, dz);
-        const spacing = MASK_SMOKE_SEPARATION * (puff.node.scale.x + anchor.node.scale.x);
-        if (distance <= spacing) continue;
-        const pull = 1 - spacing / distance;
-        p.x += dx * pull; p.y += dy * pull; p.z += dz * pull;
-        puff.vx = lerp(puff.vx, anchor.vx, pressure);
-        puff.vy = lerp(puff.vy, anchor.vy, pressure);
-        puff.vz = lerp(puff.vz, anchor.vz, pressure);
-      }
-      // Coalescence and pressure can move a cluster's centre toward the head.
-      for (let i = 0; i < smoke.length; i++) if (smoke[i].life > 0) wrapMaskSmoke(cave, smoke[i]);
-      if (!breathing) return true;
-      cave.breathAt -= dt;
-      if (cave.breathAt > 0) return true;
-      if (!cave.breathPuffs) {
-        cave.breathHuge = ++cave.breathCount >= cave.breathHugeAt;
-        if (cave.breathHuge) { cave.breathCount = 0; cave.breathHugeAt = 4 + Math.floor(Math.random() * 3); }
-        cave.breathTotal = cave.breathPuffs = cave.breathHuge ? 36 : 12;
-      }
-      // The filter's front is at (0, 0.1, 0.467) in the scaled mask.
-      const m = cave.parts.head.world, h = cave.traits.height;
-      const forwardLength = Math.hypot(m[8], m[9], m[10]);
-      const perPort = cave.breathHuge ? MASK_SMOKE_PER_PORT : MASK_SMOKE_SMALL_PER_PORT;
-      const first = (cave.breathTotal - cave.breathPuffs) * MASK_PORTS.length * perPort;
-      const serial = ++cave.breathSerial;
-      for (let i = 0; i < MASK_PORTS.length * perPort; i++) {
-        // Matches the centre hole and six surrounding holes in MrHodlX's gas mask (src/characters/MrHodlX.js).
-        const port = MASK_PORTS[i % MASK_PORTS.length];
-        math.mat4.transformPoint(MUZZLE, m, (port[0] + (Math.random() - 0.5) * 0.006) * h, (0.1 + port[1] + (Math.random() - 0.5) * 0.006) * h, (0.49 + Math.random() * 0.004) * h);
-        const k = (cave.breathHuge ? 1.35 : 0.16) * (0.8 + Math.random() * 0.4) / forwardLength;
-        const spread = cave.breathHuge ? 3.5 : 0, jitter = cave.breathHuge ? 0.18 : 0.012;
-        const side = port[0] * spread + (Math.random() - 0.5) * jitter;
-        const lift = port[1] * spread + (Math.random() - 0.5) * jitter;
-        const puff = cave.breathSmoke[first + i];
-        setVec(puff.node.position, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
-        puff.size = cave.breathHuge ? 0.48 + Math.random() * 0.16 : MASK_SMOKE_SMALL * (0.75 + Math.random() * 0.25);
-        puff.cubes = 1;
-        puff.serial = serial;
-        puff.born = serial; puff.anchor = -1; puff.anchorBorn = 0;
-        puff.phase = Math.random() * Math.PI * 2;
-        puff.wrapSide = walking ? (Math.cos(puff.phase) < 0 ? -1 : 1)
-          : port[0] ? Math.sign(port[0]) : i & 1 ? -1 : 1;
-        puff.node.rotation.y = puff.phase;
-        setVec(puff.node.scale, puff.size, puff.size, puff.size);
-        puff.node.smokeOpacity = 0.85;
-        puff.vx = m[8] * k + m[0] * side + m[4] * lift;
-        puff.vy = m[9] * k + m[1] * side + m[5] * lift + MASK_SMOKE_LIFT;
-        puff.vz = m[10] * k + m[2] * side + m[6] * lift;
-        puff.life = puff.maxLife = cave.breathHuge ? 4 + Math.random() * 0.6 : 2.6 + Math.random() * 0.6;
-      }
-      cave.breathPuffs--;
-      cave.breathAt = cave.breathPuffs ? (cave.breathHuge ? 0.04 + Math.random() * 0.04 : 0.04 + Math.random() * 0.08) : 15 + Math.random() * 15;
-      return true;
-    };
-    const packMaskSmoke = (cave) => {
-      const batch = cave.breathBatch;
-      if (!batch) return;
-      const data = batch.instanceData;
-      let count = 0;
-      for (let i = 0; i < cave.breathSmoke.length; i++) {
-        const puff = cave.breathSmoke[i];
-        if (puff.life <= 0) continue;
-        const node = puff.node, offset = count++ * 20;
-        math.mat4.fromTRS(node.world, node.position, node.rotation, node.scale);
-        data.set(node.world, offset);
-        data[offset + 16] = 1;
-        data[offset + 17] = 0;
-        data[offset + 18] = -1 - node.smokeOpacity;
-        data[offset + 19] = 0;
-      }
-      batch.instanceCount = count;
-      batch.instanceVersion++;
-    };
     // Resolve a standing stack bottom-up, once per actor, so passengers get this frame's motion in any order.
     const updateMember = (cave, dt) => {
       const riding = cave.riding;
@@ -8700,6 +9904,11 @@
       if (riding.support) updateMember(riding.support, dt);
       const p = cave.root.position, x = p.x, y = p.y, z = p.z;
       cave.presentationTime = elapsed;
+      // Release only our own blink, even if a seat, a walk or another pose takes over mid-blink.
+      if (cave.blinking) {
+        if (cave.state !== "sleeping" && cave.parts.head.geometry === cave.headClosed) cave.parts.head.geometry = cave.headOpen;
+        cave.blinking = false;
+      }
       prepareAnimation(cave, dt);
       if ((combatEnabled || cave.health.daze > 0) && updateHealth(cave, dt)) {
         riding.continuous = false;
@@ -8753,10 +9962,21 @@
       if (w.meleeHeld) {
         w.meleeHeldTime = Math.min(MELEE_CHARGE_DELAY + MELEE_CHARGE_TIME, w.meleeHeldTime + dt);
         w.meleeCharge = ease.inOutQuad(clamp((w.meleeHeldTime - MELEE_CHARGE_DELAY) / MELEE_CHARGE_TIME, 0, 1));
-      }
+        if (cave.loadCast && !w.loadCast && cave.clubSwing === "combo" && w.comboStep === 0 && w.meleeHeldTime >= LOAD_CAST) {
+          w.loadCast = true; w.loadHeld = 0; cave.clubSwing = "cast"; cave.comboSpin = cave.comboStroke = cave.comboTwist = 0;
+          w.meleeStrikeTime = CAST.strike; w.meleeTime = CAST.strike + MELEE_RECOVER;
+        }
+        if (w.loadCast) w.loadHeld += dt;
+      } else if (w.loadCast && w.meleeTime <= 0) { w.loadCast = false; cave.clubSwing = "combo"; w.comboAge = w.spellAge = COMBO_WINDOW; }
       if (!runCamp(cave, dt)) updateCaveman(cave, dt);
       else if (!cave.camp.seat?.allowWeapons) stopReload(cave);
+      if (workBodyTarget && cave !== player && cave.work.phase === "shoot" && cave.act.kind === "work" && cave.cheer <= 0) trackWork(cave, dt);
+      else cave.work.sightSite = -1;
       watchWalker(cave, dt, x, z);
+      if (cave.modelled && cave.elbow.walk !== undefined) {
+        const bend = cave.gait === GAIT.walk ? lerp(cave.elbow.walk, cave.elbow.run ?? cave.elbow.walk, cave.gaitMix) : cave.elbow.rest;
+        cave.strideBend = damp(cave.strideBend, bend, 16, dt);
+      }
       const axeMoving = Math.hypot(p.x - x, p.z - z) > 1e-5 || cave.hop > 1e-4 || Math.abs(cave.hopV) > 1e-4
         || cave.catchT > 0 || cave.yawn > 0;
       w.axeIdle = carryingStoneAxe(cave) && !axeMoving ? Math.min(AXE_STICK_DELAY + AXE_STICK_BLEND, w.axeIdle + dt) : 0;
@@ -8775,7 +9995,7 @@
           nodHead(cave, nod);
         }
         // A cast's lean (`CAST`): the upper body tipped about the hips and the right foot stepping forward.
-        const tip = cave.castTip || 0;
+        const tip = cave.castTip || cave.camp.seat?.recline || 0;
         if (tip || cave.castTipShown) {
           const parts = cave.parts;
           parts.torso.poseTip = parts.head.poseTip = parts.armR.poseTip = parts.armL.poseTip = tip;
@@ -8799,6 +10019,10 @@
         }
       }
       if (cave.ladder && cave.ladder.plane) ladderPose(cave);
+      if (cave.parts.loin?.studyWrap && (cave.animation.due || cave.bedTravel.mode)) {
+        BL.oogaRig.restPose(cave);
+        BL.oogaRig.drape(cave, cave.animation.dt);
+      }
       if (weaponContactsEnabled() && bashBefore > GUN_BASH_IMPACT && w.bashTime <= GUN_BASH_IMPACT && cave === player && w.equipped && !w.reloading && !w.swapTime && !w.reloadHandoff && !cave.health.stunned && !cave.camp.seat && !cave.bedTravel.mode) {
         weaponOrigin(weaponStart, cave, true);
         hitMeleeTarget(cave, GUN_BASH_POWER);
@@ -8868,7 +10092,6 @@
       }
       // Release clears a passive NPC's effects once (clearCombatEffects).
       if (combatEnabled && !cave.nonInteractive) updateCampEffects(cave, dt);
-      if (runMaskBreath(cave, dt)) packMaskSmoke(cave);
       if (wasInBananas && dt > 0 && cave.root.visible && (cave.state === "working" || cave.state === "chilling") && !inBananas(cave) && ctx.pile.spill) {
         const dx = p.x - x, dy = p.y - y, dz = p.z - z;
         // Respawns and scripted arrivals also move during update; only continuous movement carries fruit along.
@@ -8881,11 +10104,12 @@
         }
       }
       const refills = jetpackRefills(cave);
-      if (refills && cave.jetFuel < 1 && grounded(cave)) {
+      if (refills && !cave.pet?.solo?.flight && cave.jetFuel < 1 && grounded(cave)) {
         if (cave.jet && cave.jetFuel < JET_LAUNCH_FUEL) cave.jetRecovering = true;
         if (!cave.jet || !cave.jet.spending) cave.jetFuel = Math.min(1, cave.jetFuel + dt / (JET_REFILL_SECONDS * jetTank(cave)));
       }
       if (!refills || cave.jetFuel > JET_LAUNCH_FUEL) cave.jetRecovering = false;
+      if (cave.jet) showJetFuel(cave.jet.node, cave.jetFuel);
       // Check only this actor's own motion: a stack can add several legitimate walking velocities.
       // Keep the old fall speed when landing zeros hopV; respawns must never teleport passengers.
       riding.continuous = dt > 0 && Math.hypot(p.x - ownX, p.z - ownZ) <= (Math.max(PLAYER_SPEED * (cave === player ? steer.speed : 1), JET_SPEED) + WALK.ledgeSpeed) * dt + 1e-5
@@ -8895,6 +10119,8 @@
     const update = (dt, now) => {
       elapsed = now;
       if (renewed.size) renewNamed();
+      tellModels();
+      if (player?.legDirection) BL.appleLegs.step(player, dt);
       // Solo island games retain their roster, but only the driven Ooga advances.
       const npcPaused = !!(ctx.npcPaused && ctx.npcPaused());
       if (!npcPaused) {
@@ -8907,6 +10133,7 @@
       for (let caveIndex = 0; caveIndex < members.length; caveIndex++) {
         const cave = members[caveIndex];
         if (npcPaused && cave !== player) continue;
+        if (stopRoster && !cave.avatar && !cave.standIn && caveIndex < crewList.length) BL.equipment.applyRoster(cave);
         const s = cave.shoulder, riding = cave.riding, p = cave.root.position;
         riding.support = riding.outside = null; riding.updated = riding.continuous = false;
         riding.x = p.x; riding.y = p.y; riding.z = p.z;
@@ -8927,7 +10154,18 @@
       if (dt > 0 && player && ctx.carryCharacter && !player.riding.support) player.riding.outside = outsideRide(player);
       if (!npcPaused && combatEnabled && dt > 0) updateFireContacts();
       if (!npcPaused && combatEnabled) updateFireThreats();
-      for (let i = 0; i < members.length; i++) if (!members[i].puppet && (!npcPaused || members[i] === player)) updateMember(members[i], dt);
+      for (let i = 0; i < members.length; i++) if (!members[i].puppet && !members[i].standIn && (!npcPaused || members[i] === player)) updateMember(members[i], dt);
+      // After all poses, including players held by a table or lounge chair.
+      for (let i = 0; i < members.length; i++) {
+        const cave = members[i];
+        if (cave.standIn) continue;
+        if (cave.traits.gasMask || cave.maskBreath) BL.bitcoinSmoke.breathe(cave, root, ctx.fx, now,
+          cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
+        if (cave.parts.torch || cave.parts.sigil || cave.traits.pixieDust) BL.characterAura.update(cave, ctx.fx, dt, now,
+          cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
+        // Only its player powers an Ooga up; left to itself it goes back to its own size.
+        if (cave.traits.power || cave.power) BL.characterPower.update(cave, cave === player && poweredUp(cave), dt, headCeiling(cave));
+      }
       // A paused NPC's companion waits too; the driven Ooga's pet still follows.
       for (let i = 0; i < members.length; i++) if (members[i].pet && (!npcPaused || members[i] === player)) updatePet(members[i], dt);
       if (!npcPaused && combatEnabled) updateStunGear(dt);
@@ -9000,6 +10238,7 @@
     const dispose = () => {
       pause();
       if (stopRenewing) stopRenewing();
+      if (stopRoster) stopRoster();
       sleepTracing = false; sleepHistory.length = 0;
       planQueue.length = 0;
       player = null;
@@ -9050,9 +10289,9 @@
       showShot, setTint, spotOccupied, setCombatEnabled, siteActive,
       get combatEnabled() { return combatEnabled; },
       get weaponsEnabled() { return weaponsEnabled; },
-      cavemen, list: crewList, fanSlots, stateOf, stateCounts, workingCavemen, refreshStates, resumeFromHost, sleepDiagnostics, refreshRosterRow, updateFan, rush, pokeCave, idleSay, drawDrops,
-      throwTomato, clearProjectiles, control, release, relocatePlayer, sleepPlayer, wakePlayer, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
-      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, endCharge, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
+      cavemen, list: crewList, fanSlots, stateOf, stateCounts, workingCavemen, refreshStates, embody, readyBody, resumeFromHost, sleepDiagnostics, refreshRosterRow, updateFan, rush, pokeCave, idleSay, drawDrops,
+      throwTomato, clearProjectiles, control, release, relocatePlayer, assignRooms, mayUseBed, sleepPlayer, wakePlayer, poseSleeper, wakeSleeper, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
+      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, puff, signature, headCeiling, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
       get sleeping() { return !!(player && player.bedTravel.manual && player.state === "sleeping"); },
       // The driven Ooga's steering as last set, the world direction in `x` and `z`; live, not a copy.
       get steering() { return steer; },
@@ -9061,5 +10300,5 @@
       }
     };
   };
-  BL.crew = { strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { get longLegs() { return longLegs; }, stretches, appleRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

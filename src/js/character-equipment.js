@@ -11,11 +11,11 @@
   const APPLE_CAPS = new Set(["closed-cap", "open-cap"]);
   const OPEN_CROWNS = new Set(["open-cap", "ruby-crown"]);
   // A new hat creator does not implicitly approve their replacement head for every other hat.
-  const REVIEWED_HEADS = new Set(["bitcoin-bill", "global-dsb", "bc1gui", "hotpixelgroup", "itsliran",
+  const REVIEWED_HEADS = new Set(["bitclank-bill", "global-dsb", "ottoz0r", "hotpixelgroup", "lirancohen",
     "johnstackton21m", "midy-machete", "rules-without-rulers", "timechainb", "w-s-bitcoin"]);
   // Those fittings were reviewed on each owner's own code: a baked revision made from other code (character-baked.js
   // `reproducible`) may have another head, so its hats are measured like anyone's.
-  const reviewed = (cave) => REVIEWED_HEADS.has(cave.traits.name.toLowerCase()) && !(cave.template?.baked && !BL.characterBaked.reproducible(cave.traits));
+  const reviewed = (cave) => REVIEWED_HEADS.has(BL.characters.ownerOf(cave.traits.name)) && !(cave.template?.baked && !BL.characterBaked.reproducible(cave.traits));
   const freeze = (value) => {
     if (value && typeof value === "object" && !Object.isFrozen(value)) {
       for (const child of Object.values(value)) freeze(child);
@@ -111,6 +111,9 @@
   hats.loaded = loaded;
   // Hats are authored to fit the block head: 9 cells across and 8 from back to face over it, its crown at 7.
   const CROWN = 7, ACROSS = 9, DEEP = 8, MIDDLE = 0.5, HALF = 0.5, GRID = 0.5, DOWN = 2, FIT_MIN = 0.85, FIT_MAX = 1.25;
+  // What a head may cost to measure, in map cells and in cells tested under its faces: a published head may be any shape,
+  // and one past this takes no hat. The cast's are under 700 and 5,000.
+  const CELLS_MAX = 20000, TESTS_MAX = 500000;
   const measures = new WeakMap();
   // Every mesh on the head the hat must go over: the head itself, and what its `headgear` hook stood on it (a helmet,
   // horns, a visor), which stays on under a shared hat. Each as its corners in the head's own space.
@@ -155,7 +158,10 @@
       // A hat rests on the head's crown as a whole, not on a bump, a spike or an antenna standing up from it, nor down
       // on a ledge the crown overhangs: the head seen from above as a map of its top surface, GRID cells to a cell, and
       // the height half of that map stands at or over. Anything higher goes up into the hat.
-      const nx = Math.ceil((gx1 - gx0) / GRID) + 1, nz = Math.ceil((gz1 - gz0) / GRID) + 1, map = new Float64Array(nx * nz).fill(-Infinity);
+      const nx = Math.ceil((gx1 - gx0) / GRID) + 1, nz = Math.ceil((gz1 - gz0) / GRID) + 1;
+      if (!(nx * nz <= CELLS_MAX)) { if (plain) measures.set(geometry, null); return null; }
+      const map = new Float64Array(nx * nz).fill(-Infinity);
+      let tests = 0;
       const px = [], pz = [];
       for (const { geometry: g, v } of meshes) {
         const cursor = C ? C.createCursor(g) : null, faces = g.faces;
@@ -171,6 +177,8 @@
             fx0 = Math.min(fx0, x); fx1 = Math.max(fx1, x); fz0 = Math.min(fz0, z); fz1 = Math.max(fz1, z);
           }
           if (!(ny > 0)) continue;
+          tests += ((fx1 - fx0) / GRID + 1) * ((fz1 - fz0) / GRID + 1);
+          if (!(tests <= TESTS_MAX)) { if (plain) measures.set(geometry, null); return null; }
           const y = cy / n / u;
           for (let i = Math.ceil((fx0 - gx0) / GRID - 0.5); i * GRID + gx0 + GRID / 2 <= fx1 && i < nx; i++) {
             const cx = gx0 + (i + 0.5) * GRID;
@@ -216,10 +224,10 @@
   const supported = (cave) => {
     if (!cave?.parts?.head || !cave.traits || !cave.headOpen || !cave.headClosed || typeof cave.bareHead !== "function") return false;
     const dress = cave.traits.dress || {}, look = cave.traits;
-    // Ten authored hat owners have reviewed head fittings; every other replacement head is measured. A gas mask
-    // closes over the face and stays its own.
+    // Ten authored hat owners have reviewed head fittings; every other replacement head is measured. A one-piece gas mask stays its own. A mask with a separate native hat
+    // can swap that hat and keep the respirator in place.
     if (reviewed(cave) || stockHead(dress, look)) return true;
-    return !look.gasMask && !!measure(cave.headOpen, look.height, cave.parts.nativeHeadgear || []);
+    return (!look.gasMask || !!cave.parts.nativeHat?.length) && !!measure(cave.headOpen, look.height, cave.parts.nativeHeadgear || []);
   };
   // A cap on the apple stretches its rim, the band just over the apple's crown short of a bill, to the apple's 9 x 8 shell
   // with a little clearance round it: measured once a hat, in its own cells.
@@ -338,7 +346,7 @@
         }
       }
       // Bill's lift sets the hats drawn for other heads on his; his mail helm was drawn on his own head, as his own is.
-      if (cave.traits.name.toLowerCase() === "bitcoin-bill" && BL.models.STYLE === "R" && reviewed(cave) && selected.item !== "bitcoin-bill-mail-helm") node.position.y = 2 * h / 16;
+      if (BL.characters.ownerOf(cave.traits.name) === "bitclank-bill" && BL.models.STYLE === "R" && reviewed(cave) && selected.item !== "bitcoin-bill-mail-helm") node.position.y = 2 * h / 16;
       const seat = measured && measure(bare.headOpen || bare.open, h, cave.parts.nativeHeadgear || []);
       if (seat) {
         // Seat the crown on the measured top, centred over it, grown or narrowed to its width and depth.
@@ -353,8 +361,8 @@
         const visible = !(apple && profile === "space-helmet" && i === 2);
         addChild(node, createNode({ position: vector(source.position), rotation: vector(source.rotation), scale: vector(source.scale), geometry: shared[i], visible }));
       }
-      const name = cave.traits.name.toLowerCase(), u = h / 16;
-      const crown = apple ? 8 : BL.models.STYLE !== "R" || !reviewed(cave) ? 7 : name === "bitcoin-bill" ? 9 : name === "midy-machete" ? 5.8 : 7;
+      const name = BL.characters.ownerOf(cave.traits.name), u = h / 16;
+      const crown = apple ? 8 : BL.models.STYLE !== "R" || !reviewed(cave) ? 7 : name === "bitclank-bill" ? 9 : name === "midy-machete" ? 5.8 : 7;
       const fitted = measured && measure(bare.headOpen || bare.open, h, cave.parts.nativeHeadgear || []);
       const anchor = fitted ? { x: fitted.x * u, y: fitted.top * u, z: fitted.z * u } : { x: 0, y: crown * u, z: apple ? -0.5 * u : 0 };
       if (profile === "space-helmet") {

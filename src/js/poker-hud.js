@@ -1,8 +1,20 @@
 (() => {
   "use strict";
   const BL = window.BL, R = BL.pokerRules;
-  const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-  const chips = n => number.format(n);
+  const chips = n => BL.pokerPrefs.chips(n);
+  const leaveWarning = (mine, playing, room = false, event = false) => {
+    let warning = "";
+    if (playing && mine?.inHand) {
+      const bet = mine.totalBet, stake = chips(bet) + (bet === 1 ? " chip" : " chips");
+      if (mine.folded) warning = bet ? "You’ve already folded. The " + stake + " you bet will stay in the pot. " : "You’ve already folded. ";
+      else {
+        warning = mine.stack === 0 ? "Leaving folds your all-in hand. " : "Leaving folds your hand. ";
+        warning += bet ? "You’ll lose the " + stake + " you’ve bet and give up any chance to win the pot. " : "You haven’t bet any chips yet. ";
+      }
+    }
+    const cash = mine && mine.stack === 0 && !mine.rack ? "You have no unbet chips at this table." : room ? "This room’s chips stay here." : "Your unbet chips return to your balance.";
+    return warning + "Your seat opens immediately." + (event ? "" : " " + cash);
+  };
   const streetName = { waiting: "Waiting for players", preflop: "Pre-flop", flop: "Flop", turn: "Turn", river: "River", reveal: "Opening showdown", showdown: "Hand complete" };
   const fairName = { keys: "Preparing private keys", shuffle: "Shuffling & checking proofs", ack: "Agreeing on the deck", hole: "Dealing private cards", board: "Opening community cards", showdown: "Checking showdown", betting: "Shuffle checked · hand in play", complete: "Completed hand record checked", aborted: "Hand canceled · chips refunded", idle: "Waiting for a shared hand", failed: "Verification stopped · actions disabled" };
   // Pot sizing includes the call before calculating the raise, and returns a
@@ -106,22 +118,29 @@
   // A practice table's Auto deal (the Options pane), this browser's choice; the scene reads it as the visitor sits.
   const AUTO_KEY = "ooga-poker-auto-deal";
   const position = (seat, own) => (seat - Math.max(0, own) + R.SEATS) % R.SEATS;
-  // Only public, revealed winners contribute highlights. Pick one deterministic
-  // best five per winner; the board shows their union for split and side pots.
+  // The table highlights and the terrace use the same five, even when several picks tie.
+  // Bits 0 and 1 are the hole cards, the next five the board in deal order.
+  const showdownFive = (s, i) => {
+    if (!s.result?.revealed || s.board.length !== 5 || !s.board.every(Number.isInteger)) return null;
+    const p = s.seats[i];
+    if (!p?.inHand || p.folded || p.cards.length !== 2 || !p.cards.every(Number.isInteger)) return null;
+    const all = p.cards.concat(s.board);
+    let best = -1, mask = 0;
+    for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++) for (let c = b + 1; c < 5; c++)
+      for (let d = c + 1; d < 6; d++) for (let e = d + 1; e < 7; e++) {
+        const score = R.evaluate([all[a], all[b], all[c], all[d], all[e]]).score;
+        if (score > best) { best = score; mask = (1 << a) | (1 << b) | (1 << c) | (1 << d) | (1 << e); }
+      }
+    return { seat: i, score: best, mask, cards: all.filter((_, j) => mask & (1 << j)) };
+  };
+  // Only public, revealed winners contribute highlights. The board shows their union for split and side pots.
   const winningCards = s => {
     const masks = new Uint8Array(R.SEATS), winners = new Set(); let board = 0;
-    if (!s.result?.revealed || s.board.length !== 5 || !s.board.every(Number.isInteger)) return { board, seats: masks };
+    if (!s.result?.revealed) return { board, seats: masks };
     for (const pot of s.result.pots) if (!pot.refund) for (const i of pot.winners) winners.add(i);
     for (const i of winners) {
-      const p = s.seats[i];
-      if (!p?.inHand || p.folded || p.cards.length !== 2 || !p.cards.every(Number.isInteger)) continue;
-      const all = p.cards.concat(s.board); let best = -1, mask = 0;
-      for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++) for (let c = b + 1; c < 5; c++)
-        for (let d = c + 1; d < 6; d++) for (let e = d + 1; e < 7; e++) {
-          const score = R.evaluate([all[a], all[b], all[c], all[d], all[e]]).score;
-          if (score > best) { best = score; mask = (1 << a) | (1 << b) | (1 << c) | (1 << d) | (1 << e); }
-        }
-      masks[i] = mask & 3; board |= mask >> 2;
+      const five = showdownFive(s, i);
+      if (five) { masks[i] = five.mask & 3; board |= five.mask >> 2; }
     }
     return { board, seats: masks };
   };
@@ -174,22 +193,84 @@
     let chipStyle = 0;
     // A hosted live table's rules, as its host chooses them in `rules` (the dialog the scene opens when the visitor
     // becomes the host, and Table rules after): `draft` holds the choice until Play with these rules sends it.
-    const rulesDialog = by("rules"), rulesPicks = Array.from(rulesDialog.querySelectorAll("[data-rules-blinds],[data-rules-act],[data-rules-stack],[data-rules-pace]"));
+    const rulesDialog = by("rules"), rulesPicks = Array.from(rulesDialog.querySelectorAll("[data-rules-blinds],[data-rules-act],[data-rules-stack],[data-rules-pace],[data-rules-private],[data-rules-game],[data-rules-rebuys],[data-rules-every]")), rulesStart = by("rules-start");
     const rulesLess = rulesDialog.querySelector('[data-rules-bots="-1"]'), rulesMore = rulesDialog.querySelector('[data-rules-bots="1"]');
-    const draft = { blinds: 0, act: 15, bots: 0, stack: R.BUY_IN, pace: 0 };
+    const draft = { blinds: 0, act: 15, bots: 0, stack: R.BUY_IN, pace: 0, private: false, game: "cash", rebuys: true, every: 10 };
     // (whether the dialog is the first host's, whose table deals its first hand, everyone level, on Play)
     // `rulesMin`: the fewest computer opponents the rules may ask for (a practice table, which no other person can join, needs one).
-    let rulesFirst = false, rulesMin = 0;
+    // `rulesRoom`: the private room whose table this is (poker-suites.js), which hears the choice itself: live players only, public or private.
+    let rulesFirst = false, rulesMin = 0, rulesRoom = null, rulesKept = "", rulesKeptAt = 0;
     // What the visitor sits down with at the stack being chosen: their own chips, up to it.
-    const mine = () => { const have = live ? live.chips : practiceRules ? practiceRules.chips : -1; return have > 0 ? `You sit with ${chips(Math.min(have, draft.stack))} of your ${chips(have)} chips. ` : ""; };
+    // (a private room's chips are its own)
+    const mine = () => { if (rulesRoom) return `You sit with ${chips(draft.stack)} of the room’s own chips. `; const have = live ? live.chips : practiceRules ? practiceRules.chips : -1; return have > 0 ? `You sit with ${chips(Math.min(have, draft.stack))} of your ${chips(have)} chips. ` : ""; };
+    // A tournament's start: the next time the visitor's clock reads the chosen time, as ms from now (-1 with none chosen).
+    // (a tournament's own start, left as it is: past once it waits only for players, never tomorrow's)
+    const startKept = () => rulesKept !== "" && rulesStart.value === rulesKept;
+    const startIn = () => {
+      if (startKept()) return Math.max(0, rulesKeptAt - Date.now());
+      const m = /^(\d\d):(\d\d)/.exec(rulesStart.value);
+      if (!m) return -1;
+      const now = new Date(), at = new Date(now); at.setHours(Number(m[1]), Number(m[2]), 0, 0);
+      if (at <= now && now - at < 60000) return 0;
+      if (at <= now) at.setDate(at.getDate() + 1);
+      return Math.min(86400000, at - now);
+    };
+    const timeOf = at => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const whenText = wait => {
+      if (!wait) return "Starts as soon as two players are in.";
+      const at = Date.now() + wait, mins = Math.max(1, Math.round(wait / 60000)), h = Math.floor(mins / 60), left = mins % 60;
+      const span = [h ? h + (h === 1 ? " hour" : " hours") : "", left ? left + (left === 1 ? " minute" : " minutes") : ""].filter(Boolean).join(" ");
+      return `Starts ${new Date(at).getDate() === new Date().getDate() ? "today" : "tomorrow"} at ${timeOf(at)}, in ${span}. Players can take a seat until then.`;
+    };
     const showRules = () => {
-      for (const b of rulesPicks) b.setAttribute("aria-pressed", String(b.dataset.rulesBlinds !== undefined ? Number(b.dataset.rulesBlinds) === draft.blinds : b.dataset.rulesStack !== undefined ? Number(b.dataset.rulesStack) === draft.stack : b.dataset.rulesPace !== undefined ? Number(b.dataset.rulesPace) === draft.pace : Number(b.dataset.rulesAct) === draft.act));
+      const tourney = draft.game === "tourney", started = !!rulesRoom && !!rulesRoom.game()?.started, have = rulesRoom ? rulesRoom.chips() : -1;
+      // (a tournament's buy-in is paid whole, so the host may only ask what they hold)
+      const dear = b => tourney && rulesFirst && have >= 0 && Number(b.dataset.rulesStack) > have;
+      if (tourney && rulesFirst) {
+        let most = 0;
+        for (const b of rulesPicks) if (b.dataset.rulesStack && !dear(b)) most = Math.max(most, Number(b.dataset.rulesStack));
+        if (most && draft.stack > most) draft.stack = most;
+      }
+      for (const b of rulesPicks) {
+        const d = b.dataset;
+        b.setAttribute("aria-pressed", String(d.rulesBlinds !== undefined ? Number(d.rulesBlinds) === draft.blinds : d.rulesStack !== undefined ? Number(d.rulesStack) === draft.stack
+          : d.rulesPace !== undefined ? Number(d.rulesPace) === draft.pace : d.rulesPrivate !== undefined ? (d.rulesPrivate === "1") === draft.private
+          : d.rulesGame !== undefined ? d.rulesGame === draft.game : d.rulesRebuys !== undefined ? (d.rulesRebuys === "1") === draft.rebuys
+          : d.rulesEvery !== undefined ? Number(d.rulesEvery) === draft.every : Number(d.rulesAct) === draft.act));
+        // Once a private game is open it stays the kind it is, and a tournament keeps what its players paid in on.
+        b.disabled = !!rulesRoom && !rulesFirst && (d.rulesGame !== undefined || tourney && (d.rulesBlinds !== undefined || d.rulesStack !== undefined || d.rulesRebuys !== undefined || d.rulesEvery !== undefined))
+          || d.rulesStack !== undefined && dear(b);
+      }
+      for (const f of rulesDialog.querySelectorAll("[data-rules-room]")) f.hidden = !rulesRoom;
+      for (const f of rulesDialog.querySelectorAll("[data-rules-tourney]")) f.hidden = !rulesRoom || !tourney;
+      by("rules-blinds-name").textContent = tourney ? "Opening blinds" : "Blinds";
+      by("rules-stack-name").textContent = rulesRoom ? tourney ? "Buy-in" : "Largest buy-in" : "Starting stack";
+      rulesStart.disabled = started;
+      by("rules-done").disabled = tourney && (!rulesStart.value || rulesFirst && have >= 0 && have < draft.stack);
+      if (rulesRoom) {
+        const wait = startIn();
+        by("rules-game-note").textContent = tourney ? "Everyone starts with the same buy-in and plays until one player has every chip. The winner takes the whole pool." : "Sit down and stand up whenever you like.";
+        by("rules-start-note").textContent = started ? "The tournament is under way." : wait < 0 ? "Choose when it starts." : whenText(wait);
+        by("rules-rebuys-note").textContent = !draft.rebuys ? tourney ? "One buy-in each. Out of chips means out of the tournament." : "One buy-in each. Nobody can add chips or buy in again."
+          : tourney ? "A player with no chips left can buy in again during the first three blind levels." : "Players can top up or buy in again between hands.";
+      }
+      by("rules-access-note").textContent = (rulesFirst ? draft.game === "tourney" ? `Everyone starts with ${chips(draft.stack)} of the room’s own chips. ` : mine() : "") + (draft.private ? "The door locks. Only people you invite can come in, and anyone in the room now can stay." : "The door stays open. Anyone can walk in and take a seat.")
+        + (rulesFirst && rulesRoom?.waiting() ? " Another host is waiting: start within a minute, or they set the table up." : "");
       by("rules-bots").textContent = String(draft.bots);
       rulesLess.disabled = draft.bots <= rulesMin; rulesMore.disabled = draft.bots >= BL.pokerCarry.NPC_MAX;
       by("rules-note").textContent = !draft.bots ? "With no computer opponents, the dealer waits for another player to sit down." : rulesFirst ? mine() + (live?.setup?.waiting ? "Another player is waiting: start within a minute, or they set the table up." : "Computer opponents start with the starting stack.") : "Changes start with the next hand. Players already seated keep their chips.";
     };
-    const openRules = (setup, first, min = 0) => {
-      const stacks=lastIndex>=R.TABLES || R.HIGH_STACKS.includes(setup.stack)?R.HIGH_STACKS:R.STACKS;
+    const openRules = (setup, first, min = 0, room = null) => {
+      rulesRoom = room; draft.private = !!setup.private;
+      const game = room && setup.tourney;
+      draft.game = game ? "tourney" : "cash"; draft.rebuys = setup.rebuys !== false; draft.every = game ? game.every : 10;
+      // (a quarter of an hour ahead, on the next five minutes)
+      const at = new Date(game && !first ? game.startAt : Math.ceil((Date.now() + 15 * 60000) / 300000) * 300000);
+      rulesStart.value = String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0");
+      rulesKept = game && !first ? rulesStart.value : ""; rulesKeptAt = game ? game.startAt : 0;
+      by("rules-access").hidden = !room; by("rules-npcs").hidden = !!room;
+      rulesDialog.querySelector("[data-poker-table-name]").textContent = room ? room.name : themes[Math.max(0, lastIndex)][0];
+      const stacks=!room && lastIndex>=R.TABLES || R.HIGH_STACKS.includes(setup.stack)?R.HIGH_STACKS:R.STACKS;
       const blinds=stacks===R.HIGH_STACKS?R.HIGH_BLINDS:R.BLINDS;
       for(const b of rulesPicks)if(b.dataset.rulesBlinds!==undefined)
         b.textContent=blinds[Number(b.dataset.rulesBlinds)].map(n=>n.toLocaleString("en-US")).join(" / ");
@@ -201,6 +282,7 @@
       by("rules-done").textContent = first ? "Start game" : "Play with these rules";
       by("rules-cancel").textContent = first ? "Stand up" : "Cancel";
       by("rules-detail").textContent = first ? "You host this table. Choose its rules to start the game." : "You host this table. Changes to blinds and opponents start with the next hand.";
+      if (room) by("rules-detail").textContent = (first ? "You host this table. Choose its rules to start the game. " : "You host this table. Changes start with the next hand. ") + "Live players only, and the player with the dealer button deals.";
       showRules();
       if (!rulesDialog.open) rulesDialog.showModal();
     };
@@ -351,7 +433,7 @@
         n.setAttribute("role", "img"); n.setAttribute("aria-label", key === "empty" ? "Community card not dealt" : BL.pokerCards.label(c));
         n.replaceChildren();
         delete n.dataset.face; delete n.dataset.rank; delete n.dataset.suit; delete n.dataset.red;
-        if (key !== "empty") n.appendChild(BL.pokerCards.svg(c, true));
+        if (key !== "empty") n.appendChild(BL.pokerCards.svg(c, true, focused || !!viewerId));
         if (Number.isInteger(c)) {
           const face = R.cardName(c).replace(/^T/, "10");
           n.dataset.face = face; n.dataset.rank = face.slice(0, -1); n.dataset.suit = face.slice(-1);
@@ -369,30 +451,76 @@
     // Seconds before the action clock runs out that the ticking starts.
     const TICK_AT = 3;
     let chipQuietUntil = 0, riffleUntil = 0, soundEpoch = 0;
-    const cue = (kind, alert = false) => {
+    // How loud the table heard here plays where the visitor stands (`setTableLevel`, from the scene every frame: 1
+    // seated, half on its rug, fainter with distance) and its side of the view. Alerts for the visitor alone stay full.
+    // `panelLevel` and `panelPan` are the panel's own table's, for its cues (a hand's end): the panel follows its table
+    // after the visitor walks off, while `tableSound` also carries other tables' sounds at their own levels.
+    let tableLevel = 1, tablePan = 0, panelLevel = 1, panelPan = 0;
+    const cue = (kind, alert = false, ui = false, count = 1) => {
       if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running") return;
+      const level = alert || ui ? 1 : panelLevel, pan = alert || ui ? 0 : panelPan;
+      if (level < .02) return;
       // A check is two knocks, each meeting the felt as the checking hand raps it (`pokerTells.RAPS`).
-      if (kind === "check") { const raps = BL.pokerTells.RAPS; foley?.play(kind, false, 0, raps[0] - BL.pokerFoley.KNOCK_AT); foley?.play(kind, false, 0, raps[1] - BL.pokerFoley.KNOCK_AT, 0.8); return; }
-      if (foley?.play(kind, alert) && ["bet", "allin", "pot", "win"].includes(kind)) chipQuietUntil = audio.currentTime + (kind === "bet" ? .65 : 1.8);
+      if (kind === "check") {
+        const raps = BL.pokerTells.RAPS;
+        foley?.play(kind, false, pan, raps[0] - BL.pokerFoley.KNOCK_AT, level);
+        foley?.play(kind, false, pan, raps[1] - BL.pokerFoley.KNOCK_AT, level, 0, .8);
+        return;
+      }
+      // Each bet take has one contact. Let a stack settle in one or two lighter clicks, only on spare voices.
+      if (kind === "bet") {
+        if (!foley?.play(kind, false, pan, 0, level, 0, count === 1 ? .8 : 1)) return;
+        if (count >= 2) foley.play("chip", false, pan, .04 + Math.random() * .025, level, SHUFFLE_SPARE, .52);
+        if (count >= 5) foley.play("chip", false, pan, .105 + Math.random() * .035, level, SHUFFLE_SPARE, .32);
+        chipQuietUntil = audio.currentTime + .65;
+        return;
+      }
+      if (foley?.play(kind, alert, pan, 0, level) && (kind === "allin" || kind === "pot" || kind === "win")) chipQuietUntil = audio.currentTime + 1.8;
     };
     // `level` (0 to 1) and `pan` are a seat's chip shuffle's (poker-chip-shuffle.js), heard softer and to the side with
     // its distance from the eye through the chip recording: "shuffle" a chip landing in the riffle, "square" a tap
     // squaring the pile, a little louder.
     let shuffleFree = 0;
-    const tableSound = (kind, n, level = 1, pan = 0) => {
-      if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running" || !(n > 0)) return;
-      // One landing per rendered batch: a pot's many individual chips must not pile up dozens of identical hits.
-      if (kind === "chip" && audio.currentTime < chipQuietUntil) return;
+    const tableSound = (kind, n = 1, level = 1, pan = tablePan, shuffleRate = 1) => {
+      if (!(n > 0)) return;
+      // Blackjack shares poker's wager and settlement mix. A wager counts physical chips, not face value.
+      if (kind === "bet" || kind === "win" || kind === "pot") { cue(kind, false, false, n); return; }
+      if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running") return;
+      const heard = tableLevel;
+      if (heard < .02) return;
+      // A slow frame can start several folds together. Keep the slides distinct without queuing a replay.
+      if (kind === "fold") {
+        if (level * heard <= .02) return;
+        for (let i = 0; i < n; i++) {
+          if (!foley?.play(kind, false, pan, i * .04, level * heard, i || level < 1 ? SHUFFLE_SPARE : 0)) break;
+        }
+        return;
+      }
+      // A sweep can land chips on consecutive frames. Keep the clatter independent of the frame rate.
+      if (kind === "chip") {
+        if (audio.currentTime < chipQuietUntil) return;
+        chipQuietUntil = audio.currentTime + .075;
+      }
+      // Poker times both releases at the cards. Only blackjack still plays a whole riffle take.
+      if (kind === "interleave" || kind === "bridge") {
+        if (level * heard > .02) foley?.play(kind, false, pan, 0, level * heard, level < 1 ? SHUFFLE_SPARE : 0, 1, shuffleRate);
+        return;
+      }
+      // Passing a table never takes a voice reserved for play or delays the next seated riffle.
+      if (level < 1 && kind !== "shuffle" && kind !== "square") {
+        if (level * heard > .02) foley?.play(kind, false, heard < 1 ? tablePan : pan, 0, level * heard, SHUFFLE_SPARE);
+        return;
+      }
       if (kind === "riffle") {
         if (audio.currentTime < riffleUntil) return;
         riffleUntil = audio.currentTime + .75;
       }
       if (kind === "shuffle" || kind === "square") {
-        if (!(level > 0.02) || audio.currentTime < shuffleFree) return;
-        if (foley?.play("chip", false, pan, 0, (kind === "square" ? 1 : 0.7) * level, SHUFFLE_SPARE)) shuffleFree = audio.currentTime + SHUFFLE_GAP;
+        if (!(level * heard > 0.02) || audio.currentTime < shuffleFree) return;
+        if (foley?.play("chip", false, heard < 1 ? tablePan : pan, 0, level * heard, SHUFFLE_SPARE, kind === "square" ? 1 : .7)) shuffleFree = audio.currentTime + SHUFFLE_GAP;
         return;
       }
-      foley?.play(kind);
+      foley?.play(kind, false, pan, 0, heard);
     };
     // Raw public transitions arrive before the dealer's staged result. The final call/check must still sound
     // when settlement has already cleared contributions and the displayed board is catching up.
@@ -402,9 +530,10 @@
         const p = s.seats[i], before = previous.seats[i];
         if (!p || !before || p.id !== before.id || !before.inHand) continue;
         const spent = before.stack - p.stack + (s.result?.awards[i] || 0), paid = spent > 0;
-        if (p.folded && !before.folded) cue("fold");
+        // The dealer sounds a fold as the pair slides away. Older hosts have no deal sequence.
+        if (p.folded && !before.folded) { if (!s.sequence) cue("fold"); }
         else if ((p.lastAction === "All in" && before.lastAction !== "All in") || paid && spent >= before.stack) cue("allin");
-        else if (paid) cue("bet");
+        else if (paid) cue("bet", false, false, BL.pokerChips.betCount(spent));
         else if (p.lastAction === "Check" && (before.lastAction !== "Check" || previous.turn === i && s.turn !== i)
           || previous.turn === i && s.phase !== previous.phase && !p.folded && p.stack > 0) cue("check");
       }
@@ -498,21 +627,29 @@
       hud.dismissOutside(sheet, closeSheet);
       hud.dismissOutside(leaveDialog, () => leaveDialog.close());
     }
-    let leaveHand = -1, heldText = "";
+    let leaveHand = -1, leaveAction = "depart", heldText = "", actual = null;
     const holdButton = el.querySelector('[data-poker="hold-leave"]');
-    const requestWalk = () => {
+    const handPlaying = () => actual && (live && !live.serverDeals ? !["idle","complete","aborted"].includes(actual.fairPhase) : actual.phase !== "waiting" && actual.phase !== "showdown");
+    const describeLeave = mine => {
+      const active = handPlaying(), sealed = active && live && !live.serverDeals;
+      const event = live?.setup?.tourney;
+      holdButton.hidden = !live?.serverDeals || leaveAction === "give-up" || !!event;
+      leaveDetail.textContent = sealed ? "Your browser will finish its card shares and release your seat when the hand settles." :
+        (actual.result && !snapshot.result ? "The pot has already been awarded. " : "") + leaveWarning(mine, active, live?.setup?.private !== undefined, !!event);
+      if (event) leaveDetail.textContent += event.started ? " You leave the tournament, and your chips go to its winner." : " You can join again before it starts.";
+      if (!holdButton.hidden) leaveDetail.textContent += " To hold your seat for 10 minutes, choose Sit out and walk around.";
+      by("confirm-leave").textContent = active && !sealed && mine?.inHand && !mine.folded ? "Fold and leave" : "Leave table";
+    };
+    const requestWalk = (explicit = false) => {
       closeEmoteMenu();
       if (!viewerId) { action("walk"); return; }
       if (leaveDialog.open) return;
-      // At a live table, a seat already sitting out is held as its Ooga gets up and walks (`away`), with nothing to ask.
-      const mine = snapshot.seats.find(p => p?.id === viewerId);
-      if (live && mine?.state === "sittingOut") { action("away"); return; }
-      holdButton.hidden = !live;
-      leaveHand = snapshot.hand;
+      const mine = actual.seats.find(p => p?.id === viewerId);
+      if (explicit !== true && live && mine?.state === "sittingOut") { action("away"); return; }
+      leaveAction = heldText ? "give-up" : "depart";
+      leaveHand = actual.hand;
       el.querySelector("#poker-leave-title").textContent = "Leave " + themes[lastIndex][0] + "?";
-      const active = live ? !["idle","complete","aborted"].includes(snapshot.fairPhase) : !["waiting","showdown"].includes(snapshot.phase);
-      leaveDetail.textContent = active ? (live ? "Your next available turn folds. Keep this tab connected until the hand settles and your seat is released." : "Your remaining playable hand folds. The practice hand settles and your seat opens immediately.") + " Chips already all in stay in the pot." : "Your seat will open and you can join another table.";
-      if (live) leaveDetail.textContent += " Or sit out and walk around: your seat and chips are kept for 10 minutes" + (active ? ", and your hand is checked or folded." : ".");
+      describeLeave(mine);
       leaveDialog.showModal(); by("stay").focus();
     };
     // Table tools docked in the seated 3D view's Ember Den tab (`dockTools(host)`): its tabs and panes moved there from
@@ -541,14 +678,18 @@
       if (kind === "history") by("log").scrollTop = by("log").scrollHeight;
     };
     // The rules let go of (Escape, or the button beside Start game): before the first hand, the visitor stands up.
-    const leaveRules = () => { rulesDialog.close(); if (rulesFirst) action("depart"); };
+    const leaveRules = () => { rulesDialog.close(); if (rulesRoom) rulesRoom.cancel(); else if (rulesFirst) action("depart"); };
     const cancelRules = e => { e.preventDefault(); leaveRules(); };
     rulesDialog.addEventListener("cancel", cancelRules);
+    const pickStart = () => showRules();
+    rulesStart.addEventListener("input", pickStart);
     const onClick = e => {
       // (borrowed by the dialog the settings stand in #poker too, and are heard once, as their own)
       if (e.currentTarget === el && settings.contains(e.target)) return;
       const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b) && !settings.contains(b) && !(docked && docked.contains(b))) return;
       if (docked && docked.contains(b) && b.dataset.sheet) { showPane(b.dataset.sheet); return; }
+      if (b === muteMusic || b === musicMute) { BL.sound.setMusic(BL.sound.music ? 0 : resumeLevel); return; }
+      if (b === musicClose) { musicDialog.close(); return; }
       if (b.dataset.pokerChips) {
         chipStyle = Number(b.dataset.pokerChips); showChips();
         try { localStorage.setItem(CHIP_KEY, String(chipStyle)); } catch {}
@@ -558,15 +699,20 @@
       else if (b.dataset.rulesAct !== undefined) { draft.act = Number(b.dataset.rulesAct); showRules(); }
       else if (b.dataset.rulesStack !== undefined) { draft.stack = Number(b.dataset.rulesStack); showRules(); }
       else if (b.dataset.rulesPace !== undefined) { draft.pace = Number(b.dataset.rulesPace); showRules(); }
+      else if (b.dataset.rulesPrivate !== undefined) { draft.private = b.dataset.rulesPrivate === "1"; showRules(); }
+      else if (b.dataset.rulesGame !== undefined) { draft.game = b.dataset.rulesGame; showRules(); }
+      else if (b.dataset.rulesRebuys !== undefined) { draft.rebuys = b.dataset.rulesRebuys === "1"; showRules(); }
+      else if (b.dataset.rulesEvery !== undefined) { draft.every = Number(b.dataset.rulesEvery); showRules(); }
       else if (b.dataset.rulesBots !== undefined) { draft.bots = Math.max(rulesMin, Math.min(BL.pokerCarry.NPC_MAX, draft.bots + Number(b.dataset.rulesBots))); showRules(); }
-      else if (b.dataset.poker === "rules-done") { rulesDialog.close(); action("setup", { blinds: draft.blinds, act: draft.act, bots: draft.bots, stack: draft.stack, pace: draft.pace }); }
+      else if (b.dataset.poker === "rules-done") { rulesDialog.close(); if (rulesRoom) rulesRoom.done({ blinds: draft.blinds, act: draft.act, bots: 0, stack: draft.stack, pace: draft.pace, private: draft.private, rebuys: draft.rebuys, ...(draft.game === "tourney" && !startKept() ? { start: Math.max(0, startIn()), every: draft.every } : null) }); else action("setup", { blinds: draft.blinds, act: draft.act, bots: draft.bots, stack: draft.stack, pace: draft.pace }); }
       else if (b.dataset.poker === "rules-cancel") leaveRules();
       else if (b.dataset.poker === "rules-open") { b.blur(); action("rules-open"); }
       else if (b.dataset.poker === "stay") leaveDialog.close();
       else if (b.dataset.poker === "hold-leave" && leaveDialog.open) { leaveDialog.close(); if (viewerId && snapshot.hand === leaveHand) action("away"); }
       else if (b.dataset.poker === "confirm-leave" && leaveDialog.open) {
-        leaveDialog.close(); if (viewerId && snapshot.hand === leaveHand) action("depart");
+        leaveDialog.close(); if (viewerId && actual.hand === leaveHand) action(leaveAction);
       } else if (b.dataset.pokerAction === "walk") requestWalk();
+      else if (["stand", "give-up"].includes(b.dataset.pokerAction) && handPlaying()) requestWalk(true);
       else if (b===chairButton) setChairView(!chairView);
       else if (b.dataset.poker === "tools") openSheet("history");
       else if (b.dataset.poker === "close-sheet") closeSheet();
@@ -586,7 +732,10 @@
       else if (b.dataset.pokerSize) setAmount(betAmount(snapshot, b.dataset.pokerSize), b.dataset.pokerSize);
       else if (b.dataset.pokerAction) { noticeText(""); const version = sheetKind === "bet" ? sheetVersion : snapshot?.version; if (sheetKind === "bet" || ["quick", "connect", "practice", "forget"].includes(b.dataset.pokerAction)) closeSheet(); action(b.dataset.pokerAction, Number(amount.value), version); }
     };
-    const onInput = e => { if (e.target === slider) setAmount(slider.value); };
+    const onInput = e => {
+      if (e.target === slider) setAmount(slider.value);
+      else if (e.target === volume || e.target === musicVolume) BL.sound.setMusic(Number(e.target.value) / 100);
+    };
     const onChange = e => {
       if (e.currentTarget === el && settings.contains(e.target)) return;
       if (e.target === by("audit-file")) {
@@ -614,7 +763,7 @@
         }
         Promise.all([audio.resume(), foley.prepare()]).then(() => {
           // (a chip landing to say the table's sounds are on; the action reaching the visitor plays none)
-          if (confirm && !disposed && epoch === soundEpoch && sound.checked) cue("chip");
+          if (confirm && !disposed && epoch === soundEpoch && sound.checked) cue("chip", false, true);
         }).catch(() => {
           if (!disposed && epoch === soundEpoch && sound.checked) { sound.checked = false; foley.stop(); noticeText("Sound could not load. You can keep playing silently, or try Table sounds again."); }
         });
@@ -637,24 +786,51 @@
       if (!focused) { setChairView(false); if (leaveDialog.open) leaveDialog.close(); closeEmoteMenu(); closeSheet(); }
       else if (snapshot && lastIndex >= 0) era.update(lastIndex,true);
       el.dataset.tableView = String(focused);
-      if (focused) { document.body.dataset.pokerTableView = "true"; by("title").focus({ preventScroll: true }); }
+      if (focused) { BL.pokerCards.warm(true); document.body.dataset.pokerTableView = "true"; by("title").focus({ preventScroll: true }); }
       else { document.body.removeAttribute("data-poker-table-view"); if (leaving) document.getElementById("scene").focus({ preventScroll: true }); }
     };
     // What the visitor's seat can be topped up to now, 0 while it can't (a hand under way, or nothing to bring).
     let topTo = 0;
-    const update = (index, snapshots, viewer, pendingStand, isPaused, autoDeal) => {
+    // The seated 2D table follows the same face-up cards as the 3D rail. Keep the
+    // actual snapshot for actions and restore its two-card rows after the draw.
+    let drawBits = -1, drawWinner = -1;
+    const single = [null], empty = [];
+    const setDraw = (bits, winner) => {
+      if (bits === drawBits && winner === drawWinner) return;
+      drawBits = bits; drawWinner = winner;
+      const drawing = bits >= 0, s = snapshot;
+      el.toggleAttribute("data-drawing", drawing);
+      const log = by("log");
+      log.textContent = drawing && winner < 0 ? "Drawing for the first dealer…" : lastLog;
+      log.scrollTop = log.scrollHeight;
+      for (let j = 0; j < seats.length; j++) {
+        const node = seats[j], p = s.seats[j];
+        if (!p) continue;
+        if (drawing) single[0] = bits & (1 << j) ? s.draw[j] : null;
+        cards(node.cards, drawing ? s.draw[j] >= 0 ? single : empty : p.inHand ? p.cards : empty);
+        node.badge.textContent = j === (drawing ? winner : s.dealer) ? "D" : "";
+        node.badge.hidden = !node.badge.textContent;
+        node.stack.textContent = money(p.stack + (drawing ? p.roundBet : 0));
+        node.wrapper.classList.toggle("turn", !drawing && !paused && j === s.turn);
+      }
+    };
+    const update = (index, snapshots, viewer, pendingStand, isPaused, autoDeal, current = snapshots[index]) => {
       const previous = snapshot, switched = index !== lastIndex;
       const s = snapshot = snapshots[index], ownIndex = s.seats.findIndex(p => p?.id === viewer), own = s.seats[ownIndex], legal = s.legal;
       if (sheet.open && (switched || (sheetKind === "bet" || sheetKind === "seat") && (sheetVersion !== s.version || viewBusy || live?.busy || live && live.connection !== "live" || isPaused || pendingStand))) closeSheet();
       era.update(index,focused);
-      if (leaveDialog.open && (switched || !own || leaveHand !== s.hand)) leaveDialog.close();
+      actual = current;
+      if (leaveDialog.open) {
+        if (switched || !own || leaveHand !== actual.hand) leaveDialog.close();
+        else describeLeave(actual.seats[ownIndex]);
+      }
       viewerId = viewer;
       // Seated it gives up the seat, as the 3D view's Stand up does; only watching, it closes the table.
       for (const w of el.querySelectorAll('[data-poker-action="walk"]')) { const t = viewer ? "Stand up" : "Walk the floor"; if (w.textContent !== t) w.textContent = t; }
       if(chairView)inspectedChair=-2;
       chairButton.hidden=index!==BL.pokerModels.LIGHTNING || !own || pendingStand;
       if(chairView && chairButton.hidden)setChairView(false);
-      by("voice-label").textContent = `Table ${index + 1} voice · spectators welcome`;
+      by("voice-label").textContent = index === BL.pokerTableHud.ROOM ? "Room voice" : `Table ${index + 1} voice · spectators welcome`;
       const blocked = viewBusy || !!live && (live.busy || live.connection !== "live");
       paused = isPaused; const idle = (s.phase === "waiting" || s.phase === "showdown") && (!live || ["idle", "complete", "aborted"].includes(s.fairPhase)), fresh = switched || s.hand !== lastHand;
       el.dataset.handComplete = String(!!s.result);
@@ -667,13 +843,14 @@
         }
       });
       by("title").textContent = `${themes[index][0]}`;
-      by("edition").textContent = `Table ${String(index + 1).padStart(2,"0")} · Banana Club`;
+      by("edition").textContent = index === BL.pokerTableHud.ROOM ? "Private room · Banana Club" : `Table ${String(index + 1).padStart(2,"0")} · Banana Club`;
       status.textContent = "No-limit Hold’em · blinds 5 / 10";
       by("hand-number").textContent = s.hand ? `#${s.hand}` : "Not dealt";
       by("seat-count").textContent = `${s.seats.filter(Boolean).length} / ${R.SEATS} seated`;
       by("private-label").textContent = own ? "YOUR HAND" : "WATCHING THE TABLE";
       by("return").hidden = focused || !viewer; by("return").disabled = pendingStand;
-      by("return-label").textContent = `Your seat · Table ${String(index + 1).padStart(2, "0")}`;
+      const place = index === BL.pokerTableHud.ROOM ? themes[index][0] : `Table ${String(index + 1).padStart(2, "0")}`;
+      by("return-label").textContent = "Your seat · " + place; by("held-title").textContent = "Seat held · " + place;
       by("floor-turn").textContent = heldText || (pendingStand ? "Leaving when the live hand settles" : blocked ? live?.connection === "failed" ? "Reconnect to recover your seat" : "Waiting for the table to confirm…" : legal ? "Your turn — return to act" : own?.folded ? "You folded · the hand continues" : own?.stack === 0 && own.inHand ? "All in · waiting for the result" : idle ? "Ready for the next hand" : "Your seat is waiting for you");
       el.dataset.yourTurn = String(!!legal && !paused && !pendingStand && !blocked);
       by("pot-label").textContent = s.result ? "LAST POT" : "TOTAL POT";
@@ -739,6 +916,7 @@
       // A hosted table's server deals by itself: no deal button there. Its host may change its rules (Table rules).
       by("start").hidden = !own && !!live || !!live?.serverDeals;
       by("rules-open").hidden = !(live ? live.host : practiceRules) || !own;
+      by("suite-invite").hidden = !live?.host || !own || !live.setup?.private;
       const blinds = s.blinds || [R.SMALL, R.BIG], blindText = chips(blinds[0]) + " / " + chips(blinds[1]);
       if (by("blinds").textContent !== blindText) by("blinds").textContent = blindText;
       by("act-fact").hidden = !live?.setup;
@@ -750,11 +928,11 @@
       if (by("stack-fact").textContent !== chips(fill)) by("stack-fact").textContent = chips(fill);
       // Up to the starting stack, from the visitor's own chips, and free ones only while they hold under a buy-in in all.
       const bring = !own ? 0 : live ? Math.max(0, live.chips || 0) : Math.max(0, R.BUY_IN - own.stack - (own.rack || 0)), most = own ? Math.min(fill, own.stack + (own.rack || 0) + bring) : fill;
-      topTo = own && idle && own.stack < most ? most : 0;
+      topTo = own && idle && own.stack < most && !live?.setup?.tourney && live?.buys !== false ? most : 0;
       by("refill").hidden = !topTo || autoTopUp.checked && own.stack > 0; by("refill").disabled = paused || blocked;
       by("refill").textContent = `Top up to ${chips(most)}`;
-      by("stand").hidden = !viewer; by("stand").disabled = pendingStand || blocked || !!live && !idle;
-      by("stand").textContent = pendingStand ? "Leaving after hand" : idle ? "Leave seat" : live ? "Leave between hands" : "Leave after this hand";
+      by("stand").hidden = !viewer; by("stand").disabled = pendingStand || blocked || !!live && !live.serverDeals && !idle;
+      by("stand").textContent = pendingStand ? "Leaving after hand" : live && !live.serverDeals && !idle ? "Leave between hands" : "Leave seat";
       by("setup").hidden = !idle;
       controls.hidden = !legal || pendingStand || paused;
       // How a new seat joins (post or wait for the big blind), or the way back from sitting out.
@@ -795,7 +973,13 @@
       by("result-summary").hidden = !s.result;
       by("result-summary").textContent = !s.result ? "" : s.result.pots.some(pot => !pot.refund && pot.winners.includes(ownIndex)) ? `You collect ${chips(R.won(s.result, ownIndex))}` : "Hand complete";
       const log = s.history.slice(-8).join("\n") || "The gorilla is ready. Take a seat to begin.";
-      if (log !== lastLog) { by("log").textContent = log; by("log").scrollTop = by("log").scrollHeight; lastLog = log; }
+      if (log !== lastLog || drawBits >= 0) { by("log").textContent = log; by("log").scrollTop = by("log").scrollHeight; lastLog = log; }
+      if (drawBits >= 0) {
+        const bits = drawBits, winner = drawWinner;
+        drawBits = drawWinner = -1;
+        if (fresh || !s.draw) el.removeAttribute("data-drawing");
+        else setDraw(bits, winner);
+      }
       const historyKey = `${index}:${recorded[index]}`;
       if (historyKey !== lastHistory) {
         by("history").replaceChildren();
@@ -904,32 +1088,164 @@
       if (carryKeys.textContent !== keys) carryKeys.textContent = keys;
       throwButton.disabled = !ready;
     };
-    // The lounge playlist's "now playing" line (a tap opens the credits); null hides it.
-    const nowLine = by("now-playing");
-    const nowPlaying = text => { nowLine.hidden = text === null; if (text !== null && nowLine.textContent !== text) nowLine.textContent = text; };
+    // Share the Music fader with Sound levels. A local mute leaves
+    // voice, table sounds and the concert clock alone.
+    const nowLine = by("now-playing"), track = by("track");
+    const muteMusic = by("music-mute"), volume = by("music-volume");
+    // The music dialog (`openMusic`): the record playing, the same level as the pill, and the program, its rows by key.
+    const musicDialog = by("music"), musicList = by("music-list"), musicClose = by("music-close");
+    const musicMute = by("music-dialog-mute"), musicVolume = by("music-dialog-volume"), musicLevel = by("music-dialog-level");
+    const musicRows = new Map();
+    if (hud) hud.dismissOutside(musicDialog, () => musicDialog.close());
+    let resumeLevel = 1, musicNow = null, musicKind = "jazz", musicPrograms = null;
+    const syncMusic = () => {
+      const level = BL.sound.music, percent = String(Math.round(level * 100));
+      if (level > 0) resumeLevel = level;
+      for (const [range, button] of [[volume, muteMusic], [musicVolume, musicMute]]) {
+        range.value = percent;
+        range.setAttribute("aria-valuetext", percent + "%");
+        button.dataset.silent = String(!level);
+        button.title = level ? "Mute music" : "Restore music";
+        button.setAttribute("aria-label", button.title);
+      }
+      musicLevel.textContent = level ? percent + "%" : "Muted";
+      musicDialog.dataset.silent = String(!level);
+    };
+    const stopMusicWatch = BL.sound.watch(syncMusic);
+    syncMusic();
+    // Measure the original copy only, on a new credit or a change of available width.
+    const fitCredit = new ResizeObserver(entries => {
+      for (const { target, contentRect } of entries) {
+        const strip = target.firstElementChild, text = strip.firstElementChild;
+        const width = text.offsetWidth;
+        if (contentRect.width && width > contentRect.width) {
+          strip.dataset.repeat = text.textContent;
+          strip.style.setProperty("--lap", (width + 24) / 21 + "s");
+        } else delete strip.dataset.repeat;
+      }
+    });
+    const creditLine = value => {
+      const line = document.createElement("span"), strip = document.createElement("span");
+      const text = document.createElement("span");
+      text.textContent = value;
+      strip.append(text); line.append(strip);
+      fitCredit.observe(line);
+      return line;
+    };
+    const nowPlaying = (song, loudest = "jazz") => {
+      fitCredit.disconnect();
+      nowLine.hidden = !song;
+      if (!song) track.replaceChildren();
+      else {
+        const previous = track.lastElementChild, credit = document.createElement("span");
+        credit.className = "poker-credit";
+        credit.setAttribute("aria-hidden", "true");
+        credit.append(creditLine(song.title), creditLine(song.by.replace(/ \([^)]+\)$/, "")));
+        track.append(credit);
+        if (previous) {
+          previous.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, fill: "forwards" }).onfinish = () => previous.remove();
+          credit.animate([{ opacity: 0 }, { opacity: 1 }], { delay: 230, duration: 470, easing: "ease-out", fill: "backwards" });
+        }
+        track.title = song.title + " · " + song.by + " · Open music credits";
+        track.setAttribute("aria-label", track.title);
+      }
+      musicNow = song;
+      if (musicDialog.open) { if (loudest !== musicKind) { musicKind = loudest; renderMusic(); } else showMusicNow(); }
+      BL.hud.placeMic();
+    };
+    // The music dialog's head and the playing row follow the record. Between records on the jazz floor the room's synth
+    // trio plays; between the quartet's movements, the players rest.
+    const showMusicNow = () => {
+      const song = musicNow, classical = musicKind === "classical", licence = by("music-licence"), work = by("music-work");
+      by("music-state").textContent = song ? (classical ? "Now performing" : "Now playing") : classical ? "Between movements" : "Between records";
+      by("music-title").textContent = song ? (classical ? song.movement : song.title) : classical ? "The High Rollers quartet" : "The house trio";
+      by("music-by").textContent = song ? (classical ? song.composer : song.by) : classical ? "The next movement begins shortly" : "Playing live until the next record";
+      work.hidden = !(classical && song);
+      if (classical && song) work.textContent = song.work + " · " + song.by;
+      licence.hidden = !song?.url;
+      if (song?.url) { licence.href = song.url; licence.textContent = (classical ? "Public-domain recording" : song.licence) + " ↗"; }
+      musicDialog.dataset.playing = String(!!song);
+      for (const [key, row] of musicRows) {
+        if (key === song?.key) row.setAttribute("aria-current", "true"); else row.removeAttribute("aria-current");
+      }
+    };
+    const MUSIC_GROUPS = { jazz: ["Jazz floor", "record", "Level-matched 80 kbps AAC, with trims and rests."], lounge: ["Lounge", "record", CREDIT_NOTE + "."],
+      quartet: ["High Rollers quartet", "movement", "Complete public-domain performances by the Musopen String Quartet, streamed as AAC from the original FLAC. The players bow from OpenScore's CC0 transcriptions."] };
+    const musicRow = (track, n, classical) => {
+      const row = document.createElement("li"), mark = document.createElement("span"), words = document.createElement("span");
+      const title = document.createElement("b"), line = document.createElement("span"), artist = document.createElement("span");
+      mark.className = "poker-music-n"; mark.dataset.n = String(n).padStart(2, "0");
+      mark.append(musicDialog.querySelector(".poker-music-eq").cloneNode(true));
+      const link = document.createElement(track.url ? "a" : "span");
+      link.className = "poker-music-licence"; link.textContent = track.licence || "Public domain";
+      if (track.url) { link.href = track.url; link.target = "_blank"; link.rel = "noopener noreferrer"; link.referrerPolicy = "no-referrer"; link.title = track.licence + " · open the source"; }
+      title.textContent = classical ? track.composer + " · " + track.movement : track.title;
+      artist.textContent = classical ? track.work + " · " + track.length : track.by;
+      line.append(artist, link); words.append(title, line);
+      row.append(mark, words);
+      musicRows.set(track.key, row);
+      return row;
+    };
+    // The program heard loudest, as its own dialog: the jazz floor's records or the quartet's movements, in playing order.
+    const renderMusic = () => {
+      const { kind, tracks } = musicPrograms[musicKind], [name, unit, text] = MUSIC_GROUPS[kind], classical = musicKind === "classical";
+      const section = document.createElement("section"), head = document.createElement("h4"), list = document.createElement("ol"), note = document.createElement("p");
+      musicRows.clear();
+      head.textContent = name; head.dataset.count = tracks.length + " " + unit + (tracks.length === 1 ? "" : "s");
+      list.append(...tracks.map((t, i) => musicRow(t, i + 1, classical)));
+      note.textContent = text;
+      section.append(head, list, note);
+      musicList.replaceChildren(section);
+      musicDialog.dataset.kind = musicKind;
+      showMusicNow();
+    };
+    // `programs`: { jazz, classical }, each { kind: "jazz" | "lounge" | "quartet", tracks }; `loudest` names the one shown.
+    const openMusic = (programs, song, loudest) => {
+      musicPrograms = programs; musicNow = song; musicKind = loudest;
+      renderMusic();
+      if (!musicDialog.open) musicDialog.showModal();
+      musicDialog.focus();
+      musicRows.get(song?.key)?.scrollIntoView({ block: "center" });
+    };
     // The dealer's face, painted once a visit from the room's own gorilla (every table's dealer looks the same).
     const setDealer = agent => BL.hud.renderFaceIcon(by("dealer-face"), null, agent, 144);
     // Seated in the Table view, the seated HUD (poker-seated.js) carries the table's buttons, timer, hand and betting,
     // so the panel keeps only its table: its own header buttons and dock stand aside.
     const setSeatedHud = on => { el.toggleAttribute("data-seated-hud", !!on); };
-    return { setSeatedHud, openRules, tableSound,
+    return { setSeatedHud, setDraw, openRules, refreshRules: showRules, tableSound,
       get tableSounds() { return sound.checked; },
+      setTableLevel(level, pan = 0, own = level, ownPan = pan) { tableLevel = level; tablePan = pan; panelLevel = own; panelPan = ownPan; },
+      tableWash(deal, level = tableLevel, pan = tablePan) {
+        if (!foley) return;
+        const hear = deal && level > .02 && sound.checked && !paused && !BL.sound.muted && audio.state === "running";
+        const time = hear ? deal.slideTime : -1;
+        let strength = 1;
+        if (time >= 0 && deal.ribbonDuration) {
+          // The run uses smoothstep. Its speed peaks halfway across the felt.
+          const u = time / deal.ribbonDuration;
+          strength = 4 * u * (1 - u);
+          pan += .32 * deal.ribbonX * level * (1 - Math.abs(pan));
+        }
+        foley.wash(time, hear ? deal.rate : 1, level, pan, strength);
+      },
       toggleTableSounds() { sound.click(); },
       dealerTurnSound() {
         if (sound.checked && !BL.sound.muted && audio?.state === "running") foley?.play("turn", true, 0, 0, .6);
       },
       // The seat menu for a chair tapped in the seated 3D view (scene-poker.js `onChairUp`), where it offers a change of seats.
       seatMenu(seat) { if (movable(seat)) openSheet("seat", seat, true); },
-      // A held seat's line under Your seat (scene-poker.js `heldClock`), with Give up seat beside it; "" for none.
-      held(text) {
-        heldText = text; by("give-up").hidden = !text;
-        if (text) by("floor-turn").textContent = text;
-      }, actions, get autoRefill() { return autoRefill.checked; }, get autoTopUp() { return autoTopUp.checked; }, get topTo() { return topTo; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setPracticeRules, closeRules() { if (rulesDialog.open) rulesDialog.close(); }, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
-      if (leaveDialog.open) leaveDialog.close(); if (rulesDialog.open) rulesDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet); rulesDialog.removeEventListener("cancel", cancelRules);
+      // A held seat's card in place of Your seat (scene-poker.js `heldClock`): the time left inside a ring run down to `frac`
+      // of the hold, with Sit back and Give up; "" for none.
+      held(text, frac) {
+        heldText = text; by("held").hidden = !text; el.toggleAttribute("data-seat-held", !!text);
+        if (!text) return;
+        by("held-clock").textContent = text; by("held-ring").style.setProperty("--held", frac);
+      }, actions, get autoRefill() { return autoRefill.checked; }, get autoTopUp() { return autoTopUp.checked; }, get topTo() { return topTo; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setPracticeRules, closeRules() { if (rulesDialog.open) rulesDialog.close(); }, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, openMusic, get musicOpen() { return musicDialog.open; }, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+      if (leaveDialog.open) leaveDialog.close(); if (rulesDialog.open) rulesDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet); rulesDialog.removeEventListener("cancel", cancelRules); rulesStart.removeEventListener("input", pickStart);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);
       delete el.dataset.pokerEra;
-      carry(null); nowPlaying(null);
+      carry(null); nowPlaying(null); stopMusicWatch(); if (musicDialog.open) musicDialog.close(); musicList.replaceChildren(); musicRows.clear(); musicPrograms = null;
       clearTimeout(dealTimer); endDeal();
       if (clockSeat >= 0) seats[clockSeat].clock.hidden = true; clockSeat = -1; seatPlan.hidden = preRoot.hidden = true; setPre("");
       closeEmoteMenu(); for (let i = 0; i < seats.length; i++) showEmote(i, "");
@@ -938,52 +1254,12 @@
       foldHold.dispose(); undockTools(); settings.removeEventListener("click", onClick); settings.removeEventListener("change", onChange); el.removeEventListener("click", onClick); el.removeEventListener("input", onInput); el.removeEventListener("change", onChange);
       seatRoot.replaceChildren(); board.replaceChildren(); hand.replaceChildren(); potRoot.replaceChildren(); by("history").replaceChildren();
       el.removeAttribute("data-your-turn"); el.removeAttribute("data-connection");
-      el.removeAttribute("data-hand-complete");
+      el.removeAttribute("data-hand-complete"); el.removeAttribute("data-drawing");
       disposed = true; soundEpoch++; sound.checked = false; removeEventListener("pointerdown", wake, true); removeEventListener("keydown", wake, true); setFocused(false); foley?.dispose(); foley = null; soundChannel.release(); shuffleFree = 0; if (audio) { audio.close().catch(() => {}); audio = null; }
     } };
   };
-  // The lounge music's credits as one board for `hud.openBoard`, on the statues' placard pattern: a page a track with
-  // its three attribution lines (poker-audio.js's `credits`) and the encoding note. Made once a page.
-  const PAGE_W = 480, PAGE_H = 270, MARGIN = 28, TITLE_SCALE = 3, LINE_SCALE = 2;
+  // The lounge-only program's encoding note (the music dialog's Lounge group).
   const CREDIT_NOTE = "Re-encoded to AAC at 96 kbps; nothing cut or mixed";
-  let credits = null;
-  const wrapLine = (text, width, scale) => {
-    const font = BL.jumbotronFont, lines = [];
-    let line = "";
-    for (const word of text.split(" ")) {
-      const next = line ? line + " " + word : word;
-      if (line && font.measureText(next, scale) > width) { lines.push(line); line = word; } else line = next;
-    }
-    if (line) lines.push(line);
-    return lines;
-  };
-  const paintCredit = b => {
-    const font = BL.jumbotronFont, c2 = b.canvas.getContext("2d"), width = PAGE_W - 2 * MARGIN, [title, licence, url] = b.lines[b.index].split("\n");
-    c2.fillStyle = "#efe9dd"; c2.fillRect(0, 0, PAGE_W, PAGE_H);
-    c2.strokeStyle = BL.pokerMarble.BRASS; c2.lineWidth = 5; c2.strokeRect(9, 9, PAGE_W - 18, PAGE_H - 18);
-    let y = 30;
-    const draw = (lines, scale, color, gap) => { for (const line of lines) { font.drawText(c2, line, MARGIN, y, color, scale); y += font.GLYPH_H * scale + 6; } y += gap; };
-    // The alphabet has no double quote: the title's quotes are set as single ones. The link breaks wherever a line is full.
-    draw(wrapLine(title.replace(/"/g, "'"), width, TITLE_SCALE), TITLE_SCALE, "#2a2420", 10);
-    draw(wrapLine(licence, width, LINE_SCALE), LINE_SCALE, "#4a3f34", 8);
-    const per = Math.floor((width + font.TRACKING * LINE_SCALE) / ((font.GLYPH_W + font.TRACKING) * LINE_SCALE)), link = [];
-    for (let k = 0; k < url.length; k += per) link.push(url.slice(k, k + per));
-    draw(link, LINE_SCALE, "#4a3f34", 8);
-    draw(wrapLine(CREDIT_NOTE, width, LINE_SCALE), LINE_SCALE, "#6b5a46", 0);
-  };
-  const creditsBoard = lines => {
-    if (credits) return credits;
-    const canvas = document.createElement("canvas");
-    canvas.width = PAGE_W; canvas.height = PAGE_H;
-    const b = credits = {
-      title: "Lounge music", help: "Tracks playing in the Ember Den. Arrow keys page through them.", lines, count: lines.length, index: 0, version: 0, canvas,
-      get caption() { return lines[b.index].split("\n")[0]; },
-      get note() { return CREDIT_NOTE; },
-      go(i) { const n = Math.max(0, Math.min(lines.length - 1, Math.round(i))); if (n === b.index && b.version) return; b.index = n; paintCredit(b); b.version++; }
-    };
-    paintCredit(b); b.version = 1;
-    return b;
-  };
   // Cold Storage's frozen coin (scene-poker.js): the padlock's dialog (#htlc-lock: the hash, one input, Unlock and Close)
   // and the pretend card (#htlc-pay: a carved PAY 1 SAT, one line, one button). Nothing here pays or sends anything:
   // Unlock hands the words to the scene's `check`, Pay calls the scene's `pay`. `closed` hears a close by a button,
@@ -1019,5 +1295,5 @@
     };
     return { openLock, openPay, refuse, hold, dispose, get lockOpen() { return lock.open; }, get shown() { return lock.open || card.open; } };
   };
-  BL.pokerHud = { create, holdToFold, FOLD_HOLD_MS, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, creditsBoard, CREDIT_NOTE, AUTO_KEY };
+  BL.pokerHud = { create, leaveWarning, holdToFold, FOLD_HOLD_MS, htlc, betAmount, potChips, preDecision, position, resultText, showdownFive, winningCards, CREDIT_NOTE, AUTO_KEY };
 })();

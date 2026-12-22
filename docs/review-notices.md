@@ -7,11 +7,44 @@ holds two kinds:
   (`players.js`), runs of new lines in The Commons (`chat.js`) and requests to speak in a hosted chat (`cloud-panel.js`).
   `sheet.js` keeps these lines for the page (`notices`, `subscribeNotices`).
 - **Your updates**: reviews and merges of the visitor’s pull requests, plus **Character updated** when a new baked
-  character revision (including a pet edit) is accepted from their own repository. The Worker keeps these for a week
+  character revision (including a pet model edit) is accepted from their own repository.
+  Switching companions in a [pet collection](character-repos.md#personal-pets) alone sends no receipt. The Worker keeps these for a week
   and pushes them privately to the owner. Character receipts link to the accepted commit and confirm publication,
   not on-screen rendering. An unchanged, invalid or withdrawn revision produces no receipt.
 
 The panels' own bells are gone. A closed tab still shows its own count.
+
+## Moving your Ooga (`src/js/character-move.js`)
+
+A player whose Ooga is still in the island's own code gets a notice that stays until it lives in their own
+`ooga` repository ([character-repos.md](character-repos.md)). It is pinned first in the bell's list and counts
+on the bell. On a desktop it is also a card under the rail, which × puts away for that visit; on a phone one toast points
+at the bell. **Clear all** leaves it. The island knows from `GET /api/characters/repo`, asked once an account a page, so
+a player with an existing published look never has to download it again.
+
+For an Ooga published from `ooga-characters`, the bell instead offers **Rename your Ooga repo**.
+**Copy message for my clanker** asks the agent to check ownership and availability, rename the
+existing repository in place, and verify its ID and default branch head. No files change. The same
+sync loop clears the notice when the island sees the new name, even without a new commit.
+**Already renamed? Check now** refreshes the link by ID for players who did it themselves.
+
+**Copy message for my clanker** is the whole of it. It copies a message that asks the player's own agent to do the job
+(`promptOf`), and downloads `<handle>-ooga.json`: their Ooga baked in the page from the cast's own code, in the look
+saved with their account (`bakeOwn`), checked by the same validator. The agent makes the public repository and pushes
+that file and `ooga.json`. The message asks the agent to use `rock` as the default branch for a new or empty
+repository and verify the published commit on GitHub. Repositories with commits keep their default branch.
+It needs `gh`, and no build, clone or GitHub App. While the tab shows, the page then asks
+`POST /api/characters/repo/sync` every 20 s for up to 20 minutes, passes on anything the island refused, and drops the
+notice once the Ooga is published. The browser remembers for two days that this account copied the message
+(localStorage `oogaboogaland.move-asked.<id>`, gone once the Ooga has moved), so a page loaded meanwhile looks too.
+
+Folded under it, for a player with no agent, where the Worker can save to repositories:
+
+1. **Make your repository** opens GitHub's new repository page with the name, description and public already filled in.
+   Add a README, then create `ooga.json` containing `{"standard":2,"characters":[]}` to opt in.
+2. **Let the island save to it** opens the GitHub App's install page, for that one repository.
+3. **Move my Ooga** looks for the repository at once, says what is missing if it cannot be used yet, and otherwise
+   opens the studio on their Ooga, where **Save my look** bakes it and writes it there.
 
 ## The bell (`src/js/notification-bell.js`)
 
@@ -24,7 +57,9 @@ The panels' own bells are gone. A closed tab still shows its own count.
   (`sheet.acknowledge`), just as opening the tab would, so `players.js`, `chat.js` and `cloud-panel.js` clear their own
   counts. The island lines that were read move into the list's snapshot, newest first, at most 12, with an "N earlier"
   line for the rest. They stay there until the next lines arrive or the page closes.
-- **Island rows** are buttons. Pressing one closes the list and opens that tab (`sheet.selectTab`).
+- **Island rows** are buttons. Each shows how long ago its line was heard (a run of messages, its latest), as a review
+  row does; the "N earlier" line and the pop-up cards show none. Pressing one closes the list and opens that tab
+  (`sheet.selectTab`).
 - **Review rows** link to the review on GitHub, in a new tab with `noopener noreferrer`. Each shows:
   - the reviewer's picture from this origin (`/api/avatar/<id>`), or their initial if it does not load. Watchtower
     gets a drawn lookout tower instead.
@@ -61,6 +96,7 @@ The panels' own bells are gone. A closed tab still shows its own count.
   Sign out button stays hidden while the bell shows; Sign out is still in Contributing Oogas. Signed out there, the classic banner's Sign in
   button stays and the bell steps aside, since it would only offer the same.
 - **Controller.** A pad drives the list through `pad-focus.js` (`#notifications` is one of its layers).
+- **Moving your Ooga.** See below; `&move=1` beside the fixture shows it.
 - **Fixture.** `?debug=1&reviews=fixture` shows five samples (four reviews and a merge), signed in or not, and reads none.
 
 ## The Worker (`worker/src/review-notices.js`)
@@ -96,7 +132,9 @@ A review is worth a notice only when all of these hold:
 - The ids are whole numbers.
 - The review links to `https://github.com/`.
 - Its state is approved, changes requested or commented. A Watchtower review is the exception to that rule; it carries
-  the hidden `watchtower:reviewed=` mark, and its chip is its `**Verdict:**` line.
+  the hidden `<!-- watchtower:reviewed=<head> -->` mark (or a supplemental review's
+  `<!-- watchtower-supplement:reviewed=<head> -->`, which another maintainer's Watchtower posts under their own
+  account), and its chip is its `**Verdict:**` line.
 
 Who gets one:
 

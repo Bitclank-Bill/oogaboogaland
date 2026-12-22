@@ -6,7 +6,7 @@
 // Listening. Every signed-in page with a live audience feed listens: a receive-only connection (`receive/open`) under the
 // feed's own audience connection (the snapshot's `connection`), and `receive/sync`, which pulls whatever the server
 // allows in the zone and closes what it no longer does. The page syncs on each snapshot and whenever the server says so
-// (`{ type: "media", op: "sync", closed? }`); `closed` mids are dropped at once. A listener never asks for a microphone.
+// (`{ type: "media", op: "sync", closed? }`); `closed` mids are dropped at once. Listening never requires capture.
 // One <audio> element per pulled voice plays it; a browser that blocks playback until a gesture marks the state
 // `blocked`, and the next tap or key anywhere on the page plays them all. A receiver that fails is opened again with
 // backoff (1 s to 30 s, RECEIVE_TRIES), then reads `failed` until `retry`.
@@ -53,7 +53,7 @@
 // `micKey` the localStorage key for the microphone last picked (`selectDevice`; empty saves nothing): a capture with
 // nothing picked this page asks for it as an `ideal`, so a reload keeps it, and a pick of the default clears it.
 // `rtc.AudioContext` may override the receiver's context (null for synthetic fixture tracks).
-// Returns `{ heard(msg), status(feedStatus), zone(next), join(), leave(), mute(), identify(id), muteLocal(id, on), mutedLocally(id), setVolume(id, value), volumeOf(id), VOLUME_MAX, release(reason), stop(), retry(),
+// Returns `{ heard(msg), status(feedStatus), zone(next), join(), leave(), mute(), identify(id), muteLocal(id, on), mutedLocally(id), setVolume(id, value), volumeOf(id), VOLUME_MAX, setEveryone(level), everyone(), release(reason), stop(), retry(),
 // remember(on), dispose(), available, why, state, stats }`; `state` is `{ role, muted, phase, busy, notice, blocked, hearing, speaking,
 // talking, elsewhere, localVersion, muteDuels }`; `localVersion` changes with local listening choices. `duel(msg)` takes
 // the Commons' pair-only snapshot/start/end or loss; `setMuteDuels(on)` is the account's opt-in, independent of manual
@@ -142,18 +142,26 @@
     const preferences = new Map(), participantId = (id) => typeof id === "string" && /^(gh|x):[1-9][0-9]{0,19}$/.test(id);
     const duels = BL.duelListening.create();
     let muteDuels = false;
+    // One level for every voice at once (the menu's Sound), on top of each voice's own: 0 to VOLUME_MAX, kept per account.
+    let everyone = 1;
     let preferenceOwner = null, localVersion = 0;
     const mutedLocally = (id) => !!preferences.get(id)?.muted;
     const volumeOf = (id) => preferences.get(id)?.volume ?? 1;
-    const syncPreferences = (id = who) => {
+    // `named` is the account the page says is signed in (`identify`), which holds the choices while no audience
+    // connection names it (the chat list, between chats), so the menu's Sound is saved and kept there.
+    let named = null;
+    const syncPreferences = (id = who || named) => {
       const owner = participantId(id) ? id : null;
       if (owner === preferenceOwner) return;
       preferenceOwner = owner;
       preferences.clear();
       duels.clear();
       muteDuels = false;
+      everyone = 1;
       if (owner && preferenceKey) try {
         muteDuels = target.localStorage.getItem(preferenceKey + owner + ".duels") === "true";
+        const all = Number(target.localStorage.getItem(preferenceKey + owner + ".all") ?? 1);
+        if (Number.isFinite(all) && all >= 0 && all <= 2) everyone = Math.min(VOLUME_MAX, all);
         const raw = target.localStorage.getItem(preferenceKey + owner);
         const saved = raw && raw.length <= 32768 ? JSON.parse(raw) : null;
         if (Array.isArray(saved)) for (const item of saved.slice(0, 512)) {
@@ -167,7 +175,7 @@
       localVersion++;
     };
     // The session can name the listener before an audience connection opens, so a panel can set a choice even then.
-    const identify = (id) => { syncPreferences(id); emit(); };
+    const identify = (id) => { named = participantId(id) ? id : null; syncPreferences(who || named); emit(); };
     const setPreference = (id, muted, volume) => {
       if (disposed || !preferenceOwner || !participantId(id) || id === preferenceOwner) return;
       const previous = preferences.get(id), nextMuted = muted ?? previous?.muted ?? false, nextVolume = volume ?? previous?.volume ?? 1;
@@ -200,6 +208,13 @@
       if (disposed || !preferenceOwner || muteDuels === !!on) return;
       muteDuels = !!on;
       if (preferenceKey) try { target.localStorage.setItem(preferenceKey + preferenceOwner + ".duels", String(muteDuels)); } catch { /* This visit only. */ }
+      refreshDuels();
+    };
+    const setEveryone = (value) => {
+      const level = Math.max(0, Math.min(VOLUME_MAX, Number(value)));
+      if (disposed || !Number.isFinite(level) || level === everyone) return;
+      everyone = level;
+      if (preferenceOwner && preferenceKey) try { target.localStorage.setItem(preferenceKey + preferenceOwner + ".all", String(everyone)); } catch { /* This visit only. */ }
       refreshDuels();
     };
     // Speaking: the join's ticket, the microphone, the publishing connection, the lease's generation and the mute.
@@ -265,13 +280,13 @@
       let hearing = 0;
       for (const v of voices.values()) if (v.el) hearing++;
       const asleep = !!HearContext && !!hearAudio && hearAudio.state !== "running";
-      const next = { role: speaker ? "speaker" : "listener", muted: speaker ? muted : true, phase, busy: BUSY.has(phase), notice, blocked: (blocked || asleep) && hearing > 0, hearing,
+      const next = { playbackHeld, role: speaker ? "speaker" : "listener", muted: speaker ? muted : true, phase, busy: BUSY.has(phase), notice, blocked: (blocked || asleep) && hearing > 0, hearing,
         speaking: speaker && !muted && speaking, talking, localVersion, muteDuels,
         // Where the account's voice is while it is not here ("island" or "app"): the page asks before taking it. Not
         // while it means to speak again by itself: the lease still read elsewhere is then its own, from before the loss.
         elsewhere: !again && !speaker && !BUSY.has(phase) && you && (you.elsewhere === "island" || you.elsewhere === "app") ? you.elsewhere : "" };
       const s = state;
-      if (s.role === next.role && s.muted === next.muted && s.phase === next.phase && s.notice === next.notice && s.blocked === next.blocked && s.hearing === next.hearing
+      if (s.playbackHeld === next.playbackHeld && s.role === next.role && s.muted === next.muted && s.phase === next.phase && s.notice === next.notice && s.blocked === next.blocked && s.hearing === next.hearing
         && s.speaking === next.speaking && s.talking === next.talking && s.elsewhere === next.elsewhere && s.localVersion === next.localVersion) return;
       state = Object.freeze(next);
       onChange(state);
@@ -328,8 +343,29 @@
     // --- hearing ---
     // As on the island: a muted element keeps the stream alive; its source feeds the meter and a gain/peak limiter.
     // Only the gain path reaches the speakers. Without Web Audio the element plays, capped at ordinary volume.
+    let playbackHeld = false;
+    const playbackReady = () => !!sub && phase === "listening" && !sub.syncing &&
+      (!voices.size || sub.pc.connectionState === "connected" && state.hearing === voices.size);
+    const holdPlayback = (on) => {
+      playbackHeld = on;
+      for (const v of voices.values()) if (v.el) setLevel(v, true);
+      emit();
+    };
+    // Called inside Move audio here. Never request a microphone or take over a speaker lease.
+    const preparePlayback = async () => {
+      if (!playbackHeld || !playbackReady()) throw Error("Audio not ready");
+      const active = sub, playing = [];
+      if (hearAudio) playing.push(hearAudio.resume());
+      for (const v of voices.values()) {
+        if (!v.el || v.el.error) throw Error("Missing track");
+        playing.push(v.el.play());
+      }
+      await Promise.all(playing);
+      if (active !== sub || !playbackHeld || !playbackReady() || hearAudio && hearAudio.state !== "running" ||
+        voices.size && sub.pc.connectionState !== "connected") throw Error("Audio unavailable");
+    };
     const setLevel = (v, immediate = false) => {
-      const muted = mutedLocally(v.participant) || mutedByDuel(v.participant), volume = volumeOf(v.participant);
+      const muted = playbackHeld || mutedLocally(v.participant) || mutedByDuel(v.participant), volume = Math.min(VOLUME_MAX, volumeOf(v.participant) * everyone);
       if (!HearContext) { v.el.volume = volume; v.el.muted = muted; }
       else if (v.gain) {
         const param = v.gain.gain, value = muted ? 0 : volume;
@@ -440,7 +476,7 @@
       if (!v) return;
       silence(v);
       const el = R.audio();
-      el.muted = !!HearContext || mutedLocally(v.participant) || mutedByDuel(v.participant);
+      el.muted = playbackHeld || !!HearContext || mutedLocally(v.participant) || mutedByDuel(v.participant);
       el.autoplay = true;
       el.srcObject = R.stream(event.track);
       v.el = el;
@@ -476,7 +512,10 @@
       if (!sub || sub.pc !== pc) return;
       timers.clear(dropTimer);
       dropTimer = 0;
-      if (pc.connectionState === "connected") sub.cameUp = true;
+      if (pc.connectionState === "connected") {
+        sub.cameUp = true;
+        if (playbackHeld) onChange(state);
+      }
       if (pc.connectionState === "failed") {
         if (!sub.cameUp) unreached(sub.bare);
         receiveFailed(failure("connection_failed", true));
@@ -553,6 +592,7 @@
         if (live()) receiveFailed(err);
       } finally {
         mine.syncing = false;
+        if (playbackHeld && live()) onChange(state);
       }
     };
 
@@ -648,8 +688,14 @@
       request("setMic", { muted: true });
       emit();
     }
-    let deviceId = "", switchingMic = false, switchError = "";
+    let deviceId = "", switchingMic = false, switchError = "", nextInput = null;
+    // A listener picks a preference, never a track or a lease. Keep it in memory too when storage is blocked.
+    const saveInput = (id) => {
+      nextInput = id;
+      if (micKey) try { if (id) target.localStorage.setItem(micKey, id); else target.localStorage.removeItem(micKey); } catch { /* This page only. */ }
+    };
     const savedMic = () => {
+      if (nextInput !== null) return nextInput;
       if (micKey) try { return target.localStorage.getItem(micKey) || ""; } catch { /* Nothing saved. */ }
       return "";
     };
@@ -664,12 +710,30 @@
       return { stream, track };
     };
     const hold = ({ stream, track }) => {
+      // A successful capture consumes the pending choice. Later joins read the shared preference
+      // afresh or use the system default if storage was unavailable.
+      nextInput = null;
       mic = { stream, track };
       stats.captured++;
       startMeter(stream);
       track.addEventListener("ended", micEnded);
     };
-    const microphone = () => ({ active: !!mic && mic.track.readyState !== "ended",
+    // The room can open before the first audience snapshot. Local input choice needs no connection or lease.
+    const canPrepare = () => !disposed && !speaker && !mic && !again && !BUSY.has(phase)
+      && !!R.enumerateDevices && available();
+    const prepareInput = (id) => {
+      if (!canPrepare()) return false;
+      saveInput(id);
+      return true;
+    };
+    // Explicit permission click only. Stop every track immediately, even if the dialog or room closed.
+    const allowInputs = async () => {
+      if (!canPrepare()) return false;
+      const stream = await R.getUserMedia({ audio: true, video: false });
+      for (const track of stream.getTracks()) track.stop();
+      return canPrepare();
+    };
+    const microphone = () => ({ preparable: canPrepare(), active: !!mic && mic.track.readyState !== "ended",
       id: mic?.track.getSettings?.().deviceId || deviceId, label: mic?.track.label || "Microphone",
       switching: switchingMic, error: switchError, available: speaker && !!mic && !!R.enumerateDevices && !BUSY.has(phase) });
     const devices = async () => (await R.enumerateDevices()).filter((d) => d.kind === "audioinput")
@@ -692,7 +756,7 @@
         }
         releaseMic();
         deviceId = String(id || "");
-        if (micKey) try { if (deviceId) target.localStorage.setItem(micKey, deviceId); else target.localStorage.removeItem(micKey); } catch { /* This page only. */ }
+        saveInput(deviceId);
         hold(got); got = null;
         mic.track.enabled = !muted;
         return true;
@@ -766,7 +830,7 @@
       if (typeof was.connection === "string" && was.connection) stales.push(was.connection);
     };
     const join = async ({ resumed = false, takeover = false } = {}) => {
-      if (disposed || speaker || BUSY.has(phase) || !connection || !available() || !you) return;
+      if (playbackHeld || disposed || speaker || BUSY.has(phase) || !connection || !available() || !you) return;
       // Voice held on another device (`you.elsewhere`) is taken only on the visitor's word.
       if (you.speak !== "eligible" && !(takeover && you.elsewhere)) return;
       const ticket = ++joinTicket, live = () => ticket === joinTicket && !disposed;
@@ -971,7 +1035,7 @@
         you = msg.you && typeof msg.you.speak === "string" ? msg.you : null;
         if (you && typeof you.id === "string") who = you.id;
         syncPreferences();
-        recall();
+        if (!playbackHeld) recall();
         tries = 0;
         if (was && !again) notice = NOTICE.reconnected;
         phase = "connecting";
@@ -1050,7 +1114,7 @@
     };
     const supported = () => typeof R.PeerConnection === "function" && typeof R.getUserMedia === "function";
     const available = () => supported() && !!allowed();
-    return { heard, status, zone: zoneTo, join, leave, mute, microphone, devices, selectDevice, level, ownLevel, subscribeLevels, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, duel, setMuteDuels, mutedByDuel, identify, release, stop, retry, remember, dispose,
+    return { holdPlayback, playbackReady, preparePlayback, heard, status, zone: zoneTo, join, leave, mute, microphone, devices, selectDevice, savedMic, prepareInput, allowInputs, level, ownLevel, subscribeLevels, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, setEveryone, everyone: () => everyone, duel, setMuteDuels, mutedByDuel, identify, release, stop, retry, remember, dispose,
       get available() { return available(); }, get why() { return supported() ? "" : NOTICE.unsupported; },
       get state() { return state; }, get stats() { return { ...stats, voices: voices.size, receiving: !!sub, publishing: !!pub, capturing: !!mic, connection, lease, relay: !!(ice && ice.relay), bare }; } };
   };

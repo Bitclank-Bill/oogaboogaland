@@ -49,13 +49,13 @@
   // What the counts are of, oldest first, for the banner's bell (notification-bell.js): a line for each sign-in and sign-out (`note`, its `kind`
   // "in" or "out" choosing the line's mark), and for The Commons a line a run of messages, "3 new messages": lines
   // heard one after another with no other notice between them share one. At most NOTICES_KEPT lines; older ones are
-  // only counted (`earlier`). A tab's lines go with its count.
+  // only counted (`earlier`). A tab's lines go with its count. Each line keeps `at`, the second its latest event was heard.
   const NOTICES_KEPT = 8;
   const notices = [], earlier = { players: 0, chat: 0, cloud: 0 };
   let paintBadges = null;
   const noticeSubscribers = new Set();
   // A line as the bell words it: a run of messages counted, any other line its own text.
-  const worded = (n) => ({ name: n.name, kind: n.kind, text: n.kind === "chat" ? `${n.count > 99 ? "99+" : n.count} new ${n.count === 1 ? "message" : "messages"} in The Commons` : n.text });
+  const worded = (n) => ({ name: n.name, kind: n.kind, at: n.at, text: n.kind === "chat" ? `${n.count > 99 ? "99+" : n.count} new ${n.count === 1 ? "message" : "messages"} in The Commons` : n.text });
   // Subscribers hear the line a change added or grew (the bell's pop-ups), or null for any other change.
   const changed = (added = null) => {
     if (paintBadges) paintBadges();
@@ -66,6 +66,7 @@
   const mend = () => {
     for (let i = notices.length - 1; i > 0; i--) if (notices[i].kind === "chat" && notices[i - 1].kind === "chat") {
       notices[i - 1].count += notices[i].count;
+      notices[i - 1].at = Math.max(notices[i - 1].at, notices[i].at);
       notices.splice(i, 1);
     }
   };
@@ -83,14 +84,15 @@
     if (!count) forget(name);
     else if (name === "chat" && more > 0) {
       added = notices[notices.length - 1];
-      if (added && added.name === "chat") added.count += more;
-      else { added = { name, key: null, kind: "chat", text: "", count: more }; notices.push(added); trim(); }
+      const at = Math.floor(Date.now() / 1000);
+      if (added && added.name === "chat") { added.count += more; added.at = at; }
+      else { added = { name, key: null, kind: "chat", text: "", count: more, at }; notices.push(added); trim(); }
     }
     changed(added);
   };
   // One event on a tab, counted and listed. `key` names a line that `unnote` may take back, count and all.
   const note = (name, text, key = null, kind = "") => {
-    const n = { name, key, kind, text, count: 1 };
+    const n = { name, key, kind, text, count: 1, at: Math.floor(Date.now() / 1000) };
     notices.push(n);
     badges[name]++;
     trim();
@@ -128,10 +130,7 @@
     && rect.height > 0 && rect.height <= 10000 ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
   // Scene HUDs come and go, but the latest choice belongs to this page even when
   // storage is blocked. Only explicit panel changes update it; game hiding does not.
-  let shared = null;
-  // A first visit is a readable storage holding no saved layout, judged once a page. The director asks `welcome`
-  // a beat after the world shows; any panel choice before then, here or by a shortcut, wins instead.
-  let firstVisit = null, live = null;
+  let shared = null, live = null;
   // Tabs a scene offers while it needs them (`offer`): the Ember Den's seat (`poker`) while seated in 3D.
   const offered = new Set();
   // Whether each offered tab was showing when last seen (`offers` in the saved layout): the next offer opens it, or
@@ -157,14 +156,7 @@
     const bananaTall = (w) => w.node === root && w.tab === "bananas" && shortLandscape.matches;
     let serial = 0, gesture = null, suppressClick = false, hidden = false, folded = false, disposed = false, saveTimer = 0;
     if (!shared) {
-      try {
-        const raw = localStorage.getItem(KEY);
-        if (firstVisit === null) firstVisit = raw === null;
-        shared = JSON.parse(raw);
-      } catch {
-        // Storage may be unavailable, which is no first visit: a choice to close could not be remembered.
-        if (firstVisit === null) firstVisit = false;
-      }
+      try { shared = JSON.parse(localStorage.getItem(KEY)); } catch { /* Storage may be unavailable. */ }
     }
     const saved = shared;
     folded = saved?.folded === true;
@@ -182,7 +174,40 @@
     // new layout's (`apart`), and on a phone its panels all fold into the drawer.
     const apart = () => floating() && !phone.matches;
     const ownerOf = (name) => windows.find((w) => (w === main || apart()) && w.tab === name && (w.open || w.rect || w.kept));
-    const notify = () => document.dispatchEvent(new Event("sheetchange"));
+    // Compare the clipped window bodies, whose size is independent of their scrolling contents. On equal
+    // bottoms the frontmost window wins, so the controls stay reachable even in a stack of identical windows.
+    const footer = document.getElementById("account");
+    const hosts = panels.filter((p) => ["players", "roster", "cloud"].includes(p.dataset.panel));
+    const placeFooter = () => {
+      let best = null, bottom = -Infinity, layer = -1;
+      const b = viewport();
+      for (const panel of hosts) {
+        if (panel.hidden) continue;
+        const w = ownerOf(panel.dataset.panel);
+        if (!w || w.body.inert) continue;
+        // A single drawer owns its controls from the start of its opening slide, even while still offscreen.
+        if (!apart()) { best = panel; break; }
+        const r = w.body.getBoundingClientRect(), edge = Math.min(r.bottom, b.y + b.height);
+        if (edge <= Math.max(r.top, b.y) || r.right <= b.x || r.left >= b.x + b.width || !r.width) continue;
+        const z = windows.indexOf(w);
+        if (edge > bottom || edge === bottom && z > layer) { best = panel; bottom = edge; layer = z; }
+      }
+      if (best ? best === footer.parentElement && !footer.hidden : footer.hidden) return;
+      footer.hidden = !best;
+      if (best && best !== footer.parentElement) {
+        if (best.moveBefore) best.moveBefore(footer, null);
+        else {
+          const focus = document.activeElement;
+          best.append(footer);
+          if (footer.contains(focus)) focus.focus({ preventScroll: true });
+        }
+      }
+      BL.cloudPanel.footerChanged();
+    };
+    const notify = () => {
+      placeFooter();
+      document.dispatchEvent(new Event("sheetchange"));
+    };
     const on = (target, type, fn, options) => {
       target.addEventListener(type, fn, { ...options, signal });
       listeners.push(() => target.removeEventListener(type, fn, options));
@@ -193,7 +218,8 @@
       if (disposed || playing) return;
       for (const name of offered) { const w = ownerOf(name); offerShown[name] = !!w && isOpen(w); }
       shared = { open: main.open, tab: main.tab, folded, drawer: 2, offers: offerShown,
-        height: savedHeight, rect: main.rect, dock: main.dock, windows: windows.filter((w) => w !== main).map((w) => ({ open: w.open, tab: w.tab, rect: w.rect, dock: w.dock })) };
+        height: savedHeight, rect: main.rect, dock: main.dock };
+      if (floating()) shared.windows = windows.filter((w) => w !== main).map((w) => ({ open: w.open, tab: w.tab, rect: w.rect, dock: w.dock }));
       try { localStorage.setItem(KEY, JSON.stringify(shared)); } catch { /* Storage may be unavailable. */ }
     };
     const scheduleSave = () => {
@@ -284,10 +310,13 @@
     };
     // The window last pressed or opened stands over the others.
     const front = (w) => {
-      if (w) { windows.splice(windows.indexOf(w), 1); windows.push(w); }
+      if (w) { windows.splice(windows.indexOf(w), 1); windows.push(w); placeFooter(); }
       for (let j = 0; j < windows.length; j++) windows[j].node.style.zIndex = String((playing ? 90 : 13) + j);
     };
     const observe = new MutationObserver(notify);
+    const sizes = new ResizeObserver(placeFooter);
+    on(window, "scroll", placeFooter);
+    on(parent, "transitionend", (e) => { if (e.target.classList.contains("sheet")) placeFooter(); });
     const makeWindow = (node, tab, rect, dock) => {
       const chrome = document.getElementById("sheet-chrome").content.cloneNode(true);
       if (node === root) chrome.querySelector('[data-corner="se"]').id = "sheet-resize";
@@ -295,6 +324,7 @@
       const w = { node, tab, rect, shutTimer: 0, wasOpen: node.dataset.open === "true", dock: DOCKS.includes(dock) ? dock : null, open: node.dataset.open === "true", nav: node.querySelector(".sheet-panels"), body: node.querySelector(".sheet-body"), content: node.querySelector(".sheet-content") };
       w.tabs = [...w.nav.children];
       windows.push(w);
+      sizes.observe(w.body);
       observe.observe(node, { attributes: true, attributeFilter: ["data-open", "hidden"] });
       fit(w);
       return w;
@@ -395,7 +425,6 @@
       notify();
     };
     const close = (w) => {
-      firstVisit = false;
       if (w.node.contains(document.activeElement)) document.activeElement.blur();
       // A phone's untouched drawer stays untouched, so the sticks keep riding above it.
       if (!coarse.matches || w.node.dataset.dock !== "bottom") measure(w);
@@ -406,6 +435,7 @@
     const remove = (w) => {
       if (w.node.contains(document.activeElement)) document.activeElement.blur();
       for (const panel of [...w.content.children]) content.append(panel);
+      sizes.unobserve(w.body);
       windows.splice(windows.indexOf(w), 1); w.node.remove();
       window.clearTimeout(w.shutTimer);
       if (boxWatch) boxWatch.unobserve(w.node);
@@ -415,7 +445,6 @@
     };
     const select = (w, name, viewed = false) => {
       if (!available(name)) return;
-      firstVisit = false;
       w = ownerOf(name) || w; folded = false;
       w.tab = name; w.open = true; w.node.dataset.open = "true";
       refresh(); front(w); save();
@@ -478,7 +507,7 @@
       if (!w || hidden || e.button !== 0 || !e.isPrimary || gesture) return;
       const grip = e.target.closest(".sheet-edge, .sheet-corner"), shut = grip && closeUnder(grip, e.clientX, e.clientY);
       if (shut) { e.preventDefault(); e.stopPropagation(); shut.click(); return; }
-      front(w); suppressClick = false; firstVisit = false;
+      front(w); suppressClick = false;
       const handle = e.target.closest("[data-tab], .sheet-drag, .sheet-corner, .sheet-edge, .sheet-panels") || titleBar(e.target);
       if (!handle) return;
       e.preventDefault(); e.stopPropagation();
@@ -531,6 +560,7 @@
         if (!phone.matches) g.w.dock = dockAfterMove(g.w.bounds);
         fit(g.w);
       }
+      placeFooter();
     });
     const end = (e) => {
       if (!gesture || e.pointerId !== gesture.id) return;
@@ -574,7 +604,7 @@
         const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1) + tabs.length) % tabs.length;
         select(w, tabs[next].dataset.tab, true); tabs[next].focus({ preventScroll: true });
       } else if (handle && arrows.includes(e.key)) {
-        e.preventDefault(); e.stopPropagation(); measure(w); firstVisit = false;
+        e.preventDefault(); e.stopPropagation(); measure(w);
         const step = e.shiftKey ? 32 : 10, dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
         const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
         if (handle.dataset.corner || handle.dataset.edge) resize(w, w.bounds, handle.dataset.corner || handle.dataset.edge, dx, dy);
@@ -584,8 +614,8 @@
     });
     on(parent, "dblclick", (e) => {
       const w = findWindow(e.target);
-      if (!w || !e.target.closest(".sheet-drag")) return;
-      finish(); firstVisit = false;
+      if (!w || (!e.target.closest(".sheet-drag") && !titleBar(e.target))) return;
+      finish();
       if (w === main) {
         w.rect = null; w.dock = null; savedHeight = null;
         root.style.removeProperty("--sheet-height");
@@ -627,17 +657,13 @@
       refresh();
     };
     const api = {
-      // The first visit's Bananas, only while panels are neither hidden nor folded for a game.
-      welcome() {
-        if (!firstVisit || disposed || hidden || playing || folded) return false;
-        select(main, "bananas");
-        return true;
-      },
       setPlaying,
+      windowTop(x) { return ceiling(viewport(), "free", x); },
       setBanner(foot, corner, edge) {
-        if (foot === banner.foot && corner === banner.corner && edge === banner.edge) return;
+        if (foot === banner.foot && corner === banner.corner && edge === banner.edge) return false;
         banner.foot = foot; banner.corner = corner; banner.edge = edge;
         refresh();
+        return true;
       },
       // `viewed`, as a tab's own press, says the visitor opened it, so its count clears (`sheetview`).
       selectTab(name, viewed = false) { finish(); show(name, viewed); },
@@ -671,7 +697,7 @@
           refresh(); save();
         }
       },
-      fold() { finish(); firstVisit = false; folded = true; if (document.activeElement?.closest(".sheet")) document.activeElement.blur(); refresh(); save(); },
+      fold() { finish(); folded = true; if (document.activeElement?.closest(".sheet")) document.activeElement.blur(); refresh(); save(); },
       escape() {
         const w = [...windows].reverse().find((w) => !w.node.hidden && w.node.dataset.open === "true" && w.node.getClientRects().length);
         if (!w) return false;
@@ -679,7 +705,7 @@
       },
       setHidden(on) { if (hidden === !!on) return; finish(); hidden = !!on; if (hidden && document.activeElement?.closest(".sheet")) document.activeElement.blur(); refresh(); },
       dispose() {
-        setPlaying(false); finish(); unyield(); save(); disposed = true; observe.disconnect(); heightWatch.disconnect(); unsubscribe();
+        setPlaying(false); finish(); unyield(); save(); disposed = true; sizes.disconnect(); observe.disconnect(); heightWatch.disconnect(); unsubscribe();
         for (const w of windows) unslide(w);
         if (paintBadges === showCounts) paintBadges = null;
         for (const off of listeners) off();
@@ -691,17 +717,13 @@
         for (const handle of root.querySelectorAll(".sheet-corner, .sheet-edge")) handle.remove();
         root.hidden = false;
         if (live === api) live = null;
-        notify();
+        footer.hidden = true;
+        BL.cloudPanel.footerChanged();
+        document.dispatchEvent(new Event("sheetchange"));
       }
     };
     live = api;
     return api;
-  };
-  // Asked once by the director: a missed moment (no sheet up, a game, a choice already made) is not tried again.
-  const welcome = () => {
-    const opened = !!live && live.welcome();
-    firstVisit = false;
-    return opened;
   };
   // Opens a tab on the live sheet (cloud-panel.js asks a chat's host there before the banner's Sign out).
   const selectTab = (name, viewed) => { if (live) live.selectTab(name, viewed); };
@@ -712,5 +734,5 @@
   const closePanel = (name) => { if (live) live.closePanel(name); };
   // Offers or takes back a scene's own tab on the live sheet (poker-seated.js's `poker`).
   const offer = (name, on, open) => { if (live) live.offer(name, on, open); else if (on) offered.add(name); else offered.delete(name); };
-  BL.sheet = { create, visible, tabFor, setBadge, note, unnote, watchViews, attending, welcome, selectTab, names, unread, closePanel, offer, notices: noticeList, subscribeNotices, acknowledge };
+  BL.sheet = { create, visible, tabFor, setBadge, note, unnote, watchViews, attending, selectTab, names, unread, closePanel, offer, notices: noticeList, subscribeNotices, acknowledge };
 })();

@@ -5,6 +5,8 @@
   const { boundsOf, updateWorld, hideFromCamera } = BL.scene;
   const { create: createControls } = BL.controls;
   const { ACTION: PAD, state: pad } = BL.gamepad, padActions = pad.actions;
+  // The same eye line sets the leg extension and both the free and aiming views.
+  const appleEye = cave => cave.baseY + BL.appleLegs.eyeOffset(cave);
   const BASE_FOV = 48 * Math.PI / 180;
   const MAX_FOV = 64 * Math.PI / 180;
   const MIN_HFOV = 58 * Math.PI / 180;
@@ -247,6 +249,7 @@
     const followTarget = { x: 0, y: 0, z: 0 };
     let frameLift = 0, frameLiftWanted = 0;
     const view = presets[ctx.landing];
+    hud.setMapViews?.(presets);
     const orbit = { ...view, tYaw: view.yaw, tPitch: view.pitch, tDist: view.dist, tx: view.target.x, ty: view.target.y, tz: view.target.z };
     let panStrafe = 0, panForward = 0, panClimb = 0, panYaw = view.yaw;
     let closeWanted = false, shoulderView = false, closeMix = 0, closeVelocity = 0, closeRate = CLOSE_RATE, distanceVelocity = 0, closeExitScale = 1, closeCave = null, hiddenHead = null, viewPitch = orbit.pitch;
@@ -297,6 +300,47 @@
       fx = systems.fx;
     };
     const player = () => crew ? crew.player : null;
+    const petView = BL.petControl?.create(camera, on => showPet(on));
+    // A rider's visible body is above the pet's ground position. Use the same
+    // origin for the shoulder camera, its handoff and shots from the carry HUD.
+    const riderOrigin = { x: 0, y: 0, z: 0 };
+    const bodyOrigin = cave => {
+      const p = cave.root.position, offset = cave.root.poseOffset;
+      if (!offset) return p;
+      riderOrigin.x = p.x + offset.x; riderOrigin.y = p.y + offset.y; riderOrigin.z = p.z + offset.z;
+      return riderOrigin;
+    };
+    const petCamera = () => petView?.active && !(petView.mounted && armed());
+    // A third-person pet drive keeps this pilot's orbit: the same angle and zoom, centred on the pet, so the view
+    // the Ooga gets back is the one left. `petLast` carries the pet's own step into the centre without lag.
+    const petMax = ctx.petMaxDistance ?? DIST_MAX;
+    const petAnchor = { x: 0, y: 0, z: 0 }, petLast = { x: 0, y: 0, z: 0 };
+    let petFollowing = false;
+    // The pet branch takes every pointer before interact.js sees it, so it reads a two-finger pinch itself;
+    // its gesture ids are negative, apart from interact.js's wheel ids.
+    const petFingerA = { id: -1, x: 0, y: 0 }, petFingerB = { id: -1, x: 0, y: 0 };
+    let petPinchDist = 0, petPinchGesture = 0, petZoomSpent = null;
+    const petPinch = (e) => {
+      const a = petFingerA, b = petFingerB;
+      const f = a.id === e.pointerId ? a : b.id === e.pointerId ? b : null;
+      if (e.type === "pointerdown") {
+        const free = f || (a.id < 0 ? a : b.id < 0 ? b : null);
+        if (free) { free.id = e.pointerId; free.x = e.clientX; free.y = e.clientY; }
+      } else if (f && e.type === "pointermove") {
+        f.x = e.clientX; f.y = e.clientY;
+      } else if (f) f.id = -1;
+      if (a.id < 0 || b.id < 0) { petPinchDist = 0; return false; }
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (!petPinchDist) petPinchGesture++;
+      else if (d > 0) hooks.onZoom(petPinchDist / d, -petPinchGesture);
+      petPinchDist = d;
+      return true;
+    };
+    const stopPet = () => {
+      if (!petView?.active) return;
+      petView.stop();
+      controls.reset();
+    };
     const controlTransition = {}, arrivalTransition = {}, arrivalKeep = { relYaw: 0, pitch: 0, distance: 0 };
     let resumeSleepOverhead = false;
     // Carry still owns an orbit. Combat's overhead pointer stays on the upper
@@ -517,7 +561,8 @@
       sleepCameraUp.z = rollingUp[2] * cp + fz * sp;
       viewRotation(headRotation, rollingForward[0], rollingForward[1], rollingForward[2], sleepCameraUp.x, sleepCameraUp.y, sleepCameraUp.z, orbit.yaw);
     };
-    const viewMode = () => !player() ? "detached" : closeWanted ? "first-person" : shoulderView ? "shoulder" : armed() ? "birds-eye" : "orbit";
+    const viewMode = () => petCamera() ? (petView.third ? "orbit" : "first-person")
+      : !player() ? "detached" : closeWanted ? "first-person" : shoulderView ? "shoulder" : armed() ? "birds-eye" : "orbit";
     // How far a seated Ooga's head follows the view: only as far as the view is its own eyes. Seen from outside it sits
     // looking straight out from the seat (a lying or armed seat looks where it likes).
     const seatedLook = (cave) => cave && cave.camp.seat && !cave.camp.seat.lying && !cave.camp.seat.allowWeapons ? closeMix : 1;
@@ -591,6 +636,7 @@
     // doorway can keep the native camera following while its input stays blocked.
     const setExternalControl = (active, combat = null, followCamera = false) => {
       clearRightGesture();
+      if (active) stopPet();
       externalControl = !!active;
       externalCamera = !!active && followCamera;
       externalCombat = active ? combat : null;
@@ -675,7 +721,7 @@
       reticle.hidden = on || !armed();
     };
     const captureAimEntry = (cave) => {
-      const p = cave.root.position, up = camera.up || cursorUp;
+      const p = bodyOrigin(cave), up = camera.up || cursorUp;
       aimEntryOrtho = camera.orthoMix || 0;
       aimEntry.x = camera.position.x; aimEntry.y = camera.position.y; aimEntry.z = camera.position.z;
       aimEntryBody.x = p.x; aimEntryBody.y = p.y; aimEntryBody.z = p.z;
@@ -874,9 +920,13 @@
     // The view ray aims, but cover counts only from the muzzle's depth on: a palm or rock
     // between the camera and the Ooga must not stop the aim point behind the gun.
     const aimAlongView = (out, x, y, z, dx, dy, dz) => {
-      crew.weaponOrigin(targetOrigin, player(), false);
-      const skip = Math.max(0, (targetOrigin.x - x) * dx + (targetOrigin.y - y) * dy + (targetOrigin.z - z) * dz);
-      x += dx * skip; y += dy * skip; z += dz * skip;
+      // The mounted eye looks from below the barrel. A nearby target
+      // can be visible there even before the ray reaches muzzle depth.
+      if (!petView?.mounted || petView.third) {
+        crew.weaponOrigin(targetOrigin, player(), false);
+        const skip = Math.max(0, (targetOrigin.x - x) * dx + (targetOrigin.y - y) * dy + (targetOrigin.z - z) * dz);
+        x += dx * skip; y += dy * skip; z += dz * skip;
+      }
       if (!targetAlongAim(out, x, y, z, dx, dy, dz)) pointAlongAim(out, x, y, z, dx, dy, dz);
     };
     const aimTarget = (out, spread = false) => {
@@ -1413,6 +1463,7 @@
       eyeMotionValid = false;
     };
     const aimMouseMove = (e) => {
+      if (petCamera()) return;
       if (externalControl || menuOpen || !armed() || document.pointerLockElement !== canvas && (!softAimFocused || e.target !== canvas)) return;
       if (e.movementX || e.movementY) resumePose();
       if (birdsEye()) {
@@ -1462,6 +1513,18 @@
         || e.target !== canvas && e.button === 2 && (e.type === "pointerdown" || e.type === "pointermove" && (e.buttons & 2))) clearRightGesture();
     };
     const aimPointer = (e) => {
+      // Fingers are tracked with the menu open too, so one lifted under it frees its slot.
+      const pinching = petCamera() && active && e.pointerType !== "mouse" && petPinch(e);
+      if (petCamera() && !menuOpen && active) {
+        if (!pinching && e.type === "pointermove" && (e.buttons || document.pointerLockElement === canvas)) {
+          if (!petView.third) petView.turn(-e.movementX * .004, -e.movementY * .004);
+          else {
+            orbit.tYaw -= e.movementX * 4e-3;
+            orbit.tPitch = clamp(orbit.tPitch + e.movementY * 3.5e-3, TRAILING_PITCH[0], TRAILING_PITCH[1]);
+          }
+        }
+        e.preventDefault(); e.stopImmediatePropagation(); return;
+      }
       if (!active || externalControl || e.pointerType !== "mouse") return;
       if (menuOpen) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (crew && crew.sleeping) {
@@ -1579,6 +1642,28 @@
         if (e.button === 2) { mouseAds = false; ads = padAds; }
       }
     };
+    const petNote = document.getElementById("pet-note");
+    const leavePet = () => {
+      if (!active || menuOpen || externalControl || !petView.active) return;
+      petNote.blur();
+      if (petView.mounted) {
+        if (player()?.pet?.mount?.off) hud.toast("Getting off…");
+        else if ((player()?.hop || player()?.hopV) && !player()?.jet) hud.toast("Land before getting off");
+        else if (!petView.dismount()) hud.toast("No room to get off · Move to open space");
+        else if (!petView.third) exitClose();
+        return;
+      }
+      const flight = player()?.pet?.solo?.flight;
+      if (flight) captureControl(controlTransition);
+      stopPet();
+      if (flight) handoff.begin(controlTransition);
+    };
+    const showPet = on => {
+      petNote.hidden = !on;
+      petNote.onclick = on ? leavePet : null;
+      if (on) petNote.lastElementChild.textContent = petView.mounted ? "Dismount" : "Return to Ooga";
+      BL.hud.placeMic();
+    };
     const aimKey = (e) => {
       if (externalControl || menuOpen || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Tab") {
@@ -1592,6 +1677,35 @@
         return;
       }
       if (BL.controls.uiKey(e)) return;
+      if (active && petView && (BL.controls.matches(e, "pet") || petView.active && e.key === "Escape")) {
+        if (!player()?.pet && !petView.active) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.repeat) return;
+        if (petView.active) { leavePet(); return; }
+        const ride = !e.shiftKey && !firstOnly && !ctx.combatOnly?.() && BL.petControl.rideable(player().pet);
+        if (player().hop) captureControl(controlTransition);
+        if (!crew.sleeping && petView.start(player(), !closeWanted, ride)) {
+          if (petCamera() && petView.third) petOrbitFromView();
+          petFingerA.id = petFingerB.id = -1; petPinchDist = 0;
+          if (!ride && !player().pet.solo.flight) controls.reset();
+          releaseTriggerButton(); handoff.cancel(); restoreHead();
+          crew.stopBurst(player()); crew.releaseSwing(player(), true);
+          crew.steer(0, 0);
+          if (player().hop) handoff.begin(controlTransition);
+          else if (!ride) crew.thrust(false);
+          crew.holdRocketJump(false);
+          hud.toast(ride ? "Riding pet · Space jumps or jets · P to get off" : player().pet.solo.flight ? "Flying pet · Hold Space to climb · P to return" : "Driving pet · Space jumps · P to return");
+        } else hud.toast(ride ? "Move beside your pet with room above · Shift+P to drive alone" : "Stand on the ground beside your pet first");
+        return;
+      }
+      if (petView?.active) {
+        const riderKey = e.key === " " || petView.mounted && (BL.controls.matches(e, "jetpack") || BL.controls.matches(e, "view") || BL.controls.matches(e, "weapon")
+          || BL.controls.matches(e, "swapWeapon") || BL.controls.matches(e, "attack"));
+        if (!riderKey && e.key.length === 1 && !"wasdqerf".includes(e.key.toLowerCase())) {
+          e.preventDefault(); e.stopImmediatePropagation();
+        }
+        if (petCamera()) return;
+      }
       // R swaps magazines whenever the AK is drawn, aimed or not: V fires it unaimed, so it empties unaimed.
       // Otherwise R stays the free camera's pitch.
       const cave = player();
@@ -1735,7 +1849,7 @@
     const setViewFrame = (m) => { viewFrame = m || null; };
     // Whether the camera's eye or near plane touches a head (the whole subtree under it, so hats and masks
     // count): the one test for hiding a driven body's head, the pilot's Ooga's and a driven gorilla's.
-    const headInView = (root, head) => {
+    const headInView = (root, head, camera) => {
       updateWorld(root, root.parent ? root.parent.world : undefined);
       mat4.invert(headInverse, head.world);
       if (viewFrame) mat4.multiply(headInverse, headInverse, viewFrame);
@@ -1767,7 +1881,7 @@
     // Past this the test is provably idle (see HEAD_HIDE_RANGE); a hidden head is always judged, so it always shows again.
     // Both sides where they are drawn: the body by its parent's world (a turned scene root moves it), the camera by
     // `viewFrame` when one is set.
-    const headInRange = (root) => {
+    const headInRange = (root, camera) => {
       const w = root.parent ? root.parent.world : null, p = root.position, c = camera.position, f = viewFrame;
       const bx = w ? w[0] * p.x + w[4] * p.y + w[8] * p.z + w[12] : p.x;
       const by = w ? w[1] * p.x + w[5] * p.y + w[9] * p.z + w[13] : p.y;
@@ -1778,11 +1892,11 @@
       const dx = cx - bx, dy = cy - by, dz = cz - bz;
       return dx * dx + dy * dy + dz * dz <= HEAD_HIDE_RANGE * HEAD_HIDE_RANGE;
     };
-    const syncHeadVisibility = (cave) => {
+    const syncHeadVisibility = (cave, shown = camera) => {
       if (solvingHandoff) return;
       if (!cave) { restoreHead(); return; }
-      if (!hiddenHead && !headInRange(cave.root)) return;
-      if (headInView(cave.root, cave.parts.head)) hideHead(cave); else restoreHead();
+      if (!hiddenHead && !headInRange(cave.root, shown)) return;
+      if (headInView(cave.root, cave.parts.head, shown)) hideHead(cave); else restoreHead();
     };
     // Judges every head from the camera exactly as it will be drawn: the director calls it (through `BL.pilot.settle`)
     // after the scene and everything else that moves the view this frame, so a view laid over the pilot's (a booth,
@@ -1796,7 +1910,7 @@
     };
     const onSettle = (fn) => { settlers.push(fn); };
     // For another body this pilot's camera shows from its eyes (a driven gorilla): true while its head should be hidden.
-    const judgeHead = (root, head, hidden) => (hidden || headInRange(root)) && headInView(root, head);
+    const judgeHead = (root, head, hidden) => (hidden || headInRange(root, camera)) && headInView(root, head, camera);
     livePilots.push(settle);
     const faceWith = (cave) => {
       closeCave = cave;
@@ -1834,15 +1948,16 @@
       aimAtCursor = true; aimPreserveFacing = false;
       aimScreenX = aimScreenY = 0;
     };
-    // First person is always an Ooga's own eyes.
+    // Carry uses the pet camera directly. Combat keeps the reticle and zooms to the same eye.
     const enterClose = (combat = false, preserveZoom = false) => {
       const cave = player();
+      if (petCamera()) { petView.setThird(false); return; }
       if (!close || closeWanted || !cave) return;
       clearRightGesture();
       closeWanted = true;
       shoulderView = false;
       closeExitScale = 1;
-      if (cave?.camp.seat?.lying && closeMix === 0) {
+      if (restingView(cave) && closeMix === 0) {
         restOrbitCave = cave; restOrbitYaw = orbit.yaw; restOrbitPitch = orbit.pitch;
       }
       if (combat && weaponViewReady(cave)) {
@@ -1862,6 +1977,7 @@
     // offers it; in carry along the view's own ray back out to its near orbit.
     const exitClose = (shoulder = true) => {
       const cave = player();
+      if (petCamera()) { if (petView.setThird(true)) petOrbitFromView(); return; }
       if (!closeWanted || firstOnly || !cave) return;
       clearRightGesture();
       shoulderView = cave.weapon.aiming && (shoulder || noOverhead());
@@ -1909,7 +2025,7 @@
       closeExitScale = 1;
       closeCave = null;
       orbit.tDist = carryNear;
-      if (cave.camp.seat?.lying) {
+      if (restingView(cave)) {
         // A reclining head's ray and roll belong only to first person. Let the normal
         // close-view blend return to a world-up orbit instead of holding that head basis.
         headOrbit = exitAngleHold = shoulderView = false;
@@ -1966,14 +2082,14 @@
     };
     const showAct = () => {
       const cave = player();
-      if (cave) hud.setAct(cave.camp.burning ? "DROP & ROLL!" : cave.camp.seat ? "STAND UP!" : crew.sleeping ? "WAKE UP!" : cave.jet && !cave.jetRecovering ? ACT_FLY : ACT_DO);
+      if (cave) hud.setAct(petView?.active && !petView.mounted ? ACT_DO : cave.camp.burning ? "DROP & ROLL!" : cave.camp.seat ? "STAND UP!" : crew.sleeping ? "WAKE UP!" : cave.jet && !cave.jetRecovering ? ACT_FLY : ACT_DO);
       syncModeHud();
       syncJetpackHud();
     };
     // The point a HUD shot goes at while carrying: along the Ooga's facing, onto the target there if one stands in the
     // way, written into `buttonTarget`.
     const facingTarget = (cave) => {
-      const p = cave.root.position, yaw = cave.root.rotation.y;
+      const p = bodyOrigin(cave), yaw = cave.root.rotation.y;
       const dx = Math.sin(yaw), dz = Math.cos(yaw), y = p.y + cave.traits.height * 0.45;
       if (input && input.weaponTargets.verticalRay(targetHit, p.x, y, p.z, dx, dz, 60, cave, sightClear || cursorClear, autoTarget)) {
         centerTarget(targetHit);
@@ -1986,7 +2102,7 @@
       return buttonTarget;
     };
     const weaponAction = (action, held = false) => {
-      // The touch attack button (hud.js `#attack-hud`, under the right stick on a phone on its side) is the weapon in
+      // The touch attack button (hud.js `#attack-hud`, under the jump button in combat) is the weapon in
       // hand's own button, held as that one is: the AK fires full auto, the club charges its swing; with neither in hand
       // it takes the club out and swings (the AK with no club). A scene's own primary action (Cloud Hopper's hook) takes
       // it first, as it does the pad's trigger.
@@ -2193,6 +2309,11 @@
         hud.hint(crew.sleeping ? "Wake this Ooga Booga before entering shooter mode" : "Stand up before entering shooter mode");
         return true;
       }
+      if (petView?.mounted && !cave.weapon.aiming) {
+        closeWanted = !petView.third;
+        closeMix = closeWanted ? 1 : 0;
+        closeVelocity = 0;
+      }
       const enteringOrbit = !cave.weapon.aiming && !closeWanted && !shoulderView;
       const enteringView = enteringOrbit ? noOverhead() ? "shoulder" : combatEntryView(camera.position, cave.root.position) : null;
       if (enteringOrbit) {
@@ -2233,6 +2354,14 @@
       }
       crew.poseWeapon(cave);
       syncAim();
+      if (petView?.mounted && !armed()) {
+        // Carry owns its own eye switch. Don't leave combat's close view
+        // latched when the rider zooms out or gets off.
+        closeWanted = false; closeCave = null;
+        closeMix = closeVelocity = 0;
+        petOrbitFromView();
+        if (!petView.third) cave.pet.drive[4] = -orbit.pitch;
+      }
       if (leavingOverhead) beginCenteredCarry(cave);
       if (enteringOrbit) {
         // Native aim/orbit solvers own the arc and collision constraints.
@@ -2424,6 +2553,9 @@
     };
     // The next `navigate`, in this same tick, keeps this look, pitch and zoom from the Ooga's new heading.
     let arriving = null, arrivalMovement = false;
+    // A crossing inside a scene (`navigate` with `keepView`) keeps the look the visitor has now, as an arrival keeps the
+    // carried one: its angle from the Ooga's heading, its pitch and its zoom.
+    const crossingKeep = { relYaw: 0, pitch: 0, distance: 0 };
     // A scene's arrival with the visitor's own Ooga: possessed with the view and combat it last had where they carry, its
     // weapon back in hand where this scene allows (the primary when the rifle is not), and the next `navigate` keeping the
     // look, pitch and zoom. Nothing blends in from the old scene's camera, whose coordinates mean nothing here. Before
@@ -2460,6 +2592,7 @@
     // Lifecycle only (a scene's teardown, a switch to another Ooga or a gorilla, an account that may no longer drive it):
     // the camera stays where it is, on a target of its own, until the next possession.
     const release = () => {
+      stopPet();
       if (firstOnly && player() && !disposed) return;
       arrivalMovement = false;
       handoff.cancel();
@@ -2527,6 +2660,14 @@
     // Nearby actions consume a press; a ready jetpack leaves Space as throttle.
     const action = () => {
       if (menuOpen) return true;
+      if (petView?.active) {
+        if (active && !externalControl) {
+          if (petView.mounted) return crew.playerAction();
+          if (player()?.pet?.solo?.flight && player().jet && player().jetFuel > 0) return false;
+          crew.jumpPlayer();
+        }
+        return true;
+      }
       // A press during a look goes back to the Ooga first, then acts as the Ooga's own.
       if (looking()) endLook();
       if (player()?.grabbedBy) return true;
@@ -2538,7 +2679,7 @@
       return player() ? crew.playerAction() : !!ctx.onFreeAction && ctx.onFreeAction();
     };
     // Held it climbs, clicked it acts; both mouse buttons on the canvas walk
-    const controls = createControls({ move: document.getElementById("joy-move"), look: document.getElementById("joy-look"), boost: hud.el.act, chord: canvas, onAction: action, pressActions: true, tabNavigation: true, shooter: () => externalCombat ? externalCombat() : armed(), canDescend: () => !!fly });
+    const controls = createControls({ move: document.getElementById("joy-move"), boost: hud.el.act, chord: canvas, onAction: action, pressActions: true, tabNavigation: true, thumbs: true, shooter: () => petCamera() ? false : externalCombat ? externalCombat() : armed(), canDescend: () => !!fly });
     window.addEventListener("keydown", aimKey, true);
     // Shoulder is a stop for the whole gesture, including momentum. Input's
     // wheel/pinch id is authoritative; callers without one use a quiet gap or reversal.
@@ -2604,6 +2745,17 @@
       },
       onZoom: (factor, gesture = null, px = null, py = null) => {
         if (menuOpen || factor === 1 || firstOnly) return;
+        // As with the Ooga: zooming in past the nearest orbit goes into the pet's eyes, zooming out comes back.
+        // A gesture that crosses between the eyes and the orbit is spent, as the Ooga's is.
+        if (petCamera()) {
+          if (gesture !== null && gesture === petZoomSpent) return;
+          const third = petView.third;
+          if (!third) { if (factor > 1 && petView.setThird(true)) petOrbitFromView(); }
+          else if (factor < 1 && orbit.tDist <= DIST_MIN + 1e-3) petView.setThird(false);
+          else orbit.tDist = clamp(orbit.tDist * factor, DIST_MIN, petMax);
+          if (petView.third !== third) petZoomSpent = gesture;
+          return;
+        }
         const now = performance.now(), direction = Math.sign(factor - 1);
         const fresh = gesture !== null ? gesture !== zoomGesture
           : zoomGesture !== null || direction !== zoomDirection || now - zoomAt > ZOOM_PAUSE;
@@ -2780,8 +2932,32 @@
       if (padActions.pressed & PAD.swapWeapon) weaponAction("weapon-toggle");
       if (padActions.pressed & PAD.bash && armed() && cave.weapon.equipped) weaponAction("weapon-bash");
     };
+    const rideThrust = axes => {
+      const pet = player()?.pet;
+      crew.thrust(!!(pet?.mount || pet?.solo?.flight) && axes.up > 0);
+    };
     const readInput = (dt) => {
-      readPad();
+      if (BL.broadcastCamera?.controlling) {
+        crew.steer(0,0,0,0,0);
+        crew.thrust(false);
+        releaseTriggerButton();
+        return;
+      }
+      if (petView?.active && (!active || externalControl || !player())) stopPet();
+      if (!petView?.active || petView.mounted) readPad();
+      if (petView?.active) {
+        crew.steer(0, 0); crew.thrust(false);
+        if (menuOpen) return;
+        if (petCamera()) {
+          const a = controls.read();
+          if (petView.third) {
+            orbit.tYaw += a.yaw * 2.7 * dt;
+            orbit.tPitch = clamp(orbit.tPitch + a.pitch * 1.9 * dt, TRAILING_PITCH[0], TRAILING_PITCH[1]);
+          }
+          if (triggerButtonCave === player()) crew.aimTrigger(facingTarget(player()));
+          if (petView.input(player(), a, dt, orbit.yaw + Math.PI)) { rideThrust(a); return; }
+        }
+      }
       if (!active || externalControl || menuOpen) { if (!buttonsHeld) releaseTriggerButton(); return; }
       if (arrivalMovement) { arrivalMovement = false; controls.takeMovement(); }
       syncAim();
@@ -2802,7 +2978,11 @@
       // A scene may hold the Ooga where it stands for a while (`holdMove(cave)`: Valhodl's weapon loadups), the view
       // and the jetpack still its own.
       const held = !!cave && !!ctx.holdMove && ctx.holdMove(cave);
-      const moveX = planted || held ? 0 : a.x, moveY = planted || held ? 0 : a.y;
+      // The controller already removed the chosen radial dead zone. Map
+      // its remaining travel onto the crew's usable range above 5% jitter.
+      const stick = cave && (pad.lx || pad.ly) && a.x === pad.lx && a.y === pad.ly ? Math.hypot(a.x, a.y) : 0;
+      const gain = stick && stick < 1 ? .95 + .05 / stick : 1;
+      const moveX = planted || held ? 0 : a.x * gain, moveY = planted || held ? 0 : a.y * gain;
       if (restoredPose) {
         if (a.x || a.y || a.up || a.yaw || a.pitch || a.orbitYaw) resumePose();
         else return;
@@ -2826,7 +3006,13 @@
         }
         if (armed()) poseAim();
       }
+      // A stick supplies angular velocity. Apply this frame's deflection
+      // before steering, so reversing or releasing it leaves no queued turn.
+      const stickView = cave && (pad.rx || pad.ry) && !lying && !birdsEye() && !aimView();
+      if (stickView && pad.rx && a.yaw) orbit.tYaw = orbit.yaw += a.yaw * YAW_RATE * dt;
       const movementYaw = birdsEye() ? overheadYaw : orbit.yaw;
+      // The normal aim and trigger logic still runs in combat. Only the pet takes the stride.
+      if (petView?.mounted && petView.input(cave, a, dt, movementYaw + Math.PI, true, moveX, moveY)) { rideThrust(a); return; }
       const fx0 = -Math.sin(movementYaw), fz0 = -Math.cos(movementYaw);
       const rx = Math.cos(movementYaw), rz = -Math.sin(movementYaw);
       if (cave) {
@@ -2900,13 +3086,15 @@
       if (!aimView() && lying && (a.yaw || a.pitch)) {
         moveLyingView(a.yaw * YAW_RATE * dt, a.pitch * PITCH_RATE * dt);
       } else if (!lying && a.yaw) {
-        orbit.tYaw += a.yaw * YAW_RATE * dt;
+        if (!stickView || !pad.rx) orbit.tYaw += a.yaw * YAW_RATE * dt;
         if (cave && !closeWanted) trailingViewInput = true;
       }
       if (!lying && a.pitch) {
         zoomTilt = false;
         zoomPitchVelocity = 0;
-        orbit.tPitch = clamp(orbit.tPitch + a.pitch * PITCH_RATE * dt, TRAILING_PITCH[0], TRAILING_PITCH[1]);
+        const directPitch = stickView && pad.ry;
+        orbit.tPitch = clamp((directPitch ? orbit.pitch : orbit.tPitch) + a.pitch * PITCH_RATE * dt, TRAILING_PITCH[0], TRAILING_PITCH[1]);
+        if (directPitch) orbit.pitch = orbit.tPitch;
         if (cave && !closeWanted) trailingViewInput = trailingPitchChosen = true;
       }
     };
@@ -2953,7 +3141,7 @@
       if (Math.abs(peekMix - peekTarget) < 1e-4) peekMix = peekTarget;
       adsMix = damp(adsMix, ads ? 1 : 0, CLOSE_RATE, dt);
       if (Math.abs(adsMix - (ads ? 1 : 0)) < CLOSE_SNAP) adsMix = ads ? 1 : 0;
-      const h = cave.traits.height, p = cave.root.position;
+      const h = cave.traits.height, p = bodyOrigin(cave);
       if ((cave.camp.rolling || cave.camp.seat?.lying) && closeWanted) {
         // First person belongs to the rolling or resting head rather than an upright
         // world-space boom. The rendered head supplies the eye, forward and
@@ -2977,7 +3165,8 @@
         return;
       }
       const cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch), sy = Math.sin(orbit.yaw), cy = Math.cos(orbit.yaw);
-      const eyeClearance = cave.headOffset * 0.95 + cave.viewLift;
+      const shoulderHeight = cave.headOffset * 0.95 + cave.viewLift;
+      const eyeClearance = closeMix && BL.crew.appleRig(cave) ? shoulderHeight + closeMix * (appleEye(cave) - shoulderHeight) : shoulderHeight;
       const eyeY = p.y - cave.baseY + eyeClearance;
       // Aiming down the sights narrows the view only: the eye holds its place,
       // so the zoom spreads the actor out from the crosshair rather than in.
@@ -3011,6 +3200,18 @@
       // The outward dolly is an orbit path. Keep it unrestricted throughout
       // the handoff instead of dropping physical clearance only at mix zero.
       clampCamera(camera.position, closeMix, eyeClearance, false, dt, false, true, false, !closeWanted);
+      // Use the actual pet eye for the viewing ray. The rider and the AK
+      // stay in world space, so a shot still starts at the muzzle above it.
+      if (petView?.mounted) {
+        petView.setThird(!closeWanted);
+        if (closeMix) {
+          petView.eyePosition(petAnchor);
+          const pos = camera.position;
+          pos.x += (petAnchor.x - pos.x) * closeMix;
+          pos.y += (petAnchor.y - pos.y) * closeMix;
+          pos.z += (petAnchor.z - pos.z) * closeMix;
+        }
+      }
       camera.fov = Math.min(MAX_FOV, Math.max(BASE_FOV, 2 * Math.atan(Math.tan(MIN_HFOV / 2) / (renderer.size.width / Math.max(1, renderer.size.height))))) * (1 - 0.2 * adsMix);
       setOverheadProjection(cave, aimEntryOrtho * (1 - aimMix));
       if (aimAtCursor && !overheadExit) {
@@ -3098,7 +3299,7 @@
       // Keep the world hold for reflections; the renderer applies the sight
       // pose only while uploading the player's camera view.
       crew.poseWeapon(cave, camera, 0);
-      cave.gunSightMix = adsMix * closeMix * aimMix;
+      cave.gunSightMix = petView?.mounted ? 0 : adsMix * closeMix * aimMix;
       if (reticle.dataset.sight !== String(cave.gunSightMix > 0.95)) reticle.dataset.sight = String(cave.gunSightMix > 0.95);
       if (armed()) updateFeedback(cave, dt);
       syncHeadVisibility(cave);
@@ -3113,7 +3314,44 @@
       carryCursor.updateAim(aimMix);
       eyeMotionValid = false;
     };
+    // Taking the pet from any third-person view starts its orbit from the camera as shown, so nothing jumps.
+    const petOrbitFromView = () => {
+      const t = camera.target, dx = camera.position.x - t.x, dy = camera.position.y - t.y, dz = camera.position.z - t.z;
+      const horizontal = Math.hypot(dx, dz);
+      stopTurn();
+      orbit.tx = t.x; orbit.ty = t.y; orbit.tz = t.z;
+      orbit.dist = orbit.tDist = clamp(Math.hypot(dx, dy, dz), DIST_MIN, petMax);
+      if (horizontal > 1e-5) orbit.yaw = orbit.tYaw = Math.atan2(dx, dz);
+      orbit.pitch = orbit.tPitch = clamp(Math.atan2(dy, horizontal), TRAILING_PITCH[0], TRAILING_PITCH[1]);
+      distanceVelocity = 0;
+      petFollowing = false;
+    };
+    const updatePetOrbit = (dt) => {
+      const a = petAnchor;
+      if (petFollowing) { orbit.tx += a.x - petLast.x; orbit.ty += a.y - petLast.y; orbit.tz += a.z - petLast.z; }
+      petLast.x = a.x; petLast.y = a.y; petLast.z = a.z; petFollowing = true;
+      orbit.tx = damp(orbit.tx, a.x, 5, dt); orbit.ty = damp(orbit.ty, a.y, 5, dt); orbit.tz = damp(orbit.tz, a.z, 5, dt);
+      orbit.yaw = damp(orbit.yaw, orbit.tYaw, 14, dt);
+      orbit.pitch = damp(orbit.pitch, orbit.tPitch, 14, dt);
+      const delta = orbit.dist - orbit.tDist, decay = Math.exp(-CLOSE_RATE * dt), impulse = (distanceVelocity + CLOSE_RATE * delta) * dt;
+      orbit.dist = orbit.tDist + (delta + impulse) * decay;
+      distanceVelocity = (distanceVelocity - CLOSE_RATE * impulse) * decay;
+      const cp = Math.cos(orbit.pitch);
+      camera.target.x = orbit.tx; camera.target.y = orbit.ty; camera.target.z = orbit.tz;
+      camera.position.x = orbit.tx + Math.sin(orbit.yaw) * cp * orbit.dist;
+      camera.position.y = orbit.ty + Math.sin(orbit.pitch) * orbit.dist;
+      camera.position.z = orbit.tz + Math.cos(orbit.yaw) * cp * orbit.dist;
+      clampCamera(camera.position, 0, undefined, false, dt);
+    };
     const updateCamera = (dt) => {
+      if (petCamera() && petView.view(player(), petAnchor)) {
+        syncJetpackHud();
+        const c = player();
+        hud.setAct((petView.mounted || c.pet.solo?.flight) && c.jet && !c.jetRecovering && c.jetFuel > 0 ? ACT_FLY : ACT_DO);
+        if (petView.mounted) { syncModeHud(); syncWeaponHud(); }
+        if (petView.third) updatePetOrbit(dt);
+        return;
+      }
       if (externalControl && !externalCamera) return;
       if (closeWanted || shoulderView || armed()) frameLiftWanted = 0;
       frameLift = damp(frameLift, frameLiftWanted, 6, dt);
@@ -3138,7 +3376,7 @@
       if (centeredCarry && cave && !closeWanted && !shoulderView) { updateCenteredCarry(cave, dt); return; }
       endCenteredCarry();
       camera.orthoMix = 0;
-      if (!cave?.camp.seat?.lying) restOrbitCave = null;
+      if (!restingView(cave)) restOrbitCave = null;
       const sleeping = !!(cave && restingView(cave) && cave.root.quaternion);
       const rolling = !!(cave && cave.camp.rolling && cave.root.quaternion);
       const lying = syncLyingView(cave);
@@ -3169,9 +3407,18 @@
           headAnchor(cave, followTarget);
           followTarget.x += headOrbitOffset.x; followTarget.y += headOrbitOffset.y; followTarget.z += headOrbitOffset.z;
         } else {
-          followTarget.x = sleeping ? cave.sleepHead.x : p.x;
+          // Follow the horizontal step made since readInput, without
+          // spring lag or a snap on a scripted move. Height still eases.
+          if ((pad.lx || pad.ly) && !sleeping && !fixedFollow && orbit.target === followTarget) {
+            const dx = p.x - followTarget.x, dz = p.z - followTarget.z;
+            if (Math.hypot(dx, dz) <= WALK.speed * WALK.run * dt + 1e-5) {
+              orbit.tx += dx; orbit.tz += dz;
+            }
+          }
+          const focus = sleeping ? cave.sleepHead : !closeWanted && cave.camp.seat?.viewFocus || p;
+          followTarget.x = focus.x;
           followTarget.y = sleeping ? cave.sleepHead.y : p.y - cave.baseY + follow.y + frameLift;
-          followTarget.z = sleeping ? cave.sleepHead.z : p.z;
+          followTarget.z = focus.z;
         }
       }
       if (exitAngleHold && !closeWanted && closeMix === 0 && !sleeping) {
@@ -3313,7 +3560,7 @@
         } else if (cave) {
           const heading = cave.root.rotation.y, forward = close.eyeForward;
           eyeX = cave.root.position.x + Math.sin(heading) * forward;
-          eyeY = cave.root.position.y - cave.baseY + cave.headOffset * close.eyeRatio + cave.viewLift;
+          eyeY = cave.root.position.y - cave.baseY + (BL.crew.appleRig(cave) ? appleEye(cave) : cave.headOffset * close.eyeRatio + cave.viewLift);
           eyeZ = cave.root.position.z + Math.cos(heading) * forward;
           eyeClearance = eyeY - close.groundAt(eyeX, eyeZ, cave.root.position.y - cave.baseY - cave.hop);
         }
@@ -3634,7 +3881,12 @@
       const cave = player(), position = destination.position;
       // An arrival keeps the carried look as an angle from the heading this scene gives, and the carried pitch and zoom; a
       // scripted crossing that carries its own camera through a shield says `framed` and keeps its framing.
-      const keep = cave && !destination.framed ? arriving : null;
+      // `keepView` (a doorway inside a scene) keeps the look shown now the same way.
+      let keep = cave && !destination.framed ? arriving : null;
+      if (!keep && cave && destination.keepView && !destination.framed) {
+        crossingKeep.relYaw = orbit.yaw - cave.root.rotation.y; crossingKeep.pitch = orbit.pitch; crossingKeep.distance = orbit.dist;
+        keep = crossingKeep;
+      }
       arriving = null;
       const yaw = keep ? destination.yaw + Math.PI + keep.relYaw : destination.yaw, pitch = keep ? clamp(keep.pitch, TRAILING_PITCH[0], TRAILING_PITCH[1]) : destination.pitch;
       const dist = keep ? clamp(keep.distance, DIST_MIN, DIST_MAX) : destination.dist;
@@ -3838,6 +4090,7 @@
     // the same Ooga, which stands where it is. The character's own camera, its view and carry or combat, is kept once, as
     // the first look begins; looking from one place to another keeps that first one. A movement (or any other camera
     // input, or Escape) ends the look and gives it all back, and the movement goes on to the Ooga in that same frame.
+    // A scene may keep a look through a drag by turning it instead (`turnLook`).
     const posePlace = () => ({
       position: [0, 0, 0], target: [0, 0, 0], up: [0, 1, 0], fov: 0, orthoMix: 0, orthoHeight: 0, mode: "", closeWanted: false,
       combat: false, birdsEyeNorthUp: false, character: "", orbit: [0, 0, 0, 0, 0, 0], shoulderSide: 0, closeMix: 0, ads: 0,
@@ -3871,6 +4124,16 @@
       restoredPose = lookPose;
       update(0);
     };
+    // Turn a held look round its own target, at the rates a drag turns the orbit; the look goes on. `minPitch`, `maxPitch`
+    // bound its height.
+    const turnLook = (dx, dy, minPitch, maxPitch) => {
+      if (!looking()) return;
+      const p = lookPose.position, t = lookPose.target, x = p[0] - t[0], y = p[1] - t[1], z = p[2] - t[2], dist = Math.hypot(x, y, z);
+      const yaw = Math.atan2(x, z) - dx * 4e-3, pitch = clamp(Math.asin(y / dist) + dy * 3.5e-3, minPitch, maxPitch);
+      p[0] = t[0] + Math.sin(yaw) * Math.cos(pitch) * dist;
+      p[1] = t[1] + Math.sin(pitch) * dist;
+      p[2] = t[2] + Math.cos(yaw) * Math.cos(pitch) * dist;
+    };
     const endLook = () => {
       if (!looking()) return;
       restoredPose = null;
@@ -3886,6 +4149,7 @@
     // `keepInput` hands keys and sticks held meanwhile on to the Ooga (a tour that a movement ended).
     const setActive = (value, keepInput = false) => {
       if (active === value) return;
+      if (!value) stopPet();
       handoff.cancel();
       active = value;
       if (!keepInput) controls.reset();
@@ -3900,6 +4164,7 @@
       reticle.hidden = menuOpen || !value || !armed();
     };
     const dispose = (keep = false) => {
+      stopPet();
       if (player()) remember(player());
       handoff.cancel();
       if (turnActive === turnToward) turnActive = null;
@@ -4073,9 +4338,11 @@
     // Read only when help opens, using this pilot's real capabilities and HUD.
     const controlsHelp = (touch, shortcuts = []) => {
       const H = BL.controlsHelp, rows = [], cave = player();
+      if (cave?.pet && !touch) rows.push(H.row(BL.controls.shortcutKeys("pet"), !firstOnly && !ctx.combatOnly?.() && BL.petControl.rideable(cave.pet)
+        ? "Ride / get off · Space jump or jet · X combat · Shift+P drive pet alone" : "Drive pet / return · Q/E turn · R/F look"));
       const add = (action, text, gesture) => rows.push(H.row(touch ? [] : BL.controls.shortcutKeys(action), text, touch ? gesture : ""));
       if (touch) {
-        rows.push(H.row([], "Walk", "Left stick"), H.row([], "Look around", "Right stick / drag"), H.row([], "Change camera distance", "Pinch"));
+        rows.push(H.row([], "Walk", "Left stick"), H.row([], "Look around", "Drag"), H.row([], "Change camera distance", "Pinch"));
       } else {
         rows.push(H.movement("Walk"));
         rows.push(H.row(BL.controls.keysFor("yawLeft", "yawRight"), "Turn the view"));
@@ -4118,7 +4385,7 @@
       get shoulderEntryMix() { return aimMix; },
       // The view being kept: "first-person", "shoulder", "birds-eye", "orbit", or "detached" with nobody driven.
       get view() { return viewMode(); },
-      bind, setActive, setButtonsHeld, refreshCombat, viewState, adopt, readInput, update, syncHeadVisibility, setViewFrame, onSettle, judgeHead, turnToward, goPreset, look, endLook, get looking() { return looking(); }, resetCamera, freeCursor, navigate, travelRefusal, travel, transformView, tiltView, framePoint, releaseFrame, enterClose, exitClose, possess, release, escape, action, modeAction, weaponAction, weaponMode, showAct, suspend, resume, dispose, get player() {
+      bind, setActive, setButtonsHeld, refreshCombat, viewState, adopt, readInput, update, syncHeadVisibility, setViewFrame, onSettle, judgeHead, turnToward, goPreset, look, turnLook, endLook, get looking() { return looking(); }, resetCamera, freeCursor, navigate, travelRefusal, travel, transformView, tiltView, framePoint, releaseFrame, enterClose, exitClose, possess, release, escape, action, modeAction, weaponAction, weaponMode, showAct, suspend, resume, dispose, get player() {
       return player();
     }, get assistedTarget() {
       if (birdsEye() && assistedTargetActive) return assistedTargetHit;
@@ -4147,7 +4414,34 @@
       return viewPitch;
     } };
   };
-  BL.pilot = { get carried() { return carried; }, create, WALK, YAW_RATE, PITCH_RATE, combatEntryView, BIRDS_EYE_FIXTURE,
+  // A scene's camera limits applied along the line from the view's target to the eye, across the floor: the eye comes in
+  // along that line, at the height the scene's own `clamp` gives it, to the last point that clamp leaves where it is,
+  // rather than being projected onto whichever room's bounds the eye happens to be in, so walking from one room or
+  // passage into another never throws the view across the gap between their bounds. The height limits (floor, ceiling)
+  // stay projections, so a view pitched up from a distance keeps its distance and is not drawn in to the Ooga.
+  // `target()` names the point the view follows (null keeps the scene's clamp as it was), and one the scene's clamp would
+  // itself move keeps it too. Allocation-free: a scratch point and a march of `LINE_STEP` metres, then a bisection.
+  const LINE_STEP = 0.2;
+  const lineClamp = (clamp, target) => {
+    const q = { x: 0, y: 0, z: 0 };
+    const fits = (x, y, z) => { q.x = x; q.y = y; q.z = z; clamp(q); return Math.abs(q.x - x) + Math.abs(q.y - y) + Math.abs(q.z - z) < 1e-6; };
+    return (p) => {
+      const x = p.x, y = p.y, z = p.z;
+      if (fits(x, y, z)) return false;
+      q.x = x; q.y = y; q.z = z; clamp(q);
+      const h = q.y, t = target();
+      if (!t || !fits(t.x, h, t.z)) { clamp(p); return true; }
+      p.y = h;
+      if (fits(x, h, z)) return true;
+      const tx = t.x, tz = t.z, dx = x - tx, dz = z - tz, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / LINE_STEP));
+      let lo = 0, hi = 1;
+      for (let i = 1; i <= n; i++) { const k = i / n; if (!fits(tx + dx * k, h, tz + dz * k)) { hi = k; break; } lo = k; }
+      for (let i = 0; i < 8; i++) { const m = (lo + hi) / 2; if (fits(tx + dx * m, h, tz + dz * m)) lo = m; else hi = m; }
+      p.x = tx + dx * lo; p.z = tz + dz * lo;
+      return true;
+    };
+  };
+  BL.pilot = { get carried() { return carried; }, create, lineClamp, WALK, YAW_RATE, PITCH_RATE, combatEntryView, BIRDS_EYE_FIXTURE,
     turnToward: (x, y, z) => turnActive ? turnActive(x, y, z) : false,
     // The director's last word before each draw: every live pilot judges the heads its camera shows (`settle`).
     settle: (camera) => { for (let i = 0; i < livePilots.length; i++) livePilots[i](camera); } };

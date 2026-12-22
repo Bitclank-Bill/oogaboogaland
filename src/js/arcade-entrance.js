@@ -18,7 +18,7 @@
   const entry = (parent, slot) => {
     const node = createNode({ position: { x: slot.lx, y: 0, z: slot.lz }, rotation: { x: 0, y: slot.turn, z: 0 } });
     const body = createNode({}), screen = createNode({ position: { x: 0, y: AM.SCREEN.y, z: AM.SCREEN.z }, rotation: { x: AM.SCREEN.lean, y: 0, z: 0 }, sightHidden: true, depthBias: -0.1 });
-    const marquee = createNode({ position: { x: 0, y: AM.MARQUEE.y, z: AM.MARQUEE.z } }), lever = AM.joystick();
+    const marquee = createNode({ position: { x: 0, y: AM.MARQUEE.y, z: AM.MARQUEE.z }, sightHidden: true }), lever = AM.joystick();
     addChild(node, body, screen, marquee, lever.node);
     addChild(parent, node);
     return { slot, node, body, screen, marquee, stick: lever.stick, game: null, cabinet: null, frames: null, shown: -1,
@@ -60,8 +60,32 @@
     const doorActions = { enter: { kind: "arcade-door", state: "enter" }, loading: { kind: "arcade-door", state: "loading" }, retry: { kind: "arcade-door", state: "retry" } };
     let visit = null, walk = null, off = null, barrier = false, prefetch = 0, request = 0, taken = false;
 
-    // A cabinet's whole loop on the GPU at once, so the loop never hitches and a later visit holds nothing more.
-    const warmFrames = (e) => { if (e.frames && visit) for (const f of e.frames) visit.renderer.prepareGeometry(f); };
+    // Bake changed loops one cabinet at a time, then switch all four seat
+    // assignments together. A newer ranking supersedes any unfinished one.
+    let ranking = null, slot = 0, cursor = 0, refresh = false;
+    const rank = top => { ranking = top; slot = 0; };
+    const warm = () => {
+      if (ranking) {
+        while (slot < entries.length) {
+          const i = slot++;
+          if (entries[i].game === ranking[i]) continue;
+          const c = cabinetOf(ranking[i]), game = gameOf(c);
+          framesOf(c);
+          AM.cabinetBare(c.index);
+          BL.hubModels.caveSign(game.title, game.icon);
+          return;
+        }
+        show(ranking); ranking = null;
+      }
+      // Walk in frame order so each cabinet has its next picture early.
+      const end = AM.FRAMES * entries.length;
+      if (cursor >= end) return;
+      const until = performance.now() + 1, stop = Math.min(cursor + 8, end);
+      do {
+        const e = entries[cursor % entries.length], frame = Math.floor(cursor++ / entries.length);
+        if (e.frames && frame < e.frames.length) visit.renderer.prepareGeometry(e.frames[frame]);
+      } while (cursor < stop && performance.now() < until);
+    };
     // One cabinet shows one game: its body, marquee and attract loop, and the footprint the walkers meet.
     const setGame = (e, id) => {
       if (e.game === id) return;
@@ -72,7 +96,7 @@
       dress(e, id);
       solids.add(e.body);
       if (visit) BL.remotePlayers.joystick(AC.outdoorSeat(e.game), e.stick);
-      warmFrames(e);
+      cursor = 0;
     };
     const show = (top) => { entries.forEach((e, i) => setGame(e, top[i])); };
     const setBarrier = (on) => {
@@ -94,7 +118,14 @@
       };
       return asked && asked.then ? asked.then(built) : built();
     };
-    const refreshFrames = () => { for (const e of entries) if (!e.frames && (e.frames = framesOf(e.cabinet))) { e.shown = -1; e.screen.visible = true; e.screen.geometry = e.frames[0]; warmFrames(e); } };
+    const refreshFrames = () => {
+      refresh = false;
+      for (const e of entries) if (!e.frames && (e.frames = framesOf(e.cabinet))) {
+        refresh = true;
+        e.shown = -1; e.screen.visible = true; e.screen.geometry = e.frames[0]; cursor = 0;
+        return;
+      }
+    };
 
     const onThrough = (crossing) => {
       const { pilot, world, go, hud, input, controls, player } = visit, o = pilot.orbit;
@@ -117,11 +148,11 @@
         addTarget(e.body, e.owner, { radius: 0.9 });
         if (e.game !== null) BL.remotePlayers.joystick(AC.outdoorSeat(e.game), e.stick);
       }
-      off = BL.arcadePopular.subscribe(show);
+      off = BL.arcadePopular.subscribe(rank);
       BL.arcadePopular.load();
       show(BL.arcadePopular.top());
       refreshFrames();
-      entries.forEach(warmFrames);
+      cursor = 0;
     };
     const unbind = () => {
       if (!visit) return;
@@ -134,7 +165,7 @@
       if (walk) walk.reset();
       // A seat granted after the island was left has no one to use it. A cabinet visit under way keeps its own.
       if (!visit.cabinet.active) BL.net.leaveCabinet();
-      visit = walk = null;
+      ranking = visit = walk = null;
     };
 
     const update = (dt, elapsed, player) => {
@@ -142,7 +173,9 @@
       walk.update(dt, player);
       setBarrier(door.k === 0);
       const near = player ? (player.root.position.x - m.x) ** 2 + (player.root.position.z - m.z) ** 2 < NEAR_SQ : false;
-      if (near && elapsed >= prefetch) { prefetch = elapsed + 1; BL.deferred.prefetchScene("arcade"); refreshFrames(); }
+      if (near && elapsed >= prefetch) { prefetch = elapsed + 1; BL.deferred.prefetchScene("arcade"); refresh = true; }
+      if (refresh) refreshFrames();
+      warm();
       if (near) {
         const frame = Math.floor(elapsed * AM.FPS) % AM.FRAMES;
         for (let i = 0; i < entries.length; i++) {

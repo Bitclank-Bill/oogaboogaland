@@ -57,6 +57,7 @@
         ["stackchain", "stackchain-magazine", "dsb-stackchain", "Stackchain Magazine", "Stackchain Magazine's warm industrial newsroom and library in DSB Land."],
         ["svrn", "svrn-society", "dsb-svrn", "SVRN Society", "The SVRN Society in DSB Land: a dark timber boutique and ideas lounge."],
         ["puppy-rescue", "puppy-rescue", "dsb-puppy-rescue", "Free Puppies Rescue", "Free Puppies Rescue in DSB Land: a kennel hall with a fenced yard, where puppies wait for an Ooga to adopt them."],
+        ["farmer-bills", "farmer-bills", "dsb-farmer.shop", "Farmer Bill’s Provisions", "Pack a crate on the Chora waterfront and walk through the red doors to a Florida ranch."],
         ["free-wallets", "free-wallets", "dsb-free-wallets", "Free Hardware Wallets", "Free Hardware Wallets in DSB Land: a crammed, slightly dubious giveaway store round one vending machine."]
       ].map(([path, place, zone, name, description]) => ({ path: `dsb-${path}`, scene: "dsb", place, zone, title: `DSB Land · ${name}`, description })),
       { path: "valhodl", scene: "keep", zone: "byzantine-keep", title: "Valhodl",
@@ -65,6 +66,14 @@
         description: "Inside Valhodl's keep: a dungeon under a great lounge, the armory, the alchemy room and Founders Hall on the roof, one stair up the wall." },
       { path: "emberden", scene: "poker", zone: "emberden", title: "Ember Den",
         description: "A firelit card room through ₿IFRÖST's window: eight tables of Ooga poker round a fountain." },
+      { path: "emberden-aquarium", scene: "poker", place: "galleries", zone: "emberden-aquarium", title: "Ember Den Aquarium",
+        description: "Explore two galleries carved into the iceberg beneath Ember Den, with views into the deep ocean." },
+      ...Array.from({ length: 6 }, (_, i) => {
+        const place = "p" + (i + 1), path = "emberden-" + place;
+        const theme = ["Frost Crown", "Quantum Relay", "Ember Forge"][i >> 1];
+        return { path, scene: "poker", place, zone: path, title: "Ember Den · P" + (i + 1) + " · " + theme,
+          description: "The " + (i % 2 ? "east" : "west") + " " + theme + " private poker suite on B1 of Ember Den Aquarium." };
+      }),
       { path: "entropylab", scene: "hub", place: "lab", zone: "outside", image: "entropylab", title: "EntropyLab",
         description: "The EntropyLab cave, where donated bananas feed the voxel cavemen who stand for its contributors." },
       { path: "entropylab-lab", scene: "cleanroom", zone: "lab.cleanroom", title: "EntropyLab · The Lab",
@@ -73,8 +82,10 @@
         description: "Banana Certified Accounting: two suited gorillas at walnut desks count every banana on abacuses. Count bananas. Keep receipts. Build in public." },
       { path: "hq", scene: "hub", place: "underground", zone: "hq", title: "HQ",
         description: "Ooga Booga Land's headquarters under the island, where the Oogas sleep between contributions." },
-      { path: "basement", scene: "hub", place: "basement", zone: "hq-basement", title: "HQ · Basement",
-        description: "The basement under Ooga Booga Land's headquarters: ten more rooms of beds for sleeping Oogas." },
+      { path: "basement", scene: "hub", place: "basement", zone: "hq-basement", title: "B1",
+        description: "The hall beneath HQ with two tiers of bedrooms around an open shaft." },
+      { path: "disc", scene: "hub", place: "disc", zone: "disc", title: "Disc",
+        description: "A floating stone ring beneath Ooga Booga Land." },
       { path: "observatory", scene: "hub", place: "observatory", zone: "mirror", title: "The Observatory",
         description: "Through the mirror, a round chamber deep under the island whose walls of screens watch every corner of Ooga Booga Land." },
       { path: "lightning", scene: "factory", zone: "factory.hall", image: "lightning", title: "Lightning Factory",
@@ -88,9 +99,8 @@
       { path: "oogaraid", scene: "raid", image: "oogaraid", title: "Ooga Raid",
         description: "Play your own Ooga side-on through eight stages, from the jungle shore to the Chairman's Engine, and drive out the Fiat Legion." },
       { path: "sphere", scene: "hub", place: "timechain", zone: "sphere", image: "sphere", title: "Timechain Sphere",
-        description: "The Timechain Sphere's doors: choose one of nine rooms at the keypad, from a planetarium and a conference room to a meditation temple, a block party, a mining museum and a movie theater." },
-      // The rooms, each its own kind of place and its own address (timechain-rooms.js), at their keypad numbers; 9 is
-      // empty and has none.
+        description: "The Timechain Sphere's doors: choose one of ten rooms at the keypad, from a planetarium and a conference room to a meditation temple, a block party, a mining museum and a movie theater." },
+      // The rooms, each its own kind of place and its own address (timechain-rooms.js), at their keypad numbers.
       ...[
         ["Conference Room", "A round table for eight under a dome of live block and mining charts from mempool.space, the latest blocks round its base and the next block at the crown. The one room that locks."],
         ["Lecture Hall", "Lounge chairs on broad terraces facing a stage, with lectures on Bitcoin given on the dome: slides, a hand-drawn board and captions."],
@@ -100,7 +110,8 @@
         ["Movie Theater", "Recliners on a steep rake facing a dome that is all picture, the biggest room in the Sphere."],
         ["Block Party", "Live dance radio in a club of light: an LED floor and wall that move to the music, lasers on the walls, and EDM Sessions live from the DJ booth. The latest block lights the scoreboard as it lands."],
         ["Planetarium", "Tonight's sky over London on the whole dome, from reclining seats round the star projector."],
-        ["Genesis Museum", "The road to Bitcoin, 1974 to 2009: the technologies and events before the genesis block on a ring of plinths, a hologram of Satoshi's statue in the middle that opens the whitepaper, Block 0 at the end of the walk, a glass floor over a living map of the network, and the timeline round the dome."]
+        ["Genesis Museum", "The road to Bitcoin, 1974 to 2009: the technologies and events before the genesis block on a ring of plinths, a hologram of Satoshi's statue in the middle that opens the whitepaper, Block 0 at the end of the walk, a glass floor over a living map of the network, and the timeline round the dome."],
+        ["Bitcoin Observatory", "Explore Bitcoin keys and signatures in a walkable 3D demonstration. Select 9 and enter the first four digits of the 21,000,000 BTC limit."]
       ].map(([name, what], i) => ({ path: `sphere-${i}`, scene: "timechain", place: String(i), zone: `sphere-${i}`, title: `Timechain Sphere · ${name}`, description: `${name}, room ${i} of the Timechain Sphere. ${what}` }))
     ]
   };

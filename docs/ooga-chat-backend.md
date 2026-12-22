@@ -40,13 +40,13 @@ release (#669).
 |---|---|---|
 | Edge Worker | `ooga-chat-staging` | `ooga-chat-production` |
 | Origin (`SITE_ORIGIN`) | `https://ooga-chat-staging.wickedsmartbitcoin.workers.dev` | `https://ooga.chat` (custom domain; no workers.dev copy) |
-| Island (`ISLAND_ORIGIN`, the bootstrap's `island`, for a chat's Go there) | `https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev` | `https://oogabooga.land` |
+| Island (`ISLAND_ORIGIN`, the bootstrap's `island`, for explicit island actions) | `https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev` | `https://oogabooga.land` |
 | Config | `wrangler.ooga-chat.staging.jsonc` | `wrangler.ooga-chat.production.jsonc` |
 | D1 | `ooga-chat-staging` (`109e1799-…`, ENAM) | `ooga-chat-production` (`c4a02871-…`, ENAM) |
 | Bridge (`OBL`) | `oogaboogaland-staging#ChatBridge` | `oogaboogaland-production#ChatBridge` |
 | Donations | `bananapayserver-staging#PageApi` (signet) | `bananapayserver-production#PageApi` (mainnet) |
 | Rate limiters | namespaces 2010–2014 | namespaces 1010–1014 |
-| Deploys | after each merge's island staging deploy, or by hand (`ooga-chat-staging.yml`) | by hand on `rock` (`ooga-chat-production.yml`) |
+| Deploys | by hand on any branch (`ooga-chat-staging.yml`) | by hand on `rock` (`ooga-chat-production.yml`) |
 
 Staging lives on workers.dev for now. `ooga.chat` is a zone in this account since 2026-11-15, on Cloudflare's
 nameservers. A Custom Domain can't be created over an existing DNS record for the same name, so the apex's records
@@ -83,7 +83,7 @@ anything is handed on, and the bridge never reads a browser header at all.
 | `revoke` | nothing (cleanup works while admissions are off) | `{ revoked }`: the Audience closes every socket of that principal with 4401 (`logout`, `logout-all`, `deleted`), or for `eligibility` ends its lease and its right to ask again while it keeps listening; `deleted` also removes the island player row a Commons name made for an account that never signed in there |
 | socket `/audience` (`ChatBridge.fetch`) | `bridge`, the `AUDIENCE` binding | the audience socket (#665, below), handed to the Audience object with the edge's assertion as `x-audience-principal`, and only the WebSocket headers |
 | `POST /media/<op>` (`ChatBridge.fetch`) | `bridge`, the `AUDIENCE` binding | a media call (#666, below), its body passed on to the Audience object with the same assertion |
-| `display` | `bridge` and `commons`; a GitHub principal | `{ display }`: the account's island display name (`players.display`) set as the island's `PATCH /api/me` sets it, by its rules (`sanitizeDisplay`: 3 to 24 letters, digits, spaces or simple punctuation, else `invalid_display`), after the island decides again that the account is an eligible contributor (`capability_required` otherwise, banned included). An account that never signed in on the island gets a player row (id, login and the name) marked as never signed in (`last_login_at` 0, `chat-display.js`), which `revoke` with `deleted` takes back; a first island sign-in makes it an ordinary account |
+| `display` | `bridge` and `commons`; a GitHub principal | `{ display }`: the account's island display name (`players.display`) set as the island's `PATCH /api/me` sets it, by its rules (`sanitizeDisplay`, the rule in `profile-policy.js`: 3 to 24 UTF-16 units of letters, digits, spaces, punctuation, symbols such as ₿ and emoji, after NFC, with angle brackets, controls and invisible, blank or direction characters dropped, else `invalid_display`), after the island decides again that the account is an eligible contributor (`capability_required` otherwise, banned included). An account that never signed in on the island gets a player row (id, login and the name) marked as never signed in (`last_login_at` 0, `chat-display.js`), which `revoke` with `deleted` takes back; a first island sign-in makes it an ordinary account |
 
 Later issues add their operations here.
 
@@ -136,9 +136,10 @@ The app's own contract (`docs/ooga-chat-app.md`) is the source of truth for shap
 | `POST /api/chat/commons/name` | `{ display }` → `{ display }`: the member's name, saved as their island display name through the bridge's `display` and kept as the account's chosen name here (`chosen_display`), from the app's own page, for an eligible GitHub contributor while the Commons is on: 401 no session, 403 not eligible now, 429 too many saves (`CHAT_AUTH_LIMITER`), 400 a name the island refuses, 503 off or unanswered. The app then joins the Commons again, so the Room's welcome and every later line carry the new name. Every other live connection takes it at once (**Live renames**, below) |
 | any other `/api/*`, `/auth/*`, `/donations/*` | a JSON 404 (`{ error: { code: "not_found" } }`), never the app's HTML |
 
-Every other path is served from the staged app. Only `/api/*`, `/auth/*` and `/donations/*` run the Worker
-(`run_worker_first`); the app's `_headers` (its content policy, `frame-ancestors 'none'`, the microphone for its own
-origin only) apply to everything else. No route adds `unsafe-inline`, `unsafe-eval`, a non-`self` script or style
+Cloudflare serves the home page and static files directly. The Worker receives other paths first
+(`run_worker_first`), including the API routes and `/<chat-code>`. A room link serves the staged home page in
+place so the app can read the code before sign-in. Other unknown page paths keep the static 404. The app's
+`_headers` apply to staged pages, including room links (content policy, `frame-ancestors 'none'`, microphone for its own origin only). No route adds `unsafe-inline`, `unsafe-eval`, a non-`self` script or style
 origin, or credentialed CORS.
 
 ## Sign-in and accounts (#663)
@@ -391,7 +392,7 @@ shape later is welcome.
 
 ## Hosted chats
 
-Hosts, co-hosts, speakers and listeners in chats a contributor starts are their own design, in
+Hosts, co-hosts, speakers and listeners in chats an approved host starts are their own design, in
 [ooga-chat-hosts.md](ooga-chat-hosts.md): the roles and requests, the `ChatDirectory` object (migration `v6`), one
 `Audience` object a chat (`chat:<id>`) speaking audience protocol 2, the island's `/api/chats` routes and the edge's
 `/api/chat/chats`, and the `chats` switch on both sides (`OOGA_CHAT_FEATURES` on the island, `FEATURES` on the edge). A
@@ -400,11 +401,7 @@ bridge reaches a chat only while the directory lists it (`x-chat-id`, else 404).
 the contributor rule below for speaking: anyone signed in, X included, may be invited; a GitHub account is still refused
 while banned or while another account holds its login.
 
-A Main Island chat also has its own copy of the zone, where its speakers walk their Oogas: the island's `Room` class
-run as `chat:<id>` (`worker/src/room-copy.js`), reached by the island page through `GET /api/chats/<id>/world` behind
-the island's `copies` switch, with the chat deciding who walks it. Clouds seat the chat's other speakers there, and the
-chat relays the walkers' places to connections that asked for the island view (`walk-v1`). Nothing from a copy reaches
-the real island; Ooga Chat's clients never connect to one.
+Hosted chats use the shared world. See [hosted chats](ooga-chat-hosts.md) for modes and authorization.
 
 ## Media (#666)
 
@@ -515,7 +512,7 @@ whose click takes back that one ask. Deleting an Ooga Chat account the island ne
 for from there (`forgetVoiceLinks`, as `DELETE /api/me` does for an island account). A Room waking from hibernation or a deploy
 sends its first word only once its stored links have loaded, so a wake never names an empty list and closes a
 partner's pull. The other way, an island
-player hears a linked partner speaking from Ooga Chat wherever it stands (`addSources`), and a partner listening from
+player hears a linked partner speaking from Ooga Chat within the island room (`addSources`), and a partner listening from
 Ooga Chat keeps the island microphone from being alone (`listeners`' `ears`). A link is the same ask in both apps: a
 contributor's Online Oogas in Ooga Chat shows it on each island player's row and asks or takes back through the Commons
 (below), never in the Ooga Chat tab.
@@ -725,7 +722,7 @@ Names only; values live in Workers secrets and the owner's password manager (`wo
 |---|---|---|---|
 | `ENVIRONMENT` | var | edge and island | `staging` or `production`; must match across the bridge |
 | `SITE_ORIGIN` | var | edge | the app's origin, for redirects, cookies, callbacks and the Origin check |
-| `ISLAND_ORIGIN` | var | edge | the island's https origin, which a Main Island chat's Go there opens (the bootstrap's `island`); unset, Go there stays off |
+| `ISLAND_ORIGIN` | var | edge | HTTPS origin for Go Live setup and Open Ooga Booga Land |
 | `FEATURES` | var | edge | the edge's flags, above |
 | `OOGA_CHAT_FEATURES` | var | island | the bridge's flags, above |
 | `GITHUB_CLIENT_ID` | var | edge | Ooga Chat's own GitHub OAuth App in this environment (not the island's) |
