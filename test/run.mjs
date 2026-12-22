@@ -48797,7 +48797,19 @@ scene("dsb", { label: "dsb feeds and audio", url: hubPage(src, "scene=dsb"), ste
     AudioContext.prototype.createBufferSource = function() {
       const source = original.call(this), start = source.start.bind(source), ctx = this;
       window.__dsbSoundProbe.context = ctx;
-      source.start = (...args) => { if (!source.loop) window.__dsbSoundProbe.starts.push({ at: ctx.currentTime, duration: source.buffer.duration }); else window.__dsbSoundProbe.loops.push(source.buffer.duration); start(...args); };
+      source.start = (...args) => {
+        if (source.loop) window.__dsbSoundProbe.loops.push(source.buffer.duration);
+        else {
+          // The four recordings alone exceed the scene budget at normal speed. Keep the real
+          // buffers, clock and ended events, speeding up only the probe's one-shot sources.
+          const clip = { at: ctx.currentTime, duration: source.buffer.duration, rate: source.playbackRate.value, ended: null };
+          window.__dsbSoundProbe.starts.push(clip);
+          source.addEventListener("ended", () => { clip.ended = ctx.currentTime; }, { capture: true, once: true });
+          source.playbackRate.value = 3;
+          clip.seconds = clip.duration / source.playbackRate.value;
+        }
+        start(...args);
+      };
       return source;
     };
   })()`);
@@ -48829,7 +48841,9 @@ scene("dsb", { label: "dsb feeds and audio", url: hubPage(src, "scene=dsb"), ste
     record("dsb music: speech ducks the soundtrack without reducing voice gain", ducked.music < 0.019 && ducked.speech === 1, JSON.stringify(ducked));
     await untilPage(b, 'window.__dsbSoundProbe.starts.length === 4 && !__entranceAudio.pending', 40000);
     const sound = await b.evaluate(`(() => { __entranceAudio.update(0, 2); __entranceAudio.update(1, 3); return { starts: __dsbSoundProbe.starts, fired: Array.from(__entranceAudio.fired) }; })()`);
-    record("dsb audio: four supplied clips play sequentially once despite reversing", sound.starts.length === 4 && sound.fired.every((f) => f === 1) && sound.starts.every((s, i, a) => !i || s.at >= a[i - 1].at + a[i - 1].duration - 0.01), JSON.stringify(sound));
+    record("dsb audio: four supplied clips play sequentially once despite reversing", sound.starts.length === 4 && sound.fired.every((f) => f === 1) && sound.starts.every((s, i, a) =>
+      s.rate === 1 && s.duration === supplied.durations[i] && s.ended >= s.at + s.seconds - 0.01 &&
+      (!i || s.at >= a[i - 1].ended)), JSON.stringify(sound));
     await b.evaluate(`__entranceAudio.dispose()`);
     record("dsb audio: component disposal closes its audio context", await b.evaluate(`__dsbSoundProbe.context.state === "closed"`));
   } finally { await b.evaluate(`__entranceAudio?.dispose(); delete window.__entranceAudio; AudioContext.prototype.createBufferSource = __dsbSoundProbe.original; delete window.__dsbSoundProbe;`); }
@@ -49487,7 +49501,9 @@ const dsbSoak = async (b, { factory = false } = {}) => {
   return { until, rendered, snapshot, travel: visit, heapDetail, within, warmHubGeometry, warmWindowBatches };
 };
 
-scene("dsb", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ name: "dsb lifecycle", why: "contract: repeated DSB visits release nodes, listeners and GPU resources", run: async (b) => {
+// Like Factory, collect the two full heaps on the staged page in a dedicated foreground
+// renderer. Freezing for the baseline can otherwise throttle construction after resume.
+scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSnapshots: true }, url: hubPage(src, "repospin=0&quality=low"), steps: [{ name: "dsb lifecycle", why: "contract: repeated DSB visits release nodes, listeners and GPU resources", run: async (b) => {
   const { until, rendered, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b);
   // The weather deck is sized by tier on each visit. Compare the same tier;
   // low is terminal, so the governor cannot change capacity during the soak.
