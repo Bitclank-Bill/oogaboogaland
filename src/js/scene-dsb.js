@@ -186,6 +186,9 @@
       if(walls.segmentClear(x,y-.16,z,x+dx*t,y+dy*t-.16,z+dz*t,.24,.36))lo=t;
       else hi=t;
     }
+    // During a step up against a wall even the starting volume can be
+    // blocked. Keep the pilot's view instead of putting the eye on its target.
+    if(!lo)return;
     p.x=x+dx*lo;p.y=y+dy*lo;p.z=z+dz*lo;
   };
   const maxisRoom=()=>interiors?.active?.room.id==="maxis-club"?interiors.active.room:null;
