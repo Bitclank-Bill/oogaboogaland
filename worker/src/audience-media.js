@@ -342,7 +342,8 @@ export const createMediaBroker = (aud) => {
       if (!current() || !leaseOk() || s.pub !== session) { await queueClose(session, [t.mid || body.mid]); return refuse("stale_epoch", 409); }
       s.pubMid = t.mid || body.mid; s.pending = true;
       await save(conn.connId);
-      return answer({ sessionDescription: res.sessionDescription });
+      // As the island's voice (room.js): VOICE_DTX=1 asks the page to send almost nothing while its microphone hears nothing.
+      return answer({ sessionDescription: res.sessionDescription, ...(env.VOICE_DTX === "1" ? { dtx: true } : {}) });
     }
     if (op === "publish/ready") {
       if (!leaseOk() || !s.pub || !s.pending || s.lease !== body.generation) return refuse("capability_required", 403);
