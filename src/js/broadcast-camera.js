@@ -93,7 +93,7 @@
     else {
       F.read(c,scene.camera);
       Object.assign(point,host); point.y+=1.65;
-      if (!clear(point,point)) { reason="Move to open ground to place a camera."; update(); return; }
+      if (!clear(point,point)) { reason="Move to a public area to place a camera."; update(); return; }
       if (F.distance(host,c.position)>F.LIMIT || !clear(point,c.position)) {
         Object.assign(c.position,point); c.pitch=0; F.aim(c);
       }
@@ -145,13 +145,11 @@
       const flight=manual ? shot : draft;
       if (!flight.valid(host,clear)) { if (manual) return false; cancel(); }
       else {
-        if (!flight.fly(dt,host,clear,editor.axes)) {
-          if (manual) return false;
-          blocked=.6;
-        }
+        // A refused move leaves the lens at the public position validated above.
+        if (!flight.fly(dt,host,clear,editor.axes)) blocked=.6;
         blocked=Math.max(0,blocked-dt);
         const c=flight.camera;
-        editor.status(F.distance(host,c.position),support(c,candidate),blocked?"Blocked · choose open space":"");
+        editor.status(F.distance(host,c.position),support(c,candidate),blocked?"Outside the public camera area":"");
         prepared=!blocked;
         if (manual) BL.broadcastGear.pose(player,editor.axes,c.position,dt);
       }

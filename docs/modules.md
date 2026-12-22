@@ -152,7 +152,7 @@ One row per file or group, in load order.
 | `broadcast-camera.js`, `broadcast-controls.js` | Go Live host shot selection and private viewfinder. The candidate stays separate from the outgoing frame. |
 | `operator-gaze.js` | Temporarily turn a planted operator toward the drone. Restore the authored pose before simulation and on release. |
 | `broadcast-gear.js`, `broadcast-wire.js` | Draw a live camera and the two-handed controller from a short-lived, bounded pose. No gameplay collision or role in rendering the feed. |
-| `broadcast-flight.js` | Bounded flight and return to the moving host for the Go Live camera. The scene tests each proposed movement for clearance. |
+| `broadcast-flight.js` | Bounded flight and return to the moving host for the Go Live camera. Each scene checks the flight path against public boundaries. Ordinary scenery only affects mount selection. |
 | `gameplay-capture.js`, `chat-gameplay.js`, `worker/src/chat-gameplay.js` | Go Live captures public game frames and game sound. The room admits the publisher and opt-in viewers separately from voice. |
 | `chat-transfer.js` | Moves a listener between the standalone and island tabs after an explicit playback check. |
 | `chat-hosts.js`, `chat-call.js`, `src/chat-hosts.css` | [Hosted chats](ooga-chat-hosts.md), shared setup and stage controls, island voice and standalone handoff. |
