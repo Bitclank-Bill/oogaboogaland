@@ -11257,7 +11257,7 @@
       // is in, under that area's zone (zone-map.js `frameZone`), and other pages add the middle back.
       const p = drivenHere.root.position, zone = ZM.frameZone("keep-yard", p.x, p.z, BL.net.state.zone), at = ZM.originOf(zone);
       BL.net.setZone(zone);
-      BL.net.sendPose(p.x - at.x, p.y - drivenHere.baseY, p.z - at.z, drivenHere.root.rotation.y, null, 0, BL.crew.weaponFlags(drivenHere), BL.crew.visualState(drivenHere));
+      BL.net.sendPose(p.x - at.x, p.y - drivenHere.baseY, p.z - at.z, drivenHere.root.rotation.y, null, BL.crew.jetFlags(drivenHere), BL.crew.weaponFlags(drivenHere), BL.crew.visualState(drivenHere));
       health.report();
     }
     remotes.update(dt);
