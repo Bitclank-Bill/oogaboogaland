@@ -44,6 +44,7 @@ With site voice and partitioned movement enabled on staging, the canonical islan
 accounts with outstanding asks. Each account keeps the existing 64 explicit asks. Ordinary venue
 voice is independent of these asks. The graph uses up to 32 pages of 64 accounts, with a manifest
 and changed pages written together. A deletion repacks the pages and clears unused values.
+A missing or unreadable page stops Room startup so a later request cannot overwrite the stored graph.
 Leave the reader in place during rollback so existing requests survive a drain.
 
 Receiver operations can compute authorization for one listener without building all 1,000 lists.
@@ -90,6 +91,8 @@ requires its publisher's generation and fresh canonical mutual consent. The dest
 nonlinked tracks and resume its peer connections only on confirmed adoption.
 The hooks here require the companion travel code to drive that handshake. Local voices require normal destination authorization.
 
+A live microphone can travel once publication succeeds. A receiver awaiting an answer stays in its Room until the provider accepts the answer, even if the Room sleeps in the meantime.
+
 After six seconds the reservation expires. A timeout, loss of proof, outstanding
 negotiation, Studio transition, passive listening or a stage conflict takes the existing
 recovery path. In-flight cleanup keeps a recovery reference across wake. Set
@@ -115,7 +118,7 @@ The named service `oogaboogaland-voice-staging` accepts private RPC only when `E
 1. Give only the trusted opt-in host the `VoiceControl` entrypoint. Read `command({ op: "epoch" })`. A cold wake changes this nonce, invalidating all previous grants. The epoch never grants permission on its own.
 2. Supply `command({ op: "refresh", epoch, key, grant })`. The key contains the authenticated movement identity described below. The host must decide the boolean permissions `local`, `links` and `canPublish`. Include them with a positive `serial` that increases within a generation and an absolute millisecond `until` at most ten seconds ahead. The service reads the directory independently and accepts only an active, confirmed outside owner. A timeout cannot extend the previous grant. Renew before expiry and notify immediately on a policy change. Revoke before a private threshold. General casino, suite, stage and OC grants are outside this service.
 3. After explicit opt-in use `bind` with the same epoch and key, a fresh confirmed receiver and optionally a confirmed publication plus version. The trusted host must release any resources refused before binding. The service retains a successful binding across an ordinary committed movement transfer. Refresh the new generation only after confirmation. An outdated key cannot pull, close or renew the successor's tracks.
-4. `view` and `link` use the same identity. Put the existing link operation in `message`. Use `revoke` on withdrawal from voice and `forget` with epoch and numeric ID after account invalidation. The isolated pilot has its own empty consent store. Never copy production links into a test.
+4. `view` and `link` use the same identity. Put the existing link operation in `message`. Use `revoke` on withdrawal from voice, even during the first directory lookup, and `forget` with epoch and numeric ID after account invalidation. The isolated pilot has its own empty consent store. Never copy production links into a test.
 5. Give the demand reconciler only the `VoiceReceiver` entrypoint. Requests include the same epoch and key and one of `delivery`, `pull`, `answer` or `drop`. Each response wraps the coordinator result in `{ ok: true, value }`. A stale or disabled service requires a fresh authority check. Recover uncertain mutations by reconciling the actual subscriptions.
 
 The canonical island Room forwards account deletion to `VoiceControl` when the private staging binding

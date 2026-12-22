@@ -245,9 +245,15 @@ export class Room extends DurableObject {
       });
       if (this.aquarium && env.ROOM) {
         if (this.players.size) await this.refreshCommons();
-      } else await this.restoring("voiceLinks", async links => {
-        this.links = links?.pages ? await readLinkPages(this, links) : restoreLinks(links);
-      });
+      } else {
+        // Reading the pages is part of the storage read. A partial graph must never reach saveLinks.
+        let manifest;
+        await this.restoring("voiceLinks", links => {
+          if (links && Object.hasOwn(links, "pages")) manifest = links;
+          else this.links = restoreLinks(links);
+        });
+        if (manifest) this.links = await readLinkPages(this, manifest);
+      }
       // The links are here, and the players (rebuilt from their sockets below, which ran at the first await above): outdoor
       // grants held over a wake or a redeploy are checked again, taken back if the switch is now off, and the island's
       // word, held back until now, goes with every linked partner in it.
@@ -2959,6 +2965,7 @@ export class Room extends DurableObject {
         if (!mayPublish()) return json({ error: "Studio speaking is not permitted" }, 403);
         if (!p.voice.pub || !p.voice.pending) return json({ error: "nothing published" }, 400);
         p.voice.track = p.voice.pending;
+        p.voice.pending = null;
         // A new count for every microphone that goes live, never reused: whoever heard an older one pulls this one.
         p.voice.gen = Math.max(Date.now(), (p.voice.gen || 0) + 1);
         p.ws.serializeAttachment(this.attachment(p));
@@ -2994,6 +3001,11 @@ export class Room extends DurableObject {
           if (p.voice.sub === receivingSession) { p.voice.sub = null; p.voice.mids = {}; p.sent = null; p.ws.serializeAttachment(this.attachment(p)); }
           await this.queueClose(receivingSession, [], true, true); throw err;
         }
+        // The serialized operation ends before the page answers. Keep the offer with its receiver across sleep.
+        if (res.requiresImmediateRenegotiation && p.voice === voice && voice.sub === receivingSession) {
+          voice.answerPending = true;
+          p.ws.serializeAttachment(this.attachment(p));
+        }
         const confirmed = remote?.size ? await bridge.resolve(p, new Set(remote.keys())) : null;
         // A zone, body, socket, permission or publication can change while the SFU request is in flight. Keep
         // only the tracks still eligible (same publisher session and track) and close every other one, through
@@ -3026,7 +3038,12 @@ export class Room extends DurableObject {
       }
       if (op === "renegotiate") {
         if (!p.voice.sub || typeof body.sdp !== "string") return json({ error: "bad renegotiate" }, 400);
-        await this.sfu.renegotiate(p.voice.sub, body.sdp);
+        const session = voice.sub;
+        await this.sfu.renegotiate(session, body.sdp);
+        if (p.voice === voice && voice.sub === session && voice.answerPending) {
+          voice.answerPending = false;
+          p.ws.serializeAttachment(this.attachment(p));
+        }
         return json({ ok: true });
       }
       if (op === "close") {
@@ -3358,7 +3375,8 @@ export class Room extends DurableObject {
     v.version = (v.version || 0) + 1;
     const mids = kind === "pub" ? (v.pubMid ? [v.pubMid] : []) : Object.keys(v.mids || {});
     const session = v[kind]; v[kind] = null;
-    if (kind === "pub") { v.track = v.pending = v.pubMid = null; } else v.mids = {};
+    if (kind === "pub") { v.track = v.pending = v.pubMid = null; }
+    else { v.mids = {}; v.answerPending = false; }
     if (p.roomVoice) this.voiceMovement(p, this.motion?.assignment(p));
     await this.queueClose(session, mids, !!session && !mids.length, true);
   }

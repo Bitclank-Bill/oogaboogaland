@@ -164,6 +164,12 @@ export class VoiceAuthority extends DurableObject {
         if (!same(active, k) || !active.room || active.serial > q.serial) return fail("stale");
         return await this.#revoke({ ...active, serial: q.serial });
       }
+      // The first directory read has no active member yet. Fence that exact request as well as renewals.
+      // A provider notification still needs an owned resource, which an unbound grant cannot have.
+      if (q.op === "revoke") {
+        const pending = this.#pending.get(k.id);
+        if (same(pending, k) && !pending.room) return await this.#revoke(pending);
+      }
       if (!same(p, k) || !p.eligible || p.expiresAt <= Date.now()) return fail("stale");
       if (q.op === "verify") return this.#verify(p, q.sources);
       if (p.room) return fail("operation");

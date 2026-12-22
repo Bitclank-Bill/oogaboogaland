@@ -11,6 +11,7 @@ import * as studioPolicy from "../src/studio-policy.js";
 import { siteVoice } from "../src/site-voice.js";
 import { venueAudience, sendVenueAudience } from "../src/room-venue-voice.js";
 import * as voiceStage from "../src/voice-stage.js";
+import * as transferVoice from "../src/voice-transfer.js";
 import { readLinkPages, writeLinkPages } from "../src/voice-link-pages.js";
 import { forgetRoomVoice } from "../src/room-voice.js";
 
@@ -75,7 +76,7 @@ const harness = async () => {
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
     .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
   const context = {
-    ...protocol, ...studioPolicy, sha256Hex, getPlayer, siteVoice, voiceStage, venueAudience, sendVenueAudience, forgetRoomVoice, readLinkPages, writeLinkPages, sfuClient: () => null,
+    ...protocol, ...studioPolicy, sha256Hex, getPlayer, siteVoice, voiceStage, transferVoice, venueAudience, sendVenueAudience, forgetRoomVoice, readLinkPages, writeLinkPages, sfuClient: () => null,
     CAST_ROWS: [{ handle: "a", github_login: "a" }, { handle: "b", github_login: "b" }, { handle: "c", github_login: "c" }, { handle: "d", github_login: "d" }],
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair, Response, WebSocketRequestResponsePair: class {}, URL, crypto, Date: Clock, Map, Set, setTimeout, clearTimeout, console, ArrayBuffer, DataView,
@@ -459,7 +460,7 @@ test("room: link-all answers everyone here who has asked, with nobody waiting ta
 });
 
 test("contract: a 1,000-player hall can evaluate one receiver and restore all private asks in bounded pages", async () => {
-  const { room } = await harness(), stored = new Map(), writes = [];
+  const h = await harness(), { room } = h, stored = new Map(), writes = [];
   room.env = { ENVIRONMENT: "staging", SITE_VOICE: "1", MOVEMENT_HOST: "partitioned" };
   room.ctx.storage = {
     async put(fields) {
@@ -469,7 +470,10 @@ test("contract: a 1,000-player hall can evaluate one receiver and restore all pr
         stored.set(key, structuredClone(value));
       }
     },
-    async get(keys) { return new Map(keys.map(key => [key, stored.get(key)])); }
+    async get(keys) {
+      if (!Array.isArray(keys)) return stored.get(keys);
+      return new Map(keys.map(key => [key, stored.get(key)]));
+    }
   };
   for (let id = 1; id <= 1000; id++) {
     room.players.set(id, speaker(id, "arcade"));
@@ -490,8 +494,14 @@ test("contract: a 1,000-player hall can evaluate one receiver and restore all pr
   room.links.get(1000).delete(2);
   await room.writeLinks(1000);
   assert.equal(writes.at(-1), 2, "only the updated page plus its manifest");
-  const back = await readLinkPages(room, stored.get("voiceLinks"));
-  assert.deepEqual(back, room.links);
+  const page = stored.get("voiceLinks:1");
+  stored.delete("voiceLinks:1");
+  await assert.rejects(h.wake(), /Missing voice links/);
+  assert.equal(h.room.linksReady, false);
+  assert.deepEqual(stored.get("voiceLinks"), { pages: 16 });
+  stored.set("voiceLinks:1", page);
+  await h.wake();
+  assert.deepEqual(h.room.links, room.links);
   for (let id = 1; id <= 960; id++) room.links.delete(id);
   await room.writeLinks();
   assert.deepEqual(await readLinkPages(room, stored.get("voiceLinks")), room.links);
@@ -520,6 +530,48 @@ test("room: a deleted account's asks, and every ask of it, go at once", async ()
   h.room.ctx.id.name = "dsb-studio";
   await h.room.forgetVoiceLinks(99);
   assert.deepEqual(deleted, [{ op: "deleteAccount", id: 99 }]);
+});
+
+test("regression: live publishers can transfer only after the receiver's offer is answered", async () => {
+  const { room, join } = await harness();
+  const ws = await join(1, "a", "arcade");
+  await join(2, "b", "arcade");
+  const p = room.players.get(1);
+  const request = (op, body) => room.voiceRequest(op, {
+    headers: new Headers({ "x-player-id": "1", "x-room-token": p.connectionToken }), json: async () => body
+  });
+  p.voice = { pub: "tx", sub: "rx", mids: {}, carry: true };
+  room.sfu.newTracks = async (session, { tracks }) => ({
+    tracks: [{ ...tracks[0], mid: "1" }], requiresImmediateRenegotiation: session === "rx"
+  });
+  assert.equal((await request("publish", { mid: "1", sdp: "offer" })).status, 200);
+  assert.equal((await request("live", {})).status, 200);
+  assert.equal((await request("pull", { ids: [2] })).status, 200);
+  assert.equal(ws.store.voice.answerPending, true);
+  room.ctx.id = { name: "arcade" };
+  room.env = { ENVIRONMENT: "staging", SITE_VOICE: "1", VOICE_TRANSFER: "1", MOVEMENT_HOST: "partitioned", DESTINATION_ADMISSION: "1" };
+  room.socketHome = {};
+  room.roster = { voices: () => new Map() };
+  room.scheduleAlarm = async () => {};
+  room.queueClose = async () => {};
+  room.ctx.storage.delete = async () => {};
+  p.seat = { source: "arcade", until: Date.now() + 30000, revision: 1, key: "lease" };
+  p.nextArrival = "arrival";
+  const reserve = () => room.reserveVoiceTransfer(p, "arrival", "emberden-casino");
+  reserve();
+  assert.equal(p.voice.sub, "rx");
+  room.sfu.renegotiate = async () => { throw Error("answer rejected"); };
+  assert.equal((await request("renegotiate", { sdp: "answer" })).status, 502);
+  reserve();
+  assert.equal(p.voice.sub, "rx");
+  room.sfu.renegotiate = async () => {};
+  assert.equal((await request("renegotiate", { sdp: "answer" })).status, 200);
+  assert.equal(ws.store.voice.answerPending, false);
+  reserve();
+  const row = room.voiceTransfers.get(1);
+  assert.equal(row.voice.pub, "tx");
+  assert.equal(row.voice.sub, "rx");
+  await transferVoice.cancelTransfer(room, 1);
 });
 
 test("regression: an entirely local venue pull with the site bridge active checks each speaker through allocation", async () => {

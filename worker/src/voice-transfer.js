@@ -52,7 +52,7 @@ export function reserveTransfer(room, p, arrival, destination) {
       destination === "dsb-studio" || room.ctx.id.name === "dsb-studio" || elsewhere(room, p) ||
       !p.seat || p.seat.source !== room.ctx.id.name || p.seat.until <= Date.now()) return;
   const v = p.voice;
-  if (!v.sub || !v.carry || v.passive || p.voiceBusy || p.receiverOffer || v.pending ||
+  if (!v.sub || !v.carry || v.passive || p.voiceBusy || p.receiverOffer || v.answerPending || v.pending ||
       v.pub && (!v.track || !v.pubMid) || room.cleanupJobs?.some(j => j.session === v.sub || j.session === v.pub)) return;
   const transfers = room.voiceTransfers ||= new Map();
   if (transfers.has(p.id) || transfers.size >= room.capacity) return;
