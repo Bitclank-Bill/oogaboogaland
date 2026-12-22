@@ -14,6 +14,9 @@
   // The panels stand this far in from the room's edges. The rock is carved in 0.25 m cells, so a room turned off the
   // grid keeps steps up to half a cell's diagonal inside its edges. The steel posts cover the additional corner bevels.
   const INSET = 0.19;
+  // The headboard's padded face stands this far in from the room's edge, just proud of the back panel: a sleeper's club,
+  // rifle and jetpack lean on it (scene-hub.js `DEN_ROOMS`), so the floor from it to the mattress is left to them.
+  const HEADBOARD = 0.215;
   const BLACK = "#111115", STEEL = "#24282d", EDGE = "#444b50", STONE = "#363b40";
   const WALNUT = "#593b2d", WALNUT_DK = "#38261f", WALNUT_LT = "#805640";
   const ORANGE = "#f7931a", AMBER = "#b8560c", LEATHER = "#17191d", CLOTH = "#30353b";
@@ -659,12 +662,11 @@
     yield* pause(slice);
 
     // The bed's open side has no rail. The valance dresses the other side and foot, below the sheet's surface.
-    const foot = bed.z - bed.hd, head = bed.z + bed.hd, outer = bed.x + bed.hw;
+    const foot = bed.z - bed.hd, outer = bed.x + bed.hw, face = FIT.depth / 2 - HEADBOARD;
     const bedW = bed.hw * 2, bedD = bed.hd * 2;
     still.push(
-      block(bedW + 0.08, 1.11, 0.13, bed.x + 0.04, 0.575, back - 0.115, WALNUT_DK, 0.025),
-      block(bedW + 0.04, 0.17, back - head - 0.16, bed.x + 0.02, 0.115, (back + head - 0.13) / 2, STEEL, 0.018),
-      block(bedW + 0.06, 0.025, 0.035, bed.x + 0.03, 1.085, back - 0.19, ORANGE),
+      block(bedW + 0.08, 1.11, 0.06, bed.x + 0.04, 0.575, face + 0.04, WALNUT_DK, 0.01),
+      block(bedW + 0.06, 0.025, 0.03, bed.x + 0.03, 1.085, face + 0.013, ORANGE),
       block(0.07, 0.19, bedD, outer + 0.045, 0.125, bed.z, CLOTH, 0.016),
       block(0.012, 0.014, bedD - 0.04, outer + 0.083, 0.193, bed.z, GREY),
       block(bedW + 0.08, 0.18, 0.105, bed.x + 0.04, 0.117, foot - 0.066, CLOTH, 0.018),
@@ -673,8 +675,8 @@
     const pad = (bedW + 0.04) / 6;
     for (let i = 0; i < 6; i++) {
       const x = bed.x - bed.hw + pad * (i + 0.5);
-      still.push(block(pad - 0.014, 0.78, 0.145, x, 0.656, back - 0.235, LEATHER, 0.035));
-      still.push(block(pad - 0.055, 0.012, 0.012, x, 0.993, back - 0.311, "#39393c"));
+      still.push(block(pad - 0.014, 0.78, 0.05, x, 0.656, face + 0.025, LEATHER, 0.02));
+      still.push(block(pad - 0.055, 0.012, 0.012, x, 0.993, face - 0.003, "#39393c"));
     }
     yield* pause(slice);
 
