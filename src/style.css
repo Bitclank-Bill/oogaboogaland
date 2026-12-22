@@ -16234,6 +16234,7 @@ body[data-entering] :is(#mode-hud, #view-hud) { visibility: hidden; }
    in its own colour: X-ray's goggles with its seconds (blinking red its last two), the feather, the hook (brighter
    while thrown); on a touch screen the hook's button is held to throw. */
 .cloud-hopper-power { cursor: default; }
+.cloud-hopper-power .jetpack-icon { transform: translateX(-13px); }
 .cloud-hopper-power-readout { font-weight: 700; letter-spacing: .04em; }
 .cloud-hopper-power.xray { border-bottom-color: #4fe3ff; }
 .cloud-hopper-power.xray .cloud-hopper-power-readout { color: #9ef2ff; }
