@@ -4,7 +4,7 @@
   "use strict";
   const BL=window.BL,M=BL.models,R=BL.pokerRailway,F=BL.pokerFixes.fixes,pi=Math.PI;
   const {mesh,box,beam,ring,drum,add,panel,board,gold,copper,iron,cream,glass,red,wood}=R;
-  const ink="#10161e",walnut="#412127",brass="#c99049",porcelain="#f5e7c8",jade="#18796b",amber="#ffae47";
+  const ink="#10161e",walnut="#412127",brass="#c99049",porcelain="#f5e7c8",amber="#ffae47";
   // The popular fixes ask their own question (poker-fixes.js).
   const cases=[null,
     [F[1].question],
@@ -12,10 +12,10 @@
     [F[3].question],
     [F[4].question],
     [F[5].question],
-    ["Fed reserves","Move a $4 Treasury bond from a bank to the Fed. Credit the bank’s reserves. Each light is $1.","The Fed holds the bond and owes the bank $4 more in reserves. No new cash went to Treasury."],
-    ["The bill market","A dealer offers a U.S. bill paying $100 in a year. Wait for a 25% return and bid before Gil. Prices are fictional.","You earn $20 on $80 if paid in full. Lower prices raise yields. That can make new U.S. borrowing costlier."],
+    [F[6].question],
+    [F[7].question],
     [F[8].question],
-    ["House committee","Win five of nine votes on a U.S. spending bill. Promise at most $2. Tap again to withdraw an offer.","Two promises won the vote. Both chambers must still agree before the bill goes to the president."],
+    [F[9].question],
     ["Supper prices","At $2 a meal, $6 bought three plates. Walk to the tail and spend the same $6 at the new price.","At $3 each you served two. Your $6 bought one fewer meal. A menu alone cannot measure U.S. inflation."],
     ["The block clock","A minute passes in Washington. Which hand waits for proof of work? Advance a minute, then add a simulated block.","The middle hand counts blocks. Bitcoin’s subsidy halves every 210,000 blocks regardless of U.S. debt."]
   ];
@@ -25,31 +25,7 @@
     const key=(name,run)=>{
       const b=button(name,()=>{run();paint();});root.append(b);return b;
     };
-    if(i===6){
-      let step=0;
-      const bond=key("Buy bond",()=>step=1),credit=key("Credit 4",()=>step=2);
-      paint=()=>{
-        bond.disabled=step>0;credit.disabled=step!==1;
-        change(step,step===1?"BOND IN":step?"$10":"$6","Fed bonds +$"+(step?4:0)+" · Bank reserves $"+(step===2?10:6),step===2,step?"Credit the selling bank.":"Move the bond first.");
-      };
-    }else if(i===7){
-      let price=95,sold="";
-      const wait=key("Wait",()=>{if(price===80)sold="Gil";else price=price===95?90:80;});
-      const bid=key("Bid now",()=>sold="You");
-      key("Relist",()=>{price=95;sold="";});
-      paint=()=>{
-        wait.disabled=bid.disabled=!!sold;
-        change(price,sold||price+" ASK",(sold?sold+" won":"Gil & Fig waiting")+" · $"+price+" · "+(price===95?"5.3":price===90?"11.1":"25")+"%",sold==="You" && price===80,sold?"Relist and bid at 80.":"Wait for 80, then bid.",sold==="You"?1:sold?2:0);
-      };
-    }else if(i===9){
-      let deal=0;
-      const offers=["Rail 2","Food 1","Care 1"].map((name,k)=>key(name,()=>deal^=1<<k));
-      paint=()=>{
-        const votes=3+(deal&1)+(deal>>1&1)+(deal>>2),cost=votes-3+(deal&1);
-        for(let j=0;j<3;j++)offers[j].setAttribute("aria-pressed",String(!!(deal&1<<j)));
-        change(votes,votes+" YES",votes+" yes · "+(9-votes)+" no · $"+cost+" of $2 promised",votes===5 && cost===2,"Rail alone uses $2. Try two smaller promises.");
-      };
-    }else if(i===10){
+    if(i===10){
       let price=2,n=0;
       const tail=key("Walk to tail",()=>price=3),serve=key("Buy plate",()=>n++);
       paint=()=>{
@@ -69,8 +45,7 @@
   const palette=["#153345","#185047","#512634","#293e65","#10525b","#173454","#513259",
     "#1f4749","#692f2f","#332456","#70283b","#112e4a","#2d223b"];
   const sealMask=(1<<11)-1;
-  const initial=[0,0,0,0,0,0,0,95,0,3,0,0],solved=[0,0,0,0,0,0,2,80,0,5,2,1];
-  const settled=[0,0,0,0,0,0,0,1,0,0,0,1];
+  const solved=[0,0,0,0,0,0,0,0,0,0,2,1];
   const turn=(g,x,y,z,a)=>M.moved(M.turnedZ(g,a),x,y,z);
   const plate=(x,y,z,r,d,c)=>M.moved(M.turnedX(drum(0,0,0,r,d,c,.57,20),pi/2),x,y,z);
   // Deep enamel, engine-turned guilloché and a fine stamped maker's border.
@@ -144,48 +119,7 @@
     }
     const piece=(g,x,y,z)=>{const n=add(stage,g,x,y,z);parts.push(n);return n;};
     let animate;
-    if(i===6){
-      // A purchased Treasury moves from the bank to the Fed. The ten lamps
-      // show the bank’s dollar balance in its Fed account.
-      for(const side of [-1,1]){
-        const x=side*.76;
-        p.push(box(x,2.1,-.12,1.33,1.23,.15,walnut),box(x,2.1,-.03,1.24,1.14,.06,ink));
-        board(stage,x,2.56,.052,0,1.14,.235,side<0?"FED":"BANK");
-        for(const d of [-1,1])p.push(drum(x+d*.632,1.46,.055,.036,1.28,brass));
-      }
-      p.push(box(0,1.5,.084,2.98,.066,.14,gold),box(0,2.734,.084,2.98,.081,.14,copper));
-      const paper=[box(0,0,0,.99,.6,.045,gold),box(0,0,.034,.93,.54,.027,porcelain),
-        plate(-.324,0,.06,.093,.023,jade),ring(-.324,0,.083,.075,.012,brass)];
-      for(let j=0;j<4;j++)paper.push(box(.115,.124-.082*j,.061,.465,.022,.02,wood));
-      const note=piece(mesh(...paper),.76,2,.145);
-      const lamp=mesh(plate(0,0,0,.082,.042,glass),ring(0,0,.045,.087,.011,brass));
-      for(let j=0;j<10;j++)piece(lamp,(j-4.5)*.272,1.24,.16);
-      animate=v=>{
-        note.position.x=.76-1.52*Math.min(1,v);
-        for(let j=1;j<=10;j++)parts[j].glow=j<=6+Math.round(4*Math.max(0,v-1))?1.5:.045;
-      };
-    }else if(i===7){
-      for(let j=0;j<3;j++){
-        const x=j-1;
-        p.push(box(x,1.28,0,.68,.48,.39,j===1?jade:red),box(x,1.77,0,.49,.48,.38,copper),
-          box(x,2,0,.54,.13,.45,walnut),box(x-.23,1.88,0,.11,.24,.42,walnut));
-        for(const side of [-1,1])p.push(box(x+side*.095,1.79,.2,.11,.1,.044,cream),box(x+side*.095,1.79,.23,.053,.07,.03,ink));
-        p.push(box(x,1.438,.206,.047,.164,.028,cream),plate(x,1.389,.238,.028,.02,gold));
-        p.push(box(x,1.056,.22,.86,.135,.34,walnut),box(x,1.132,.22,.872,.029,.361,brass));
-        piece(mesh(box(0,0,0,.044,.49,.047,brass),plate(0,.26,0,.17,.072,gold),ring(0,.26,.082,.127,.011,copper)),x+.29,1.55,.27);
-      }
-      animate=(v,t)=>{for(let j=0;j<3;j++){
-        const raised=aux?j===(aux===1?1:0):j!==1;
-        parts[j].position.y=1.48+(raised?.55+.085*Math.sin(t*4+j):0);
-        parts[j].rotation.z=(95-v)*.033;parts[j].glow=raised?1.5:.3;
-      }};
-    }else if(i===9){
-      for(let j=0;j<9;j++){
-        const x=(j%3-1)*.78,y=1.31+Math.floor(j/3)*.53;
-        p.push(plate(x,y,-.13,.234,.18,brass),ring(x,y,.071,.218,.018,gold),plate(x,y,.039,.19,.021,ink));piece(mesh(plate(0,0,0,.184,.11,jade),box(0,0,.118,.176,.047,.06,cream)),x,y,.078);
-      }
-      animate=v=>{for(let j=0;j<9;j++){parts[j].rotation.z=j<Math.round(v)?pi/2:0;parts[j].glow=j<Math.round(v)?1.45:.21;}};
-    }else if(i===10){
+    if(i===10){
       for(let j=0;j<3;j++){
         const x=j-1;
         p.push(drum(x,1,.03,.13,.5,brass),drum(x,1.44,.03,.46,.08,porcelain),drum(x,1.52,.03,.412,.032,gold),
@@ -209,7 +143,7 @@
       }};
     }
     if(p.length)add(stage,mesh(...p));
-    let index=initial[i],value=index,stamped=false,aux=0;
+    let index=0,value=index,stamped=false,aux=0;
     const update=(dt,t,h,calm)=>{
       value=calm?index:value+(index-value)*(1-Math.exp(-8*dt));
       animate(value,t,h);
@@ -220,7 +154,7 @@
     };
     const reset=punched=>{
       stamped=punched;seal.visible=stamped;
-      set(punched?solved[i]:initial[i],punched?"TICKET PUNCHED":"",i===11?-1:punched?settled[i]:0);
+      set(punched?solved[i]:0,punched?"TICKET PUNCHED":"",i===11?-1:0);
       value=index;
     };
     return {set,reset,update,get stamped(){return stamped;}};

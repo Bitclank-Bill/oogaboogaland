@@ -423,6 +423,172 @@
       }
     };
   };
+  // Car 6. One lever for every rate, a dial that likes it low and a dial that likes it high. Above them, a bond changes hands.
+  const brake=(stage,k)=>{
+    const D=BL.pokerDispatch,rest=L.hold-L.deficit+interest;
+    const face=(title,low,high,calm)=>panel(1.06,1.06,256,256,(c,W,H)=>{
+      const x=W/2,y=H/2+16;
+      c.beginPath();c.arc(W/2,H/2,122,0,2*pi);c.fillStyle="#0c161a";c.fill();c.lineWidth=7;c.strokeStyle=gold;c.stroke();
+      for(const [from,to,color] of [[0,calm,"#1f8f7c"],[calm,1,"#b5362b"]]){
+        c.beginPath();c.arc(x,y,90,pi*(1+from),pi*(1+to));c.lineWidth=17;c.strokeStyle=color;c.stroke();
+      }
+      c.textAlign="center";c.textBaseline="middle";c.fillStyle="#ffe7b5";c.font="bold 25px sans-serif";c.fillText(title,x,H-64,190);
+      c.font="bold 19px sans-serif";c.fillStyle="#e2b979";c.fillText(low,48,y+20);c.fillText(high,W-48,y+20);
+    },true,1);
+    add(stage,face("INTEREST BILL","$0","$2T",rest/2000),-1.03,2,-.05);add(stage,face("PRICES","CALM","HOT",.4),1.03,2,-.05);
+    const hand=mesh(box(0,.17,0,.03,.36,.024,"#7ff0ee",1),plate(0,0,.005,.048,.04,gold)),dials=[-1.03,1.03].map(x=>add(stage,hand,x,1.93,.05));
+    const p=[box(0,1.15,-.12,3.2,.26,.44,wood),box(0,1.29,-.12,3.24,.03,.48,gold),plate(0,1.52,-.12,.27,.2,brass),plate(0,1.52,.08,.17,.05,iron),
+      box(0,2.62,-.12,3.1,.03,.2,gold)];
+    for(let n=-3;n<=3;n++){const a=pi/2-n*.24;p.push(beam(.78*Math.cos(a),1.52+.78*Math.sin(a),-.2,.86*Math.cos(a),1.52+.86*Math.sin(a),-.2,.03,n?gold:porcelain,.8));}
+    add(stage,mesh(...p));
+    add(stage,panel(3.12,.2,1024,66,(c,W,H)=>{
+      c.fillStyle="#0c161a";c.fillRect(0,0,W,H);c.strokeStyle=gold;c.lineWidth=3;c.strokeRect(2,2,W-4,H-4);
+      c.textAlign="center";c.textBaseline="middle";c.fillStyle="#ffe7b5";c.font="bold 32px Georgia,serif";
+      c.fillText("LOWER RATES",W*.24,H/2);c.fillText("HIGHER RATES",W*.76,H/2);
+    },false,1),0,1.17,.12);
+    add(stage,panel(3.12,.2,1024,66,(c,W,H)=>{
+      c.textAlign="center";c.textBaseline="middle";c.fillStyle="#ffe7b5";c.font="bold 38px Georgia,serif";
+      c.fillText("A BANK",W*.1,H/2);c.fillText("THE FED",W*.89,H/2);
+    },true,1),0,2.76,-.06);
+    const lever=add(stage,mesh(box(0,.4,0,.055,.8,.05,brass),plate(0,.84,-.03,.1,.12,red),plate(0,.84,.09,.05,.02,"#ffd9b0")),0,1.52,.12);
+    const bond=add(stage,mesh(box(0,0,0,.3,.17,.03,porcelain,.7),box(0,.035,.02,.22,.022,.01,jade,.7),box(-.03,-.02,.02,.16,.022,.01,jade,.7),plate(.1,-.04,.022,.03,.02,red)),-.7,2.76,.05);
+    const lamp=mesh(plate(0,0,0,.045,.05,"#7ff0ee",1)),lamps=[0,1,2,3].map(n=>add(stage,lamp,-.8+n*.13,2.76,.02));
+    let points=0,sold=false,bill=interest/2000,prices=D.rates(0).prices,tilt=0,over=0;
+    const target=()=>(interest+L.debt*points/100)/2000;
+    const pose=()=>{
+      dials[0].rotation.z=pi/2-pi*BL.math.clamp(bill,0,1);dials[1].rotation.z=pi/2-pi*prices;
+      lever.rotation.z=-tilt*.24;bond.position.x=-.7+1.4*over;bond.position.z=.05+.25*Math.sin(pi*over);
+      for(const l of lamps)l.visible=over>.6;
+    };
+    return {
+      clear(){points=0;sold=false;},
+      set(v){points=v;},
+      buy(){sold=true;},
+      snap(){bill=target();prices=D.rates(points).prices;tilt=points;over=sold?1:0;pose();},
+      animate(dt,t,calm){
+        const f=ease(dt,5,calm);
+        bill+=(target()-bill)*f;prices+=(D.rates(points).prices-prices)*f;tilt+=(points-tilt)*f;over+=((sold?1:0)-over)*f;pose();
+      }
+    };
+  };
+  // Car 7. Three bills to sell, four bidders, a price that only falls, and a tube that carries the yield back to car 2.
+  const hammer=(stage,k)=>{
+    const D=BL.pokerDispatch,X=[-.72,-.18,.36,.9],Y=price=>1.42+(price-88)/12*1.12,skin="#a8714a";
+    const p=[box(0,1.15,-.12,3.2,.26,.44,wood),box(0,1.29,-.12,3.24,.03,.48,gold),box(-1.36,1.98,-.2,.1,1.24,.04,brass),
+      beam(1.44,1.3,-.1,1.44,2.86,-.1,.035,gold)];
+    for(const s of [-1,1])p.push(beam(1.44+s*.13,1.3,-.05,1.44+s*.13,2.86,-.05,.03,copper));
+    for(const y of [1.36,2.1,2.84])p.push(box(1.44,y,-.05,.34,.045,.2,brass));
+    for(let n=88;n<=100;n+=2)p.push(box(-1.3,Y(n),-.17,n%4?.1:.16,.012,.02,cream,.9));
+    add(stage,mesh(...p));
+    add(stage,panel(3.12,.2,1024,66,(c,W,H)=>{
+      c.fillStyle="#0c161a";c.fillRect(0,0,W,H);c.strokeStyle=gold;c.lineWidth=3;c.strokeRect(2,2,W-4,H-4);
+      c.textAlign="center";c.textBaseline="middle";c.fillStyle="#ffe7b5";c.font="bold 32px Georgia,serif";
+      [["PRICE",-1.33],...D.lenders.map((l,n)=>[l[0].toUpperCase(),X[n]]),["YOU",X[3]],["CAR 2",1.38]].forEach(([w,x])=>c.fillText(w,W/2+x/3.12*W,H/2,150));
+    },false,1),0,1.17,.12);
+    add(stage,panel(.24,1.3,64,346,(c,W,H)=>{
+      c.textAlign="center";c.textBaseline="middle";c.fillStyle="#ffe7b5";c.font="bold 25px Georgia,serif";
+      for(let n=88;n<=100;n+=4)c.fillText("$"+n,W/2,H/2-(Y(n)-1.98)/1.3*H,62);
+    },true,1),-1.53,1.98,-.1);
+    const pointer=add(stage,mesh(M.turnedZ(box(0,0,0,.13,.13,.05,"#7ff0ee",1),pi/4)),-1.18,Y(100),-.1);
+    const body=c=>mesh(box(0,.17,0,.3,.34,.18,c),box(0,.42,0,.19,.2,.17,skin),box(0,.55,0,.22,.07,.2,ink)),
+      figures=[jade,"#7d4a73","#8a5a2c","#2f8f96"].map((c,n)=>add(stage,body(c),X[n],1.31,-.1));
+    const paddle=mesh(box(0,.12,0,.03,.26,.03,wood),plate(0,.34,-.01,.12,.03,porcelain),plate(0,.34,.022,.075,.02,jade)),paddles=X.map(x=>add(stage,paddle,x+.2,1.4,.02));
+    const note=mesh(box(0,0,0,.34,.2,.03,porcelain,.7),box(0,.045,.02,.25,.024,.01,jade,.7),box(-.03,-.015,.02,.18,.024,.01,jade,.7),plate(.11,-.045,.022,.033,.02,red)),
+      notes=[0,1,2].map(()=>add(stage,note));
+    const capsule=add(stage,mesh(drum(0,-.12,0,.09,.24,amber,1,14),drum(0,-.15,0,.105,.05,gold),drum(0,.1,0,.105,.05,gold)),1.44,1.5,-.05);
+    const seats=[...D.lenders.map(l=>l[0]),"You"],raised=new Float32Array(4),x=new Float32Array(3),y=new Float32Array(3);
+    let price=100,sale=null,at=100,sent=0;
+    const up=n=>sale?sale.buyers.includes(seats[n]):n<3 && D.lenders[n][1]>=price;
+    const spot=n=>sale?X[seats.indexOf(sale.buyers[n])]:(n-1)*.5+.09;
+    const pose=()=>{
+      pointer.position.y=Y(at);
+      for(let n=0;n<4;n++){paddles[n].position.y=1.4+.32*raised[n];paddles[n].glow=.4+raised[n];}
+      for(let n=0;n<3;n++){notes[n].position.x=x[n];notes[n].position.y=y[n];notes[n].position.z=.14;}
+      capsule.position.y=1.5+1.2*sent;
+    };
+    return {
+      clear(){price=100;sale=null;},
+      call(n){price=n;},
+      sell(result){sale=result;price=result.price;},
+      snap(){at=price;sent=sale?1:0;for(let n=0;n<4;n++)raised[n]=up(n)?1:0;for(let n=0;n<3;n++){x[n]=spot(n);y[n]=sale?1.52:2.64;}pose();},
+      animate(dt,t,calm){
+        const f=ease(dt,6,calm);
+        at+=(price-at)*f;sent+=((sale?1:0)-sent)*ease(dt,2.4,calm);
+        for(let n=0;n<4;n++)raised[n]+=((up(n)?1:0)-raised[n])*f;
+        for(let n=0;n<3;n++){x[n]+=(spot(n)-x[n])*f;y[n]+=((sale?1.52:2.64)-y[n])*f;}
+        pose();
+      }
+    };
+  };
+  // Car 9. Nine members, what each wants and what each fights. A raised paddle is a yes.
+  const fixNames=["Taxes","Military","Social Security","Health"];
+  const chamber=(stage,k)=>{
+    const members=BL.pokerDispatch.members,X=n=>n<5?(n-2)*.63:(n-6.5)*.63,Y=n=>n<5?1.42:2.17,Z=n=>n<5?.06:-.2;
+    const colors=["#c98a2b","#2c7d99","#875080","#b8463a"],short=["TAXES","MILITARY","SOC. SEC.","HEALTH"],skin="#a8714a";
+    const p=[box(0,1.15,-.12,3.2,.26,.44,wood),box(0,1.29,-.12,3.24,.03,.48,gold),box(0,1.36,.06,3.2,.14,.2,wood),box(0,2.09,-.2,2.66,.14,.2,wood)];
+    add(stage,mesh(...p));
+    const cards=(from,count,width)=>panel(width,.26,Math.round(width*320),83,(c,W,H)=>{
+      const w=W/count;c.textAlign="center";c.textBaseline="middle";c.lineCap="round";
+      for(let n=0;n<count;n++)members[from+n].forEach((fix,row)=>{
+        const x=n*w,y=row*H/2;
+        c.fillStyle=colors[fix];c.fillRect(x+4,y+2,w-8,H/2-4);
+        c.strokeStyle=c.fillStyle="#fff6de";c.lineWidth=6;c.beginPath();
+        if(row){c.moveTo(x+14,y+12);c.lineTo(x+30,y+29);c.moveTo(x+30,y+12);c.lineTo(x+14,y+29);}
+        else{c.moveTo(x+13,y+21);c.lineTo(x+20,y+29);c.lineTo(x+32,y+11);}
+        c.stroke();c.font="bold 27px sans-serif";c.fillText(short[fix],x+w/2+16,y+H/4+1,w-54);
+      });
+    },true,1);
+    add(stage,cards(0,5,3.15),0,1.38,.19);add(stage,cards(5,4,2.52),0,2.11,-.07);
+    add(stage,panel(1.6,.2,512,64,(c,W,H)=>{
+      c.fillStyle="#0c161a";c.fillRect(0,0,W,H);c.strokeStyle="#fff6de";c.lineWidth=6;c.lineCap="round";
+      c.beginPath();c.moveTo(24,33);c.lineTo(34,44);c.lineTo(52,18);c.moveTo(272,20);c.lineTo(296,44);c.moveTo(296,20);c.lineTo(272,44);c.stroke();
+      c.textAlign="left";c.textBaseline="middle";c.fillStyle="#ffe7b5";c.font="bold 31px sans-serif";c.fillText("WANTS IT",70,33,180);c.fillText("FIGHTS IT",314,33,180);
+    },false,1),-.78,2.77,-.05);
+    // The last time the gauge went past STOP.
+    add(stage,panel(1.5,.2,512,68,(c,W,H)=>{
+      c.fillStyle="#c79a52";c.fillRect(0,0,W,H);c.strokeStyle="#6d4a1f";c.lineWidth=4;c.strokeRect(5,5,W-10,H-10);
+      const all=L.congress.surpluses;
+      c.textAlign="center";c.textBaseline="middle";c.fillStyle="#2c1c0b";c.font="bold 33px Georgia,serif";c.fillText("SURPLUS "+all[0][0]+" TO "+all[all.length-1][0],W/2,H/2+1,W-40);
+    },false,1),.82,2.77,-.05);
+    add(stage,panel(3.12,.2,1024,66,(c,W,H)=>{
+      for(let n=0;n<4;n++){
+        const x=n*W/4;c.fillStyle=colors[n];c.fillRect(x+4,2,W/4-8,H-4);
+        c.textAlign="center";c.textBaseline="middle";c.fillStyle="#fff6de";c.font="bold 30px sans-serif";c.fillText(short[n],x+W/8-26,H/2+1,170);
+      }
+    },false,1),0,1.17,.12);
+    const pip=mesh(plate(0,0,0,.05,.035,amber,1)),pips=[];
+    for(let n=0;n<8;n++)pips.push(add(stage,pip,(Math.floor(n/2)-1.5)*.78+.18+n%2*.12,1.17,.14));
+    const suit=colors.map(c=>mesh(box(0,.13,0,.28,.28,.16,c),box(0,.36,0,.18,.19,.16,skin))),hats=[mesh(box(0,.475,0,.2,.06,.18,ink)),
+      mesh(box(0,.475,0,.28,.03,.24,porcelain),box(0,.53,0,.18,.1,.16,porcelain))];
+    const yes=mesh(box(0,.1,0,.028,.24,.028,wood),plate(0,.29,0,.105,.03,"#38b48c",1)),no=mesh(plate(0,0,0,.06,.03,"#e0432f",1));
+    const people=[],tops=[],ayes=[],noes=[],raised=new Float32Array(9);
+    members.forEach(([want],n)=>{
+      const root=add(stage,null,X(n),Y(n),Z(n));people.push(root);add(root,suit[want]);tops.push(hats.map(h=>add(root,h)));
+      ayes.push(add(root,yes,.2,.1,.05));noes.push(add(root,no,.2,.2,.05));
+    });
+    let levels=[0,0,0,0],votes=null,crowd=0,duck=0;
+    const pose=()=>{
+      for(let n=0;n<9;n++){
+        people[n].position.y=Y(n)-.5*duck;
+        for(let h=0;h<2;h++)tops[n][h].visible=h===crowd;
+        ayes[n].visible=raised[n]>.03;ayes[n].position.y=-.08+.2*raised[n];noes[n].visible=!!votes && !votes[n];
+      }
+      for(let n=0;n<8;n++)pips[n].visible=levels[Math.floor(n/2)]>n%2;
+    };
+    const aye=n=>votes && votes[n]?1:0;
+    return {
+      clear(){levels=[0,0,0,0];votes=null;crowd=0;},
+      draft(next){levels=next;votes=null;},
+      vote(result){votes=result;},
+      swap(){crowd=1-crowd;duck=1;},
+      snap(){duck=0;for(let n=0;n<9;n++)raised[n]=aye(n);pose();},
+      animate(dt,t,calm){
+        const f=ease(dt,8,calm);
+        duck-=duck*ease(dt,4,calm);for(let n=0;n<9;n++)raised[n]+=(aye(n)-raised[n])*f;
+        pose();
+      }
+    };
+  };
   // What each beat says and asks. `ui` is the control strip in poker-journey.js.
   const playChutes=(ui,m)=>{
     let said=5;
@@ -597,7 +763,90 @@
     ui.slide("Still borrowed, in trillions",0,2,.1,said,v=>{said=v;ui.gauge(L.deficit,v*1000);ui.tell("",trillions(v)+" a year");},trillions);
     ui.key("Lock it in",raise);
   };
-  const [results,,statement,average,,,security,shortfall,ratios,medicare,receipts,fell]=L.sources;
+  const playBrake=(ui,m)=>{
+    let said=.5,low=false,high=false,trade=null;
+    const trillions=v=>"$"+v.toFixed(1)+" trillion",each=Math.round(L.debt/100);
+    const pull=()=>{
+      ui.clear();ui.say("Move every rate Washington pays. Can you rest both needles in the green?");
+      ui.slide("Points added to every rate",-3,3,.5,0,v=>{
+        const {owed}=BL.pokerDispatch.rates(v),bn=Math.round(Math.abs(L.debt*v/100));
+        m.set(v);ui.gauge(owed);ui.label("$"+(owed/1000).toFixed(2)+"T BORROWED");
+        low=low || v<=-1;high=high || v>=1;
+        if(low && high){
+          ui.finish("VIEW","No setting rests both needles. When the debt is this big, the Fed’s brake is wired to the throttle.");
+          if(!trade)trade=ui.key("Buy a bond with new money",()=>{
+            m.buy();trade.disabled=true;
+            ui.tell("MODEL","The Fed takes a bank’s $4 bond and credits the bank $4. That is the “printing”. No new cash went to Treasury.");
+          });
+        }else ui.tell("MODEL",v<0?"Prices climb. The interest bill falls $"+bn+" billion a year.":v>0?"Prices calm. The interest bill grows $"+bn+" billion a year.":"Today the Fed’s own rate is "+L.fed[0]+"% to "+L.fed[1]+"%. The bill is big and prices are still too warm.");
+      },v=>(v>0?"+":"")+v+" points");
+    };
+    ui.say("If every rate Washington pays rose one point, how much more interest would it owe each year?");
+    ui.slide("More interest, in trillions",0,2,.1,said,v=>{said=v;ui.tell("",trillions(v)+" a year");},trillions);
+    ui.key("Lock it in",()=>{pull();ui.tell("MODEL","About $"+each+" billion. You said "+trillions(said)+".");});
+  };
+  const playHammer=(ui,m)=>{
+    const D=BL.pokerDispatch,sale=L.auctions,cash=v=>"$"+v.toFixed(2);
+    let said=2;
+    const start=()=>{
+      let price=100;
+      m.clear();ui.clear();ui.gauge(L.deficit);ui.label("$100");
+      ui.say("Three bills, each paying $100 in a year. The price falls until three lenders are in. When do you bid?");
+      const close=()=>{
+        const r=D.auction(price),rate=L.yieldAt(r.price),extra=Math.round(L.renewAt(rate));
+        m.sell(r);ui.clear();ui.gauge(L.deficit+extra);ui.label("$"+r.price+" · "+rate.toFixed(1)+"%");ui.thud();
+        ui.say("Somebody nearly always lends. The question is the price.");
+        ui.key("Sell again",start);
+        ui.finish("MODEL","Sold at $"+r.price+(r.won?"":", without you")+". That yields "+rate.toFixed(1)+"%. Renewing car 2’s loans at that rate adds $"+extra+" billion a year.");
+      };
+      ui.key("Hold back",()=>{
+        price-=2;m.call(price);
+        const sold=D.lenders.filter(l=>l[1]>=price).length;
+        if(sold===3){close();return;}
+        ui.label("$"+price);ui.tell("MODEL","$"+price+", a "+L.yieldAt(price).toFixed(1)+"% yield. "+sold+" of 3 sold.");
+      });
+      ui.key("Bid",close);
+      ui.tell("MODEL","$100. Nobody lends for nothing.");
+    };
+    ui.say("For each $1 of debt Treasury auctioned in fiscal "+L.year+", how much did lenders bid?");
+    ui.slide("Dollars bid for each one sold",0,5,.25,said,v=>{said=v;ui.tell("",cash(v)+" bid");},cash);
+    ui.key("Lock it in",()=>{start();ui.tell("FACT",cash(sale.bid/sale.sold)+" of bids. You said "+cash(said)+". All "+sale.count+" auctions sold.");});
+  };
+  const playChamber=(ui,m)=>{
+    const D=BL.pokerDispatch,books=L.congress,sizes=["as now","a little","a lot"];
+    let said=25,passed=false,lost=false;
+    const draft=()=>{
+      const levels=[0,0,0,0];
+      let out=null;
+      ui.clear("rail-bill");ui.say("Build a bill. Five of nine votes pass it.");
+      const show=()=>{
+        const owed=L.deficit-D.bill(levels).saves;
+        m.draft(levels.slice());ui.gauge(owed);ui.label("$"+(owed/1000).toFixed(2)+"T IF IT PASSES");call.disabled=!levels.some(n=>n);
+      };
+      fixNames.forEach((name,n)=>{
+        const b=ui.key(name+": as now",()=>{
+          levels[n]=(levels[n]+1)%3;b.textContent=name+": "+sizes[levels[n]];show();ui.tell("","Would save $"+Math.round(D.bill(levels).saves)+" billion a year.");
+        });
+      });
+      const call=ui.key("Call the vote",()=>{
+        const r=D.bill(levels),owed=L.deficit-r.saves,won=r.yes>=5;
+        m.vote(r.votes);ui.label((won?"PASSED ":"LOST ")+r.yes+" TO "+(9-r.yes));
+        if(won)passed=true;else{lost=true;ui.gauge(L.deficit);ui.thud();}
+        const words=!won?"Lost "+r.yes+" to "+(9-r.yes)+". Any one fix big enough to matter has a majority against it."
+          :"Passed "+r.yes+" to "+(9-r.yes)+". "+(owed<=L.hold?"That is HOLD, and somebody gave ground on every side. Such deals are real, and rare.":"Washington still borrows "+money(owed)+".");
+        if(!passed || !lost){ui.tell("MODEL",words+(won?" Now try a big one.":" Now try a small one."));return;}
+        ui.finish("MODEL",words);
+        if(!out)out=ui.key("Vote them all out",()=>{
+          m.swap();ui.tell("MODEL","Nine new members. Same voters, so the same wants and the same fights.");
+        });
+      });
+      show();
+    };
+    ui.say("Of the "+books.years+" budgets from "+books.onTime[0]+" to "+(books.onTime[0]+books.years-1)+", how many had every spending bill passed on time?");
+    ui.slide("Budgets on time",0,books.years,1,said,v=>{said=v;ui.tell("",v+" of "+books.years);},v=>v+" budgets");
+    ui.key("Lock it in",()=>{draft();ui.tell("FACT","Four. You said "+said+". The last was "+books.onTime[3]+".");});
+  };
+  const [results,,statement,average,,,security,shortfall,ratios,medicare,receipts,fell,fed,sale,late,surplus,alden]=L.sources;
   const fixes={
     1:{question:"What if we just spent what we take in?",plate:"SPEND WHAT WE TAKE IN?",build:chutes,play:playChutes,
       evidence:[["FACT","Receipts, spending and borrowing for fiscal "+L.year+", rounded to $100 billion tokens.",results],
@@ -620,6 +869,21 @@
       evidence:[["FACT","National defense spending and borrowing, fiscal "+L.year+".",results],
         ["MODEL","The cut is taken straight off that year’s borrowing. It leaves out what it would do to jobs, taxes and growth."],
         ["MODEL","HOLD is about "+money(L.hold)+" a year. Borrow that much and the debt grows no faster than CBO expects the economy to.",L.sources[4]]]},
+    6:{question:"What if we just lowered rates?",plate:"LOWER RATES?",build:brake,play:playBrake,
+      evidence:[["FACT","The Fed raised its target range to "+L.fed[0]+" to "+L.fed[1]+"% and said inflation remains elevated.",fed],
+        ["MODEL","The change lands on all $"+(L.debt/1000).toFixed(1)+" trillion at once. In life it arrives as old loans are renewed, as in car 2. The Fed sets one short rate, not all of them."],
+        ["MODEL","The price needle is our drawing. Nobody can say how far prices would move."],
+        ["VIEW","With this much debt, raising rates feeds the interest bill and holding them low feeds prices. Lyn Alden calls it fiscal dominance.",alden]]},
+    7:{question:"What if nobody lends?",plate:"NOBODY LENDS?",build:hammer,play:playHammer,
+      evidence:[["FACT","From October 2025 to September 2026 Treasury held "+L.auctions.count+" auctions and all of them sold. The thinnest drew $"+L.auctions.least+" of bids for each $1 sold.",sale],
+        ["FACT","On 29 September 2026 a bill paying $100 in a year sold for $"+L.auctions.price.toFixed(2)+", a "+L.yieldAt(L.auctions.price).toFixed(1)+"% return.",sale],
+        ["MODEL","Ada, Fig, Flint and their prices are made up, and lower than real ones. As in a real auction, every winner pays the same price."],
+        ["MODEL","The gauge renews one year of car 2’s notes at the yield you left behind.",statement]]},
+    9:{question:"So why doesn’t somebody just do it?",plate:"JUST DO IT?",build:chamber,play:playChamber,
+      evidence:[["FACT","Every spending bill was law on time for fiscal "+L.congress.onTime.join(", ")+", and for no other year from 1977 to 2026.",late],
+        ["FACT","The brass plaque: the budget ran surpluses from 1998 to 2001, the largest $236 billion in 2000.",surplus],
+        ["MODEL","The nine members and their votes are a game. They stand for no party and no real person."],
+        ["MODEL","A little is a tenth off the spending, or a twentieth more tax. A lot is a tenth more tax, half the military, "+Math.round(L.security.share*100)+"% off benefits or a quarter off health.",results]]},
     8:{question:"What if we just taxed more?",plate:"TAX MORE?",build:till,play:playTill,
       evidence:[["FACT","Individual income tax fell from $2.63 trillion in fiscal 2022 to $2.18 trillion in 2023.",receipts],
         ["FACT","Treasury put that down mostly to smaller capital gains, with tax credit claims and delayed deadlines adding to it.",fell],

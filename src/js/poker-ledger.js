@@ -24,7 +24,12 @@
     {title:"Congressional Record · Covered workers and beneficiaries",url:"https://www.congress.gov/crec/2003/03/19/CREC-2003-03-19-pt1-PgS3913-6.pdf",date:"19 March 2003"},
     {title:"Medicare Trustees · Annual report",url:"https://www.cms.gov/oact/tr/2026",date:"9 June 2026"},
     {title:"White House budget office · Receipts by source, table 2.1",url:"https://www.whitehouse.gov/omb/information-resources/budget/historical-tables/",date:"April 2026"},
-    {title:"Treasury · Budget results for fiscal 2023",url:"https://home.treasury.gov/news/press-releases/jy1829",date:"20 October 2023"}
+    {title:"Treasury · Budget results for fiscal 2023",url:"https://home.treasury.gov/news/press-releases/jy1829",date:"20 October 2023"},
+    {title:"Federal Reserve · Statement",url:"https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm",date:"9 December 2026"},
+    {title:"Treasury · Auction results",url:"https://fiscaldata.treasury.gov/datasets/treasury-securities-auctions-data/",date:"October 2025 to September 2026"},
+    {title:"Pew Research Center · Spending bills on time",url:"https://www.pewresearch.org/short-reads/2025/10/01/congress-has-long-struggled-to-pass-spending-bills-on-time/",date:"1 October 2025"},
+    {title:"White House budget office · Surpluses and deficits, table 1.1",url:"https://www.whitehouse.gov/omb/information-resources/budget/historical-tables/",date:"April 2026"},
+    {title:"Lyn Alden · Why nothing stops this fiscal train",url:"https://www.lynalden.com/september-2024-newsletter/",date:"8 September 2024"}
   ];
   // The economy's size, from Treasury's and CBO's shares of it: this year, then as CBO projects 2036.
   const economy=32500,economy2036=46700;
@@ -62,6 +67,15 @@
   const incomeTax={amount:2845.5,before:2632.1,after:2176.5};
   // What another fall that size takes, with every rate already raised by a fraction.
   const slump=tax=>incomeTax.amount*(1+tax)*(1-incomeTax.after/incomeTax.before);
+  // The Fed's target range, in percent.
+  const fed=[4,4.25];
+  // Every auction of the fiscal year: the bids, what was sold, and the fewest dollars bid for one sold at any of them.
+  // `price` is what a bill paying $100 in a year fetched at the year's last sale of them, on 29 September.
+  const auctions={count:436,bid:91034.6,sold:32891.9,least:2.21,price:95.551};
+  // What a buyer earns on such a bill, in percent, and what renewing the coming year's notes at that rate adds to it.
+  const yieldAt=price=>100*(100/price-1),renewAt=rate=>notes.due[0][0]*(rate-notes.due[0][1])/100;
+  // Budget years since 1977 when every spending bill was law on time, and the last run of surpluses.
+  const congress={years:50,onTime:[1977,1989,1995,1997],surpluses:[[1998,69.27],[1999,125.61],[2000,236.241],[2001,128.236]]};
   // $100bn tokens. Whole ones first, then the largest remainders, so the lines always make the total.
   const tokens=()=>{
     const total=Math.round(outlays/100),taxes=Math.round(receipts/100);
@@ -86,5 +100,5 @@
     return {borrowed,deficit:gap,interest:bill,receipts:income,outlays:spend+bill,debt:owed,share,
       mark:gap<=0?"stopped":share<=debt/economy?"held":"rolling"};
   };
-  BL.pokerLedger={year:2026,closed:"30 September 2026",receipts,outlays,deficit:outlays-receipts,debt,economy,stops,hold,rates,notes,lines,sources,security,medicare,flat,incomeTax,slump,tokens,rolled,decade};
+  BL.pokerLedger={year:2026,closed:"30 September 2026",receipts,outlays,deficit:outlays-receipts,debt,economy,stops,hold,rates,notes,lines,sources,security,medicare,flat,incomeTax,slump,fed,auctions,yieldAt,renewAt,congress,tokens,rolled,decade};
 })();

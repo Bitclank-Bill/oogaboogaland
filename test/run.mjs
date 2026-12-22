@@ -44136,6 +44136,27 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
           if(offered())throw Error("Car 8 must meet a falling market");
           press("Ring the market bell");tell("$1.99 trillion");tell("rides on the market");
         },
+        5(){
+          adjust(0,1);press("Lock it in");tell("$324 billion. You said $1.0 trillion.");
+          adjust(0,-3);tell("Prices climb");
+          if(offered())throw Error("Car 6 must try both ways");
+          adjust(0,2);tell("No setting rests both");
+          press("Buy a bond with new money");tell("No new cash went to Treasury");
+        },
+        6(){
+          adjust(0,1);press("Lock it in");tell("$2.77 of bids. You said $1.00.");
+          for(let n=0;n<4;n++)press("Hold back");
+          if(offered())throw Error("Car 7 must sell its bills");
+          press("Bid");tell("$92");tell("8.7%");
+          press("Sell again");for(let n=0;n<5;n++)press("Hold back");tell("$90");tell("without you");
+        },
+        8(){
+          adjust(0,20);press("Lock it in");tell("Four. You said 20.");
+          press("Taxes: as now");press("Call the vote");tell("Passed 6 to 3");
+          if(offered())throw Error("Car 9 must lose a big one too");
+          press("Taxes: a little");press("Call the vote");tell("Lost 3 to 6");tell("majority against it");
+          press("Vote them all out");tell("Same voters");
+        },
         4(){
           adjust(0,.5);press("Lock it in");adjust(0,9);
           if(offered())throw Error("Car 5 must take every token off");
@@ -44143,9 +44164,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         }
       };
       const actions=[
-        [],[],[],[],[],
-        ["Buy bond","Credit 4"],["Wait","Wait","Bid now"],[],["Food 1","Care 1"],["Walk to tail","Buy plate","Buy plate"],
-        ["+1 minute","+1 block"]
+        [],[],[],[],[],[],[],[],[],["Walk to tail","Buy plate","Buy plate"],["+1 minute","+1 block"]
       ];
       for(let i=0;i<actions.length;i++){
         if(fixes[i])fixes[i]();
@@ -44153,7 +44172,6 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         if(j.ticket.seals!==(1<<i)-1)throw Error("Early punch in car "+(i+1));
         for(const label of actions[i])press(label);
         press("Punch ticket");
-        if(i===5 && !reading().includes("No new cash went to Treasury"))throw Error("Fed purchase confused with deficit financing");
         press(i===10?"Last car":"Next car");advance(.1);
       }
       const solved=j.ticket.seals===2047 && !!(j.ticket.badges&4096) && Math.abs(p.z-R.tailZ)<.1 &&
@@ -65519,6 +65537,30 @@ const pokerLedgerChecks = (BL) => {
     cuts[0] === 0 && up(cuts) && cuts.at(-1) > 50 && cuts.every((c, i) => bill(i) <= m[0][1] && (!i || m[i][1] * (1 - (c - 1) / 100) > m[0][1])), JSON.stringify(cuts));
   record("Sovereign car 8: a tenth more tax and then a fall like 2023's leaves the year borrowing about what it did before",
     !!tax && Math.abs(L.slump(.1) - .1 * L.receipts) < 10 && L.slump(0) > 0 && L.slump(.2) < .2 * L.receipts, tax && String(L.slump(.1)));
+  // Typed in again from the Fed's statement of 9 December 2026, Treasury's auction results for fiscal 2026, Pew's history
+  // of spending bills and the White House's table 1.1.
+  const sale = L.auctions, books = L.congress;
+  record("poker ledger: the Fed's rate, a year of Treasury auctions, the on-time budgets and the four surpluses match the published tables",
+    L.fed?.join() === "4,4.25" && sale?.count === 436 && Math.round(sale.bid / sale.sold * 100) === 277 && sale.least === 2.21 &&
+    Math.abs(L.yieldAt(sale.price) - 4.66) < .01 && books?.onTime.join() === "1977,1989,1995,1997" && books.years === 50 &&
+    books.surpluses.map(y => y.map(Math.round).join(":")).join() === "1998:69,1999:126,2000:236,2001:128", JSON.stringify({ sale, books }));
+  const levers = D.rates ? [-3, -2.5, -2, -1, 0, 1, 2, 3].map(D.rates) : [];
+  record("Sovereign car 6: a point on the whole debt is $324bn a year, lower rates can reach HOLD, and no setting rests both needles",
+    levers.length === 8 && Math.round(levers[4].owed - levers[3].owed) === 324 && levers[4].owed === L.deficit && levers[1].owed <= L.hold && levers[2].owed > L.hold &&
+    levers.some(l => l.calm) && !levers.some(l => l.calm && l.owed <= L.hold) && up(levers.map(l => l.owed)) && up(levers.map(l => -l.prices)), JSON.stringify(levers));
+  // Bid at each price in turn, then never. Somebody always takes the third bill.
+  const sales = D.auction ? [100, 98, 96, 94, 92, 90, 0].map(D.auction) : [];
+  record("Sovereign car 7: the sale always clears, holding back wins a better yield until a rival takes the last bill, and a dearer sale raises the borrowing",
+    sales.length === 7 && sales.map(r => r.price).join() === "94,94,94,94,92,90,90" && sales.map(r => +r.won).join() === "1,1,1,1,1,0,0" && sales.every(r => r.buyers.length === 3) &&
+    L.renewAt(L.yieldAt(90)) > L.renewAt(L.yieldAt(92)) && Math.abs(L.renewAt(L.notes.renewal) - L.rolled(1)) < .01, JSON.stringify(sales));
+  const bills = D.bill ? Array.from({ length: 81 }, (_, i) => [i % 3, Math.floor(i / 3) % 3, Math.floor(i / 9) % 3, Math.floor(i / 27)]).map(b => ({ b, ...D.bill(b) })) : [];
+  const alone = level => bills.filter(({ b }) => b.filter(n => n).length === 1 && b.includes(level)), held = bills.filter(r => L.deficit - r.saves <= L.hold), deals = held.filter(r => r.yes >= 5);
+  const little = bills.find(({ b }) => b.join() === "1,1,1,1");
+  record("Sovereign car 9: any one small fix passes and falls short, any one big fix fails, a little of everything passes just short of HOLD, and a few deals reach it without leaning on one fix",
+    bills.length === 81 && bills.every(r => r.votes.length === 9 && r.yes === r.votes.filter(v => v).length) && bills[0].saves === 0 &&
+    alone(1).length === 4 && alone(1).every(r => r.yes >= 5 && L.deficit - r.saves > L.hold) && alone(2).length === 4 && alone(2).every(r => r.yes < 5) &&
+    little.yes === 9 && L.deficit - little.saves > L.hold && L.deficit - little.saves < L.hold + 100 &&
+    deals.length === 4 && held.length > 40 && [0, 1, 2, 3].every(k => deals.filter(r => r.b[k]).length === 3), JSON.stringify(deals));
   // The figures CBO and Treasury publish, to the billion. A carver skips a character it has no glyph for, so a sum could
   // lose its dollar sign without a word.
   const flaps = D.flaps || [], shown = flaps.map(f => f.join(" "));

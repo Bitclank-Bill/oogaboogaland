@@ -18,7 +18,7 @@
     "Medicare helps pay for care. Alden sees high U.S. costs per patient as a persistent budget pressure.",
     "Alden links overseas military commitments to U.S. borrowing. A Navy order today can require payments over several budgets. Taxes or cuts elsewhere could offset them.",
     "The Fed sets monetary policy. Treasury borrows at market yields. The Fed does not automatically buy the deficit.",
-    "Treasury sells bills at auction. Here a dealer resells one to you. Treasury still owes its face value at maturity.",
+    "Treasury sells bills at auction. The fewer lenders turn up, the less it gets for the same promise to pay.",
     "Alden argues that U.S. tax receipts depend partly on asset markets. Fewer profitable stock sales can hurt revenue even with steady wages.",
     "Alden argues that political divisions make a lasting U.S. budget deal difficult. The programs someone wants to cut often have defenders in Congress.",
     "A U.S. saver gets $102 back on $100. A $100 grocery basket now costs $105. The saver earned interest but is $3 short.",
@@ -763,6 +763,7 @@
       const i=car,{question,play,evidence}=F[i],device=coach.exhibits[i];
       start("machine",question);device.reset(device.stamped);
       dialog.querySelector("small").textContent="CAR "+i+"   /   "+cars[i].toUpperCase();
+      if(i===6)chapterTitle(3,"FED MODEL");
       const task=write("p",""),strip=write("div",""),status=write("output","");
       strip.className="rail-dial";strip.setAttribute("role","group");strip.setAttribute("aria-label",question);
       status.setAttribute("aria-live","polite");
@@ -782,7 +783,7 @@
         task.textContent="Ticket punched. "+sealCount()+" of 11.";
         punch.hidden=true;strip.remove();next.className="poker-primary";
         if(t.seals===E.sealMask && fresh)actions.before(button("See the clock",()=>{travel(12);wind();}));
-        if(i===2)actions.before(button("Compare rate shocks",compareRates));
+        if(i===2 || i===6)actions.before(button("Compare rate shocks",compareRates));
         if(i===1)actions.before(button("Balance the budget",fiscal));
         next.focus({preventScroll:true});
       });
@@ -827,7 +828,6 @@
       const i=car,d=E.cases[i],device=coach.exhibits[i];
       start("machine",d[0]);device.reset(device.stamped);
       dialog.querySelector("small").textContent="CAR "+i+"   /   "+cars[i].toUpperCase()+"   ·   MODEL";
-      if(i===6)chapterTitle(3,"FED MODEL");
       const task=write("p",d[1]);
       const strip=write("div","");strip.className="rail-dial";strip.setAttribute("role","group");strip.setAttribute("aria-label",d[0]);
       const status=write("output","");status.setAttribute("aria-live","polite");
@@ -857,7 +857,6 @@
         status.className="rail-success";next.className="poker-primary";
         if(t.seals===E.sealMask && fresh && i!==11)button("See the clock",()=>{travel(12);wind();});
         punch.hidden=true;strip.remove();
-        if(i===6)actions.before(button("Compare rate shocks",compareRates));
         next.focus({preventScroll:true});
       });
       setup();

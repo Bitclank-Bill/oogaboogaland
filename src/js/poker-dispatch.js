@@ -38,6 +38,35 @@
     }
     return {given,left};
   };
+  // Car 6. Every rate moved by `points` on all the debt at once. How far prices follow is a drawing, not a forecast.
+  const rates=points=>{
+    const prices=.62-.12*points;
+    return {owed:L.deficit+L.debt*points/100,prices,calm:prices<=.4};
+  };
+  // Car 7. Three one-year bills to sell. The price falls by $2 until three lenders are in, and all pay the last price.
+  const lenders=[["Ada",96],["Fig",94],["Flint",90]];
+  const auction=bid=>{
+    for(let price=100;;price-=2){
+      const buyers=lenders.filter(l=>l[1]>=price).map(l=>l[0]),won=buyers.length<3 && bid>=price;
+      if(won)buyers.push("You");
+      if(buyers.length===3)return {price,won,buyers};
+    }
+  };
+  // Car 9. Four fixes, each left alone, done a little or done a lot, and what a year of it saves. Nine members each want
+  // one and hate another. A game, not a forecast: a member refuses deep cuts to what they hate, and forgives a little of
+  // it, or a deep change to something else, once for each step the bill takes toward what they want.
+  const spent=id=>L.lines.find(l=>l.id===id).amount,health=spent("medicare")+spent("health");
+  const sizes=[[0,.05*L.receipts,.1*L.receipts],[0,.1*spent("military"),.5*spent("military")],
+    [0,.1*spent("security"),L.security.share*spent("security")],[0,.1*health,.25*health]];
+  const members=[[0,1],[0,1],[0,3],[1,0],[1,2],[1,2],[2,0],[2,0],[2,3]];
+  const bill=levels=>{
+    const votes=members.map(([want,hate])=>{
+      let asks=levels[hate];
+      for(let i=0;i<4;i++)if(i!==want && i!==hate && levels[i]===2)asks++;
+      return levels[hate]<2 && asks<=levels[want];
+    });
+    return {votes,yes:votes.filter(v=>v).length,saves:levels.reduce((sum,n,i)=>sum+sizes[i][n],0)};
+  };
   // Ada's six stamps, each with the car that tests it.
   const stamps=[["Cut the military",5],["Cut the waste",4],["Tax more",8],["Lower rates",6],["Pay it off",2],["Vote them out",9]];
   // The station timetable, one pair of flaps at a time. It ends on the question the whole train answers.
@@ -99,5 +128,5 @@
     }
     return true;
   };
-  BL.pokerDispatch={clear,genesisHash,genesisTarget,subsidy,issued,staff,budget,pour,stamps,flaps,shift,weather};
+  BL.pokerDispatch={clear,genesisHash,genesisTarget,subsidy,issued,staff,budget,pour,rates,lenders,auction,members,bill,stamps,flaps,shift,weather};
 })();
