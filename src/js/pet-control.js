@@ -234,10 +234,12 @@
     pet.ownX = p.x; pet.ownY = p.y; pet.ownZ = p.z;
     pet.yaw = root.rotation.y;
   };
-  const remoteRider = (c, code, mix) => {
+  const remoteRider = (c, visual, mix) => {
+    const code = visual?.[17];
     const pet = c.pet, t = code >= 1600 ? code - 1600 : code - 1400;
     pet.remoteFlight = !!pet.remote && code === 1300;
     pet.remoteRide = !!pet.remote && t >= 0 && t <= 100 && rideable(pet);
+    pet.remoteAir = pet.remoteRide && visual[22] === 100;
     if (!pet.remoteRide) { c.root.poseOffset = null; return; }
     pet.remoteMix = pet.warm ? mix : 1;
     pet.remoteMount = c.root.poseOffset !== pet.rider ? t / 100 : lerp(pet.remoteMount, t / 100, mix);
@@ -321,7 +323,17 @@
     node.position.x = p.x; node.position.y = cave.baseY + p.feet + p.lift; node.position.z = p.z;
     node.rotation.x = p.restPitch - (p.python || p.mount || p.remoteRide ? 0 : a[4] * .2);
     node.rotation.y = p.heading; node.rotation.z = 0;
-    if (p.reptile && dt > 0) {
+    // Air travel is not a stride. Let go of planted feet before posing the legs,
+    // so a turn in flight cannot pull the reptile's knees back to the ground.
+    const lifted = p.mount ? cave.hop > 0 : p.remoteAir;
+    if ((p.mount || p.remoteRide) && p.pack.visible && (lifted || p.flame.visible)) {
+      if (p.reptile) BL.reptileGait.release(p.reptile);
+      if (node.legs) {
+        const gait = BL.crew.QUAD_GAIT;
+        p.wag += dt;
+        BL.crew.poseQuadruped(node, gait.flyFront, gait.flyHind, 0, .2 * Math.sin(p.wag * 7), 0);
+      }
+    } else if (p.reptile && dt > 0) {
       p.course = moved ? Math.atan2(dx, dz) : p.heading;
       const walk = BL.pilot.WALK;
       p.runMix += (clamp((p.speed / walk.speed - 1) / (walk.run - 1), 0, 1) - p.runMix) * Math.min(1, dt * 9);
