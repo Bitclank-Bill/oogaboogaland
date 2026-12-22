@@ -248,7 +248,7 @@
     });
     // Only Room chat offers participant menus. Use live roles, never the role saved on a message.
     const menus = new Map();
-    let rank = "", throwing = false;
+    let rank = null, throwing = false;
     const chat = stream(ctx, "Room chat", "Message this room", {
       send: (text, clientId) => {
         if (!inRoom || !room?.textReady) return false;
@@ -303,8 +303,8 @@
       const current = state.mode === "live" && state.session && state.room?.principal === state.session.identity.principal ? state.room : null;
       const entered = !last || room !== current;
       const roomLive = current && state.audience.status === "live" && ctx.actions.roomMenu;
-      const nextRank = roomLive ? current.you?.rank || "" : "", enabled = !!(roomLive && current.chat?.throws?.enabled);
-      if (entered || nextRank !== rank || enabled !== throwing || ((rank || throwing) && last.audience !== state.audience)) {
+      const nextRank = roomLive ? current.you?.rank || "" : null, enabled = !!(roomLive && current.chat?.throws?.enabled);
+      if (entered || nextRank !== rank || enabled !== throwing || (roomLive && last.audience !== state.audience)) {
         const hadTargets = menus.size;
         rank = nextRank;
         throwing = enabled;

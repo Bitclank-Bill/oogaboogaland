@@ -118,7 +118,7 @@ start on separate rows in the voice room, with "You" beside the visitor's role. 
 the right for listeners and speakers. Messages in the bar or menu toggles it. Contributors can switch to
 The Commons for island-wide messages. Both views show portraits and use the same name color for a given
 login, even after a display name change. In Room chat, pressing a portrait, name or visible @login opens
-the stage menu when you can throw at or moderate that person. This works for X accounts without an Ooga too.
+the stage menu when you can adjust that person's volume, throw at them or moderate them. This works for X accounts without an Ooga too.
 Otherwise the author's profile opens directly when available, as it always does in The Commons. Each destination
 keeps its own draft. Edit name opens the island
 display name field. New messages jumps to the latest line when a message arrives while reading back.
@@ -363,8 +363,8 @@ new tabs. The profile shows only the Lightning, on-chain and Silent Payments fie
 Tap the address to copy it or the QR button beside it to open the island's QR dialog.
 
 **Per-player volume.** In a hosted chat, click a participant's portrait or name, or press Enter or Space on their tile.
-Choose **View profile** if a menu opens. Volume for you appears under the name of another speaker while
-they are on stage. The slider is also in the participant menu when you can moderate them or they have no profile.
+Use **Volume for you** in another speaker's menu, even when throws are off. The slider in their profile
+controls the same personal level. Only you hear the change.
 Outside hosted chats, click another speaker's name in the grid to open their Volume control below it
 (on the island, another player's name in Online Oogas opens their profile, which holds the same slider). The menu's Sound sets
 one level for everyone's voices on top of each one's own. The default is 100%, with 5%

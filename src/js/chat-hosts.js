@@ -126,13 +126,16 @@
   // row: only over someone they outrank, never themselves. The host offers co-hosting (an item `disabled` with its
   // `reason` while every slot is held), withdraws an offer, or makes a co-host a plain speaker (a plain listener if off stage).
   const canModerate = (rank, id, row) => !!row && row.id !== id && (LEVEL[rank] || 0) > (LEVEL[row.rank] || 0);
+  // Personal volume stays available even when the host switches off throws.
+  const hasControls = (row, me, enabled) => row.id !== me &&
+    (row.role === "speaker" || (enabled && BL.chatThrowPolicy.eligible(row)));
   // A Room chat byline follows the live roster, even for messages sent before a role or settings change.
   const authorMenus = (menus, rank, enabled, me, people) => {
     menus.clear();
-    if (!rank && !enabled) return;
+    if (rank === null) return;
     for (const row of people) {
       if (canModerate(rank, me, row)) menus.set(row.id, "Manage");
-      else if (enabled && row.id !== me && BL.chatThrowPolicy.eligible(row)) menus.set(row.id, "Actions for");
+      else if (hasControls(row, me, enabled)) menus.set(row.id, "Actions for");
     }
   };
   const actionsFor = (viewer, row) => {
@@ -822,14 +825,9 @@
       const items = actionsFor({ id: me, rank, slots }, row);
       // Their Character Profile (character-profile.js), first, wherever the page offers profiles.
       const view = profile && BL.profileOpen ? [{ label: "View profile", run: () => { closePop(); BL.profileOpen(profile, { participantId: id }); } }] : [];
-      // Keep the two choices together. Volume lives in the profile unless moderating or there is no profile.
-      const quick = !items.length && view.length > 0;
-      if (quick && !throws.allowed(row)) return view[0].run();
+      if (!items.length && !hasControls(row, me, chat.throws?.enabled)) return view[0]?.run();
       const participant = space.parts.participant?.(row, tile);
-      if (participant) {
-        participant.lob = throws.menu(row, closePop);
-        if (quick) participant.volume = null;
-      }
+      if (participant) participant.lob = throws.menu(row, closePop);
       if (!items.length && !participant?.volume && participant?.lob?.hidden !== false) return;
       openPop(`menu:${id}`, tile, row.display, [...view, ...items.map((a) => ({ action: a, label: a.label, disabled: a.disabled, reason: a.reason, danger: a.type === "remove", run: () => {
         const fields = { id, ...(a.on === undefined ? {} : { on: a.on }), ...(a.approve === undefined ? {} : { approve: a.approve }) };

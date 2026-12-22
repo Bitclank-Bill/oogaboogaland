@@ -216,7 +216,7 @@ Chat-only speakers remain in the panel with normal stage audio. The cloud seatin
 ## Poop throws
 
 In a hosted chat, select another host, co-host or speaker from the stage or Room chat. Choose **💩 Lob poop**
-to throw and dismiss the menu, or **View profile** for their Ooga and personal volume. The same menu shows
+to throw and dismiss the menu, **Volume for you** to adjust a speaker's level, or **View profile** for their Ooga. The same menu shows
 your cooldown and their meter. Anyone in the room can throw once every 10 seconds across their
 tabs and devices. Throws are free and silent. Several listeners can hit the same speaker at once. The sender's
 portrait can be offscreen. The flight follows scrolling without moving the roster. Reduced motion skips the arc.
@@ -268,9 +268,9 @@ toast and the region.
 - On both the island and in Ooga Chat, the stage and Room chat use the same participant menu for throws
   and moderation. The current roster and ranks determine the actions, even on earlier messages. The menu opens
   beside the tile or author on desktop and in a bottom sheet at 680 px and below. Make host uses the same placement.
-  Other speakers have a personal volume slider in their profile and in the moderation menu. Its arrow keys
-  change the level. Speakers without a profile have the slider in the menu. When neither throws nor moderation
-  is available, a press opens the profile directly. The Commons always opens profiles directly.
+  Every other speaker's menu has a personal volume slider, even when throws are off. Its arrow keys change
+  the same level as the slider in their profile. When no actions are available, a press opens the profile
+  directly. The Commons always opens profiles directly.
 - Every pop-up follows AGENTS.md's look (wood frame, words on slabs, one amber action) and joins `pad-focus.js`.
 
 ## Server

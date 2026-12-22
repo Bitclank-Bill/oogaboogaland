@@ -308,7 +308,7 @@
     scope.className = "cloud-scope";
     scope.textContent = "Only people in this room can see messages.";
     const menus = new Map();
-    let room = null, reading = false, active = false, count = 0, request = 0, retry = "", connection = "", rank = "", throwing = false, version = -1;
+    let room = null, reading = false, active = false, count = 0, request = 0, retry = "", connection = "", rank = null, throwing = false, version = -1;
     const ctx = { reactions: { picker: BL.reactions }, profile: { open: BL.profileOpen }, actions: { roomMenu: (id, at) => menu(id, at) } };
     const stream = BL.commonsLog.stream(ctx, "Room chat", "Message this room", {
       paintFace: BL.chat.paintFace, unicode: () => true, escape: () => text.focus({ preventScroll: true }),
@@ -354,7 +354,8 @@
         room = state.room;
         reading = !!room;
         count = request = 0;
-        retry = connection = rank = "";
+        retry = connection = "";
+        rank = null;
         version = -1;
         menus.clear();
         stream.clear();
@@ -362,8 +363,8 @@
       }
       const ready = !!room && !!me && state.audience.status === "live";
       const next = !room ? "off" : !ready ? "waiting" : room.textReady ? "live" : "unavailable";
-      const current = ready ? room.you?.rank || "" : "", enabled = !!(ready && room.chat?.throws?.enabled);
-      if (rank !== current || enabled !== throwing || ((current || enabled) && version !== state.audience.version)) {
+      const current = ready ? room.you?.rank || "" : null, enabled = !!(ready && room.chat?.throws?.enabled);
+      if (rank !== current || enabled !== throwing || (ready && version !== state.audience.version)) {
         rank = current;
         throwing = enabled;
         version = state.audience.version;

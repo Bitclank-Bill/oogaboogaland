@@ -272,7 +272,7 @@
       else if (targeted) say(targeted);
       refresh();
     };
-    return { settings, toggle, receive, update, dispose: clear, allowed, menu: menu.select };
+    return { settings, toggle, receive, update, dispose: clear, menu: menu.select };
   };
   BL.chatThrows = { create };
 })();
