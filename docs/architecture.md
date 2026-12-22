@@ -8,6 +8,7 @@ Classic scripts, each an IIFE with `"use strict"`, sharing `window.BL`. A file e
 
 
 Load-order constraints beyond "after what it uses":
+- `character-loads.js` follows `character-baked.js` and precedes `characters.gen.js` so the hosted cast and live notices use one download queue.
 - `keep-snapshot.js` loads before `keep-models.js`, which wraps its heavy builders with it at load; it reads nothing at load but `window.BL` and loads in Node for the bake.
 - `keep-fud-stages.js` loads before `keep-fud.js` (after `keep-foes-sim.js`, whose sim it runs) and before `keep-halls-layout.js`, which lays FUD Island's rooms out from it at load; `keep-fud-run.js` loads after `scene-keep.js` (its foe world, link and health) and before `scene-keep-halls.js`, which creates it in `enter`.
 - `chain.js` loads after `mempool.js`, whose socket it subscribes to, and before any scene reads a snapshot.
@@ -93,6 +94,8 @@ The scene contract, as `scene-lab.js` and `scene-hub.js` implement it:
 | `cachesReleased()` | optional; the director has just dropped the builder caches another scene kept warm for this one (`keeps`), so what this scene holds for a quick return no longer applies (the Lightning Factory's `world.factoryKeep`) |
 | `cabinetMenu` | optional getter, true while a custom starting menu is showing (Mine); the director combines it with `[data-intro]` visibility to keep the menu within the glass and expand only when play starts |
 | `wayOut(banner)` | optional; the new layout's menu Leave (`game-menu.js`) for a scene whose way out depends on where the Ooga stands, or that has no banner Leave button: `{ label, take }` back to the parent of the zone the visitor is in, `banner` (the banner Leave's own, or null) where that is it, or null where there is none. Without it, the menu presses the banner's Leave |
+
+A restored personal mesh carries a runtime identity for its revision. A WebGL mesh preparation exception or Canvas part collection exception marks just that revision for local fallback after traversal. WebGL context loss still follows normal context restoration.
 
 Both renderers expose `geometryRecords()` as an on-demand, read-only iterator of resident GPU geometry keys; Canvas 2D returns an empty iterator. Diagnostic traversal reports graph visibility, not frustum or draw visibility; it must not invoke tracked cache readers or change ownership.
 
