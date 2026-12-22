@@ -182,9 +182,10 @@
   const bayInlays = (g) => {
     const L = BAY_INLAY;
     for (const b of BAYS) for (const side of [-1, 1]) {
-      // Local distances increase into the bay from its front corner, whichever way the bay faces.
-      const wing = b.x !== 0, dx = wing ? -Math.sign(b.x) : -side, dz = wing ? -side : -1;
-      const x = b.x - dx * b.hw, z = b.z - dz * b.hd;
+      // Local distances increase into the bay from its front corner, whichever way the bay faces. A wing's front is the
+      // line its visitors cross, the main aisle's outer one, which runs inside its nominal front.
+      const wing = b.x !== 0, dx = wing ? Math.sign(b.x) : -side, dz = wing ? -side : -1;
+      const x = wing ? dx * (MARK.in + MARK.aisle + MARK.line) : b.x - dx * b.hw, z = b.z - dz * b.hd;
       const endX = L.inset + (wing ? L.reach : L.turn), endZ = L.inset + (wing ? L.turn : L.reach);
       const rect = (u0, u1, v0, v1, color, emission) => {
         const a = x + dx * u0, c = x + dx * u1, d = z + dz * v0, f = z + dz * v1;
