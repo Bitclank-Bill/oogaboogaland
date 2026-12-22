@@ -70237,7 +70237,7 @@ const equipmentAppChecks = async () => {
         const row = { handle, digest: "${key}".repeat(64), publishedAt: ${publishedAt} };
         window.fetch = (u, o) => {
           if (u === "/api/characters/repo") return Promise.resolve(Response.json({ characters: [row] }));
-          if (u === "/api/characters/published/json/" + row.digest) return Promise.resolve(Response.json(data));
+          if (u === "/api/characters/published/pack/" + row.digest) return Promise.resolve(Response.json(data));
           return real(u, o);
         };
         BL.characterLive.start();
