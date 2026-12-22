@@ -8,6 +8,11 @@ The initial grants come from public team member cards. The apps expose no list. 
 To limit database reads, the directory keeps at most 60 recent lookup attempts (numeric account ID and time), including refusals. It drops entries aged a minute or more at the next attempted lookup.
 On upgrade, the island discards retired travel reservations. Each old chat discards its saved appearances and travel state and asks its obsolete isolated Room to clear its own storage. A failed cleanup retains the chat code for retry.
 
+A hosted room sends accepted poop throws (sender and target roster IDs and time) to the people currently
+in the room. It keeps no throw history. The room stores the host's settings and short-lived deadlines by
+account for sender cooldowns, partial meters, voice mutes and recovery. Expired deadlines are removed on
+the room alarm. Ending the room clears them and the settings. Joining restores timers without replaying throws.
+
 In a hosted Ooga Chat, Room chat sends the message, time, message id, room id and sender's roster id to people
 connected to that room. The page shows the sender from the roster and holds up to 100 messages and a draft in
 memory until the visitor leaves. The room keeps the last 100 accepted texts with sender and retry ids in memory
