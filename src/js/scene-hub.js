@@ -14120,15 +14120,6 @@
         if (!island.solidAt(p.x,p.y,p.z) && island.clearAt(p.x,p.y-r,p.z,r,2*r) &&
             entranceSegmentClear(p.x,p.y,p.z,p.x,p.y,p.z,r)) return null;
         return cameraCover.stoneFrame(lens,island.rockMaterialAt,w,h);
-      },
-      surface: (x,y,z) => island.onLand(x,z) && (island.solidAt(x,y,z) || !solids.clearAt(x,y-.04,z,.065,.08)),
-      tree: (x,y,z) => {
-        for (let i=0;i<props.length;i++) {
-          const t = props[i];
-          if (t.prop === "palm" && t.active && y > t.node.position.y && y < t.node.position.y+2.4 &&
-              Math.hypot(t.x-x,t.z-z) < .55) return true;
-        }
-        return false;
       }
     },
     get inMotion() {

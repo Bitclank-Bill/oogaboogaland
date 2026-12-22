@@ -65,6 +65,8 @@ Three lists in `src/js/contributor-identities.js` are public, in the source and 
 
 After **Copy message for my clanker**, this browser keeps the time it was copied under the account's id (localStorage `oogaboogaland.move-asked.<id>`), only to look for the repository when the page is next loaded. It is removed once the Ooga has moved and ignored after two days. It is never sent.
 
+A Go Live chat named in Ooga Chat keeps that name in the island tab's sessionStorage (`ooga-go-live-title`) until Start a chat opens with it, then removes it. It arrives in the address's fragment, which no server receives.
+
 A poker seat held while its player is away from the Ember Den is kept in this browser under the account's id (localStorage `oogaboogaland.held-seat.<id>`: the table's name, when the hold ends and how long it was), only to show its card again after a reload. It is removed when the hold ends, is given up or the player is back in the den, and ignored once its time has passed. It is never sent.
 
 ## Aquarium Lounge slots

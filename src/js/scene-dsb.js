@@ -707,15 +707,7 @@
     ready: () => !!crew?.player && !interiors.active && !interiors.transitioning && !held && !leaving && !!collision,
     ground: (x,z) => land.heightAt(x,z),
     // Interiors are separate from the exterior and gated by ready(). Only the scene edge limits flight here.
-    clear: (a,b) => Math.hypot(b.x,b.z) < 124,
-    surface: (x,y,z) => !collision.solids.clearAt(x,y-.04,z,.065,.08),
-    tree: (x,y,z) => {
-      for(let i=0;i<nature.placements.length;i++){
-        const t=nature.placements[i];
-        if((t.kind==="olive"||t.kind==="cypress") && y>t.y && y<t.y+1.4*t.scale && Math.hypot(x-t.x,z-t.z)<.5*t.scale)return true;
-      }
-      return false;
-    }
+    clear: (a,b) => Math.hypot(b.x,b.z) < 124
   };
   scene.controlsHelpHold = on => { if (on) { walletWalk.on = false; crew.steer(0, 0, 0, 0, 0); } pilot.controls.reset(); pilot.setMenuOpen(on, false); };
   Object.defineProperty(scene,"navigationReady",{get:()=>!leaving&&!gate?.isOpen&&!interiors?.transitioning&&!menuOpen()&&(!entrance||entrance.phase==="done")});
