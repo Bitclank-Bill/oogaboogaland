@@ -35,7 +35,7 @@ stranger who then took the old login before the cast followed. That stranger get
 |---|---|
 | The page | Nothing. It ships the cast alone. |
 | `GET /api/characters/published` | The cast's rows alone, at the edge for 30 s. |
-| `GET /api/characters/published?handles=a,b` | What a page asks for the players it meets, one request for those of a moment, 40 handles at most, one indexed read. |
+| `GET /api/characters/published?handles=a,b` | What a page asks for the players it meets, one request for those of a moment, 40 handles at most, one indexed read. Each is asked about once while the room stays, since the room tells of every change after. |
 | A character's file | In R2 (`CHARACTERS`) by its digest, a year in browsers and a day at the edge. D1 keeps the row. A replaced file is deleted. |
 | A page's memory | The players met, with those gone forgotten past 96 (`character-live.js` `MET_KEEP`). |
 | GitHub's limit (5,000 requests an hour on one token) | One request a sign-in, then free conditional reads. Once GitHub says the limit is spent, nothing asks again until it lifts. |
