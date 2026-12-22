@@ -10,12 +10,13 @@ A hosted chat stays with its participants while they play in their existing worl
 
 ## Host access
 
-The island's `DB` binding holds the decision history for Voice Only and Go Live. Migration 0038 seeds the ten
-[public Team Ooga Booga cards](https://oogabooga.rocks/#tribe) marked **org member** on 2026-12-20.
-Each numeric avatar ID matched the corresponding public GitHub user. Contributor cards confer no access.
-The seed is a snapshot. Sign-in still uses normal GitHub OAuth. Starts need no organization API call or extra secret.
+Active OogaBoogaX members, including private members, can start Voice Only and Go Live chats with GitHub.
+The island checks the session’s numeric GitHub ID against its private [roster](ooga-chat-operations.md#chat-hosting)
+at every start. Joins and departures take effect on the next successful refresh. Pending invitations and public
+team cards confer no access. Migration 0038’s `public-team-2026-12-20` seed remains for audit only.
+A missing or expired roster returns a retryable error for membership checks. Existing chats continue.
 
-For an approved change, append a row through a reviewed island D1 migration. Use the verified numeric GitHub ID,
+Explicit decisions take precedence over membership. For an approved exception, append a row privately in D1. Use the verified numeric GitHub ID,
 `allowed` 0 to revoke or 1 to grant, and a unique change reference for the decision, such as the approved PR number.
 Reuse the same reference for retries. Keep past decisions. The highest decision number wins, even within one second.
 The next start sees the change. Existing hosts, listeners and speakers stay connected.
@@ -50,7 +51,7 @@ No audio is published. The listener stays muted and can change the choice while 
   the stage's hold gets the same if still in the chat, and frees the slot if gone. The host may withdraw an offer, or
   make a co-host a plain speaker who stays on stage. Leaving the chat frees an offer's slot. A row with an offer has
   `request: "cohost"`.
-- Approved GitHub accounts can host one chat each. The island checks its D1 allowlist at every start. See [host access](#host-access). Joining and requesting to speak are unchanged.
+- OogaBoogaX members and explicitly approved GitHub accounts can host one chat each. See [host access](#host-access). Joining and requesting to speak are unchanged.
 - **Speakers** count the host and co-hosts: at most 32 a chat (`CHAT_SPEAKERS`, a setting that may lower it, never raise it: a copy holds 32 Oogas; every listener
   receives one voice per speaker, about 32 kb/s each while they talk, much less while muted, and the media server sends
   speakers × listeners streams, about 16,000 at 32 to 500), at most 500 listeners

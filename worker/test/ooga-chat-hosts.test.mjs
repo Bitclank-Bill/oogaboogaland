@@ -27,6 +27,7 @@ globalThis.WebSocketRequestResponsePair = class {};
 
 const { Audience, CHAT_PROTOCOL, QUIET_MS, SILENT_MS, SWEEP_MS, LATE_MS, CLOSE, chatName } = await import("../src/audience.js");
 const { ChatDirectory, startChat, chatTitle, CHATS_MAX, START_GAP_MS } = await import("../src/chat-directory.js");
+const { syncChatHosts, hostAccess, ROSTER_MAX_AGE_MS } = await import("../src/chat-host-roster.js");
 const { HOST_HOLD_MS, INVITE_MS, STAGE_HOLD_MS } = await import("../src/chat-roles.js");
 const { bridgeFetch } = await import("../src/chat-bridge.js");
 const { BRIDGE_VERSION } = await import("../src/chat-bridge-protocol.js");
@@ -117,7 +118,21 @@ test("a title through the island's chat policy, at most 60 characters", () => {
   assert.equal(chatTitle(42), null);
 });
 
-test("contract: both signed-in start routes use the island D1 seed without organization credentials", async (t) => {
+// Only the scheduled Worker gets the credential. The authenticated account is always in a complete roster.
+const refresh = (DB, ids, state = "active") => syncChatHosts({ DB, CHAT_MEMBERS_TOKEN: "fixture" }, async (url, init) => {
+  assert.equal(init.redirect, "error");
+  assert.equal(init.headers.authorization, "Bearer fixture");
+  if (url === "https://api.github.com/user/memberships/orgs/OogaBoogaX")
+    return Response.json({ state, organization: { login: "OogaBoogaX" }, user: { id: 42 } });
+  assert.equal(url, "https://api.github.com/graphql");
+  const { variables: { after } } = JSON.parse(init.body);
+  const start = after === null ? 0 : Number(after), end = start + 100;
+  const membersWithRole = { totalCount: ids.length, nodes: ids.slice(start, end).map(databaseId => ({ databaseId })),
+    pageInfo: { hasNextPage: end < ids.length, endCursor: String(end) } };
+  return Response.json({ data: { organization: { viewerIsAMember: true, membersWithRole } } });
+});
+
+test("contract: both signed-in start routes use the private roster and respect explicit decisions without calling GitHub", async (t) => {
   const island = await import("../src/chats.js"), edge = await import("../chat/src/chats.js");
   const { handleEnvelope, OPS } = await import("../src/chat-bridge.js");
   const db = await import("../src/db.js"), auth = await import("../chat/src/session.js");
@@ -144,15 +159,24 @@ test("contract: both signed-in start routes use the island D1 seed without organ
   const seed = readFileSync(new URL("../migrations/0038_chat_hosts.sql", import.meta.url), "utf8");
   DB.raw.exec(seed);
   assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM chat_host_access").get().n, 10);
+  assert.equal((await startIsland(95375789, "w-s-bitcoin")).status, 503, "no fallback to the seed before first sync");
+  await refresh(DB, [42, 95375789, 3104223]);
   const live = await startIsland(95375789, "w-s-bitcoin");
   assert.equal(live.status, 201);
   const { chat } = await live.json();
   assert.equal(chat.zone, "live");
-  assert.equal((await startChatApp(3104223, "portlandhodl")).status, 201);
+  const voice = await startChatApp(3104223, "portlandhodl");
+  assert.equal(voice.status, 201);
+  await w.directory.end((await voice.json()).chat.id);
   assert.equal((await startIsland(51, "test-guest")).status, 403);
   assert.equal((await startChatApp(51, "test-guest")).status, 403);
   DB.raw.exec("INSERT INTO chat_host_access (github_id, allowed, change_ref) VALUES (95375789, 0, 'revoke')");
+  now += START_GAP_MS;
+  await refresh(DB, [42, 95375789, 51, 52]);
   DB.raw.exec(seed);
+  assert.equal((await startChatApp(3104223, "portlandhodl")).status, 403, "departed member stays out after seed replay");
+  assert.equal((await startChatApp(51, "test-guest")).status, 201, "new member can start Voice Only");
+  assert.equal((await startIsland(52, "test-member")).status, 201, "new member can start Go Live");
   const ctx = w.directory.ctx;
   await ctx.storage.put("members", [[95375789, now]]);
   const again = new ChatDirectory(ctx, w.env);
@@ -170,7 +194,30 @@ test("contract: both signed-in start routes use the island D1 seed without organ
   assert.equal((await startChatApp(95375789, "w-s-bitcoin")).status, 503);
 });
 
+test("rule: incomplete, unauthorized and late refreshes cannot replace a verified roster or extend its lifetime", async (t) => {
+  const DB = islandDb(), at = now;
+  t.after(() => DB.raw.close());
+  const ids = Array.from({ length: 101 }, (_, i) => i + 1);
+  await refresh(DB, ids);
+  assert.equal(await hostAccess(DB, 101, now), 1, "second page");
+  now++;
+  await assert.rejects(refresh(DB, [42, 102], "pending"), /refresh failed/);
+  await assert.rejects(refresh(DB, [102]), /refresh failed/);
+  await assert.rejects(refresh(DB, [42, 102, 102]), /refresh failed/);
+  await assert.rejects(refresh(DB, [...ids.slice(0, 99), 102, null]), /refresh failed/);
+  assert.equal(await hostAccess(DB, 102, now), 0);
+  assert.equal(await hostAccess(DB, 101, now), 1);
+  assert.equal(await hostAccess(DB, 101, at + ROSTER_MAX_AGE_MS), null);
+  await refresh(DB, [42, 102]);
+  now = at;
+  await refresh(DB, ids);
+  now++;
+  assert.equal(await hostAccess(DB, 101, now), 0, "older write cannot restore a departed member");
+  assert.equal(await hostAccess(DB, 102, now), 1);
+});
+
 test("hosting follows only a numeric GitHub session ID, never a login or a different provider", async () => {
+  await refresh(fixtures, [42]);
   const w = await world(), body = { title: "Pilot", zone: "none" };
   assert.equal((await startChat(w.env, { ...host(1), id: "gh:01" }, body)).code, "malformed");
   for (const id of ["x:1", "gh:51", "gh:9007199254740992"])
@@ -178,8 +225,9 @@ test("hosting follows only a numeric GitHub session ID, never a login or a diffe
   assert.ok((await startChat(w.env, { ...host(1), login: "renamed" }, body)).ok);
 });
 
-test("refused allowlist reads spend the same bounded budget across both surfaces and a directory wake", async (t) => {
+test("refused host access reads spend the same bounded budget across both surfaces and a directory wake", async (t) => {
   const source = islandDb();
+  await refresh(source, [42]);
   t.after(() => source.raw.close());
   let calls = 0;
   const DB = { prepare(sql) { calls++; return source.prepare(sql); } };

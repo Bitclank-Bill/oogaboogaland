@@ -30,6 +30,10 @@ The content policy in `src/index.html` lets fetches and sockets reach any `https
 
 Plain links (citations, shop and project pages) open only when a visitor follows them, so they aren't listed. Neither are images credited to another site, such as Stackchain Magazine's art or Without Rulers' products, which ship as `data:` images.
 
+The island Worker checks its own credential’s organization membership and reads the
+[chat hosting roster](ooga-chat-operations.md#chat-hosting) from `api.github.com` on a schedule.
+It sends the organization name and pagination cursor. No player request triggers this lookup.
+
 The island Worker asks `api.github.com` for its authenticated App installations
 and checks selection for a matching public Ooga repository, including before
 the owner's first visit. Installation IDs, public repository names and IDs

@@ -10,6 +10,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { CHAT_ID, CHAT_TITLE_MAX, chatName, DIRECTORY_NAME, isChatLand, restoredMode } from "./audience.js";
 import { ID } from "./audience-model.js";
+import { hostAccess } from "./chat-host-roster.js";
 import "../../src/js/chat-policy.js";
 
 export const CHATS_MAX = 20;
@@ -69,9 +70,8 @@ export class ChatDirectory extends DurableObject {
     this.checking.add(id);
     try {
       await this.ctx.storage.put("attempts", this.attempts);
-      const allowed = await this.env.DB.prepare(
-        "SELECT allowed FROM chat_host_access WHERE github_id = ? ORDER BY decision DESC LIMIT 1"
-      ).bind(id).first("allowed");
+      const allowed = await hostAccess(this.env.DB, id, Date.now());
+      if (allowed === null) return refuse("unavailable", { retryable: true });
       return allowed === 1 ? null : refuse("capability_required");
     } catch {
       return refuse("unavailable", { retryable: true });
