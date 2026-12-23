@@ -24674,8 +24674,21 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
   const result = await b.evaluate(`(() => {
     const B = __ooga, H = B.headquarters, seats = H.seats, failed = [];
     B.pilot.possess(B.cavemen.get("w-s-bitcoin"));
-    // The office finishes in first person. Test the ordinary orbit even on that same page.
-    B.pilot.exitClose();
+    B.pilot.exitClose(false);
+    B.advance(1.5, 1 / 60);
+    // Crossing the north gallery used to snap a walking Ooga's orbit from 9 m to 7.48 m.
+    const hq = B.island.headquarters, rim = hq.room.radius;
+    B.pilot.navigate({ position: { x: 0, y: hq.gallery.floor, z: -rim + 0.72 }, yaw: 0, pitch: 0.42, dist: 9 });
+    B.advance(0.1);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW", bubbles: true }));
+    for (let i = 0; i < 12; i++) {
+      B.advance(1 / 60);
+      const eye = B.camera.position, o = B.pilot.orbit;
+      const span = Math.hypot(eye.x - o.tx, eye.y - o.ty, eye.z - o.tz);
+      if (B.pilot.view !== "orbit" || o.tDist !== 9 || Math.abs(span - 9) > 0.001) failed.push({ gallery: i, span });
+    }
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW", bubbles: true }));
+    if (B.crew.player.root.position.z >= -rim) failed.push({ gallery: "did not cross" });
     for (const seat of seats) {
       if (H.discSeats.includes(seat)) {
         const support = H.solids.props.supportAt(seat.x, seat.z, seat.y, 0.01);
@@ -24801,7 +24814,7 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
   record("HQ travel: Map reaches both tiers of each hall and Disc, then returns to the meadow",
     result.trips.every(([place, arrived, feet, deck, support], i) => arrived === true && Math.abs(feet - [-12.5, -7, -23.5, -18, support, 0][i]) < 0.01
       && (place !== "disc" || Math.abs(deck + 37.5) <= 1.05 && Math.abs(support - deck) < 0.15)), JSON.stringify(result.trips));
-  record("HQ logs and Disc hollows face in, outlook chairs face out with a clear orbit and all have a clear exit",
+  record("HQ gallery walks keep their zoom, logs and Disc hollows face in, outlook chairs face out with a clear orbit and all have a clear exit",
     result.hq === 12 && result.disc === 24 && result.chairs === 10 && !result.failed.length, JSON.stringify(result));
 } };
 scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice, hubHearth, hubBunkLadders] });

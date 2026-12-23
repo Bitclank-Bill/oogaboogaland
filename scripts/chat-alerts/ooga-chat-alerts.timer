@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll the independent Ooga Chat verifier
+
+[Timer]
+OnCalendar=*-*-* *:*:00 UTC
+AccuracySec=5s
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

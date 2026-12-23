@@ -3,7 +3,8 @@
 How Ooga Chat's backend (`docs/ooga-chat-backend.md`) is measured, watched, released and rolled back (#669). The
 repository holds the instruments, the caps, the local control-plane figures, the cost model and this runbook. The
 staging load runs, the device matrix, billing alerts and the sign-off are the owner's, and their results are recorded
-here as runs are made. The [membership alert drills](#verify-membership-alert-delivery) cover both staging and production.
+here as runs are made. The operator [tests membership alerts manually each quarter](#verify-membership-alert-delivery)
+in staging and production.
 
 ## Chat hosting
 
@@ -60,10 +61,10 @@ every five minutes. Two or more matches in a rolling 25 minutes trigger the aler
 scales each five-minute count by five so the average of five buckets equals their total.
 
 ```sql
-SELECT COUNT(*) * 5 AS "value"
+SELECT (COUNT(*) * 5) AS "value"
 FROM "logs"."workersLogs"
-WHERE "attributes"['$workers.scriptName'] = 'oogaboogaland-<env>'
-  AND "message" LIKE '%Chat host roster refresh failed%'
+WHERE (("attributes"['$workers.scriptName'] = 'oogaboogaland-<env>')
+  AND ("message" LIKE '%Chat host roster refresh failed%'))
 ```
 
 Keep the 25-minute average threshold at `>= 2`, errors unsampled and `invocation_logs` off.
@@ -120,21 +121,39 @@ first empty window can take nearly 44 minutes to detect, plus email delivery tim
 
 ### Verify membership alert delivery
 
-1. In staging, then production, confirm both saved monitors are enabled with the filters, thresholds,
-   intervals and account email above. Check D1 and preview the live queries. Expect no matching
-   failures and at least one successful run in the last 22 minutes.
-2. For a delivery drill, use a temporary **TEST** copy of one monitor at a time with the same
-   timing, threshold and recipient. Leave live monitors, cron, credentials and D1 untouched.
+**Every three months**, the Cloudflare account operator manually tests all four alerts.
+The reminder on the operator's Mac starts March 23, 2027 at 9 AM Central and repeats every
+three months. It prompts the operator to start the drill. The live monitors keep running
+between drills.
+
+We [chose manual verification in #1772](https://github.com/OogaBoogaX/oogaboogaland/issues/1772#issuecomment-8006815635).
+The automated verifier from [PR #1774](https://github.com/OogaBoogaX/oogaboogaland/pull/1774)
+remains inactive in both environments.
+
+Test **failed refreshes and missing refreshes in staging first**. Once both pass, repeat in
+production. For each environment, follow these steps.
+
+1. Confirm both saved monitors are enabled with the filters, thresholds, intervals and account
+   email above. [Check D1](#respond-to-a-membership-alert) and preview the live queries. Expect
+   no matching failures and at least one successful run in the last 22 minutes. Investigate any
+   live incident before starting a drill.
+2. Make a temporary **TEST** copy of one monitor at a time. Include the environment and alert
+   type in its name. Keep the same timing, threshold and recipient. Leave live monitors, cron,
+   credentials and D1 untouched.
    - **Failure** — change only the copy's expression to `(COUNT(*) + 2) * 5 AS value` to simulate
      two matches per five-minute bucket. Use the last pre-test `expires_utc` as the deadline.
    - **Missing** — first confirm a positive count. In the copy's `IF` condition append
      `AND toUnixTimestamp(timestamp) < <cutoff>` replacing `<cutoff>` with Unix seconds just after a
      successful refresh. Record that refresh's `expires_utc` before the next run. The copy
      ignores later runs. Wait for the first evaluation with a full empty window.
-3. Wait for scheduled evaluation and actual inbox delivery. Record trigger and receipt times in
-   UTC. Compare receipt with the simulated deadline (last counted refresh plus one hour). If late
-   or absent, check evaluation history, query results, email destination and spam filtering.
-   Delete the TEST copy even if the drill fails. Recheck live settings and advancing D1 timestamps.
+3. Wait for scheduled evaluation. A case passes only if the matching TEST email reaches the
+   operator's inbox before the recorded deadline. Record the environment, alert type, trigger
+   time, receipt time, deadline (all UTC) and result. Omit addresses, secrets and member data.
+4. Delete the TEST copy even if the drill fails. Confirm the live settings are unchanged and
+   `checked_utc` advances. If mail is late or missing, check evaluation history, query results,
+   the destination and spam filtering. Fix the problem and repeat that case before moving on.
+
+Mark the quarterly check complete once all four emails have arrived on time and all test copies are gone.
 
 On 23 December 2026 both [failure emails](https://github.com/OogaBoogaX/oogaboogaland/issues/1735#issuecomment-8000471143)
 arrived within four minutes of triggering. The [missing-refresh emails](https://github.com/OogaBoogaX/oogaboogaland/issues/1735#issuecomment-8003857385)
