@@ -203,7 +203,11 @@ Keep this preview local pending integration.
 Use `?debug=1&bedrooms=1` with the local Worker to see the controls.
 Only the local Worker supplies owner settings and a secured channel.
 The page clears unsent text on channel change. Connection loss closes
-the controls and allows exit without retaining permission to enter. Signing
+the controls and allows exit without retaining permission to enter. A
+held bedroom socket loses its Room token and both directions of voice,
+including links. The media sessions can survive the hold. A fresh accepted
+pose is required before voice or room membership resumes, including after
+a forced return to the hall. The microphone setting stays unchanged. Signing
 out clears the restrictions for solo play. The preview minimap omits
 another bedroom’s occupants, while ordinary poses still draw nearby bodies.
 

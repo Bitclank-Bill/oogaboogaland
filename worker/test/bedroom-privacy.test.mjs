@@ -194,3 +194,34 @@ test("rule: owner departure and a lost socket give different grace only to exist
   t.mock.timers.tick(1000);
   assert.equal(guest.bedroom, null);
 });
+
+test("regression: a dropped bedroom socket cannot become a hall microphone before its new pose", async () => {
+  const { privacy, DB, move, guest, owner, other } = await setup();
+  const plan = () => privacy.filter(new Map([[1, [2]], [2, [1, 3]], [3, [2]]]), () => false);
+  move(owner, 37); move(guest, 38); move(other, 22);
+  const before = guest.privateToken;
+  assert.deepEqual(plan().get(2), [1]);
+  guest.held = true;
+  privacy.leave(guest, true);
+  assert.deepEqual(plan().get(3), []);
+  assert.deepEqual(plan().get(2), []);
+  assert.equal(guest.privateToken, null);
+  guest.held = false;
+  await privacy.refresh();
+  assert.deepEqual(privacy.occupants(key), [1]);
+  assert.deepEqual(plan().get(3), []);
+  assert.ok(move(guest, 38));
+  assert.deepEqual(plan().get(2), [1]);
+  assert.ok(guest.privateToken && guest.privateToken !== before);
+
+  guest.held = true;
+  privacy.leave(guest, true);
+  DB.raw.exec("DELETE FROM bedroom_guests WHERE owner=1");
+  await privacy.refresh();
+  guest.held = false;
+  assert.equal(move(guest, 38), false);
+  assert.equal(guest.privateToken, null);
+  assert.deepEqual(plan().get(2), []);
+  assert.ok(move(guest, 22));
+  assert.deepEqual(plan().get(2), [3]);
+});

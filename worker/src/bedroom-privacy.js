@@ -86,12 +86,12 @@ export class BedroomPrivacy {
     this.rooms = rooms;
     for (const r of rooms.values()) {
       const p = this.room.players.get(r.owner);
-      r.present = !!p && !!p.body && !p.held && p.zone === r.zone && contains(r, p);
+      r.present = !!p && !!p.body && !p.held && !p.bedroomPending && p.zone === r.zone && contains(r, p);
       if (!r.present) r.held = false;
     }
     for (const p of this.room.players.values()) {
       const r = this.at(p);
-      if (p.held) { p.gate = null; p.bedroom = null; continue; }
+      if (p.held || p.bedroomPending) { p.gate = null; p.bedroom = null; continue; }
       if (p.bedroom !== r || r && (r.present || r.away || !guest(r, p))) this.cancelGrace(p);
       p.bedroom = r;
       if (r && (!p.body || p.zone !== r.zone || !stays(r, p))) this.relocate(p, r);
@@ -167,7 +167,7 @@ export class BedroomPrivacy {
     if (r && p.returnKey === r.key) return false;
     if (!r) p.returnKey = null;
     if (r && !(p.body && (admits(r, p) || p.bedroom === r && stays(r, p) || throughWindow(r, p, msg)))) {
-      if (p.bedroom) this.leave(p, false);
+      if (p.bedroom) this.depart(p, false);
       this.relocate(p, r);
       this.updateApproach(p);
       this.sync();
@@ -191,7 +191,8 @@ export class BedroomPrivacy {
     }
     p.windowEntry = false;
     p.outsidePose = !r;
-    let changed = p.bedroom !== r || p.bedroomZone !== p.zone;
+    const changed = p.bedroomPending || p.bedroom !== r || p.bedroomZone !== p.zone;
+    p.bedroomPending = false;
     if (changed) {
       if (p.bedroom !== r) this.depart(p, false);
       p.bedroom = r;
@@ -258,6 +259,10 @@ export class BedroomPrivacy {
   }
 
   leave(p, lost) {
+    // A held socket keeps live media. Dropping membership must never turn
+    // that microphone into a hallway source. Wait for a new accepted pose.
+    if (lost && p.bedroom) p.bedroomPending = true;
+    if (!p.body) p.bedroomPending = false;
     p.privateRoom = p.privateToken = null;
     this.depart(p, lost);
     p.gate = null; p.gateMask = 0; p.outsidePose = p.windowEntry = false;
@@ -326,7 +331,7 @@ export class BedroomPrivacy {
     }
     let changed = false;
     for (const p of room.players.values()) {
-      const paused = !!(p.manualPause || p.autoPause && p.bedroom && secured(p.bedroom));
+      const paused = !!(p.bedroomPending || p.manualPause || p.autoPause && p.bedroom && secured(p.bedroom));
       if (paused !== !!p.linksPaused) { p.linksPaused = paused; changed = true; }
     }
     for (const p of room.players.values()) if (!p.held) this.publish(p);
@@ -411,6 +416,7 @@ export class BedroomPrivacy {
       const listener = this.room.players.get(id);
       plan.set(id, peers.filter(source => {
         const speaker = this.room.players.get(source);
+        if (listener?.bedroomPending || speaker?.bedroomPending) return false;
         if (!listener || !speaker || linked(this.audibleLinks, id, source)) return true;
         if (!listener.bedroom && !speaker.bedroom) return true;
         if (listener.bedroom === speaker.bedroom)

@@ -397,6 +397,7 @@ export class Room extends DurableObject {
   attachment(p) {
     const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null, bedroomPose: !!p.bedroomPose } : {};
     return { ...(p.manualPause || p.autoPause ? { manualPause: !!p.manualPause, autoPause: !!p.autoPause } : {}),
+      ...(p.bedroomPending ? { bedroomPending: true } : {}),
       ...(p.outlook ? { outlook: p.outlook } : {}), ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...equipment, ...duel.saved(p) };
   }
 
@@ -1376,7 +1377,6 @@ export class Room extends DurableObject {
       ...chatMembersRoom.welcome(this) });
     if (this.bedrooms) {
       p.bedroomSent = null;
-      if (resumed) this.bedrooms.pose(p);
       this.bedrooms.publish(p);
     }
       // A message of its own after welcome, so a page that does not know chat ignores it; empty after the room slept.
@@ -1715,9 +1715,13 @@ export class Room extends DurableObject {
       p.pet = undefined;
       p.bedroomPose = false;
       p.camera = null;
-      if (p.bedroom && p.bedroom.zone !== msg.name) this.bedrooms.leave(p, false);
       p.zone = msg.name;
       if (this.bedrooms) p.outsidePose = false;
+      // A fresh connection sends its cached pose before its zone.
+      if (p.bedroom) {
+        if (p.bedroom.zone === p.zone) this.bedrooms.pose(p);
+        else this.bedrooms.leave(p, false);
+      }
       if (p.zone === STUDIO_ZONE && this.studio.onAir) this.returnFromStage(p);
       this.showExhibits(p);
       this.showSuites(p);this.showRollers(p);
@@ -1984,7 +1988,6 @@ export class Room extends DurableObject {
   drop(p, reason, detail = null) {
     if (this.players.get(p.id) !== p) return;
     outlook.leave(this, p, true);
-    this.bedrooms?.leave(p, false);
     p.seen = null;
     for (const r of this.players.values()) r.seen?.delete(p.id);
     this.finishExhibit(p);
@@ -2004,6 +2007,7 @@ export class Room extends DurableObject {
     step("pm", () => this.privateLeave(p));
     this.players.delete(p.id);
     this.sockets.delete(p.ws);
+    step("bedroom", () => this.bedrooms?.leave(p, false));
     if (this.env?.EQUIPMENT_ENABLED === "1") step("equipment", () => equipmentRoom.left(this, p));
     step("world", () => this.world.changed());
     step("audience", () => audienceRoom.leave(this, p));
@@ -2030,7 +2034,6 @@ export class Room extends DurableObject {
   }
 
   release(p, reason) {
-    this.bedrooms?.leave(p, false);
     outlook.leave(this, p);
     this.releaseCabinet(p);
     hockey.leave(this, p.id);
@@ -2040,6 +2043,7 @@ export class Room extends DurableObject {
     this.clearPasses(p);
     this.send(p.ws, { t: "release", name: p.body, reason });
     p.body = null;
+    this.bedrooms?.leave(p, false);
     p.camera = null;
     p.g = p.gx = null;
     p.j = p.w = p.sg = 0; p.pet = p.f = undefined; p.v = null; p.va = 0; p.r = undefined; p.d = undefined;
@@ -2903,7 +2907,7 @@ export class Room extends DurableObject {
   async voiceRequest(op, request) {
     const p = this.players.get(Number(request.headers.get("x-player-id")));
     if (!p) return new Response(JSON.stringify({ error: "join the island first" }), { status: 409, headers: { "content-type": "application/json" } });
-    if (!p.connectionToken || request.headers.get("x-room-token") !== p.connectionToken) return new Response(JSON.stringify({ error: "connection replaced" }), { status: 409, headers: { "content-type": "application/json" } });
+    if (p.bedroomPending && p.held || !p.connectionToken || request.headers.get("x-room-token") !== p.connectionToken) return new Response(JSON.stringify({ error: "connection replaced" }), { status: 409, headers: { "content-type": "application/json" } });
     if (op === "ice") {
       const cast = this.catalog.current();
       if (!cast) return new Response(JSON.stringify({ error: "character catalog unavailable" }), { status: 503, headers: { "cache-control": "no-store", "content-type": "application/json" } });
