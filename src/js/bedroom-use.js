@@ -61,6 +61,16 @@
     };
     const receive = msg => {
       if (!BL.net.state.interiors) return;
+      // A restored layout can keep its public revision but restart at
+      // version zero. Only a new read can confirm which claims survived.
+      if (msg.refresh) {
+        if (pending?.i >= 13) release();
+        if (ready) suspend();
+        pending = null;
+        ready = operate = false;
+        version = next = 0;
+        return;
+      }
       if (msg.revision === undefined) { home = msg.home; return; }
       if (msg.revision !== revision) return;
       const reply = msg.seq && msg.seq === pending?.seq ? pending : null;
@@ -69,7 +79,7 @@
       if (reply) {
         pending = null;
         if (msg.denied) { clear(); next = clock + 2; return; }
-        if (slot !== msg.slot) { revoke(); release(); version = 0; }
+        if (ready && slot !== msg.slot) { revoke(); release(); version = 0; }
         ready = true;
         operate = msg.operate;
         home = msg.home;
@@ -97,7 +107,7 @@
         next = 0;
       }
       if (!near || !BL.net.state.interiors || document.hidden) {
-        if (ready || pending) clear();
+        if (ready || pending || held >= 0) clear();
         return;
       }
       if (pending && clock >= until) clear();

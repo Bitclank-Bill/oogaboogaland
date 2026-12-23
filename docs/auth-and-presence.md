@@ -194,6 +194,11 @@ get committed positions, a cue and occupancy. Only the requester gets an
 acknowledgement. A failed read, timeout or lost connection clears local use.
 A fresh snapshot is required on reconnect. No movement frame reads D1.
 
+After a layout change, an `interior` frame with `refresh: true` and the
+room key tells nearby players to discard pending commands and read again.
+Restoring defaults can restart the version at zero without changing the
+public room revision. Renumbering the same layout preserves seated players.
+
 The elected simulator reports the occupied home beds. Admitted players nearby
 receive the lower bunk's `home` flag on reads and when it changes. An NPC owner
 returning to sleep releases the player's lower bunk claim and leaves the

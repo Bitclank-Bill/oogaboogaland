@@ -129,6 +129,23 @@ export const leave = (room, p) => {
   if (p.ws.readyState === 1) room.saveAttachment(p);
   publish(room, seat.key, seat.revision);
 };
+// Stage 5 calls after commit, including after evacuation. Deleting a slot
+// below the active one renumbers the same furniture under its occupants.
+export const refreshLayout = (room, key, activeSlot) => {
+  if (!enabled(room.env)) return;
+  const frame = { t: "interior", key, refresh: true };
+  for (const p of room.players.values()) {
+    if (p.interiorBusy?.key === key) p.interiorBusy = null;
+    if (p.interior?.key === key) {
+      if (activeSlot === undefined) leave(room, p);
+      else {
+        p.interior.slot = activeSlot;
+        room.saveAttachment(p);
+      }
+    }
+    if (nearby(p, key)) room.send(p.ws, frame);
+  }
+};
 export const pose = (room, p) => {
   const seat = p.interior;
   if (!seat) return;
@@ -184,6 +201,7 @@ export const command = async (room, p, m) => {
     let ok = false;
     if (granted && i < 13) {
       const result = await write(room.env, p, m, row);
+      if (!live()) return;
       if (result) {
         Object.assign(row, result);
         publish(room, m.key, revision, { ...result, slot: row.slot, cue: i });
