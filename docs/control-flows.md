@@ -484,7 +484,7 @@ The shoulder view is combat's alone. Carry keeps first person and the orbit, for
 | Action | Carry now | Combat (unchanged) |
 |---|---|---|
 | Scroll/pinch in | From the orbit straight on into the eyes: the orbit's own dolly along the view's ray, with no stop | Bird's-eye, shoulder, then first person, stopping at the shoulder |
-| Scroll/pinch out of first person | Back along the view's ray to the near orbit, `SHOULDER_DISTANCE` off (3.6 m for an Ooga, 3.8 m for a gorilla), where that gesture stops | To the shoulder, stopping there |
+| Scroll/pinch out of first person | Back along the view's ray to the near orbit, closer than the shoulder for an Ooga and at shoulder distance for a gorilla, where that gesture stops | To the shoulder, stopping there |
 | X | From combat at the shoulder, out to carry's orbit at the shoulder's distance | From the orbit to the shoulder (or bird's-eye from a high eye where offered) |
 | Right-click | Changes no view; both buttons together still walk | Unchanged |
 | A carried or saved carry shoulder | Comes in as the orbit | Unchanged |

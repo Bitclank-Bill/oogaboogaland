@@ -352,9 +352,9 @@
     // Where a reset puts a carried Ooga's view: the scene's `follow.view` (pitch, dist), else the shoulder's angle
     // at the trailing distance.
     const carryView = follow && follow.view ? follow.view : { pitch: SHOULDER_PITCH, dist: carryOrbitMin };
-    // Carry has no shoulder view: its nearest orbit is as far off as combat's shoulder. A scroll in from there goes on
-    // into the Ooga's own eyes, and a scroll out of them comes back to it.
-    const carryNear = clamp(SHOULDER_DISTANCE, DIST_MIN, DIST_MAX);
+    // A driven Ooga can come closer than the free camera. The same distance
+    // starts the dolly into the eyes and stops the first gesture back out.
+    const carryNear = Math.min(3.06, DIST_MAX);
     const overheadDefault = ctx.birdsEyeMin ?? Math.max(OVERHEAD_MIN + 1, DIST_MAX * 0.5);
     let overheadActive = false, overheadMix = 0, overheadExit = 0, overheadTime = 0;
     let overheadHeight = overheadDefault, overheadWanted = overheadHeight, overheadVelocity = 0, overheadYaw = 0;
@@ -2345,8 +2345,8 @@
         crew.stopBurst(cave);
         crew.releaseSwing(cave, true);
         unlockAim();
-        // Carry has no shoulder view: syncAim's handoff swoops out from the shoulder to the near orbit.
-        if (shoulderView) { shoulderView = false; savedDist = carryNear; }
+        // Keep the shoulder distance through the handoff. Zoom can then bring the orbit closer.
+        if (shoulderView) { shoulderView = false; savedDist = clamp(SHOULDER_DISTANCE, DIST_MIN, DIST_MAX); }
       } else {
         // A freshly possessed character can carry its primary without an
         // equipped slot yet. Match scroll/right-click entry before posing it.

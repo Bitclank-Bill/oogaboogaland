@@ -30842,13 +30842,14 @@ const hubCameraModes = { name: "hub camera modes", why: "regression: hub carry/c
       // A right-click changes no carry view. The wheel goes from the orbit straight into the eyes and back out to the
       // near orbit, where the rest of that gesture stops, and a fresh one goes on out.
       click(); B.advance(1, 1 / 60); const clicked = sample();
+      P.hooks.onZoom(3.3 / clicked.wanted, {}); B.advance(1, 1 / 60); const closer = sample();
       P.hooks.onZoom(0.001, {}); B.advance(1, 1 / 60); const wheelIn = sample();
       click(); click(); B.advance(1, 1 / 60); const firstClicked = sample();
       const gesture = {};
       P.hooks.onZoom(1.2, gesture); B.advance(2, 1 / 60); const wheelOut = sample();
       P.hooks.onZoom(1.2, gesture); B.advance(1, 1 / 60); const heldOut = sample();
       P.hooks.onZoom(1.2, {}); B.advance(2, 1 / 60); const freshOut = sample();
-      rows.push({ floor, before, immediate, out, clicked, wheelIn, firstClicked, wheelOut, heldOut, freshOut });
+      rows.push({ floor, before, immediate, out, clicked, closer, wheelIn, firstClicked, wheelOut, heldOut, freshOut });
     }
     P.hooks.onZoom(0.8, {}); B.advance(1, 1 / 60); const carryFirst = sample();
     P.hooks.onZoom(1.2, {}); B.advance(1, 1 / 60); const carryScrollBack = sample();
@@ -31033,15 +31034,16 @@ const hubCameraModes = { name: "hub camera modes", why: "regression: hub carry/c
       && r.immediate.mode === "orbit" && !r.immediate.combat && Math.abs(r.immediate.y - r.before.y) < 1e-6
       && r.out.mode === "orbit" && !r.out.combat && r.out.wanted >= 3.6 && r.out.wanted < 6 && Math.abs(r.out.distance - r.out.wanted) < 0.01
       && r.clicked.mode === "orbit" && !r.clicked.combat && r.clicked.wanted === r.out.wanted
+      && r.closer.mode === "orbit" && !r.closer.combat && Math.abs(r.closer.distance - 3.3) < 0.01
       && r.wheelIn.mode === "first-person" && !r.wheelIn.combat && r.firstClicked.mode === "first-person" && !r.firstClicked.combat
-      && [r.wheelOut, r.heldOut].every(s => s.mode === "orbit" && !s.combat && Math.abs(s.wanted - 3.6) < 1e-6)
-      && r.freshOut.mode === "orbit" && Math.abs(r.freshOut.wanted - 3.6 * 1.2) < 0.01 && Math.abs(r.freshOut.distance - r.freshOut.wanted) < 0.01)
+      && [r.wheelOut, r.heldOut].every(s => s.mode === "orbit" && !s.combat && Math.abs(s.wanted - 3.06) < 1e-6)
+      && r.freshOut.mode === "orbit" && Math.abs(r.freshOut.wanted - 3.06 * 1.2) < 0.01 && Math.abs(r.freshOut.distance - r.freshOut.wanted) < 0.01)
     // Carry returns to perspective orbit. Under the basement's ceiling
     // the eye keeps its height as the orbit draws out.
     && rightViews.rows[0].out.horizontal > 0.01 && rightViews.rows[0].out.projection === 0
     && Math.abs(rightViews.rows[1].out.y - rightViews.rows[1].before.y) < 0.01
     && rightViews.carryFirst.mode === "first-person" && !rightViews.carryFirst.combat
-    && rightViews.carryScrollBack.mode === "orbit" && !rightViews.carryScrollBack.combat && Math.abs(rightViews.carryScrollBack.wanted - 3.6) < 1e-6
+    && rightViews.carryScrollBack.mode === "orbit" && !rightViews.carryScrollBack.combat && Math.abs(rightViews.carryScrollBack.wanted - 3.06) < 1e-6
     && rightViews.combatOut.mode === "shoulder" && rightViews.combatOut.combat && rightViews.combatOut.projection === 0
     && rightViews.combatBack.mode === "shoulder" && rightViews.combatBack.combat
     && rightViews.combatFirst.mode === "first-person" && rightViews.combatFirst.combat
@@ -31060,7 +31062,7 @@ const hubCameraModes = { name: "hub camera modes", why: "regression: hub carry/c
       ? row.inward.mode === "first-person" && row.inward.combat && [row.outward, row.heldPinch].every(s => s.mode === "shoulder" && s.combat)
         && row.freshInward.mode === "first-person" && row.freshInward.combat && row.freshOutward.mode === "shoulder" && row.freshOutward.combat
       : row.inward.mode === "first-person" && row.freshInward.mode === "first-person"
-        && [row.outward, row.heldPinch].every(s => s.mode === "orbit" && Math.abs(s.wanted - 3.6) < 1e-6)
+        && [row.outward, row.heldPinch].every(s => s.mode === "orbit" && Math.abs(s.wanted - 3.06) < 1e-6)
         && row.freshOutward.mode === "orbit" && row.freshOutward.wanted > row.outward.wanted
         && [row.inward, row.freshInward, row.outward, row.freshOutward, row.heldPinch].every(s => !s.combat)), JSON.stringify(rightViews.authIntent));
   record("Ooga right-click: signed in or out, a freed combat cursor recaptures without ADS, attack, view change or double-click history even when pointer lock is denied; the next focused hold aims until release",
@@ -31079,7 +31081,7 @@ const hubCameraModes = { name: "hub camera modes", why: "regression: hub carry/c
     rightViews.touch.length === 2 && rightViews.touch.every(row => row.fine
       && [row.outward, row.continued].every(s => s.mode === (row.combat ? "shoulder" : "orbit") && s.combat === row.combat)
       && (row.combat ? row.continued.projection === 0 && row.outward.projection === 0 : row.continued.distance > row.outward.distance * 1.2)
-      && (row.combat ? row.stopped.mode === "shoulder" : row.stopped.mode === "orbit" && Math.abs(row.stopped.wanted - 3.6) < 1e-6) && row.stopped.combat === row.combat
+      && (row.combat ? row.stopped.mode === "shoulder" : row.stopped.mode === "orbit" && Math.abs(row.stopped.wanted - 3.06) < 1e-6) && row.stopped.combat === row.combat
       && row.restarted.mode === "first-person" && row.restarted.combat === row.combat), JSON.stringify(rightViews.touch));
   const shoulderFraming = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, a = P.player, rows = [];
@@ -37245,7 +37247,7 @@ const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out 
     painted && r.room === 0 && r.kind === "conference" && r.radius === 10.5 && r.lock && r.mode === "solo" && r.zone === "none" && r.body === null && !r.chip && r.subtitle === "TCS · Conference Room"
       && r.hash === "#/sphere-0" && r.requests === 0 && r.paused === "PAUSED" && r.remotes, JSON.stringify(r));
   record("timechain room: scroll goes out of the eyes to the near orbit and on out, nothing lets go of the Ooga, and every view stays empty-handed with no jetpack",
-    r.before === "first-person" && r.near === "orbit" && Math.abs(r.nearDistance - 3.6) < 1e-6 && r.orbit === "orbit" && r.orbitDistance > r.nearDistance
+    r.before === "first-person" && r.near === "orbit" && Math.abs(r.nearDistance - 3.06) < 1e-6 && r.orbit === "orbit" && r.orbitDistance > r.nearDistance
       && r.kept && r.after === "first-person"
       && r.player === "portlandhodl" && !r.jet && r.jetHud && r.emptyViews && r.deniedWeapons, JSON.stringify(r));
   await walkingEyes(b);
