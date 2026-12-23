@@ -32,6 +32,11 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     by that name and a valid manifest, with a fallback to `ooga-characters`, then followed by GitHub's numeric id (a rename keeps it; a transfer, deletion or turning private
     withdraws everything it published). `GET /api/characters/repo` says what was read for the signed-in account;
     `POST /api/characters/repo/sync` is Check now.
+    The [migration notice](review-notices.md#moving-your-ooga-srcjscharacter-movejs) adds `?migration=1` to either
+    request. Only this private reply includes the account ID and a layout hint from the synced head.
+    After a successful sync the Worker can read one bounded manifest and check one conventional builder
+    path by HEAD, subject to the character read limiter per owner. Neither check changes publication.
+    An unavailable hint or unknown source status gives no evidence of a missing file.
   - Reading: on sign-in; at once on a push, from the island App's webhook or the repository's own
     (`POST /api/characters/push`, unsigned, limited per address and used only as a nudge: it names a repository the
     Worker already reads, by id, and the Worker reads it from GitHub as always, at most once every 10 s an account; an
