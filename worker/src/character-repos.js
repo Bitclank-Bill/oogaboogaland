@@ -1103,6 +1103,10 @@ const roomList = async (env, ctx, revisions) => {
     else if (vacant?.id === row.id) entry.daysAway = vacant.days;
     if (builds) {
       entry.portable = true;
+      // The pilot follows one verified account through room moves. A held,
+      // abandoned or withdrawn claim cannot supply a laptop.
+      if (row.id && String(row.id) === env.BEDROOM_LAPTOP_OWNER && !entry.expiresAt &&
+          !entry.daysAway && entry.layout && !shown.revoked) entry.laptop = true;
       if (entry.layout && !entry.layout.palette && !shown.revoked && !entry.expiresAt && !entry.daysAway && builds.has(row.id))
         entry.builtIn = builds.get(row.id);
     }

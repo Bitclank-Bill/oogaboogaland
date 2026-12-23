@@ -108,7 +108,7 @@
 
   // One private scene for the whole session. Slot changes replace its
   // contents. No drag, reset, history step or selection touches the island.
-  const open = ({ room, row, label, rendererKind, state, owner, write, occupied, closed }) => {
+  const open = ({ room, row, label, rendererKind, state, owner, laptop, write, occupied, closed }) => {
     const dialog = document.createElement("dialog");
     dialog.className = "room-editor";
     dialog.setAttribute("aria-label", "Bedroom editor");
@@ -359,7 +359,7 @@
       const slot = state.slots[index];
       reviewing = !!state.conflict && index === (state.conflict.index ?? 0);
       const design = reviewing ? state.conflict : slot;
-      row = { owner, layout: design.base, placements: design.placements, builtIn: state.builtIn };
+      row = { owner, laptop, layout: design.base, placements: design.placements, builtIn: state.builtIn };
       layouts.replaceChildren();
       for (const [i, entry] of state.slots.entries())
         layouts.add(new Option(entry.name + (!state.retained && i === state.active ? " · Active" : ""), i));

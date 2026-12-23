@@ -70,7 +70,8 @@
     // The right wall leaves a straight route to the window, the opposite
     // ladder and the standing spot between the two bunks.
     if (l.furniture !== "none") {
-      const separate = pieces || initial || row.placements?.worktop, start = parts.length;
+      const laptop = row.laptop && l.furniture === "writing-desk";
+      const separate = laptop || pieces || initial || row.placements?.worktop, start = parts.length;
       const desk = l.furniture === "writing-desk", x = separate ? 0 : -side + 0.38, z = separate ? 0 : 1.5;
       slab(x, 0.85, z, 0.8, 0.12, 2.48, wood);
       slab(x + 0.4, 0.86, z, 0.018, 0.05, 2.48, trim);
@@ -83,7 +84,7 @@
           slab(x + 0.35, y, z + end * 0.73, 0.06, 0.04, 0.17, trim);
         }
       }
-      if (desk) {
+      if (desk && !laptop) {
         slab(x - 0.16, 1.16, z, 0.07, 0.51, 0.09, dark);
         slab(x - 0.16, 1.43, z, 0.09, 0.61, 1.02, dark);
         slab(x - 0.11, 1.43, z, 0.02, 0.52, 0.93, "#10252e");
@@ -97,6 +98,7 @@
       if (separate) {
         const node = picture(noShadow(merge(...parts.splice(start))), 0, 0, 0, 0);
         BL.roomPlacement.place(node, row.placements?.worktop || (initial || BL.roomPlacement.home).worktop);
+        if (laptop) group.laptop = BL.bedroomLaptop.build(node, panel, picture);
         if (pieces) pieces.worktop = node;
       }
     }
@@ -328,8 +330,8 @@
       if (target) {
         const state = claim.library, slot = state.slots[state.active];
         editor = BL.roomEditor.open({ room: target, rendererKind: renderer.kind, label: labelOf(target) + " · Private move preview",
-          row: { owner: user, layout: slot.base, placements: slot.placements, builtIn: state.builtIn }, closed });
-      } else editor = BL.roomEditor.open({ room: own.room, rendererKind: renderer.kind, owner: user,
+          row: { owner: user, laptop: own.laptop, layout: slot.base, placements: slot.placements, builtIn: state.builtIn }, closed });
+      } else editor = BL.roomEditor.open({ room: own.room, rendererKind: renderer.kind, owner: user, laptop: own.laptop,
         label: labelOf(own.room), state: claim.library, write, closed, occupied });
     };
     let review = null, selected = null, presented = null, count = 0;
