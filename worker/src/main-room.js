@@ -234,7 +234,9 @@ const movable = async (db, key) => {
 
 // PUT is distinct from the original reservation POST even with an older Worker.
 // Source always means the offerer's door, including when the recipient accepts.
-export const changeRoom = async (env, id, body) => {
+// The island can refresh admission directly under its input gate. Calling
+// back into that gate by RPC would wait on the transfer itself.
+export const changeRoom = async (env, id, body, refresh = true) => {
   const db = env.DB, { action, source, room, token, other } = body;
   const move = action === "move", offer = action === "offer", accept = action === "accept";
   const closing = action === "withdraw" || action === "decline";
@@ -277,7 +279,7 @@ export const changeRoom = async (env, id, body) => {
     SELECT ?1, ?2, ?3, a.repo_id, a.layout ${check}
       AND (?5 IS NULL OR EXISTS (SELECT 1 FROM main_room_offers WHERE sender = ?3 AND recipient = ?5
         AND source = ?1 AND target = ?2 AND token = ?9 AND expires_at > unixepoch()))`).bind(...args, accept ? token : null));
-  if (moved) await refreshBedroomAccess(env);
+  if (moved && refresh) await refreshBedroomAccess(env);
   return moved;
 };
 
