@@ -200,7 +200,7 @@ test("rule: only confirmed changes refresh admitted occupants and only affected 
   assert.deepEqual(sent[0][1], { t: "bedroom-changed", key: room });
 });
 
-test("regression: settlement supersedes an in-flight read and relinks import variations without replacing private designs", async t => {
+test("regression: settlement invalidates a cached head and relinks import variations without replacing private designs", async t => {
   await import("../../src/js/character-catalog-schema.js");
   await import("../../src/js/contributor-identities.js");
   const { syncRepository } = await import("../src/character-repos.js");
@@ -231,7 +231,9 @@ test("regression: settlement supersedes an in-flight read and relinks import var
     return Response.json(info);
   });
   assert.equal(head(), sha);
-  assert.match((await syncRepository(env, me)).error, /changed during publication/);
+  const unchanged = await syncRepository(env, me);
+  assert.equal(unchanged.error, null);
+  assert.equal(unchanged.head, null);
   assert.equal(head(), null);
   assert.equal((await syncRepository(env, me)).error, null);
   assert.equal(head(), sha);
@@ -257,6 +259,36 @@ test("regression: settlement supersedes an in-flight read and relinks import var
   assert.equal(chosen.active, 2);
   assert.ok(!chosen.retained);
   assert.equal(chosen.source.palette, "cedar");
+});
+
+test("regression: a backup winner can publish or withdraw in the sync that expires the hold", async t => {
+  await import("../../src/js/character-catalog-schema.js");
+  await import("../../src/js/contributor-identities.js");
+  const { syncRepository } = await import("../src/character-repos.js");
+  const me = { id: 1, login: "Studio" }, room = "HQ-22";
+  const body = { id: 101, visibility: "public", full_name: "Studio/ooga", owner: { ...me, type: "User" } };
+  const base = { format: 1, room, palette: "lagoon", lighting: "amber", furniture: "writing-desk",
+    art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Before" };
+  const current = { ...base, welcome: "After" };
+  let file;
+  t.mock.method(globalThis, "fetch", async url => url.endsWith("/room.json") ? Response.json(file) : new Response(null, { status: 404 }));
+  for (const editor of [false, true]) for (const withdraw of [false, true]) {
+    const DB = memoryD1(new URL("../migrations/", import.meta.url));
+    DB.raw.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (1, 'Studio', 1, 1), (2, 'Holder', 1, 1);
+      INSERT INTO character_repos(player_id, repo_id, checked_at, head) VALUES (1, 101, 1, '${"a".repeat(40)}');
+      INSERT INTO main_room_holds(room_key, player_id, expires_at) VALUES ('HQ-22', 2, unixepoch() + 300)`);
+    await DB.batch(publishRoom(DB, 1, 101, base));
+    DB.raw.exec("UPDATE main_room_holds SET expires_at = unixepoch() - 1");
+    const env = { DB, ...(editor ? { BEDROOM_EDITOR: "1", SITE_ORIGIN: "http://localhost:8787" } : {}) };
+    file = editor ? { ...current, layouts: [{ name: "Cabin", palette: "cedar" }] } : current;
+    const manifest = { standard: 2, characters: [], ...(!withdraw && { mainRoom: true }) };
+    const result = await syncRepository(env, me, { selected: { body, sha: "b".repeat(40), manifest } });
+    assert.equal(result.error, null);
+    const claim = DB.raw.prepare("SELECT room_key, layout FROM main_room_claims WHERE player_id = 1").get();
+    assert.equal(claim.room_key, room);
+    assert.deepEqual(JSON.parse(claim.layout), withdraw ? null : current);
+    if (editor && !withdraw) assert.equal((await ownerLayouts(DB, 1)).slots[1].name, "Cabin");
+  }
 });
 
 test("regression: a corrected publication replaces a quarantined room while edits and repeat publications stay blocked", async () => {

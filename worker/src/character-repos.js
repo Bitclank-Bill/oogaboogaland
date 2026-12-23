@@ -311,7 +311,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   const publish = (id, app, token) => `${current(id, app, token, true)} AND ${allowedNow(id)}`;
   let error = link.error ?? null, head = link.head ?? null, repo = link.repo ?? null, repoId = link.repo_id ?? null, verified = link.verified_at ?? 0;
   // undefined keeps the previous snapshot, null withdraws it.
-  let outfits, decoration, alternatives;
+  let outfits, decoration, alternatives, checkedFiles = false;
   const changes = await moveToCast(env, player, current("?3", "?4", "?5"), [grant, sync]), notices = [];
   // Record every committed step, even if a later step for this handle
   // never runs. A replacement or removal updates the one pending hint.
@@ -492,7 +492,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
           }
           if (layout && !held && !problems.length) decoration = layout;
           if (presets && !held && !problems.length) outfits = JSON.stringify(presets);
-          if (!held) head = sha;
+          if (!held) { head = sha; checkedFiles = true; }
           error = held || (problems.length ? problems.join("; ").slice(0, 500) : null);
         }
       }
@@ -503,9 +503,11 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   // The final transaction can consume this generation only once. Pass
   // the new token to the door writes so a failed comparison authorizes
   // neither a claim nor a withdrawal. An intervening pause allows removals.
+  // An unchanged response must not restore a cached head invalidated
+  // by backup settlement while the request was in flight.
   const committed = crypto.randomUUID(), permitted = allowedNow("?1");
   const update = env.DB.prepare(`UPDATE character_repos SET repo_id = ?2, repo = ?3, forced_until = 0,
-    head = CASE WHEN ${permitted} THEN ?4 END, verified_at = ?5, checked_at = ?6,
+    head = CASE WHEN ${permitted} AND (?16 OR head IS NOT NULL) THEN ?4 END, verified_at = ?5, checked_at = ?6,
     error = CASE WHEN EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1) THEN ?12
       WHEN NOT (${permitted}) AND ?7 IS NULL THEN ?13 ELSE ?7 END,
     outfits = CASE WHEN EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1) THEN NULL
@@ -513,7 +515,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
     sync_id = CASE WHEN ?14 OR (${permitted}) THEN ?15 ELSE sync_id END
     WHERE player_id = ?1 AND ${current("?1", "?9", "?11")}`)
     .bind(playerId, repoId, repo, head, verified, now, error, outfits ?? null, grant, outfits === undefined ? 0 : 1,
-      sync, BLOCKED, "Publishing is paused on the island for now; your newest is read once it resumes", decoration ? 0 : 1, committed);
+      sync, BLOCKED, "Publishing is paused on the island for now; your newest is read once it resumes", decoration ? 0 : 1, committed, checkedFiles ? 1 : 0);
   // Relinking clears the previous decor, but never changes the assigned door.
   if (editing(env) && decoration && link.room_key) decoration.room = link.room_key;
   const key = decoration?.room;

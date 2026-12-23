@@ -765,8 +765,9 @@ The repository key starts a claim. Updates follow the current assignment,
 even when the file still names an old door. Linking a replacement repository
 keeps existing designs private until you select one. New named variations
 can fill free slots while the saved designs stay private. If your backup
-wins an expired hold, the island discards any unfinished repository read
-and imports the variations on the next sync, even without a new commit.
+wins an expired hold, an earlier unchanged response cannot prevent the
+next sync from importing variations. If your own sync settles the hold,
+it can publish the current file or withdraw decor immediately.
 
 An owner cannot edit a quarantined design in the game. If a saved copy
 is quarantined, a corrected repository publication switches back to Home
