@@ -46,7 +46,9 @@ export const commit = async (room, id, body) => {
   // It can save in isolation, never while another player could be affected.
   if (!gates && room.players.size > (room.players.has(id) ? 1 : 0)) return null;
   if (action === "move" || action === "accept") {
-    if (!await changeRoom(room.env, id, body)) return null;
+    // Already inside the island input gate. Stage 1's external caller
+    // refreshes by RPC, but waiting on ourselves would stall this transfer.
+    if (!await changeRoom(room.env, id, body, false)) return null;
     clear(room, source);
     clear(room, key);
     await gates?.refresh();

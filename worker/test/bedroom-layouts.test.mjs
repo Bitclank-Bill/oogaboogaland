@@ -24,7 +24,16 @@ test("contract: a swap carries existing built-in rooms by account and never gran
   DB.raw.exec(readFileSync(new URL("../migrations/0053_bedroom_builds.sql", import.meta.url), "utf8"));
   assert.ok(await changeRoom(env, 1, { action: "offer", source, room, other: "Two" }));
   const { token } = DB.raw.prepare("SELECT token FROM main_room_offers").get();
-  assert.ok(await changeRoom(env, stone, { action: "accept", source, room, other: "One", token }));
+  const { commit } = await import("../src/bedroom-moves.js");
+  const events = [];
+  const island = {
+    env: { ...env, ENVIRONMENT: "local", BEDROOM_ACCESS: "1", BEDROOM_PRIVACY: "1",
+      ROOM: { getByName() { assert.fail("a transfer inside the island must not call its own RPC"); } } },
+    players: new Map(), refreshBedroomLighting: () => events.push("lighting"),
+    bedrooms: { occupants: () => [], evacuate: key => events.push(key), refresh: () => events.push("access") }
+  };
+  assert.ok(await commit(island, stone, { action: "accept", source, room, other: "One", token }));
+  assert.deepEqual(events, [source, room, "access", "lighting"]);
   const swapped = await rooms();
   assert.equal(swapped.find(r => r.key === source).builtIn, "stone");
   assert.equal(swapped.find(r => r.key === room).builtIn, "hearth");
