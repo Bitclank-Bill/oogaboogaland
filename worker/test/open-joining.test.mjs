@@ -80,7 +80,7 @@ const repository = (t, { bucket = false } = {}) => {
   const env = { DB, CHARACTER_REPOS: "1", OPEN_JOINING: "1", ROOM: { getByName: () => ({ charactersPublished: async (c) => told.push(...c) }) } };
   if (bucket) env.CHARACTERS = { put: async (k, v) => { files.set(k, v); }, get: async (k) => files.has(k) ? { arrayBuffer: async () => files.get(k).slice().buffer } : null,
     delete: async (keys) => { for (const k of [].concat(keys)) files.delete(k); } };
-  const get = (path) => handleCharacterRepos(new Request(SITE + path), env, new URL(SITE + path));
+  const get = (path, headers) => handleCharacterRepos(new Request(SITE + path, { headers }), env, new URL(SITE + path));
   return { DB, env, state, told, files, get, me: { id: 501, login: "Newcomer" } };
 };
 
@@ -136,6 +136,159 @@ test("rule: once GitHub's limit is spent no read asks it again until it lifts", 
   await new Promise((done) => setTimeout(done, 1050));
   assert.equal((await syncRepository(env, me)).error, null);
   assert.ok(state.calls > 0);
+});
+
+test("contract: a report follows the observed handle and extras through replacement, never an account's other body", async t => {
+  const { DB, env: base, me, get } = repository(t);
+  await syncRepository(base, me);
+  const env = { ...base, SITE_ORIGIN: SITE, TEAM_IDS: "900" };
+  const viewer = await signIn(env, "bystander", 502), team = await signIn(env, "keeper", 900);
+  DB.raw.exec(`INSERT INTO character_published(handle, player_id, digest, body, commit_sha, data, published_at)
+    SELECT 'second', player_id, digest, body, commit_sha, data, published_at FROM character_published`);
+  const list = async () => (await (await get("/api/characters/published?handles=newcomer,second&movements=1&revisions=1")).json()).characters;
+  const first = await list(), old = first.find(r => r.handle === "newcomer"), second = first.find(r => r.handle === "second");
+  assert.equal(old.ownerKey, second.ownerKey);
+  assert.match(old.revision, /^[a-f0-9]{64}$/);
+  assert.notEqual(old.revision, second.revision);
+  const report = revision => call(viewer, env, "/api/characters/report", "POST", { handle: old.handle, reason: "look", revision });
+  DB.raw.prepare("UPDATE character_published SET movements = ? WHERE handle = 'newcomer'").run('{"format":1}');
+  const moved = (await list()).find(r => r.handle === old.handle);
+  assert.notEqual(moved.revision, old.revision);
+  assert.equal(moved.digest, old.digest);
+  assert.equal((await report(second.revision)).status, 409);
+  assert.equal((await report(old.revision)).status, 200);
+  const { reports } = (await call(team, env, "/api/characters/moderation")).body;
+  assert.deepEqual(reports.map(r => [r.subject, r.revision]), [[old.handle, old.revision]]);
+  assert.equal((await call(viewer, env, "/api/characters/report", "POST",
+    { handle: second.handle, reason: "look", revision: second.revision })).status, 200);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM appearance_reports WHERE player_id = ?").get(me.id).n, 2);
+  // Staging and production both migrate before replacing the Worker.
+  const legacy = DB.raw.prepare(`INSERT INTO character_reports(player_id, reporter_id, reason, created_at)
+    VALUES (?, 502, ?, unixepoch()) ON CONFLICT(player_id, reporter_id) DO UPDATE SET reason = excluded.reason`);
+  legacy.run(me.id, "words");
+  legacy.run(me.id, "other");
+  const both = (await call(team, env, "/api/characters/moderation")).body.reports;
+  assert.equal(both.length, 3);
+  assert.ok(both.some(r => !r.subject && r.revision === null && r.reasons === "other"));
+  DB.raw.prepare("UPDATE character_published SET pets = ? WHERE handle = 'newcomer'").run('{"format":1,"active":null}');
+  assert.notEqual((await list()).find(r => r.handle === old.handle).revision, moved.revision);
+  assert.equal((await report(old.revision)).status, 409);
+  assert.equal((await report(moved.revision)).status, 200);
+  const target = { handle: old.handle, revision: (await list()).find(r => r.handle === old.handle).revision };
+  const act = action => call(team, env, "/api/characters/moderation", "POST", { ...target, action, previous: moved.revision });
+  assert.equal((await act("quarantine")).status, 200);
+  assert.deepEqual(await list(), [second]);
+  assert.equal((await act("rollback")).status, 200);
+  assert.deepEqual((await list()).find(r => r.handle === old.handle), moved);
+  DB.raw.exec("UPDATE character_published SET pets = NULL WHERE handle = 'newcomer'");
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM appearance_previous").get().n, 0);
+  await deletePlayer(DB, me.id);
+  for (const table of ["appearance_previous", "appearance_owners", "appearance_reports", "character_reports"])
+    assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM " + table).get().n, 0);
+});
+
+test("rule: quarantine and bounded rollback apply to the observed appearance, including a moderator, through cache hits and deletion", async t => {
+  const { DB, env: base, state, get, me, told, files } = repository(t, { bucket: true });
+  const env = { ...base, SITE_ORIGIN: SITE, TEAM_IDS: "501,900" }, saved = globalThis.fetch;
+  const team = await signIn(env, "keeper", 900), player = await signIn(env, "bystander", 502);
+  globalThis.fetch = saved;
+  const moderate = (action, fields = {}, who = team) => call(who, env, "/api/characters/moderation", "POST", { handle: "newcomer", action, ...fields });
+  const list = async () => (await get("/api/characters/published?handles=newcomer&movements=1&revisions=1")).json();
+  await syncRepository(env, me);
+  const before = (await list()).characters[0], text = state.text;
+  state.head++; state.text = character("newcomer", "later");
+  await syncRepository(env, me);
+  const after = (await list()).characters[0], target = { revision: after.revision }, file = format => get("/api/characters/published/" + format + "/" + after.digest);
+  assert.notEqual(before.digest, after.digest);
+  const etag = '"' + after.digest + '"';
+  const conditional = path => get("/api/characters/published/" + path + "/" + after.digest, { "if-none-match": etag });
+  for (const path of ["pack", "json"]) {
+    const reply = await file(path);
+    assert.equal(reply.headers.get("etag"), etag);
+    await reply.arrayBuffer();
+    assert.equal((await conditional(path)).status, 304);
+  }
+  base.CHARACTER_READ_LIMITER = { limit: async () => ({ success: false }) };
+  assert.equal((await get("/api/characters/published?revisions=1")).status, 429);
+  assert.equal((await conditional("json")).status, 429);
+  delete base.CHARACTER_READ_LIMITER;
+  assert.equal((await moderate("quarantine", target, player)).status, 404);
+  const older = { revision: before.revision };
+  const decisions = async () => (await (await get("/api/characters/published?decisions=1")).json()).stamp;
+  const start = await decisions();
+  assert.match(start, /^[a-f0-9]{32}$/);
+  assert.equal((await (await get("/api/characters/published?revisions=1")).json()).stamp, start);
+  assert.equal((await moderate("quarantine", older)).status, 200);
+  const held = await decisions();
+  assert.notEqual(held, start);
+  assert.deepEqual((await list()).characters, [{ ...after, guardFallback: true }]);
+  assert.equal((await moderate("release", older)).status, 200);
+  assert.notEqual(await decisions(), held);
+  assert.deepEqual((await list()).characters, [after]);
+  assert.equal((await moderate("quarantine", target)).status, 200);
+  assert.deepEqual(told.at(-1), { handle: "newcomer", digest: null });
+  const cached = caches.default.match;
+  caches.default.match = async () => new Response("old cache hit");
+  try {
+    for (const path of ["pack", "json"]) {
+      assert.equal((await file(path)).status, 404);
+      assert.equal((await conditional(path)).status, 404);
+    }
+    assert.deepEqual((await list()).revoked, [{ handle: "newcomer", revision: after.revision }]);
+  } finally { caches.default.match = cached; }
+  await syncRepository(env, me, { force: true });
+  assert.deepEqual((await list()).characters, []);
+  const check = (await moderate("inspect")).body;
+  assert.equal(check.current.revision, after.revision);
+  assert.equal(check.previous.revision, before.revision);
+  assert.equal((await moderate("rollback", { ...target, previous: after.revision })).status, 409);
+  assert.equal((await moderate("rollback", { ...target, previous: before.revision })).status, 200);
+  assert.deepEqual((await list()).characters, [before]);
+  assert.equal(await (await get("/api/characters/published/json/" + before.digest)).text(), text);
+  assert.equal((await file("json")).status, 404);
+  DB.raw.exec("UPDATE appearance_previous SET expires = 0");
+  assert.deepEqual((await list()).characters, []);
+  assert.equal((await get("/api/characters/published/json/" + before.digest)).status, 404);
+  assert.equal((await moderate("release", target)).status, 200);
+  assert.deepEqual((await list()).characters, [after]);
+  await moderate("quarantine", target);
+  state.head++; state.text = character("newcomer", "corrected");
+  await syncRepository(env, me);
+  assert.equal((await list()).characters.length, 1);
+  state.head++; state.text = character("newcomer", "later");
+  await syncRepository(env, me);
+  assert.deepEqual((await list()).characters, []);
+  await forgetFiles(env, me.id);
+  await deletePlayer(DB, me.id);
+  assert.equal(files.size, 0);
+  for (const table of ["appearance_previous", "appearance_quarantine", "appearance_owners"])
+    assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM " + table).get().n, 0);
+});
+
+test("rule: reporting and rolling back a room leaves its door and character alone and cannot follow a new occupant", async t => {
+  const { DB, env: base, get, me } = repository(t);
+  await syncRepository(base, me);
+  const env = { ...base, SITE_ORIGIN: SITE, TEAM_IDS: "900" };
+  const team = await signIn(env, "keeper", 900), viewer = await signIn(env, "bystander", 502);
+  const rooms = async () => (await (await get("/api/characters/published?rooms=1&revisions=1")).json()).rooms;
+  DB.raw.prepare("INSERT INTO main_room_claims VALUES ('HQ-13',501,77,?)").run('{"format":1,"room":"HQ-13"}');
+  const [old] = await rooms();
+  const feed = await get("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
+  assert.deepEqual((await feed.json()).rooms, [old]);
+  DB.raw.prepare("UPDATE main_room_claims SET layout = ?").run('{"format":1,"room":"HQ-13","welcome":"New"}');
+  const [now] = await rooms(), target = { room: now.key, revision: now.revision };
+  assert.notEqual(now.revision, old.revision);
+  assert.equal((await call(viewer, env, "/api/characters/report", "POST", { ...target, handle: me.login, reason: "look" })).status, 200);
+  const act = action => call(team, env, "/api/characters/moderation", "POST", { ...target, action, previous: old.revision });
+  assert.equal((await act("quarantine")).status, 200);
+  assert.equal((await rooms())[0].layout, null);
+  assert.equal((await act("rollback")).status, 200);
+  assert.deepEqual((await rooms())[0].layout, old.layout);
+  assert.equal((await (await get("/api/characters/published?handles=newcomer")).json()).characters.length, 1);
+  DB.raw.exec("INSERT INTO character_repos(player_id, repo_id) VALUES(502,99); UPDATE main_room_claims SET player_id=502,repo_id=99");
+  assert.equal((await rooms())[0].revision === now.revision, false);
+  assert.equal((await act("rollback")).status, 409);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM appearance_previous").get().n, 0);
 });
 
 test("rule: players report, only the team acts, and a block takes the character off until it is lifted", async (t) => {
@@ -534,6 +687,170 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   await characterLive.want(me.handle, digest);
   assert.equal(characters.get(me.handle).digest, digest);
   await settle();
+});
+
+test("rule: a private hide and a missed quarantine survive deferred loads and reconnect independently", async () => {
+  const handle = "newcomer", body = character(handle), digest = hash(body), ownerKey = "1".repeat(32);
+  const row = { handle, digest, ownerKey, revision: "a".repeat(64), pets: null, movements: null };
+  let list = { characters: [row], revoked: [] };
+  const page = async (storage = new Map(), remote = false, gates = null) => {
+    const queries = [];
+    let notice, connect, poll, reads = 0;
+    const context = createContext({ crypto, TextDecoder, TextEncoder, AbortController, AbortSignal,
+      localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+      setTimeout: fn => queueMicrotask(fn), setInterval: fn => { poll = fn; },
+      fetch: async url => {
+        if (url.includes("?")) {
+          queries.push(url);
+          const reply = Response.json(list);
+          if (gates && url.includes("?handles=")) await new Promise(resolve => gates.push(resolve));
+          return reply;
+        }
+        reads++;
+        return new Response(body);
+      } });
+    context.window = context;
+    context.BL = { models: { templateFor() {}, forgetBaked() {}, forgetCharacter() {} },
+      net: { remotes: new Map(), ownCharacter: () => ({ handle: "wearer" }), subscribe: fn => { connect = fn; }, subscribeCharacters: fn => { notice = fn; } } };
+    const load = name => runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
+    for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads"]) load(name);
+    const { characters, characterBaked } = context.BL;
+    if (!remote) characters.add(JSON.parse(body).character);
+    const deferred = () => characterBaked.publishDeferred(handle, "/art/body.json", digest);
+    await deferred();
+    load("character-live");
+    const live = context.BL.characterLive, prefs = characters.visibility;
+    const settle = settleReads(context.BL);
+    const room = async state => { connect({ room: state, characterRepos: true }); await settle(); };
+    await room("live");
+    if (remote) { live.meet(handle); await settle(); }
+    return { live, prefs, settle, room, deferred, queries, lane: context.BL.characterLoads, reads: () => reads, current: () => characters.get(handle),
+      poll: () => poll(), signal: () => notice([{ handle, digest }]) };
+  };
+  // A reconnect request and a later moderation decision can arrive in
+  // either order. Only the latest lookup can authorise the appearance.
+  for (const newestFirst of [false, true]) {
+    const gates = [];
+    list = { stamp: "initial", characters: [row], revoked: [] };
+    const visitor = await page(new Map(), false, gates);
+    await visitor.room("connecting");
+    await visitor.room("live");
+    list = { stamp: "held", characters: [], revoked: [{ handle, revision: row.revision }] };
+    await visitor.poll(); await visitor.settle();
+    assert.equal(gates.length, 2);
+    for (const i of newestFirst ? [1, 0] : [0, 1]) { gates[i](); await visitor.settle(); }
+    assert.ok(visitor.current().filtered);
+    assert.equal(visitor.live.observedRevision(handle), undefined);
+  }
+  list = { characters: [row], revoked: [] };
+  const player = await page(new Map(), true), requests = player.queries.length;
+  assert.equal(player.current().digest, digest);
+  for (const hide of [true, false]) {
+    player.live.setHidden(handle, hide);
+    await player.settle();
+    player.live.meet(handle); // remote-players renews the body in place
+    await player.settle();
+    assert.equal(!!player.current().filtered, hide);
+    assert.equal(player.queries.length, requests);
+  }
+  // The response bytes for this replacement do not pass its digest check.
+  // The older body remains until the server rules out earlier fallbacks.
+  const replacement = { ...row, digest: hash("other"), revision: "c".repeat(64) };
+  list.characters = [replacement];
+  player.poll(); await player.settle();
+  assert.equal(player.current().digest, digest);
+  replacement.guardFallback = true;
+  player.poll(); await player.settle();
+  assert.ok(player.current().filtered);
+  list.characters = [row];
+  player.poll(); await player.settle();
+  assert.equal(player.current().digest, digest);
+  // A held fallback is stock while its replacement is parked. Repeated
+  // unchanged shared decisions must leave that body parked until visible.
+  list = { stamp: "same", characters: [{ ...row, guardFallback: true }], revoked: [] };
+  const guarded = await page(new Map(), true);
+  const saved = new Map();
+  list = { characters: [row], revoked: [] };
+  const a = await page(saved), b = await page();
+  assert.equal(a.live.observedRevision(handle), row.revision);
+  a.live.setHidden(handle, true);
+  assert.ok(a.current().filtered);
+  assert.equal(a.current().baked, undefined);
+  assert.equal(b.current().digest, digest);
+  const again = await page(saved);
+  assert.equal(again.reads(), 0);
+  assert.deepEqual(again.queries, b.queries, "startup never requests the visitor's hide list");
+  const budget = b.lane.stats().limits, filler = {};
+  b.lane.measure(filler, { bytes: budget.bytes, faces: 1, verts: 1 });
+  guarded.lane.measure(filler, { bytes: budget.bytes, faces: 1, verts: 1 });
+  assert.ok(guarded.lane.admit("wearer", filler));
+  assert.ok(guarded.current().filtered && guarded.lane.isParked(handle));
+  const parkedReads = guarded.reads();
+  list = { stamp: "same", characters: [{ ...row, guardFallback: true }], revoked: [] };
+  for (let n = 0; n < 2; n++) { await guarded.poll(); await guarded.settle(); }
+  assert.equal(guarded.reads(), parkedReads);
+  guarded.lane.forget("wearer");
+  guarded.lane.view(handle, true, { x: 1, z: 2 }, { x: 0, z: 0 });
+  await guarded.settle();
+  assert.equal(guarded.current().digest, digest);
+  list = { characters: [row], revoked: [] };
+  assert.ok(b.lane.admit("wearer", filler));
+  assert.ok(b.lane.isParked(handle));
+  const reads = b.reads();
+  b.poll(); again.poll();
+  await b.settle(); await again.settle();
+  assert.deepEqual(again.queries, b.queries, "visibility choices do not change poll targets");
+  assert.equal(b.reads(), reads, "a poll leaves unchanged bodies parked");
+  b.lane.forget("wearer");
+  b.lane.view(handle, true, { x: 1, z: 2 }, { x: 0, z: 0 });
+  await b.settle();
+  assert.equal(b.current().digest, digest);
+  assert.ok(again.current().filtered);
+  again.prefs.identify("renamed", ownerKey);
+  assert.ok(again.prefs.hidden("renamed"));
+  again.prefs.identify("renamed", "2".repeat(32));
+  assert.ok(!again.prefs.hidden("renamed"));
+  a.live.setHidden(handle, false);
+  await a.settle();
+  assert.equal(a.current().digest, digest);
+  await a.room("connecting");
+  list = { characters: [], revoked: [{ handle, revision: row.revision }] };
+  await a.room("live");
+  assert.ok(a.current().filtered);
+  assert.equal(a.live.observedRevision(handle), undefined);
+  const count = a.reads();
+  a.signal();
+  await a.deferred();
+  await a.live.want(handle, digest);
+  await a.settle();
+  assert.equal(a.reads(), count);
+  assert.equal((await page(saved)).reads(), 0);
+  const prior = { ...row, revision: "b".repeat(64) };
+  list.characters = [prior];
+  a.poll();
+  await a.settle();
+  assert.equal(a.live.observedRevision(handle), prior.revision);
+  const decision = list;
+  list = null;
+  a.poll();
+  await a.settle();
+  assert.ok(a.current().filtered);
+  list = { characters: [{ handle, digest }] };
+  a.poll();
+  await a.settle();
+  assert.ok(a.current().filtered);
+  list = decision;
+  a.poll();
+  await a.settle();
+  assert.equal(a.live.observedRevision(handle), prior.revision);
+  list.characters = [];
+  a.poll();
+  await a.settle();
+  assert.ok(a.current().filtered);
+  list = { characters: [row], revoked: [] };
+  a.signal();
+  await a.settle();
+  assert.equal(a.live.observedRevision(handle), row.revision);
 });
 
 test("a published character whose first read fails is read again, and one withdrawn meanwhile is not", async () => {
