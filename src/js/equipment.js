@@ -214,6 +214,7 @@
     // A character published anew from its owner's repository rebuilds this body first (character-live.js), and then
     // everything it wears goes back on.
     const renewed = BL.characterLive?.refresh(cave, true);
+    if (cave.traits.filtered) { value = null; absent = false; }
     // The repository can change just the pet, leaving the equipment and body untouched.
     const pet = BL.characterLive?.pet?.(cave.traits.baked);
     const old = applied.get(cave);
@@ -258,14 +259,21 @@
   // Only the hub with separate bodies needs offline appearances. The poll
   // also catches a Studio save when there is no live body in this room.
   const watchRoster = () => {
-    let stopped = false, pending = false;
+    let stopped = false, pending = false, askAt = 0;
     const read = async () => {
-      if (pending || document.hidden || !BL.net.state.characterRepos || !state.supported) return;
+      if (pending || document.hidden || BL.net.idle || !BL.net.state.characterRepos || !state.supported) return;
       pending = true;
       try {
-        const reply = await fetch("/api/characters/published?worn=1", { signal: AbortSignal.timeout(10000) });
-        if (!reply.ok) return;
-        const { worn } = await reply.json();
+        // The island's room reads them once for everyone in it (room-feeds.js). Without it this page asks, less often.
+        let looks = await BL.roomFeeds?.read("worn", 22500);
+        if (!looks) {
+          if (Date.now() < askAt) return;
+          const reply = await fetch("/api/characters/published?worn=1", { signal: AbortSignal.timeout(10000) });
+          if (!reply.ok) return;
+          looks = await reply.json();
+          askAt = Date.now() + 110000;
+        }
+        const { worn } = looks;
         if (stopped || !enabled || !Array.isArray(worn) || worn.length > 256) return;
         const next = new Map();
         for (const row of worn) {
@@ -284,7 +292,7 @@
     let enabled = false;
     const listen = () => {
       const on = !!BL.net.state.characterRepos && state.supported;
-      if (on && !enabled) read();
+      if (on && !enabled) { askAt = 0; read(); }
       if (!on) roster.clear();
       enabled = on;
     };

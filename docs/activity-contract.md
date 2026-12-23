@@ -156,7 +156,8 @@ contribution, including non-commit events. An omitted `repo` defaults to Entropy
 The page paints from a baked snapshot, then polls. The Pages workflow runs on
 every push to `rock` and every ten minutes: it fetches `/v2/stats` from the
 Oogatron worker, rebuilds the bundled page, and deploys it. While the tab is
-visible, `oogatron-live.js` polls the same `/v2/stats` endpoint once a minute and
+visible, `oogatron-live.js` polls the same `/v2/stats` endpoint once a minute (or
+takes the copy the island's room read for everyone in it, `ROOM_FEEDS`) and
 feeds each payload to the jumbotron and `applySnapshot`; a failed poll keeps the
 baked snapshot, and `?oogatron=0` or `?nosim=1` turns polling off. The request is
 a plain read-only GET that sends nothing about the visitor. Oogatron's worker
