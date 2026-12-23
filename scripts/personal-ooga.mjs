@@ -158,7 +158,7 @@ const migrate = async (login, target, out) => {
       write(file, Buffer.from(sample.sheet.split(",")[1], "base64"));
       return [
         "![Cast above, comparison below](" + file + ")",
-        sample.differences.length ? "Differences in " + sample.differences.join(", ") + "." : "All sampled images, poses, equipment checks and voice matched.",
+        sample.differences.length ? "Review these differences\n\n- " + sample.differences.join("\n- ") : "All sampled images, poses, equipment checks and voice matched.",
         "Body digest `" + sample.digest + "`."
       ];
     };
@@ -186,8 +186,9 @@ const migrate = async (login, target, out) => {
     notes.push("Samples cover the body only. Check personal outfits, movement clips, pets and any other custom actions separately. See docs/character-repos.md in OBL.");
     if (ready) exportCast(login, handle, "--fresh", join(out, "publish"), repo, text);
     write("README.md", notes.join("\n\n") + "\n");
-    if (differences.length || existing?.differences.length) process.exitCode = 1;
-    console.log(handle, existing ? "preserved existing character" : ready ? "prepared for review" : "needs review", join(out, "README.md"));
+    const differs = differences.length || existing?.differences.length;
+    if (differs) process.exitCode = 1;
+    console.log(handle, differs ? "review differences" : existing ? "preserved existing character" : "prepared for review", join(out, "README.md"));
   });
 };
 

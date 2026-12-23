@@ -138,14 +138,15 @@ your GitHub login to find the reviewed character and its exact spelling.
 It never signs in, runs personal code, edits the checkout or publishes.
 The Worker verifies account and repository ownership when you publish.
 
-In a clean OBL checkout with Node 22.18+ and Chrome, run the following.
+In a clean OBL checkout with Node 22+ and Chrome, run the following.
 Replace `your-login` and the path with yours. Set `CHROME` to the Chrome
 executable if it isn't at the default Mac location.
 
 ```sh
-npm ci --prefix worker --omit=dev --ignore-scripts
+npm ci --prefix worker --ignore-scripts
 npm run build:worker-data
 npm run build
+mkdir -p untracked
 node scripts/personal-ooga.mjs migrate your-login /path/to/ooga untracked/my-review
 ```
 

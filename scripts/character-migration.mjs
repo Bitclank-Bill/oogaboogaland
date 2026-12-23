@@ -42,10 +42,18 @@ const preview = async (handle, text, digest) => {
     crew.poseGait(cave, crew.GAIT.stand);
     crew.poseEquipment(cave, true, 0);
     draw("standing");
+    crew.poseGait(cave, crew.GAIT.walk, 1.2, 0.4);
+    crew.poseEquipment(cave, true, 0);
+    draw("walking");
+    crew.poseGroundSit(cave);
+    draw("seated");
     views.hats = characterEquipment.supports(cave);
     views.wardrobe = JSON.stringify([...BL.equipmentWardrobe.SLOT.keys()].filter(id => characterWardrobe.supports(cave, id)));
+    crew.poseGait(cave, crew.GAIT.stand);
+    crew.poseEquipment(cave, true, 0);
     for (const item of BL.equipmentHats.items) {
       views["fits " + item.id] = characterEquipment.apply(cave, { item: item.id, version: item.current });
+      if (views.hats && !views["fits " + item.id]) throw new Error("Unable to preview hat " + item.id);
       draw("hat " + item.id);
     }
     characterEquipment.clear(cave);
@@ -91,12 +99,12 @@ const preview = async (handle, text, digest) => {
     weapon.swapTime = 0;
     crew.poseEquipment(cave, true, 0);
     crew.poseGait(cave, crew.GAIT.walk, 1.2, 0.4);
-    draw("walking");
+    draw("walking after swap");
     equip("stride");
     crew.poseGait(cave, crew.GAIT.walk, 0.45, 1);
     equip("running");
     crew.poseGroundSit(cave);
-    draw("seated");
+    draw("seated after run");
     views.voice = JSON.stringify(characters.get(handle).voice);
     return views;
   };
@@ -129,7 +137,8 @@ export const compareCast = async (rows, report, exact = true) => {
       if (Date.now() - start > 30000) throw new Error("Run npm run build before checking the cast");
       await page.sleep(100);
     }
-    await page.evaluate("Promise.resolve(BL.deferred.load('hat-archives')).then(() => BL.characterEquipment.seeded)");
+    if (!await page.evaluate("Promise.resolve(BL.deferred.load('hat-archives')).then(() => BL.characterEquipment.seeded && BL.equipmentHats.items.length)"))
+      throw new Error("Build the shared hat archives before comparing equipment");
     for (const { handle, github_login: login, source, personal } of rows) {
       const name = JSON.stringify(handle);
       if (await page.evaluate(`!!BL.characters.get(${name})?.baked`)) {
