@@ -34,7 +34,10 @@ export function sitePrivate(room) {
     clearTimeout(pair.timer);
     if (e.open === pair) e.open = null;
     const op = pair.phase === "open" ? "closed" : pair.phase === "in" ? "withdrawn" : "declined";
-    if (notify && active(e)) tell(room, e.p, { op, from: pair.id, reason });
+    // A lock or a suite revokes the mailbox while its socket is still
+    // connected. Only the original page may hear the terminal message.
+    if (notify && room.players.get(e.p.id) === e.p && !e.p.held && e.p.ws === e.ws && state.get(e.p) === e)
+      tell(room, e.p, { op, from: pair.id, reason });
     if (relay && pair.route) room.background(deliver(e, pair, "close", { reason }));
   }
   function touch(e, pair) {
@@ -60,14 +63,14 @@ export function sitePrivate(room) {
     for (const other of e.peers.values()) if (pair !== other) remove(e, other, "ended");
     return true;
   }
-  function leave(p) {
+  function leave(p, notify = false) {
     const e = state.get(p);
     if (!e) return;
+    for (const pair of e.peers.values()) remove(e, pair, "left", notify);
     state.delete(p);
-    for (const pair of e.peers.values()) remove(e, pair, "left", false);
   }
   function mailbox(p) {
-    if (!live(p)) { leave(p); return null; }
+    if (!live(p)) { leave(p, true); return null; }
     if (!state.has(p)) state.set(p, { key: crypto.randomUUID(), ws: p.ws, p, peers: new Map(), open: null });
     return state.get(p).key;
   }

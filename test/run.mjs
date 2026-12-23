@@ -61044,7 +61044,8 @@ const playersColumnChecks = async BL => {
       const n = { tagName: tag, children: [], parentNode: null, dataset: {}, attrs: {}, hidden: false, disabled: false, textContent: "", className: "", title: "", value: "",
         get isConnected() { let p = this; while (p.parentNode) p = p.parentNode; return p === top; },
         get firstChild() { return this.children[0] || null; },
-        addEventListener() {}, removeEventListener() {}, focus() {}, closest() { return null; },
+        addEventListener(k, fn) { if (k === "click") this.click = fn; }, removeEventListener() {}, focus() {}, blur() {},
+        closest(sel) { return sel === this.tagName || sel === "." + this.className ? this : this.parentNode?.closest(sel); },
         get classList() { const names = () => this.className.split(" ").filter(Boolean); return { add: (c) => { if (!names().includes(c)) this.className = [...names(), c].join(" "); }, remove: (c) => { this.className = names().filter((x) => x !== c).join(" "); }, toggle: (c, on) => { if (on) this.classList.add(c); else this.classList.remove(c); } }; },
         querySelector(sel) { const c = sel.slice(1), find = (n) => { for (const k of n.children || []) { if (k.className && k.className.split(" ").includes(c)) return k; const f = find(k); if (f) return f; } return null; }; return find(this); },
         setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }, removeAttribute(k) { delete this.attrs[k]; },
@@ -61087,7 +61088,13 @@ const playersColumnChecks = async BL => {
       bea.querySelector(".players-link").hidden && bea.querySelector(".roster-voice").hidden;
     const display = () => ({ chip: ids.get("players-count").textContent, hidden: list.hidden, inert: list.inert,
       heading: list.firstChild?.firstChild?.textContent, peer: bea?.isConnected });
-    return { rows: lis.length, shapes: lis.map(shape), where, viewOnly, chip: display().chip, display };
+    const linked = () => {
+      const link = bea.querySelector(".players-link");
+      if (link.hidden || link.dataset.link !== "linked") return false;
+      list.click({ target: link });
+      return true;
+    };
+    return { rows: lis.length, shapes: lis.map(shape), where, viewOnly, chip: display().chip, display, linked };
   };
   // Regression #1483. A hidden panel misses the lift, then opens after the source Room removed the body.
   const f = netFixture(BL, () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ player: { id: 71, login: "Tester" } }) }), 0);
@@ -61096,12 +61103,18 @@ const playersColumnChecks = async BL => {
   const message = v => f.sockets[0].onmessage({ data: JSON.stringify(v) });
   const notices = [], peer = { id: 2, generation: 1, display: "Bea", zone: "emberden" };
   f.net.subscribePresence((p, joined) => notices.push([p.id, joined]), true);
-  message({ t: "welcome", you: { id: 71 }, now: Date.now(), features: ["site-roster-v1"], players: [{ ...peer, login: "bea" }],
+  message({ t: "welcome", you: { id: 71 }, now: Date.now(), features: ["site-roster-v1", "vlink-v1"], players: [{ ...peer, login: "bea" }],
     siteRoster: { revision: 1, full: true, changes: [peer] } });
   message({ t: "leave", id: 2 });
   const during = f.net.state.online;
   message({ t: "site-roster", revision: 2, changes: [{ ...peer, generation: 2, zone: "emberden-aquarium" }] });
   const below = await rowsOf([], f.net), bodies = f.net.remotes.size;
+  message({ t: "links", wants: [2], linked: [2], app: [{ id: 2, login: "bea", display: "Bea" }] });
+  const linked = await rowsOf([], f.net);
+  const unlinked = linked.rows === 2 && linked.linked();
+  const sent = f.sent.at(-1);
+  record("Online Oogas keeps the app unlink control on the partner’s aquarium row without site voice",
+    unlinked && sent?.t === "link" && sent.to === 2 && !sent.on, JSON.stringify({ unlinked, sent }));
   // Now take the lift ourselves. The destination replaces the list, and
   // a real socket failure on the way back must release the read-only view.
   f.net.setZone("emberden-aquarium");

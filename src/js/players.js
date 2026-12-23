@@ -220,7 +220,7 @@
         const look = audio & 2 ? audio & 4 ? "muted" : !row.faded && BL.voice.speaking(row.id) ? "speaking" : "on" : "";
         paintMark(row, look, row.name, false, false, "");
         paintCall(row, !!(audio & 8));
-        paintLink(row, s.voiceLinks && audio & 1 ? net.voiceLink(row.id) : "", row.name);
+        paintLink(row, awayLink(row.id, audio), row.name);
         continue;
       }
       const rec = current(row);
@@ -247,6 +247,14 @@
     if (!net.state.voiceLinks) return "";
     const state = net.voiceLink(id);
     return state === "linked" || state === "asked" ? state : "";
+  };
+  // The partner's page takes the account's only row. Keep an existing
+  // app link there even if this Room offers no cross-room voice links.
+  const awayLink = (id, audio) => {
+    if (!net.state.voiceLinks) return "";
+    if (audio & 1) return net.voiceLink(id);
+    const link = appLink(id);
+    return link && net.state.linkApp.some(q => q.id === id) ? link : "";
   };
   // A row's link, offered where the room keeps them (`state` empty hides it), painted again only when it or the name moves.
   const paintLink = (row, state, name) => {
@@ -561,7 +569,7 @@
       if (!row || row.li !== li) return;
       const rec = current(row);
       if (!rec) return;
-      if (row.away && !(rec.audio & 1 && e.target.closest(".players-link") ||
+      if (row.away && !(awayLink(row.id, rec.audio) && e.target.closest(".players-link") ||
           rec.audio & 2 && e.target.closest(".roster-voice") ||
           rec.profile && e.target.closest(".players-name-toggle, .players-look"))) return;
     }

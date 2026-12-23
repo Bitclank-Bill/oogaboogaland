@@ -148,7 +148,7 @@ export class Directory {
       const view = this.views.get(name);
       if (view.revision === revision && !this.repair.has(name)) return;
       const room = this.rooms.getByName(name);
-      const send = frame => rosterReply(room.rosterUpdate({ ...frame, batch, epoch: view.epoch }), this.timeout);
+      const send = frame => rosterReply(room.rosterUpdate({ ...frame, batch, epoch: view.epoch, sample: view.sample }), this.timeout);
       const incremental = !this.repair.has(name) && changed && changes.length <= MAX_ROWS && view.revision === revision - 1;
       if (!incremental || !await send(delta)) {
         if (!await send(full())) throw new Error("Roster relay declined snapshot");

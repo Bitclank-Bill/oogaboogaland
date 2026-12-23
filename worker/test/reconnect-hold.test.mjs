@@ -106,9 +106,15 @@ test("contract: the public handle follows the authenticated seat and disappears 
   const p = up.players.get(5);
   p.display = "Misleading Name";
   assert.equal(up.rosterView().rows[0].profile, "another-one");
-  p.roomLock = { pin: "private" };
+  p.zone = "sphere-0";
+  let changes = 0;
+  up.roster.changed = () => changes++;
+  up.shareRoomLock(0, { pin: "private" });
+  assert.equal(changes, 1);
   assert.equal(up.rosterView().rows[0].profile, undefined);
-  p.roomLock = null;
+  up.shareRoomLock(0, null);
+  assert.equal(changes, 2);
+  assert.equal(up.rosterView().rows[0].profile, "another-one");
   peer.closed = { code: 1000 };
   up.webSocketClose(peer, 1000, "travel", true);
   assert.equal(up.rosterView().rows[0].profile, undefined);

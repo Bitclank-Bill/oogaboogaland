@@ -125,6 +125,16 @@ test("contract: private conversations between live roster endpoints require curr
   await directory.flush();
   assert.notEqual(delayed.target, directory.rows.get(2).mailbox);
   assert.equal(await receive(delayed), null);
+  await right.send(b, { t: "pm", op: "invite", to: 1 });
+  await left.send(a, { t: "pm", op: "accept", to: 2 });
+  assert.equal(last(b).op, "open");
+  p.roomLock = { room: 1 };
+  assert.equal(right.room.siteMailbox(p), null);
+  assert.deepEqual(last(b), { t: "pm", op: "closed", from: 1, reason: "left" });
+  assert.equal(last(a).op, "closed");
+  p.roomLock = null;
+  directory.invalidate("timechain-sphere");
+  await directory.flush();
   await invite();
   await right.send(b, { t: "pm", op: "block", to: 1 });
   assert.equal(last(a).op, "declined");

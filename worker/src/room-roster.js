@@ -64,7 +64,7 @@ export function roomRoster(room, clock = Date.now) {
   let checks = 0, repairs = 0, outages = 0;
   let batch = 0, revision = 0, scheduled = false, again = false, failures = 0, current = null, chatOnline = 0;
   const pending = new Map();
-  let expiry;
+  let expiry, sample = 0;
   const send = frame => {
     const text = JSON.stringify({ t: "site-roster", ...frame });
     for (const p of room.players.values()) if (!p.held) room.send(p.ws, text);
@@ -121,7 +121,7 @@ export function roomRoster(room, clock = Date.now) {
         // The old heading covers only the socket switch. This holds no admission slot, body or audio.
         if (pending.size >= (room.capacity || 32)) cancel(pending.keys().next().value);
         const id = p.id, until = clock() + TRANSFER_MS;
-        pending.set(id, { ...rowOf(p), until });
+        pending.set(id, { ...rowOf(p), until, after: sample });
         if (!expiry) expiry = setTimeout(expire, TRANSFER_MS);
       }
       if (!room.players.size) clear();
@@ -158,7 +158,7 @@ export function roomRoster(room, clock = Date.now) {
         rows.push(row);
       }
       for (const row of pending.values()) if (row.until > now && !room.players.has(row.id)) rows.push(row);
-      return { rows, epoch, active: room.players.size > 0, revision: current ? revision : 0 };
+      return { rows, epoch, sample: ++sample, active: room.players.size > 0, revision: current ? revision : 0 };
     },
     welcome(p) {
       cancel(p.id);
@@ -192,8 +192,9 @@ export function roomRoster(room, clock = Date.now) {
         if (row.left) current.delete(row.id);
         else {
           current.set(row.id, row);
-          // A live owner has taken over. Never resurrect its predecessor on the next read.
-          if (transferring && !transferring.has(row.id)) cancel(row.id);
+          // The batch can be newer while our own source read predates
+          // the departure. Only a read after the hold can retire it.
+          if (transferring && !transferring.has(row.id) && frame.sample > pending.get(row.id)?.after) cancel(row.id);
         }
       }
       revision = frame.revision;

@@ -201,6 +201,31 @@ test("operator counts separate held and travelling accounts without publishing t
   assert.doesNotMatch(JSON.stringify(down.sent), /held|private|until/);
 });
 
+test("regression: a delayed rename sampled before the lift cannot release its transfer hold", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 100000 });
+  const { up, down, flush, summary } = fixture();
+  const peer = player(2, "emberden");
+  up.players.set(1, player(1, "outside"));
+  up.players.set(2, peer);
+  await flush();
+  const update = up.rosterUpdate.bind(up);
+  let late;
+  up.rosterUpdate = frame => { late = frame; return true; };
+  peer.display = "New name";
+  await flush(up);
+  up.players.delete(2);
+  up.roster.depart(peer, true);
+  up.rosterUpdate = update;
+  assert.equal(update(late), true);
+  await flush(up);
+  assert.equal(summary().accounts, 2);
+  assert.equal(summary().owners[0].pending, 1);
+  down.players.set(2, player(2, "emberden-aquarium", 2));
+  await flush(down);
+  assert.equal(up.roster.view().rows.length, 1);
+  assert.ok(!up.sent.some(f => f.changes?.some(r => r.id === 2 && r.left)));
+});
+
 test("contract: a full destination can transfer 1,000 accounts in one batch without reintroducing old seats", async t => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10000 });
   const { up, down, flush, summary } = fixture();

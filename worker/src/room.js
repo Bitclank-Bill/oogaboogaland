@@ -779,7 +779,7 @@ export class Room extends DurableObject {
           pokerSuites.outside(p,i);
           this.switchSuite(p,null);
         }
-        p.suiteEntry=null;changed=true;this.saveAttachment(p);
+        p.suiteEntry=null;changed=true;this.roster?.changed();this.saveAttachment(p);
       }
       this.sendSuite(p,view);
     }
@@ -809,7 +809,7 @@ export class Room extends DurableObject {
         if(cancelled)await this.suiteChanged(cancelled);
         return;
       }
-      if(crossing && ok && !p.suite){p.suiteEntry={index,generation:view.generation};this.saveAttachment(p);}
+      if(crossing && ok && !p.suite){p.suiteEntry={index,generation:view.generation};this.roster?.changed();this.saveAttachment(p);}
       await this.suiteChanged(view);
       if(internal || p.connectionToken!==token || p.held || this.players.get(p.id)!==p)return;
       if(!ok)this.send(p.ws,{t:"suite",error:op==="enter"?"This game is private. Ask its host for an invitation.":"Suite access was declined or the session changed."});
@@ -830,6 +830,7 @@ export class Room extends DurableObject {
       this.switchSuite(p,null);
     }
     p.suite=p.suiteEntry=null;
+    this.roster?.changed();
     if(op==="leave")this.saveAttachment(p);
     this.background(this.suiteCommand(p,{op,index:old.index,generation:old.generation}));
   }
@@ -983,6 +984,7 @@ export class Room extends DurableObject {
 
   // Every occupant carries the lock, so whichever socket a hibernated room wakes with still has it.
   shareRoomLock(room, lock) {
+    this.roster?.changed();
     for (const o of this.players.values()) if (this.roomOf(o.zone) === room) {
       o.roomLock = lock ? { room, pin: lock.pin } : null;
       o.ws.serializeAttachment(this.attachment(o));
