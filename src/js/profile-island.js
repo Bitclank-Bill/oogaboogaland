@@ -71,6 +71,7 @@
     controls.update(call, row, row && call.identity()?.participant);
   };
   const dialog = BL.characterProfile.create({
+    bedroom: BL.bedroomAccess?.panel, closed: BL.bedroomAccess?.clear,
     badge: controls.badge, volume: controls.volume, accountMarks: true,
     load,
     save: async (body) => {
@@ -321,6 +322,7 @@
       personal.replaceChildren(...[aside, controls, reportable && care.box].filter(Boolean));
       aside = personal;
     }
+    BL.bedroomAccess?.show(name, self, player, options?.guests);
     const opened = dialog.open(own ? own.profile ? own.profile.handle : handle : handle, { ...options, ...own, aside });
     if (aside === petBox || aside === personal) paintPet();
     paintVoice();

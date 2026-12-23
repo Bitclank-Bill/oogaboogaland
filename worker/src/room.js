@@ -54,6 +54,7 @@ import { sitePrivate } from "./site-private.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, STUDIO_OWNER, studioStage, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
+import { knockRoom } from "./bedroom-access.js";
 import { sweepRepositories } from "./character-repos.js";
 import { forgetRoomVoice, roomVoice } from "./room-voice.js";
 import { siteVoice } from "./site-voice.js";
@@ -1234,6 +1235,17 @@ export class Room extends DurableObject {
     // must not keep the deleted choice. A newer socket caught by delayed cleanup reconnects.
     const p = this.players.get(id);
     if (p) this.evict(p, "revoked");
+  }
+
+  // Binding-only. Always attempt both homes so presence cannot be
+  // inferred from success or the round-trip time of a knock.
+  knockBedroom(visitor, key) {
+    return !this.aquarium && this.env.BEDROOM_ACCESS === "1" && knockRoom(this, visitor, key);
+  }
+
+  bedroomRequest(owner, notice) {
+    const p = this.players.get(owner);
+    if (p && !p.held && !p.pm.blocked.includes(notice.visitor)) this.send(p.ws, notice);
   }
 
   // A private bell receipt, already stored: their page hears it now if it is

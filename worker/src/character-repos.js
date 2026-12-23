@@ -19,7 +19,7 @@
 // Live pages use ?revisions=1 to verify notices and the current decision, including an extras-only change.
 
 import { visibleFile, visibleRevisions } from "./appearance-revisions.js";
-import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows, roomAccount, changeRoom } from "./main-room.js";
+import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows, roomAccount, changeRoom, refreshBedroomAccess } from "./main-room.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
@@ -533,6 +533,9 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
     await env.DB.prepare("UPDATE character_repos SET error = ? WHERE player_id = ? AND sync_id = ?").bind(error, playerId, committed).run();
   }
   if (changes.length) await clearLists();
+  // Room-driven sweeps use their in-object charactersPublished callback.
+  if (tell === tellRoom && room.length && !changes.length && result.slice(1, -1).some(r => r.meta.changes))
+    await refreshBedroomAccess(env);
   await tell(env, changes);
   for (const notice of notices) await Promise.resolve().then(() => notify(env, playerId, notice)).catch(() => {});
   return { repo, head, error, checkedAt: now, changes };
@@ -1063,6 +1066,7 @@ const handleRepo = async (request, env, url) => {
       if (!Number.isSafeInteger(body.expiresAt)) return json({ error: "Choose a current reservation." }, 400);
       if (!await releaseRoom(env.DB, player.id, key, body.expiresAt))
         return json({ error: "This reservation is no longer yours to release." }, 409);
+      await refreshBedroomAccess(env);
       return json({ released: true });
     }
     const held = await heldBack(env, player.id);
@@ -1070,6 +1074,7 @@ const handleRepo = async (request, env, url) => {
     const replacing = (await inactiveRooms(env, key, player.id)).get(key);
     if (!await reserveRoom(env.DB, player.id, key, custom, replacing?.id))
       return json({ error: "Only a custom Ooga can reserve one open room at a time." }, 409);
+    await refreshBedroomAccess(env);
     return json({ reserved: true });
   }
   if (url.pathname === "/api/characters/repo/save") return saveCharacter(request, env, player);
@@ -1086,7 +1091,7 @@ const handleRepo = async (request, env, url) => {
 // interval across visitors. Keep the last snapshot on a network error.
 const ROOM_CHECK_S = 300;
 const roomList = async (env, ctx, revisions) => {
-  const results = await roomRows(env.DB);
+  const results = await roomRows(env.DB, env);
   const now = Math.floor(Date.now() / 1000), first = results.find(row => row.login && row.checked_at !== null);
   if (ctx && first && first.checked_at <= now - ROOM_CHECK_S) {
     const refresh = async () => {

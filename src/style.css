@@ -20391,6 +20391,27 @@ body:has(.fb-table[open]) .dsb-menu-shade, .fb-table[open]::backdrop { backgroun
 .sweep-said[data-right="1"] { border-color:#6fe39a; background:#10301f; }
 .sweep-reader .sweep-go { display:block; width:100%; margin-top:16px; background:linear-gradient(#ffda93,#ebb064); color:#182638; border-color:#ffe5aa; font-size:16px; }
 .board-reader .sweep-reader .sweep-go:enabled:hover { background:#ffe3ad; color:#182638; }
+.guess-reader:focus { outline:none; }
+.guess-top { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
+.guess-reader .guess-top h3 { margin:0; }
+.guess-reader .sweep-said { min-height:44px; margin-bottom:12px; }
+.guess-bar { position:relative; height:14px; margin-top:6px; background:var(--vr-dark); border:1px solid #31536b; border-radius:7px; overflow:hidden; }
+.guess-bar i { display:block; height:100%; width:0; background:#ffb35c; }
+.guess-bar::after { content:""; position:absolute; inset:0 auto 0 50%; width:2px; margin-left:-1px; background:#fff5d8; }
+.sweep-reader .guess-row { grid-template-columns:repeat(20,1fr); gap:3px; min-height:51px; align-content:start; }
+.guess-row li { height:24px; display:grid; place-items:center; border-radius:4px; background:var(--vr-dark); color:var(--vr-muted); font:600 12px/1 ui-monospace,Menlo,monospace; }
+.guess-row .guess-right { background:#ffb35c; color:#182638; }
+.guess-picks { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; }
+.guess-reader .guess-picks button { min-height:76px; font-size:20px; font-weight:800; }
+.guess-picks kbd { margin-left:8px; padding:1px 7px; border:1px solid currentColor; border-radius:5px; font:600 13px/1.4 ui-monospace,Menlo,monospace; opacity:.75; }
+.board-reader .guess-reader .guess-heads { box-shadow:inset 0 4px #ffb23e; }
+.board-reader .guess-reader .guess-tails { box-shadow:inset 0 4px #5db0ff; }
+.guess-tell { padding:12px 14px; background:var(--vr-dark); border-left:4px solid #ffb35c; border-radius:4px; font-size:17px; color:#fff5d8; }
+.guess-table { width:100%; margin-top:14px; border-collapse:collapse; }
+.guess-table :is(th,td) { padding:6px 8px; border-bottom:1px solid #31536b; text-align:left; font-variant-numeric:tabular-nums; }
+.guess-table thead th { color:var(--vr-blue); font-size:13px; }
+.guess-table tbody th { font-weight:400; color:var(--vr-muted); }
+@media (pointer:coarse) { .guess-picks kbd { display:none; } }
 @media (max-width:670px) {
   .vault-reader { padding:12px; font-size:14px; }
   .board-reader .panel-head { padding:7px 12px; }

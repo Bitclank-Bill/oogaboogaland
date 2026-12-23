@@ -7,10 +7,17 @@ holds two kinds:
   (`players.js`), runs of new lines in The Commons (`chat.js`) and requests to speak in a hosted chat (`cloud-panel.js`).
   `sheet.js` keeps these lines for the page (`notices`, `subscribeNotices`).
 - **Your updates**: reviews and merges of the visitor’s pull requests, plus **Character updated** when a new baked
-  character revision (including a pet model edit) is accepted from their own repository, and the mainland expansion notice for custom-room owners.
+  character revision (including a pet model edit) is accepted from their own repository, the mainland expansion notice for custom-room owners and private bedroom grants.
+  A grant links to the owner's current room on the map. Removing access deletes the link silently.
+  Dismissing a notice never changes access.
   Switching companions in a [pet collection](character-repos.md#personal-pets) alone sends no receipt. The Worker keeps these for a week
   and delivers them privately to the owner. Character receipts link to the accepted commit and confirm publication,
   not on-screen rendering. An unchanged, invalid or withdrawn revision produces no receipt.
+
+A live knock appears in the same bell with Give Room Access and Decline.
+It expires after a minute. Turning on Do Not Disturb clears pending
+requests in the local doors preview. Only a successful grant produces a receipt.
+Unlike saved updates, knocks never accumulate for offline owners.
 
 The panels' own bells are gone. A closed tab still shows its own count.
 
