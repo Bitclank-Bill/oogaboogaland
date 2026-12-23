@@ -1,8 +1,8 @@
 // The banner's bell (docs/review-notices.md): every notification for a signed-in visitor, in one place. Two kinds:
 // what happens on the island while they are not looking, which the panels count (sheet.js `notices`: players coming
 // online and going, runs of new lines in The Commons, requests to speak in Ooga Chat), and private updates about
-// pull requests and accepted character revisions, which the Worker keeps a week and its room pushes as each comes
-// (`net.subscribeReviews`). The bell shows with the count of everything unread; its press opens the list under it,
+// pull requests, accepted character revisions and the room expansion. The Worker keeps these for a week. Reviews
+// and character updates also arrive live (`net.subscribeReviews`). The bell shows with the count of everything unread; its press opens the list under it,
 // which reads them all (signed out, which has none of them, the list says what signing in brings, with Sign in where
 // the page has a backend): the reviews are marked seen and each counted tab is told it was looked at
 // (`sheet.acknowledge`), as opening it would. An island row opens its tab; a review row opens the review on GitHub in a
@@ -45,7 +45,7 @@
       reviewerId: n.reviewerId, state: n.state, verdict: words(n.verdict, 80), url: n.url, at: n.at, seen: n.seen === true };
   };
   // Same review thread: a newer review by the same reviewer replaces one not yet seen, as the Worker keeps them.
-  const sameThread = (a, b) => a.state !== "character" && b.state !== "character" && a.repo === b.repo && a.number === b.number && a.reviewerId === b.reviewerId && kindOf(a) === kindOf(b);
+  const sameThread = (a, b) => a.id > 0 && b.id > 0 && a.repo === b.repo && a.number === b.number && a.reviewerId === b.reviewerId && kindOf(a) === kindOf(b);
   const kindOf = (n) => n.state === "watchtower" ? 1 : n.state === "merged" ? 2 : 0;
   // The chip's words and tone: Watchtower's verdict as it wrote it, a reviewer's state otherwise.
   const chipOf = (n) => {
@@ -270,7 +270,7 @@
     // One review, pushed by the room or handed on by another tab; `quiet` for one another tab already rang for.
     const receive = (raw, quiet = false) => {
       const n = accept(raw);
-      if (!n || (n.state === "character" && reviews.some((x) => x.id === n.id))) return false;
+      if (!n || (n.id < 0 && reviews.some((x) => x.id === n.id))) return false;
       reviews = reviews.filter((x) => x.id !== n.id && !(sameThread(x, n) && !x.seen));
       reviews.unshift(n);
       if (reviews.length > KEEP) reviews.length = KEEP;
