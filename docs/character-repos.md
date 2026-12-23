@@ -130,6 +130,71 @@ terms and conditions that have yet to be written. This option is unavailable tod
 
 ## Moving a cast character into a personal repository
 
+### Preview your own migration
+
+Start with your current Ooga repository, including unpublished work. Check
+for an older `ooga-characters` or renamed repository too. The command uses
+your GitHub login to find the reviewed character and its exact spelling.
+It never signs in, runs personal code, edits the checkout or publishes.
+The Worker verifies account and repository ownership when you publish.
+
+In a clean OBL checkout with Node 22.18+ and Chrome, run the following.
+Replace `your-login` and the path with yours. Set `CHROME` to the Chrome
+executable if it isn't at the default Mac location.
+
+```sh
+npm ci --prefix worker --omit=dev --ignore-scripts
+npm run build:worker-data
+npm run build
+node scripts/personal-ooga.mjs migrate your-login /path/to/ooga untracked/my-review
+```
+
+Only if you have no repository or saved work, use `--new` in place of
+`/path/to/ooga`. Pick a new output directory outside the personal checkout
+each time. Open `untracked/my-review/README.md` and compare the two rows
+of each PNG. The top row is the island version. Look at these results
+before deciding whether to share anything.
+
+| What you have | What you get |
+| --- | --- |
+| No repository | A complete standard 2 proposal in `publish/` if the samples match |
+| Standard 2 with no character | Only the proposed manifest and new character in `publish/`. Keep the other files. See the movement requirement below |
+| A declared body in either layout, including a former handle | A second comparison against your checked-out JSON and the island builder in `reference/` for inspection. No replacement, even on an exact match |
+| A roster entry without an appearance, or an existing approved offline bake | No new migration. Keep your personal version |
+
+A different body digest can reflect edits the poses don't show. Preserve
+them. A difference in any sampled image, pose or behaviour exits nonzero.
+Review the named differences with the owner. Don't replace their builder
+or settings to force a match. The comparison covers the body only. Check
+personal outfits, movement clips, pets and special actions separately.
+
+### Publish only when you choose
+
+Keep the report, previews and reference local. Save the prior commit and
+review the proposed files. Regenerate if the checkout has changed. Copy
+only the **contents** of `publish/` to the root of your own repository.
+Review the diff and preserve unrelated files and flags. Use the existing
+default branch or `rock` for a new public `<login>/ooga`. A push to the
+default branch can go live automatically. Assistants need separate owner
+approval for publishing.
+
+After sync, save the [public character list](https://oogabooga.land/api/characters/published)
+as `untracked/published.json`. Compare it with your published checkout.
+
+```sh
+node scripts/personal-ooga.mjs verify your-login /path/to/ooga untracked/published.json
+```
+
+This checks only the validated body against that snapshot. If it differs,
+refresh the list after the cache expires and check your signed-in
+`/api/characters/repo` status before trying another change. Check your
+outfits and movement on the island too. To undo an addition, revert just
+the migration on the default branch. For a first body you can instead
+remove that handle from the manifest, keeping the file and other settings.
+Confirm the earlier digest or withdrawal after sync.
+
+### Individual checks and exports
+
 Start with the owner’s approval and the current reviewed cast file. Use the
 exact cast spelling for `$handle` and the owner’s GitHub login for `$login`.
 Run these in a clean island checkout. The baker and the comparison run

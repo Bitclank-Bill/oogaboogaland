@@ -130,7 +130,7 @@ export const compareCast = async (rows, report, exact = true) => {
       await page.sleep(100);
     }
     await page.evaluate("Promise.resolve(BL.deferred.load('hat-archives')).then(() => BL.characterEquipment.seeded)");
-    for (const { handle, github_login: login, source } of rows) {
+    for (const { handle, github_login: login, source, personal } of rows) {
       const name = JSON.stringify(handle);
       if (await page.evaluate(`!!BL.characters.get(${name})?.baked`)) {
         report(handle, null);
@@ -144,9 +144,16 @@ export const compareCast = async (rows, report, exact = true) => {
         report(handle, ["no shared hat fits"]);
         continue;
       }
-      const digest = await digestOf(checked.text);
-      const result = await page.evaluate(`(${preview})(${name},${JSON.stringify(checked.text)},"${digest}")`);
-      report(handle, result.differences, checked.text, result.sheet);
+      const compare = async body => {
+        const digest = await digestOf(body);
+        const result = await page.evaluate(`(${preview})(${name},${JSON.stringify(body)},"${digest}")`);
+        return { ...result, digest };
+      };
+      const result = await compare(checked.text);
+      // A second, independent pass against the cast after withdrawing the
+      // candidate. The owner's version can never become the export input.
+      const existing = personal && (personal === checked.text ? result : await compare(personal));
+      report(handle, result.differences, checked.text, result, existing);
     }
   } finally {
     page.close();
