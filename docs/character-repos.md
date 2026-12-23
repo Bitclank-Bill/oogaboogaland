@@ -724,6 +724,12 @@ optional. Dragging, resetting, undoing and redoing show a private preview.
 **Confirm** publishes a valid placement. **Cancel** discards it. Undo and
 redo last for the current editing session.
 
+Drag empty space to orbit and tilt the camera. A right-button drag also
+works over furniture. Scroll or pinch to zoom where you're pointing, or
+use the rotation arrows and zoom buttons below the room. **Reset view**
+returns to the original angle and scale. Looking around leaves your
+placement, active layout and undo history alone.
+
 **Manage** organizes three named designs. Duplicate a layout under a new name,
 preview an inactive design or confirm a switch. Switch away before deleting a
 design. The first slot follows verified repository updates. A duplicate keeps

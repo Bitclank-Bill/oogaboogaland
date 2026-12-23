@@ -44,9 +44,9 @@
     const parts = [];
     const slab = (x, y, z, w, h, d, color, emissive = 0.07) =>
       parts.push(box({ w, h, d, color, emissive, offset: { x, y, z } }));
-    const picture = (geometry, x, y, z, yaw, pitch = 0) => {
+    const picture = (geometry, x, y, z, yaw, pitch = 0, parent = group) => {
       const node = createNode({ geometry, position: { x, y, z }, rotation: { x: pitch, y: yaw, z: 0 }, sightHidden: true });
-      addChild(group, node);
+      addChild(parent, node);
       return node;
     };
     // Two lanterns frame the view, above the headboard and the work surface.
@@ -63,7 +63,9 @@
       g.fillText(row.occupant || row.owner, w / 2, 78, w - 60);
       g.font = "bold 56px sans-serif"; g.fillStyle = "#fff4cc";
       g.fillText(l.welcome, w / 2, 155, w - 62);
-    }), 0, 3.28, back - 0.075, Math.PI);
+    }), 0, 3.28, back - 0.075, Math.PI, 0, pieces?.backWall);
+    // Only the detached preview cuts away the window wall from behind.
+    if (pieces?.backWall) picture(noShadow(merge(...parts.splice(0))), 0, 0, 0, 0, 0, pieces.backWall);
     // The right wall leaves a straight route to the window, the opposite
     // ladder and the standing spot between the two bunks.
     if (l.furniture !== "none") {
@@ -124,6 +126,7 @@
     }
     if (l.art !== "none") {
       slab(-side, 2.59, 1.5, 0.12, 1.44, 2.36, wood);
+      if (pieces?.artWall) picture(noShadow(parts.pop()), 0, 0, 0, 0, 0, pieces.artWall);
       picture(panel(2.21, 1.31, 384, 224, (g, w, h) => {
         g.fillStyle = cloth; g.fillRect(0, 0, w, h);
         g.fillStyle = "#ffda85"; g.beginPath(); g.arc(273, 74, 42, 0, 2 * Math.PI); g.fill();
@@ -137,7 +140,7 @@
           g.fillStyle = "#ff6241";
           for (const [x, y] of [[39, 78], [79, 45], [129, 96], [151, 66], [73, 102]]) g.fillRect(x, y, 16, 16);
         }
-      }), -side + 0.064, 2.59, 1.5, Math.PI / 2);
+      }), -side + 0.064, 2.59, 1.5, Math.PI / 2, 0, pieces?.artWall);
     }
     if (l.rug !== "none") {
       const node = picture(panel(2.96, 3.36, 300, 340, (g, w, h) => {
@@ -595,7 +598,7 @@
           if (site.owner === login || site.occupant && site.occupant === login) own = site;
           sites.set(room, site); visible.push(site);
         }
-        if (editor && (editingRoom !== own?.room || !claim?.library || own?.owner !== login)) editor();
+        if (editor && (editingRoom !== own?.room || !claim?.library || own?.owner !== login)) editor.dispose();
         assignBeds(sites);
         clearInterval(interval);
         if (timed) { interval = setInterval(tick, 1000); tick(); }
@@ -605,7 +608,7 @@
     const step = (now, p, feet) => {
       const underground = feet < -4 && BL.net.state.characterRepos;
       if (login && login !== BL.net.state.me?.login) {
-        editor?.();
+        editor?.dispose();
         login = claimOf = claim = own = backup = selected = review = null;
         ready = custom = false; next = 0; ++request; render();
       }
@@ -621,12 +624,13 @@
       }
       if (BL.petPresence?.home) BL.petPresence.visit(root, sites.get(closest), closest && viewed(closest) && holds(closest, p.x, feet, p.z, 0));
       if (closest !== near) {
-        editor?.();
+        editor?.dispose();
         near = closest; review = selected = null;
         const home = !!own && !own.expiresAt && own.room === near;
         folded = home && !claim?.offers?.some(incoming);
         render();
       }
+      editor?.step();
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];
         if (site.interior) stepInterior(site, now, p, feet);
@@ -642,7 +646,7 @@
     };
     const dispose = () => {
       active = false;
-      editor?.();
+      editor?.dispose();
       if (displayed === sites) displayed = null;
       if (BL.roomPlacement?.receive === receive) BL.roomPlacement.receive = null;
       document.removeEventListener("keydown", escape, true);

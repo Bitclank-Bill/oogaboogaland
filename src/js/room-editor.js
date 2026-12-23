@@ -4,11 +4,20 @@
   "use strict";
   const BL = window.BL;
   const { createNode, createCamera, addChild } = BL.scene;
+  const { clamp } = BL.math;
   const { home, position, same, obstruction } = BL.roomPlacement;
   const HISTORY = 21;
   // Keep selection out of the room's resource count and the shared scene.
   const bounds = { rug: { w: 1.48, d: 1.68, y: 0.016 }, worktop: { w: 0.4, d: 1.24, y: 0.91 } };
   const shell = (room, row, pieces, camera, size, opts) => {
+    const backWall = pieces.backWall = createNode();
+    const wood = "#633c2b", beam = "#382726", trim = "#df9954";
+    const sideGeometry = BL.models.merge(
+      BL.models.box({ w: 0.18, h: 3.5, d: 9, color: wood, offset: { x: 0, y: 2.15, z: 0 } }),
+      BL.models.box({ w: 0.24, h: 0.14, d: 9, color: beam, offset: { x: 0, y: 3.95, z: 0 } }));
+    pieces.artWall = createNode();
+    addChild(pieces.artWall, createNode({ geometry: sideGeometry, position: { x: -3.78, y: 0, z: 0 } }));
+    pieces.bedWall = createNode({ geometry: sideGeometry, position: { x: 3.78, y: 0, z: 0 } });
     const local = { ...room, x: 0, floor: 0, z: 0, ceiling: room.height, angle: Math.PI };
     const design = row.layout?.architecture;
     const fittings = design && BL.bedroomArchitecture && BL.bedroomDesign.valid(design);
@@ -16,14 +25,18 @@
     root.visible = true;
     const parts = [], plank = (x, y, z, w, h, d, color, emissive = 0) =>
       parts.push(BL.models.box({ w, h, d, color, emissive, offset: { x, y, z } }));
-    const wood = "#633c2b", beam = "#382726", trim = "#df9954";
     for (let i = 0; i < 18; i++)
       plank(0, -0.1, i * 0.5 - 4.25, 7.5, 0.2, 0.49, ["#936246", "#89593f", "#976647"][i % 3]);
+    plank(0, -0.1, -4.9, room.corridorWidth, 0.2, 0.8, wood);
     for (const side of [-1, 1]) {
-      plank(side * 2.41, 1.95, 4.5, 2.98, 3.9, 0.25, wood);
       plank(side * 3.76, 0.2, 0, 0.18, 0.4, 9, beam);
       plank(side * 3.76, 0.43, 0, 0.18, 0.06, 9, trim);
       plank(side * 2.55, 0.15, -4.5, 2.5, 0.3, 0.18, beam);
+    }
+    const floor = createNode({ geometry: BL.models.merge(...parts) });
+    parts.length = 0;
+    for (const side of [-1, 1]) {
+      plank(side * 2.41, 1.95, 4.5, 2.98, 3.9, 0.25, wood);
       plank(side * 0.93, 1.8, 4.35, 0.12, 1.7, 0.15, beam);
     }
     plank(0, 0.5, 4.5, 2, 1, 0.25, wood);
@@ -32,7 +45,7 @@
       // Only the owner's design enters this detached scene. Its controls
       // cannot send commands, register colliders or join a live room.
       const aperture = { x: 0, y: 1.8, z: 4.45, angle: Math.PI, width: 1.86, height: 1.6, flare: { edge: 4.5 } };
-      const site = pieces.architecture = BL.bedroomArchitecture.create(root, local, aperture, design);
+      const site = pieces.architecture = BL.bedroomArchitecture.create(backWall, local, aperture, design);
       // Cut away the near wall to keep the approach and furniture visible.
       if (site.partition) site.partition.group.visible = false;
       if (site.circuit) {
@@ -46,9 +59,9 @@
     }
     plank(0, 1, 4.29, 2.2, 0.12, 0.38, trim);
     plank(0, 3.95, 4.5, 7.8, 0.14, 0.32, beam);
-    plank(0, -0.1, -4.9, room.corridorWidth, 0.2, 0.8, wood);
     const { MATTRESS: bed, mattress } = BL.headquartersModels;
-    addChild(root, createNode({ geometry: BL.models.merge(...parts) }),
+    backWall.geometry = BL.models.merge(...parts);
+    addChild(root, floor, backWall, pieces.artWall, pieces.bedWall,
       createNode({ geometry: mattress(room), rotation: { x: 0, y: Math.PI, z: 0 },
         position: { x: (room.width - bed.width) / 2 - bed.wallInset, y: 0, z: (room.depth - bed.depth) / 2 - bed.wallInset } }));
     return root;
@@ -61,18 +74,23 @@
     dialog.className = "room-editor";
     dialog.setAttribute("aria-label", "Bedroom editor");
     dialog.innerHTML = '<header><div><small></small><h2></h2></div><button class="room-manage-button">Manage</button><button aria-label="Close editor">×</button></header>' +
-      '<article><figure><div class="room-view"><canvas aria-label="Your bedroom, viewed from the hall"></canvas>' +
-      '<div class="room-corners" hidden aria-hidden="true"><i></i><i></i><i></i><i></i></div></div><figcaption></figcaption></figure>' +
+      '<article><figure><div class="room-view"><canvas aria-label="Bedroom. Drag empty space to orbit. Scroll or pinch to zoom."></canvas>' +
+      '<div class="room-corners" hidden aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>' +
+      '<nav class="room-camera" aria-label="Camera controls">' +
+      '<button aria-label="Rotate view left" title="Rotate view left">↶</button><button aria-label="Rotate view right" title="Rotate view right">↷</button>' +
+      '<button aria-label="Zoom out" title="Zoom out">−</button><span></span><button aria-label="Zoom in" title="Zoom in">+</button>' +
+      '<button>Reset view</button></nav><figcaption></figcaption></figure>' +
       '<section><label>Layout<select aria-label="Layout"></select></label>' +
       '<div class="room-items"><label>Furniture<select aria-label="Furniture"></select></label>' +
-      '<p>Tap to select. Drag a corner to turn.</p><div class="room-axes"></div>' +
+      '<p>Drag empty space to orbit. Drag an item to move it or a corner to turn it.</p><div class="room-axes"></div>' +
       '<label class="room-snap"><input type="checkbox"> Snap to 25 cm grid</label>' +
       '<nav><button>Undo</button><button>Redo</button><button>Reset item</button></nav></div>' +
       '<div class="room-manage"><label>Layout name<input type="text" maxlength="32"></label>' +
       '<nav><button>Rename</button><button>Duplicate</button></nav>' +
       '<button>Restore repository layout</button><button>Delete layout</button></div>' +
       '<output role="status"></output><nav><button>Cancel</button><button class="room-apply">Confirm</button></nav></section></article>';
-    const [manage, close, undo, redo, reset, rename, duplicate, restore, remove, cancel, confirm] = dialog.querySelectorAll("button");
+    const [manage, close, undo, redo, reset, rename, duplicate, restore, remove, cancel, confirm] = dialog.querySelectorAll("header button, section button");
+    const [left, right, out, percent, into, resetView] = dialog.querySelector(".room-camera").children;
     const [layouts, furniture] = dialog.querySelectorAll("select"), [snap, name] = dialog.querySelectorAll("input");
     const panel = dialog.querySelector("section"), items = panel.querySelector(".room-items"), details = panel.querySelector(".room-manage");
     const note = panel.querySelector("output"), canvas = dialog.querySelector("canvas"), caption = dialog.querySelector("figcaption");
@@ -91,17 +109,16 @@
     document.body.append(dialog);
     dialog.showModal();
     const camera = createCamera({ orthoMix: 1, orthoHeight: 11 });
-    const angle = 0.33, c = Math.cos(angle), s = Math.sin(angle);
+    const initialAngle = 0.33, initialPitch = Math.atan2(16, 12);
+    let angle = initialAngle, pitch = initialPitch, zoom = 1, height, c, s, rise, run;
     camera.target.y = 1.4;
-    Object.assign(camera.position, { x: 12 * s, y: 17.4, z: -12 * c });
     const opts = { clear: [0.072, 0.09, 0.103], ambientFloor: 0.52, shadowExtent: 7,
       light: { x: 0.4, y: 0.8, z: -0.447 }, shadowStrength: 0.48, bloomStrength: 0.22 };
     const past = [], future = [];
     let renderer, root, pieces = {}, frame = 0, disposed = false, busy = false, drag;
-    let index, id, draft, reviewing, managing = false, action = "", history = null;
-    // The fixed orthographic view looks down a 12:16 slope. Project the
-    // corners at the actual surface height, then undo the foreshortening
-    // when reading the angle. The same centre stays fixed through a turn.
+    let index, id, draft, reviewing, managing = false, action = "", history = null, taken = false;
+    // Project handles from the same camera basis used to turn and move.
+    // Invert the pitch foreshortening to measure turns in the item's plane.
     let cx, cy;
     const corners = Array.from(handles.children, node => ({ node, x: 0, y: 0 }));
     const project = () => {
@@ -109,14 +126,15 @@
       if (handles.hidden) return;
       const { w, d, y } = bounds[id], scale = canvas.clientHeight / camera.orthoHeight;
       const a = draft.yaw * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
-      cx = canvas.clientWidth / 2 - scale * (c * draft.x + s * draft.z);
-      cy = canvas.clientHeight / 2 - scale * (0.8 * (c * draft.z - s * draft.x) + 0.6 * (y - camera.target.y));
+      const dx = draft.x - camera.target.x, dz = draft.z - camera.target.z;
+      cx = canvas.clientWidth / 2 - scale * (c * dx + s * dz);
+      cy = canvas.clientHeight / 2 - scale * (rise * (c * dz - s * dx) + run * (y - camera.target.y));
       handles.classList.toggle("blocked", note.classList.contains("blocked"));
       for (let i = 0; i < 4; i++) {
         const u = i & 1 ? w : -w, v = i & 2 ? d : -d, corner = corners[i];
         const x = u * cos + v * sin, z = v * cos - u * sin;
         corner.x = cx - scale * (c * x + s * z);
-        corner.y = cy - scale * 0.8 * (c * z - s * x);
+        corner.y = cy - scale * rise * (c * z - s * x);
         corner.node.style.transform = "translate(" + corner.x + "px," + corner.y + "px)";
       }
     };
@@ -146,8 +164,14 @@
         const lights = opts.lightCount || 0;
         caption.textContent = "Private preview · " + count + " meshes · " + lights + (lights === 1 ? " light" : " lights");
       }
+      pieces.backWall.visible = c >= 0;
+      pieces.artWall.visible = s > 0;
+      pieces.bedWall.visible = s < 0;
       if (state) {
-        if (id && Number.isFinite(draft.x + draft.z + draft.yaw)) position(pieces, id, draft);
+        if (id && draft !== pieces.drawn && Number.isFinite(draft.x + draft.z + draft.yaw)) {
+          position(pieces, id, draft);
+          pieces.drawn = draft;
+        }
         project();
       }
       if (!renderer.render(root, camera, opts)) {
@@ -156,18 +180,29 @@
       }
     };
     const redraw = () => { if (!frame && !disposed) frame = requestAnimationFrame(draw); };
+    const updateView = () => {
+      c = Math.cos(angle); s = Math.sin(angle);
+      rise = Math.sin(pitch); run = Math.cos(pitch);
+      camera.orthoHeight = height / zoom;
+      camera.position.x = camera.target.x + 20 * run * s;
+      camera.position.y = camera.target.y + 20 * rise;
+      camera.position.z = camera.target.z - 20 * run * c;
+      percent.textContent = Math.round(zoom * 100) + "%";
+      out.disabled = zoom <= 0.75;
+      into.disabled = zoom >= 3;
+      redraw();
+    };
     const observer = new ResizeObserver(() => {
       if (!canvas.clientWidth) return;
       try { renderer ||= (rendererKind === "canvas2d" ? BL.canvasRenderer : BL.glRenderer).createRenderer(canvas, { quality: "medium" }); }
       catch { dispose(); return; }
       renderer.resize();
-      camera.orthoHeight = Math.max(12.8, 10.8 * canvas.clientHeight / canvas.clientWidth);
-      redraw();
+      height = Math.max(12.8, 10.8 * canvas.clientHeight / canvas.clientWidth);
+      updateView();
     });
     observer.observe(canvas);
     dialog.oncancel = e => { e.preventDefault(); if (!busy) dispose(); };
     close.onclick = dispose;
-    if (!state) return dispose;
 
     const saved = key => row.placements[key] || home[key];
     // Use the same mesh picker as the island, scoped to this private scene.
@@ -188,10 +223,10 @@
     const refresh = (message = "", typing = false) => {
       const locked = busy || !!drag, editing = (active() || reviewing) && !managing && !!id;
       const dirty = editing && !same(draft, saved(id));
-      const reason = editing && (obstruction(id, draft, row.layout) || (occupied(id) ? "This item is occupied" : ""));
+      taken = editing && !!occupied(id);
+      const reason = editing && (obstruction(id, draft, row.layout) || (taken ? "This item is occupied" : ""));
       items.hidden = !editing;
       details.hidden = !managing || !!state.retained;
-      canvas.classList.toggle("editable", editing && !history && !busy);
       close.disabled = busy;
       manage.hidden = !!state.retained || reviewing || !id && active() && !action;
       manage.textContent = managing ? "Done" : "Manage";
@@ -328,37 +363,114 @@
       fields[key].onchange = () => refresh();
     }
     snap.onchange = () => { edit(); refresh(); };
+    // Camera gestures never call the layout writer or enter undo history.
+    // Zoom toward the pointer or selection and return to centre at 100%.
+    let orbit, pinch;
+    const magnify = (value, x, y) => {
+      const next = clamp(value, 0.75, 3);
+      if (!height || next === zoom) return;
+      const target = camera.target;
+      if (next <= 1) target.x = target.z = 0;
+      else if (next < zoom) {
+        const k = (next - 1) / (zoom - 1);
+        target.x *= k; target.z *= k;
+      } else {
+        const k = 1 - Math.max(1, zoom) / next;
+        if (x !== undefined) {
+          const rect = canvas.getBoundingClientRect(), scale = camera.orthoHeight / rect.height;
+          const right = (x - rect.left - rect.width / 2) * scale, up = (rect.top + rect.height / 2 - y) * scale / rise;
+          target.x = clamp(target.x - k * (c * right + s * up), -3.75, 3.75);
+          target.z = clamp(target.z + k * (c * up - s * right), -4.5, 4.5);
+        } else if (!handles.hidden) {
+          target.x += k * (draft.x - target.x);
+          target.z += k * (draft.z - target.z);
+        }
+      }
+      zoom = next;
+      updateView();
+    };
+    const rotate = delta => {
+      if (drag || orbit || pinch) return;
+      angle += delta;
+      updateView();
+    };
+    left.onclick = () => rotate(-Math.PI / 6);
+    right.onclick = () => rotate(Math.PI / 6);
+    out.onclick = () => { if (!drag && !orbit && !pinch) magnify(zoom / 1.25); };
+    into.onclick = () => { if (!drag && !orbit && !pinch) magnify(zoom * 1.25); };
+    resetView.onclick = () => {
+      if (drag || orbit || pinch) return;
+      angle = initialAngle; pitch = initialPitch; zoom = 1;
+      camera.target.x = camera.target.z = 0;
+      updateView();
+    };
+    canvas.oncontextmenu = e => e.preventDefault();
+    canvas.addEventListener("wheel", e => {
+      e.preventDefault();
+      if (drag || orbit || pinch) return;
+      const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1);
+      magnify(zoom * Math.exp(-pixels * (e.ctrlKey ? 0.009 : 0.0018)), e.clientX, e.clientY);
+    }, { passive: false });
     canvas.onpointerdown = e => {
-      if (drag && drag.pointer !== e.pointerId) {
-        draft = drag.before; drag = null; refresh();
+      if (!root || pinch || e.button !== 0 && e.button !== 2) return;
+      const first = drag || orbit;
+      if (first) {
+        if (e.pointerType !== "touch" || !first.touch || first.pointer === e.pointerId) return;
+        canvas.setPointerCapture(e.pointerId);
+        const a = first.touch, b = { x: e.clientX, y: e.clientY };
+        pinch = { first: first.pointer, second: e.pointerId, a, b, zoom, distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
+        orbit = null;
+        if (drag) { draft = drag.before; drag = null; refresh(); }
         return;
       }
-      if (!root || items.hidden || busy || history || !e.isPrimary || e.button || drag ||
-          !Number.isFinite(draft.x + draft.z + draft.yaw)) return;
+      if (!e.isPrimary) return;
+      const touch = e.pointerType === "touch" ? { x: e.clientX, y: e.clientY } : null;
       const rect = canvas.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top;
+      const editing = state && !items.hidden && !busy && !history && e.button === 0 && Number.isFinite(draft.x + draft.z + draft.yaw);
       // Keep the middle draggable even when all four touch targets overlap
       // on a narrow desk in a short viewport.
       const radius = Math.min(e.pointerType === "mouse" ? 12 : 21, Math.hypot(x - cx, y - cy));
-      const turn = !handles.hidden && corners.some(p => Math.hypot(x - p.x, y - p.y) <= radius);
-      const key = turn ? id : pick(x, y);
-      if (key && key !== id) {
+      const turn = editing && !handles.hidden && corners.some(p => Math.hypot(x - p.x, y - p.y) <= radius);
+      const key = turn ? id : editing && pick(x, y);
+      if (!key) {
+        canvas.setPointerCapture(e.pointerId);
+        orbit = { pointer: e.pointerId, touch, x: e.clientX, y: e.clientY, angle, pitch };
+        return;
+      }
+      if (key !== id) {
         if (reviewing) return;
         if (!same(draft, saved(id))) { refresh("Confirm or cancel this change first."); return; }
         select(key);
       }
       if (occupied(id)) return;
       canvas.setPointerCapture(e.pointerId);
-      drag = { pointer: e.pointerId, x: e.clientX, y: e.clientY, before: draft, turn,
+      drag = { pointer: e.pointerId, touch, x: e.clientX, y: e.clientY, before: draft, turn,
         threshold: e.pointerType === "mouse" ? 2 : 5,
-        ox: rect.left + cx, oy: rect.top + cy, start: Math.atan2((cy - y) / 0.8, x - cx) };
+        ox: rect.left + cx, oy: rect.top + cy, start: Math.atan2((cy - y) / rise, x - cx) };
       refresh();
     };
     canvas.onpointermove = e => {
-      if (drag?.pointer !== e.pointerId) return;
+      if (pinch) {
+        const { first, second, a, b } = pinch;
+        if (e.pointerId !== first && e.pointerId !== second) return;
+        const point = e.pointerId === first ? a : b;
+        point.x = e.clientX; point.y = e.clientY;
+        magnify(pinch.zoom * Math.hypot(a.x - b.x, a.y - b.y) / pinch.distance, (a.x + b.x) / 2, (a.y + b.y) / 2);
+        return;
+      }
+      const held = drag || orbit;
+      if (held?.pointer !== e.pointerId) return;
+      if (held.touch) { held.touch.x = e.clientX; held.touch.y = e.clientY; }
+      if (orbit) {
+        angle = orbit.angle + (e.clientX - orbit.x) * Math.PI / canvas.clientWidth;
+        pitch = clamp(orbit.pitch + (e.clientY - orbit.y) * 1.5 / canvas.clientHeight, 0.52, 1.45);
+        updateView();
+        return;
+      }
       if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < drag.threshold) return;
       drag.threshold = 0;
       if (drag.turn) {
-        const x = e.clientX - drag.ox, y = (drag.oy - e.clientY) / 0.8;
+        const x = e.clientX - drag.ox, y = (drag.oy - e.clientY) / rise;
         if (x * x + y * y < 16) return;
         const delta = Math.atan2(y, x) - drag.start;
         let yaw = Math.round(drag.before.yaw + Math.atan2(Math.sin(delta), Math.cos(delta)) * 180 / Math.PI);
@@ -369,18 +481,23 @@
         return;
       }
       const scale = camera.orthoHeight / canvas.clientHeight;
-      const right = (e.clientX - drag.x) * scale, up = (drag.y - e.clientY) * scale / 0.8;
+      const right = (e.clientX - drag.x) * scale, up = (drag.y - e.clientY) * scale / rise;
       draft = { x: round(drag.before.x - c * right - s * up),
         z: round(drag.before.z - s * right + c * up), yaw: draft.yaw };
       refresh();
     };
     canvas.onpointerup = canvas.onlostpointercapture = canvas.onpointercancel = e => {
+      if (pinch && (pinch.first === e.pointerId || pinch.second === e.pointerId)) pinch = null;
+      if (orbit?.pointer === e.pointerId) orbit = null;
       if (drag?.pointer !== e.pointerId) return;
       if (e.type !== "pointerup") draft = drag.before;
       drag = null; refresh();
     };
-    show(state.conflict?.index ?? state.active);
-    return dispose;
+    const step = () => {
+      if (state && !items.hidden && !busy && taken !== !!occupied(id)) refresh("", true);
+    };
+    if (state) show(state.conflict?.index ?? state.active);
+    return { dispose, step };
   };
   BL.roomEditor = { open };
 })();
