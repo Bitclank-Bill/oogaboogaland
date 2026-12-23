@@ -4417,7 +4417,7 @@ const session = (url, steps, opts, final) => output.run({ lines: [], results: []
           if (url.includes("/api/search")) { __dsbTvFixture.searches++; value = { results: [{ title: "Banana Beats", artist: "Ooga", source: "library", sats: 21 }] }; }
           else if (url.includes("/api/play/status")) { if(__dsbTvFixture.paymentError)throw new Error("offline");value = __dsbTvFixture.payment || { paid: false, queued: false }; }
           else if (url.endsWith("/api/play")) { __dsbTvFixture.invoices++; value = {"bolt11": "lnbc2100n1p4vzq52pp50dsaw0kxfc0urmtzl7ezwv4qemxs8ufx98cyjjsj9wkz7l3l7afsdpltfshqgpg2c69v2f6ypqkzun0dcsykmm9de5kwgpdyppxjarrda5kugzzv4skx6qcqzzsxqzuysp535fyv3fcdnf59stpn82fd6mypgd245r8n9zg6mcnx90a8ws68v2s9qxpqysgqxj432mzxnppe93v7fqxvs8hav584jgqfejc3mrpagrkheq0ythhse9ldk82lc0p43njn39dcs36m0djafxgug2aa374eczjfm3ew54qqt8zcnh", "sats": 210, "payment_hash": "7b61d73ec64e1fc1ed62ffb22732a0cecd03f12629f0494a122bac2f7e3ff753"}; }
-          else value = url.includes("nowplaying") ? { now_playing: { title: "Turtle Radio", artist: "DSB Band", note: "Hello island" }, queue: [{ title: "Banana Beats", artist: "Ooga" }] } : { history: [{ title: "Neon River", artist: "Purple Crew" }] };
+          else value = url.includes("nowplaying") ? { now_playing: { title: "Turtle Radio", artist: "DSB Band", note: "Hello island", requested: !!__dsbTvFixture.requested }, queue: [{ title: "Banana Beats", artist: "Ooga" }] } : { history: [{ title: "Neon River", artist: "Purple Crew" }] };
           return { ok: true, json: async () => value };
         }
         if (!String(url).startsWith("https://mempool.space/") && !String(url).startsWith("https://api.exchange.coinbase.com/")) return originalFetch(url, options);
@@ -50187,10 +50187,22 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   // The weather deck is sized by tier on each visit. Compare the same tier;
   // low is terminal, so the governor cannot change capacity during the soak.
   await b.evaluate('window.__ooga.renderer.setQuality("low")');
-  // Warm the new cached model builders before comparing retained memory.
+  // As in the Factory soak, finish the hub's idle work before the warm-up trip.
+  // Otherwise the Clankers' torso welds and outfits grow during the measured visits.
+  await b.evaluate("BL.clankerBody.prepareNow()");
   await travel("dsb"); await travel("hub"); await rendered(2);
   if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
-  const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches();
+  // Tess may be flying at one snapshot and scanning at the other. Prepare her
+  // fixed beam, glint, trail and three sparks at both ends, like the window batches.
+  // Keep every record in the measured totals and let her normal patrol continue.
+  const warmGuideEffects = () => b.evaluate(`(() => {
+    const effects = new Set(), renderer = __ooga.renderer;
+    BL.scenes.hub.debug.tess.liveGeometry(new Set(), effects);
+    for (const mesh of effects) if (!renderer.prepareGeometry(mesh)) return false;
+    const resident = new Set(renderer.geometryRecords());
+    return effects.size === 6 && [...effects].every(mesh => resident.has(mesh));
+  })()`);
+  const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), beforeGuide = await warmGuideEffects();
   // Charge all six trips, including fades, settling and driver calls, to one clock.
   // The session timer and watchdog still cover warmup and both full heap audits.
   const baselineStart = performance.now(), before = await snapshot(), travelStart = performance.now();
@@ -50201,7 +50213,7 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
     await travel("hub");
   }
   const travelMs = performance.now() - travelStart;
-  const afterWindows = await warmWindowBatches(), auditStart = performance.now(), after = await snapshot();
+  const afterWindows = await warmWindowBatches(), afterGuide = await warmGuideEffects(), auditStart = performance.now(), after = await snapshot();
   const auditMs = performance.now() - auditStart;
   const { tracked, retained } = await b.evaluate("({ tracked: __dsbVisits.length, retained: __dsbVisits.filter(ref => ref.deref()).length })");
   record("soak: dsb cycles: six faded round trips finish within the travel budget",
@@ -50209,7 +50221,7 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
     `travel ${travelMs.toFixed(1)} ms (limit ${SCENE_BUDGET_S} s), tracked ${tracked}/12, heap audits ${(travelStart - baselineStart).toFixed(1)} and ${auditMs.toFixed(1)} ms`);
   const same = (key) => before.stats[key] === after.stats[key];
   record("soak: dsb cycles: six round trips retain node, target, tween and DOM counts", same("allNodes") && same("targets") && same("tweens") && same("dom") && after.stats.tweens === 0, JSON.stringify({ before: before.stats, after: after.stats }));
-  const bounded = retained === 0 && hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
+  const bounded = beforeGuide && afterGuide && retained === 0 && hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
     && [beforeWindows, afterWindows].every(w => w.noRoof && w.batches === 9 && w.warmed && w.restored)
     && Math.abs(after.stats.gl.records - before.stats.gl.records) <= 3 && before.nodes === after.nodes && before.listeners === after.listeners && within(before, after, 0.1);
   record("soak: dsb cycles: GPU records, listeners and heap remain bounded", bounded, heapDetail(before, after) + `, retained visit objects ${retained}`
@@ -69826,6 +69838,22 @@ const dsbRadioTvCorrection = { name:"dsb radio TV correction", why:"regression: 
   const click = id => dsbClick(b, "#" + id, true);
   await b.key("m");await b.key("m");await step();
   await b.evaluate('window.__correction={audio:__ooga.dsb.noderunner.audio,tv:__ooga.dsb.tv};__ooga.dsb.tv.close()');
+  await click("dsb-dance");await step();
+  record("DSB dance: a visitor can join at the booth",await b.evaluate('document.getElementById("dsb-dance").textContent==="Stop dancing"'));
+  await click("dsb-dance");await step();
+  record("DSB dance: stopping restores the invitation and a queued track alone never starts a circle",await b.evaluate('document.getElementById("dsb-dance").textContent==="Join the Dance"&&!__ooga.dsb.tv.requested'));
+  await click("dsb-dance");await step();
+  await click("dsb-context");await step();
+  record("DSB dance: Open DSB TV still works while dancing",await b.evaluate('__ooga.dsb.tv.isOpen&&document.getElementById("dsb-dance").classList.contains("dancing")'));
+  await b.key("Escape");await step();
+  if(await b.evaluate('matchMedia("(pointer: coarse)").matches')){
+    // Jump acts on pointerdown and consumes the click that dsbClick expects.
+    const point=await b.evaluate('(()=>{const r=document.getElementById("act").getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;if(document.elementFromPoint(x,y)?.id!=="act")throw Error("Blocked Jump button");return {x,y};})()');
+    await b.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point]});
+    await b.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  }else await b.key(" ");
+  record("DSB dance: jumping leaves the dance without opening the TV",await untilPage(b,'B.dsb.avatar.hop>0&&!B.dsb.tv.isOpen&&!document.getElementById("dsb-dance").classList.contains("dancing")'));
+  await step();
   await click("dsb-context");await step();
   record("DSB TV correction: physical nearby touch action opens five-channel menu",await b.evaluate('document.getElementById("dsb-tv").open&&document.querySelectorAll("#dsb-tv-menu button").length===5&&document.querySelectorAll("#dsb-tv-menu button:disabled").length===4'));
   await click("dsb-tv-channel");
@@ -69833,6 +69861,10 @@ const dsbRadioTvCorrection = { name:"dsb radio TV correction", why:"regression: 
   record("DSB TV correction: back restores the channel menu and its focus", await b.evaluate('!document.getElementById("dsb-tv-menu").hidden && document.getElementById("dsb-tv-radio").hidden && document.activeElement.id === "dsb-tv-channel" && __ooga.dsb.tv.stats.route === "main"'));
   await click("dsb-tv-channel");
   record("DSB TV correction: bounded metadata and local official QR are visible",await b.evaluate('document.getElementById("dsb-tv-song").textContent==="Turtle Radio"&&document.querySelectorAll("#dsb-tv-queue li").length===1&&document.getElementById("dsb-tv-qr").width>100'));
+  await click("dsb-tv-request-route");
+  record("DSB TV: Jukebox focuses the search and hides the playlist",await b.evaluate('__ooga.dsb.tv.stats.route==="jukebox"&&document.activeElement.id==="dsb-tv-query"&&document.getElementById("dsb-tv-lists").hidden'));
+  await click("dsb-tv-radio-route");
+  record("DSB TV: Playlist restores the queue and recent tracks",await b.evaluate('!document.getElementById("dsb-tv-lists").hidden&&document.getElementById("dsb-tv-history").textContent.includes("Neon River")'));
   await b.evaluate('document.getElementById("dsb-tv-query").value="Ooga"');await click("dsb-tv-search");
   await b.evaluate('window.__paymentClock={native:window.setTimeout.bind(window)};window.setTimeout=(fn,ms,...args)=>{if(ms===5000){__paymentClock.tick=fn;__paymentClock.id=__paymentClock.native(()=>{},ms);return __paymentClock.id;}return __paymentClock.native(fn,ms,...args);};document.querySelector("#dsb-tv-results button").click()');await b.sleep(100);
   const invoice=await b.evaluate(`(()=>{const T=BL.dsbTv,good={"bolt11": "lnbc2100n1p4vzq52pp50dsaw0kxfc0urmtzl7ezwv4qemxs8ufx98cyjjsj9wkz7l3l7afsdpltfshqgpg2c69v2f6ypqkzun0dcsykmm9de5kwgpdyppxjarrda5kugzzv4skx6qcqzzsxqzuysp535fyv3fcdnf59stpn82fd6mypgd245r8n9zg6mcnx90a8ws68v2s9qxpqysgqxj432mzxnppe93v7fqxvs8hav584jgqfejc3mrpagrkheq0ythhse9ldk82lc0p43njn39dcs36m0djafxgug2aa374eczjfm3ew54qqt8zcnh", "sats": 210, "payment_hash": "7b61d73ec64e1fc1ed62ffb22732a0cecd03f12629f0494a122bac2f7e3ff753"},bad={...good,sats:1},long="\u0000"+"x".repeat(500);return {valid:T.validInvoice(good),bad:T.validInvoice(bad),hash:T.validInvoice({...good,payment_hash:"bad"}),check:T.validInvoice({...good,bolt11:good.bolt11.slice(0,-1)+"q"}),clean:T.clean(long).length,bounded:T.results({results:Array.from({length:30},()=>({title:long,artist:"<img>",source:"library"}))}).length,open:!document.getElementById("dsb-tv-invoice").hidden,qr:document.getElementById("dsb-tv-invoice-qr").width,link:document.getElementById("dsb-tv-wallet").getAttribute("href"),width:document.getElementById("dsb-tv").scrollWidth<=document.getElementById("dsb-tv").clientWidth};})()`);
@@ -69855,10 +69887,15 @@ const dsbRadioTvCorrection = { name:"dsb radio TV correction", why:"regression: 
   record("DSB radio correction: live/fallback are exclusive and the shared gate silences HTML audio immediately",audio.live.liveAudible&&audio.gated&&audio.far&&audio.offline.fallbackLevel>0&&!audio.offline.liveAudible&&audio.connecting.fallbackLevel===0,JSON.stringify(audio));
   record("DSB radio correction: recovery returns to one live stream",await b.evaluate('__correction.audio.stats.mode==="live"&&__correction.audio.stats.fallbackLevel===0'));
   await b.evaluate('__ooga.go("bifrost",null,true);__ooga.advance(.05)');
+  await b.evaluate('__dsbTvFixture.requested=true');
   record("DSB radio correction: scene disposal stops stream, fallback and TV timers",await b.evaluate('__correction.audio.stats.disposed&&__correction.audio.stats.sources===0&&__correction.audio.stats.timers===0&&__correction.audio.stats.fallbackSources===0&&__correction.tv.stats.disposed&&__correction.tv.stats.timers===0&&__correction.tv.stats.requests===0'));
   await b.evaluate('__ooga.go("dsb",null,true);__ooga.advance(.05)');
   await dsbArrived(b);await step();
   record("DSB radio correction: re-entry creates one fresh station",await b.evaluate('__ooga.dsb.noderunner.audio.stats.starts===1&&__ooga.dsb.noderunner.audio.stats.sources===1'));
+  // A return through Bifrost starts in the entrance tunnel, away from the dance floor.
+  await b.evaluate('__ooga.dsb.entrance.skip()');
+  await dsbApproach(b,"tv");
+  record("DSB dance: a request on air invites the visitor into the circle",await untilPage(b,'B.dsb.tv.requested&&!document.getElementById("dsb-dance").hidden&&document.getElementById("dsb-dance").textContent==="Join the circle"'));
   record("DSB radio correction: console remains clean",b.logs.length===0,b.logs.join(" | "));
 }};
 scene("dsb",{label:"radio TV correction",query:"&view=noderunner&weather=clear&time=1200",steps:[dsbRadioTvCorrection]});
