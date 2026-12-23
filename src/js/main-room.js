@@ -580,11 +580,17 @@
       return null;
     };
     const fireAt = focus => {
+      // A first-person target can be beyond the wall. Prefer the eye's
+      // room, keeping the target for an orbit looking in from outside.
+      const eye = camera.position;
+      let target = null;
       for (let i = 0; i < visible.length; i++) {
         const props = visible[i].group?.interiors;
-        if (props?.inside(focus, focus.y)) return props.fire;
+        if (!props) continue;
+        if (props.inside(eye, eye.y)) return props.fire;
+        if (props.inside(focus, focus.y)) target = props.fire;
       }
-      return null;
+      return target;
     };
     const nearby = (x, feet, z, reach) => {
       for (let i = 0; i < visible.length; i++) {
