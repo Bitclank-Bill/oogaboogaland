@@ -1,6 +1,6 @@
 {
   "name": "oogaboogaland-staging",
-  "main": "worker/src/index.js",
+  "main": "worker/src/staging-entry.js",
   "compatibility_date": "2026-10-02",
   "compatibility_flags": ["fetch_redirect_error"],
   "account_id": "1e5c1e8f7c343bf6cabced151b1ae2c6",
@@ -107,7 +107,8 @@
   // v4: Ooga Chat's Audience (worker/src/audience.js), one named `audience`, reached only through ChatBridge and the Room.
   // v5: the World Map's WorldWatch (worker/src/world-watch.js), one named `world`, which map pages listen to.
   // v6: hosted chats' directory (worker/src/chat-directory.js), one named `chats`; each chat is an Audience of its own.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["GameHost"] }, { "tag": "v3", "new_sqlite_classes": ["Inspector"] }, { "tag": "v4", "new_sqlite_classes": ["Audience"] }, { "tag": "v5", "new_sqlite_classes": ["WorldWatch"] }, { "tag": "v6", "new_sqlite_classes": ["ChatDirectory"] }],
+  // v7, staging alone: the SiteRoster pilot (#1492), kept empty and unbound by worker/src/staging-entry.js.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["GameHost"] }, { "tag": "v3", "new_sqlite_classes": ["Inspector"] }, { "tag": "v4", "new_sqlite_classes": ["Audience"] }, { "tag": "v5", "new_sqlite_classes": ["WorldWatch"] }, { "tag": "v6", "new_sqlite_classes": ["ChatDirectory"] }, { "tag": "v7", "new_sqlite_classes": ["SiteRoster"] }],
   // Namespaces are per account: staging counts in 2001-2008, production in 1001-1008.
   "ratelimits": [
     { "name": "MERCHANT_LIMITER", "namespace_id": "2021", "simple": { "limit": 30, "period": 60 } },
