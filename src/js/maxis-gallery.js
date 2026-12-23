@@ -191,10 +191,20 @@
       const b=document.createElement("button");b.type="button";b.onclick=()=>call(i);
       buttons.push(b);panel.append(b);
     }
+    // The arrows walk off every landing. Only a focused destination button
+    // takes them for the lift, before the window's movement listener.
+    panel.onkeydown=e=>{
+      if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+      if(e.key==="Enter"||e.key===" "){e.stopPropagation();return;}
+      if(e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;
+      e.preventDefault();e.stopPropagation();
+      const i=near+(e.key==="ArrowUp"?1:-1);
+      if(!e.repeat&&i>=0&&i<3)call(i);
+    };
     const onKey=e=>{
       if(near<0||requested>=0||rider===avatar||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return false;
-      const i=e.key==="ArrowUp"?near+1:e.key==="ArrowDown"?near-1:"123".indexOf(e.key);
-      if(i<0||i>2||i===near)return false;
+      const i="123".indexOf(e.key);
+      if(i<0||i===near)return false;
       e.preventDefault();if(!e.repeat)call(i);return true;
     };
     const prompt=i=>{

@@ -10,7 +10,7 @@ The room follows the board's composition in OogaBoogaLand's block style: the lob
 
 The auditorium has 40 chairs in rows A through E and six chairs marked L and R angled toward the screen. The rear landing opens onto the top of the stairs. The bar stools are decorative. All 46 places use the crew’s normal sit, stand and movement lock. The map sends the visitor to the seat’s existing approach point. A seated visitor takes one place from the simulated crowd.
 
-Walk left behind the final row to find the lift beside the poster passage. At any door, use the two destination buttons or press **1** for the rear lounge, **2** for the lower gallery or **3** for the upper gallery. Up and Down select the next floor in that direction. Both galleries are open for walking. Return to the lounge for the theater stairs, bar or exit.
+Walk left behind the final row to find the lift beside the poster passage. At any door, use the two destination buttons or press **1** for the rear lounge, **2** for the lower gallery or **3** for the upper gallery. The arrow keys move your Ooga off the landing. When a lift button has keyboard focus, Up and Down ride one level. Both galleries are open for walking. Return to the lounge for the theater stairs, bar or exit.
 
 ### Standing walkthrough
 
