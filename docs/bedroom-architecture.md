@@ -31,7 +31,9 @@ The island owns the corridor and window dimensions. For an installed layout
 the gate controller calls `BL.bedroomArchitecture.fromLayout(root, hq, row, controls)`.
 The resolved row carries the island room object, public owner handle and
 `row.layout.architecture` from the active slot. The call returns null when
-that member is absent. Keep one site per installed room. The controller calls
+that member is absent. The installed site is also available on
+`row.architecture` for interior cover motion and firelight. Keep one site
+per installed room. The controller calls
 `site.dispose()` when the claim changes or the visit ends. This releases the
 walls, lighting and visual nodes. Only the site nearest the eye can reserve
 light slots. Switch interaction uses the player's position.
@@ -102,8 +104,11 @@ Stage 2 guest suspension setting. Both migrations must be present. Do Not
 Disturb alone leaves approved guest switches available. Bit zero is
 owner-only power. The following bits correspond to lights in layout order.
 
-Broadcast the committed bits and version to subscribed views. Apply newer
-states to `site.circuit.apply(bits)` within the same design. On a failed write
+Broadcast the committed bits, version and switch index to subscribed views.
+Apply a new acknowledgement with `site.circuit.apply(bits, index)` within
+the same design. It sends one switch cue at the physical rocker through the
+interior's spatial sound path. Use `site.circuit.apply(bits)` for silent
+initial and replacement snapshots. On a failed write
 refresh the authoritative snapshot. Clear the subscription at a slot change
 or move. The store has no public endpoint and needs the access migration and
 the live room controller before use. Test on staging before enabling it.

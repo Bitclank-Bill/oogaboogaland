@@ -64,7 +64,7 @@
     const bulb = part(parent, piece(0, 0, 0, w, h, 0.34, color, 1), 0, 0, 0);
     return bulb;
   };
-  const create = (root, room, design, controls) => {
+  const create = (root, room, design, controls, row) => {
     const yaw = Math.PI - room.angle, s = Math.sin(yaw), c = Math.cos(yaw);
     const group = createNode({ position: { x: room.x, y: room.floor, z: room.z }, rotation: { x: 0, y: yaw, z: 0 } });
     const click = clicker(), switches = [], lamps = [], spill = new Float32Array(3);
@@ -93,7 +93,6 @@
         use: () => {
           if (!controls.can(index) || !!(bits & 1 << index) === on) return;
           controls.set(index, on);
-          click.play(on);
         }
       });
       item.off = action(false);
@@ -110,14 +109,20 @@
       lamps.push(item);
       rocker(l.switch, lamps.length);
     }
-    const apply = state => {
+    // Only an acknowledged switch change carries its index. Snapshots are silent.
+    const apply = (state, changedIndex) => {
       if (bits === state) return;
+      const changed = bits ^ state;
       bits = state;
       lit = 0;
       spill.fill(0);
       for (let i = 0; i < switches.length; i++) {
         const on = bits & 1 << i;
         switches[i].toggle.rotation.x = on ? -0.42 : 0.42;
+        if (i === changedIndex && (changed & 1 << i)) {
+          if (controls.local) click.play(on);
+          else row?.interiorActions?.cue(switches[i], "switch");
+        }
         if (!i) continue;
         const lamp = lamps[i - 1];
         lamp.on = on && (bits & 1);

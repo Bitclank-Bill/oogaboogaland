@@ -77,10 +77,10 @@
     mesh(parent, slab(0, 0, 0, w + 1.6, 0.09, 0.12, trim), 0, h / 2 + 0.41, -0.52);
     return [mesh(parent, geo, 0, 0, -0.55), mesh(parent, geo, 0, 0, -0.55)];
   };
-  const create = (root, room, aperture, design, controls = readOnly, solids = controls.solids) => {
+  const create = (root, room, aperture, design, controls = readOnly, solids = controls.solids, row) => {
     if (!BL.bedroomDesign.valid(design)) throw new Error("Invalid bedroom architecture");
     const partition = design.partition && BL.bedroomPartition.create(root, room, design.partition, solids);
-    const circuit = design.lights && BL.bedroomLights.create(root, room, design, controls);
+    const circuit = design.lights && BL.bedroomLights.create(root, room, design, controls, row);
     const style = design.window || { material: "clear" }, wall = style.material === "wall";
     const { x, y, z, width, height, angle } = aperture;
     const sx = Math.sin(angle), sz = -Math.cos(angle);
@@ -158,6 +158,7 @@
       cover: amount => pose(open, amount),
       firelight: level => { fire = level; },
       dispose() {
+        if (row?.architecture === this) row.architecture = null;
         if (this.sites) {
           this.sites.splice(this.sites.indexOf(this), 1);
           this.sites = null;
@@ -189,7 +190,7 @@
     const aperture = hq.windows.find(w => w.kind === "room" && w.basement === room.basement && w.roomIndex === room.index);
     const sites = hq.bedroomSites ||= [];
     if (sites.some(site => site.room === room)) throw new Error("Bedroom already installed");
-    const site = create(root, room, aperture, design, controls, hq.solids.props);
+    const site = create(root, room, aperture, design, controls, hq.solids.props, row);
     const panel = site.partition?.panel;
     if (panel) {
       panel.geometry.roomLifehashSign = { stone: { x: 0, y: room.height / 2, z: 0, radius: 0.43, halfDepth: 0.17, relief: 0.17 } };
@@ -197,6 +198,8 @@
     }
     site.sites = sites;
     sites.push(site);
+    // The interior animates the cover and the fire on this same installed site.
+    row.architecture = site;
     return site;
   };
   // The fixture is an offline visit. Re-entering a new game resets the switch positions.
@@ -214,11 +217,12 @@
     if (entrance) design.partition = { material: "timber", airlock: preset !== "secondary",
       door: { material: "bronze", pattern: "steps", studs: true } };
     const controls = {
+      local: true,
       bits: BL.bedroomDesign.mask(design.lights.length),
       can: index => BL.bedroomDesign.permitted(index, design.lights.length, true, false),
       set(index, on) {
         this.bits = on ? this.bits | 1 << index : this.bits & ~(1 << index);
-        site.circuit.apply(this.bits);
+        site.circuit.apply(this.bits, index);
       }
     };
     const owner = "OogaGuest";
