@@ -71,7 +71,7 @@
       for(const v of [a,b])node(v.arm,BL.dressing.beach.treat(i%2),0,-.42,.055).scale.x=.8;
       people.push(a,b);tables.push(base);
     };
-    const cafe=land.buildings[7];
+    const cafe=land.buildings[4];
     table(cafe.x,cafe.z,cafe.yaw,1,cafe.floor+cafe.h);
     table(-52.96,33.47,1.94,0);table(-62.46,38.44,1.94,2);
     const cord=node(group,A.cord(),-58,8.62,36.42,.38);
@@ -224,7 +224,7 @@
     const free=(x,z,r)=>!blocked(x,z,r)&&!enrichment.reserved(x,z,r)&&z<61;
     nature.rehome(blocked,free);enrichment.rehome(blocked,free);
     const port=harbor(group,structures),town=village(group,land,structures),path=trail(group,land,structures,hud);
-    const glow=seaLight(group,waterInteraction,port.boat,path.finds[2].position);
+    const glow=seaLight(group,waterInteraction,port.boat,path.finds[2]);
     const stats={landed:false,offshore:0,festival:false,sunset:false,sparks:0};
     const update=(time,hour,day,o,calm)=>{
       const low=renderer.kind==="canvas2d"||renderer.quality==="low",t=calm?0:time;

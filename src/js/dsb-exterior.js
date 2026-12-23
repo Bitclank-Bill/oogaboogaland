@@ -99,8 +99,8 @@
       // The other terrace kit occupies every fourth eligible roof. Keep the
       // slats off those tables, vaults, domes and second storeys.
       if(index%5===0&&index%4!==1&&b.w>=5&&land.roofStyle(index)==="flat"){
-        const top=h+1.65;
-        for(const x of [-b.w*.32,b.w*.32])for(const z of [-b.d*.28,b.d*.28])block(g,"#9c815e",x,h+.8,z,.1,1.6,.1);
+        const top=h+2.47;
+        for(const x of [-b.w*.32,b.w*.32])for(const z of [-b.d*.28,b.d*.28])block(g,"#9c815e",x,h+1.21,z,.1,2.42,.1);
         for(let j=0;j<6;j++)block(g,"#9c815e",(j-2.5)*b.w*.13,top,0,.12,.12,b.d*.65);
         for(const z of [-b.d*.28,b.d*.28])block(g,blue,0,top-.12,z,b.w*.72,.13,.12);
       }
