@@ -206,7 +206,7 @@ vec3 dsbWaterShade(out vec3 bright) {
   vec3 bottom=vec3(.68,.63,.43)*sand*(1.0+(caustic-1.0)*daylight*exp(-depth*.22));
   bottom*=1.0+.07*bed.g*exp(-depth*.7);
   vec3 body=mix(vec3(.012,.22,.32),bottom,transmission)*lightLevel;
-  // Grazing rays reflect the horizon, so far water brightens into the sky pass's sea instead of ending navy.
+  // PROTOTYPE: grazing rays reflect the horizon, so far water brightens into the sky pass's sea instead of ending navy.
   vec3 reflection=mix(uFog,uSky*(.8+.45*max(r.y,0.0)),smoothstep(0.03,0.42,r.y));
   // Continue the sky pass across the FFT tile. A wave facing the sky picks up
   // the same folds as the sea beyond it. Fresnel keeps the shallows readable.
