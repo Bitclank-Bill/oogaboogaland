@@ -1,0 +1,101 @@
+// Noderunners' 44.1 kHz, 192 kb/s stereo MPEG-1 Layer III feed. Inspect only the
+// frame header and side information. Skip the audio payload, including the bit
+// reservoir. The clock runs in samples, independent of Icecast's network bursts.
+const FRAME_MS = 1152 * 1000 / 44100;
+const HISTORY = 460; // twelve seconds
+const bits = (a, i, n) => {
+  const j = i >> 3;
+  return ((a[j] << 16 | a[j + 1] << 8 | a[j + 2]) >>> (24 - n - (i & 7))) & ((1 << n) - 1);
+};
+
+export function createDetector() {
+  const header = new Uint8Array(38), levels = new Float32Array(HISTORY);
+  let used = 0, skip = 0, size = 0, frames = 0;
+  let grid = null, origin = Infinity, candidate = 0;
+
+  // Fit a periodic pulse to the last few seconds of encoder activity. Rotate
+  // one phasor per trial, so the inner loop needs no trig or allocations.
+  function measure(now) {
+    const count = Math.min(frames, HISTORY);
+    if (count < 180) return;
+    let sum = 0, squares = 0;
+    for (let i = 0; i < count; i++) {
+      sum += levels[i];
+      squares += levels[i] * levels[i];
+    }
+    const mean = sum / count, deviation = Math.sqrt(Math.max(0, squares / count - mean * mean));
+    if (deviation < .5) { candidate = 0; return; }
+    let best = 0, period = 0, offset = 0;
+    for (let bpm = 80; bpm <= 170; bpm += .5) {
+      const speed = 2 * Math.PI * FRAME_MS * bpm / 60000;
+      const c = Math.cos(speed), s = Math.sin(speed);
+      let x = 0, y = 0, cos = 1, sin = 0;
+      for (let i = 0; i < count; i++) {
+        const w = levels[(frames - 1 - i) % HISTORY] - mean;
+        x += w * cos;
+        y += w * sin;
+        const next = cos * c - sin * s;
+        sin = sin * c + cos * s;
+        cos = next;
+      }
+      const score = Math.hypot(x, y) / (count * deviation);
+      if (score > best) {
+        best = score;
+        period = 60000 / bpm;
+        offset = Math.atan2(y, x) * period / (2 * Math.PI);
+      }
+    }
+    // Require agreement across successive windows. Speech, quiet tracks and
+    // changing songs can lose lock. Never renew a stale estimate by polling it.
+    const stable = Math.abs(period - candidate) < period * .035;
+    candidate = best > .145 ? period : 0;
+    if (!stable || !candidate) return;
+    const at = origin + (frames - 1) * FRAME_MS - offset;
+    // Keep the phrase number through small estimates of drift. All clients
+    // extrapolate from this same reference, including late and muted dancers.
+    const beat = grid ? grid.beat + Math.round((at - grid.at) / grid.period) : 0;
+    grid = { at, beat, period, strength: Math.min(1, best * 3), measured: now };
+  }
+
+  function frame(now) {
+    // Each granule/channel has a 59-bit record. Follow the first (left
+    // or mid) channel's quantizer gain, bit allocation and bass codebook.
+    // These are proxies for rhythmic activity, never a PCM level or BPM tag.
+    const first = (header[1] & 1 ? 32 : 48) + 20;
+    let power = 0;
+    for (let i = first; i < first + 236; i += 118) {
+      const length = bits(header, i, 12), gain = bits(header, i + 21, 8);
+      const table = bits(header, i + (bits(header, i + 33, 1) ? 37 : 34), 5);
+      if (length) power += gain + Math.min(length, 2000) / 60 + table * .45;
+    }
+    levels[frames % HISTORY] = power;
+    frames++;
+    origin = Math.min(origin, now - frames * FRAME_MS);
+  }
+
+  function push(chunk, now) {
+    const before = frames;
+    for (let i = 0; i < chunk.length;) {
+      if (skip) {
+        const n = Math.min(skip, chunk.length - i);
+        skip -= n; i += n; continue;
+      }
+      const b = chunk[i++];
+      if (used === 0 && b !== 255) continue;
+      if ((used === 1 && (b & 254) !== 250) || (used === 2 && (b & 252) !== 176) ||
+          (used === 3 && (b >> 6) === 3)) {
+        used = b === 255 ? 1 : 0;
+        continue;
+      }
+      header[used++] = b;
+      if (used === 4) size = header[1] & 1 ? 36 : 38;
+      if (used === size) {
+        frame(now);
+        skip = 626 + ((header[2] >> 1) & 1) - size;
+        used = 0;
+      }
+    }
+    if (Math.floor(frames / 38) !== Math.floor(before / 38)) measure(now);
+  }
+  return { push, read: now => grid && now - grid.measured < 4500 ? grid : null };
+}

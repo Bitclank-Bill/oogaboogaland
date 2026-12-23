@@ -170,9 +170,9 @@ The board shows the current song and the next request. Open DSB TV and choose
 **Playlist** for the queue and recent tracks or **Jukebox** for song search.
 The DJ, decks, meters and six dancers live in `dsb-performance.js`. The local
 loop feeds the Web Audio analyser. The cross-origin station plays directly
-and the show uses a steady count with accents on track changes. Live spectrum
-analysis requires the stream to allow the game origin and the player to load
-the stream anonymously through Web Audio, or a same-origin audio source.
+and never enters Web Audio. The timing feed drives the DJ, meters and dancing.
+Players can hear different delays from their local station buffers. The show
+shares a pulse across browsers without seeking or retiming their audio.
 
 Walk up to the booth and choose **Join the Dance**. When a listener request
 is playing or a nearby dancer is leading the circle, the button reads
@@ -189,7 +189,29 @@ it. A peer's cue can lead the group while another listener's radio is muted
 or their playlist is catching up. Each participant sends only their own move,
 so the cue cannot circulate after the last leader leaves.
 
-The room clock sets the players' steps at 120 BPM. Late arrivals see the current
-step. Audio playback and the DJ's local accents stay independent of network
-timing. The animation changes limb poses only, restores them before the next
-crew update and makes space around visitors without moving their characters.
+## Live timing
+
+While near the outdoor booth with a live radio or a shared dance in progress,
+visible pages with a backend ask `GET /api/dsb/timing` every three seconds.
+This is independent of the TV and song request endpoints. A dedicated
+`WorldWatch` instance named `dsb-radio-timing` measures one stream for everyone.
+It has no map viewers or room connections. No player reports the beat.
+
+`worker/src/dsb-beat.js` scans the side information of the station's 192 kb/s,
+44.1 kHz stereo MPEG-1 Layer III frames and skips the audio payload. It looks
+for periodic activity between 80 and 170 BPM over the last twelve seconds.
+Two agreeing estimates establish the beat. The response gives the server
+time and either a null grid or a beat number, timestamp, period in milliseconds,
+strength and measurement time. No recording, archive or audio response.
+
+Signed-in players advance that reference with room time. Other clients estimate
+the offset from the request midpoint. An expired or uncertain estimate returns
+multiplayer to the 120 BPM room count. Muting audio leaves the shared steps
+intact. The original local loop keeps its own analyser. The animation changes
+limb poses only and restores them before the next crew update.
+
+To check staging, have two players join the dance at different times. Compare
+`__ooga.dsb.noderunner.stats` BPM and beat at the same instant with debug on.
+Mute one, then jump out and check the other player sees the change. Walk away
+and check that polling stops. The measuring connection closes ten seconds
+after the last poll and aborts after eight seconds without data.
