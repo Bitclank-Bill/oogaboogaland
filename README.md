@@ -295,11 +295,15 @@ On the beach in the Chora's lower row, **Free Hardware Wallets** (VAC 2) gives a
 
 ### Olympus Bellyflop Classic
 
-Choose **Slide** outdoors or press **Space** beside the second waterfall or at the top of the tower. Hold **W**, **↑** or push the left stick forward for turbo. The 437-metre ride takes about 12 seconds at full turbo, starting with a first-person plunge from 94 metres above the bay.
+Choose **Ride Slide** outdoors in DSB. The Olympus Express lifts you to the top automatically. Tap **Skip lift** or press **Enter** to go straight to the plunge.
+
+On foot, look for the turquoise **Olympus Slide** sign on the waterfront path east of the harbour. Press **Space** or tap **Ride Slide** there, beside the second waterfall or at the top of the tower. You can also tap the slide itself and choose **Ride Slide**.
+
+Hold **W**, **↑** or push the left stick forward for turbo. The 437-metre ride takes about 12 seconds at full turbo, starting with a first-person plunge from 94 metres above the bay.
 
 The camera pulls back at launch. You have ten seconds to do tricks. Hold forward or back to flip, left or right to twist, or a diagonal for a corkscrew. Every completed move earns points. Mix directions and combine axes for a 10/10.
 
-After the belly flop, the ambulance boat scoops you up and launches you onto the beach. You bounce off the sand and land in front of the Noderunner DJ booth with the radio on your left. **Escape** or **Exit ride** returns you there early.
+After the belly flop, the ambulance boat scoops you up and launches you onto the beach. You bounce off the sand and land in front of the Noderunner DJ booth with the radio on your left. Check your score, tricks and flight distance, then choose **Ride Again** or **Continue Exploring**. **Escape** or **Exit ride** returns you there early.
 
 ### Zuzu
 
