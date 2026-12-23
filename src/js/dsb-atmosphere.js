@@ -98,7 +98,7 @@
     const warmOrder=orderFor(warm);let accentOrder=orderFor(accents);
     // Dress the actual existing beach pergolas and quay lanterns after the enrichment is built.
     // No new building, planting, collider, pier, or swimming access is introduced.
-    const dress=enrichment=>{
+    const dress=(enrichment,shops=[])=>{
       if(dressed)return;dressed=true;
       let beach=0,parasol=0,quay=0;
       for(const p of enrichment.placements){
@@ -131,6 +131,7 @@
           quay++;
         }
       }
+      for(const p of shops)if(p.i>=2)accent(p.x,p.y+1.06,p.z+.74,p.i===2?"pink":"cyan",7,2.8);
       accentOrder=orderFor(accents,accentOrder);
       focusX=Infinity;
     };
