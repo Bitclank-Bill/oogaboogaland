@@ -122,10 +122,10 @@
   };
   const create = (root, hq, site) => {
     const { room } = site, solids = hq.solids.props;
-    const door = BL.hq21Door(root, room, solids, true);
     const bay = !site.interior && hq.windows.find(w => w.kind === "room" && w.basement === room.basement && w.roomIndex === room.index);
     // The architecture owner retains its visual nodes, including any cover.
     const architecture = hq.architecture?.room === room ? hq.architecture : null;
+    const door = BL.hq21Door(root, room, solids, true, architecture?.doorFace);
     const partition = architecture?.partition;
     const inner = partition?.panel ? threshold(solids, partition) : null;
     const innerAt = inner ? room.radius - partition.depth : 0;
@@ -205,14 +205,14 @@
         requested |= request(a, a.y, 2.46);
       }
       const moving = (door.open ? 1 : 0) | (inner.open ? 2 : 0);
-      const target = BL.bedroomDesign.targets(partition.airlock, held, requested, moving, occupied, retreat && !!requested);
+      const target = BL.bedroomDesign.targets(partition.airlock, held, requested, moving, occupied, partition.airlock && retreat && !!requested);
       door.move(dt, target & 1);
       inner.move(dt, target & 2);
     };
     return {
       transmission, cameraClear,
       get innerSlide() { return inner ? inner.slide : 0; },
-      get windowSlide() { return pane ? pane.slide * factor : 0; },
+      get windowSlide() { return pane ? pane.slide : 0; },
       get doorSlide() { return -door.slide / 3.2; },
       step(dt, p, feet, eye, actors) {
         const d2 = (eye.x - room.entrance.x) ** 2 + (eye.y - room.floor - 2) ** 2 + (eye.z - room.entrance.z) ** 2;

@@ -73,13 +73,13 @@
   })));
   const blocker=M.cached(()=>M.box({w:3.18,h:4.25,d:.46,offset:{x:0,y:2.125,z:-.085},color:"#432815"}));
   const {createNode,addChild,removeChild} = BL.scene;
-  BL.hq21Door = (root,room,solids,personal=false) => {
+  BL.hq21Door = (root,room,solids,personal=false,custom=null) => {
     const yaw=-room.angle, s=Math.sin(yaw), c=Math.cos(yaw);
     const z=room.radius-Math.hypot(room.entrance.x,room.entrance.z)-.37;
     const group=createNode({position:{x:room.x+s*z,y:room.floor,z:room.z+c*z},rotation:{x:0,y:yaw,z:0}});
     // Both sides share one mesh. Turn the inside face so the flame reads
     // the same way from the bedroom, and slide both with the timber core.
-    const face=personal ? timber() : hearth();
+    const face=custom ? custom(3.08,4.06) : personal ? timber() : hearth();
     const panel=createNode({sightHidden:true,geometry:core()});
     addChild(panel,createNode({geometry:face,sightHidden:true}),
       createNode({geometry:face,sightHidden:true,position:{x:0,y:0,z:-.17},rotation:{x:0,y:Math.PI,z:0}}));
