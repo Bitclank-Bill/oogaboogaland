@@ -36860,7 +36860,15 @@ const sphereCrossing = { name: "timechain crossing", why: "playthrough: Enter wa
   const out = await untilPage(b, 'B.scene === "hub" && !B.transitioning && BL.scenes.hub.debug.timechainIsland.gate.debug.state === "idle"', exitWait);
   const exitAtWait = await b.evaluate(`(() => { const B = __ooga, G = BL.scenes.hub.debug.timechainIsland.gate.debug;
     return { scene: B.scene, state: G.state, t: G.t, frames: B.renderedFrames, longest: window.__handover.longest }; })()`);
-  const back = await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}, G = T.gate, c = B.pilot.player; const began = performance.now(); B.advance(1.2, 1 / 60);
+  // The stationary bridge alone took 55 s to paint at a forced 60 Hz on Canvas.
+  // Let the director draw the same 1.2 seconds of game time at the browser’s pace
+  // once the gate is idle. The camera trace still sees every frame.
+  const back = await b.evaluate(`(async () => { const B = __ooga, ${sphereLocal}, G = T.gate, c = B.pilot.player;
+    const began = performance.now(), hub = BL.scenes.hub;
+    if (B.renderer.kind === "canvas2d") {
+      const until = hub.elapsed + 1.2;
+      while (hub.elapsed < until) await new Promise(requestAnimationFrame);
+    } else B.advance(1.2, 1 / 60);
     return { advanceMs: Math.round(performance.now() - began), player: c && c.traits.name, fromDoors: c ? local(c.root.position) - SP.THRESHOLD : null, doors: G.debug.open, plug: T.site.plug.visible, view: B.pilot.mode, pitch: B.pilot.orbit.pitch, dist: B.pilot.orbit.dist, hash: location.hash, head: c ? !c.parts.head.cameraHidden : null, zone: BL.net.state.zone }; })()`);
   await checkDoorCamera(b, "timechain exit");
   const seams = await b.evaluate(`(() => { const H = window.__handover; cancelAnimationFrame(H.raf); if (H.tasks) H.tasks.disconnect();
@@ -37160,8 +37168,9 @@ scene("hub", { label: "timechain observatory", query: "solo=1&character=portland
 scene("hub", { label: "timechain doorway", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereApproach, sphereThreshold, sphereKeypad, sphereCrossing, sphereCombatHead, sphereBridgeKeypad, sphereAccount, heldViewHead, trip("hub")] });
 // The released hub (phones under 8 GB): the walk-out rebuilds the hub behind the room's held frame.
 scene("hub", { label: "timechain doorway release", query: "solo=1&character=portlandhodl&view=timechain&pos=0&hubcache=release", opts: { motion: true }, steps: [sphereApproach, sphereCrossing] });
-// The full Canvas crossing hit the 120 s watchdog alongside other browsers and took 108 s alone.
-scene("hub", { label: "timechain doorway canvas2d", exclusive: true, query: "solo=1&character=portlandhodl&view=timechain&pos=0&canvas2d=1", opts: { motion: true }, steps: [sphereApproach, sphereCrossing] });
+// The full Canvas crossing hit the 120 s watchdog in the lanes. Exercise portrait here
+// (157k painted faces looking back at the island versus 226k wide) and landscape in WebGL.
+scene("hub", { label: "timechain doorway canvas2d", exclusive: true, query: "solo=1&character=portlandhodl&view=timechain&pos=0&canvas2d=1", opts: { motion: true, w: 600, h: 960 }, steps: [sphereApproach, sphereCrossing] });
 const roomPage = (room, query = "") => `${src}?debug=1&nosim=1${clock(`character=portlandhodl&pos=0${query ? "&" + query : ""}`)}#/sphere-${room}`;
 const roomGo = (room) => `(() => { const B = window.__ooga; B.go("timechain", "${room}"); for (let i = 0; i < 150 && (B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== ${room}); i++) B.advance(1 / 30, 1 / 30); B.advance(0.3, 1 / 30); B.housekeep(); const s = B.stats(); return { scene: B.scene, room: B.timechain.room.id, records: B.renderer.stats.records, nodes: s.allNodes, targets: s.targets, dom: s.dom, timers: s.timers, requests: s.requests }; })()`;
 const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out arrival gets a solo copy of its room with first-person, shoulder and orbit views, without weapons or a jetpack, its screens painted, and touches no network under nosim", run: async (b) => {
@@ -50412,7 +50421,9 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   // The hub keeps building between visits. Its initial backing-store growth also occurs
   // without travelling. Give it three seconds of rendered frames at 60 Hz before baseline.
   if (await rendered(180, 15000) < 180) throw new Error("The hub did not complete its warm-up");
-  if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
+  // Rock guides work in idle slices. Even after 180 frames their wall buffers can
+  // still be pending, then appear in the second heap without any travel at all.
+  if (!await until("BL.rockGuides.built(B.island) && (() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Rock guides or Merge Rock construction did not finish");
   const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), beforeGuide = await warmGuideEffects(b);
   // Charge all six trips, including fades, settling and driver calls, to one clock.
   // The session timer and watchdog still cover warmup and both full heap audits.
