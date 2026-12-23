@@ -625,7 +625,9 @@ A missed event is recovered by normal reads and installation sweeps.
 A newer read supersedes an older one for the same account. While Studio
 checks a save, background nudges yield to that check. A Studio edit requires
 the verified current head and available file checks. Already committed
-changes still reach the rooms when a later read takes over. Each changed
+changes still reach the rooms when a later read takes over. Withdrawing a
+body, pet or movement invalidates the stored head immediately, so resetting
+the branch to its earlier commit restores the declared files. Each changed
 body commits with its validated motion and pet settings, receipt and count.
 An extras-only change leaves the body receipt alone. A bad file keeps the last
 good version of that handle. Other valid handles can still advance. Outfits and

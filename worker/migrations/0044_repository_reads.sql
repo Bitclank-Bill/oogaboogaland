@@ -38,3 +38,16 @@ CREATE TABLE character_file_work (
   PRIMARY KEY(digest, token)
 );
 CREATE INDEX character_file_expiry ON character_file_work(expires_at);
+
+-- A withdrawal can commit before the read finishes. A concurrent read
+-- must revalidate even if GitHub is back at the previously stored head.
+CREATE TRIGGER character_withdraw_head AFTER DELETE ON character_published
+BEGIN
+  UPDATE character_repos SET head = NULL WHERE player_id = OLD.player_id;
+END;
+CREATE TRIGGER character_opt_out_head AFTER UPDATE OF movements, pets ON character_published
+WHEN (OLD.movements IS NOT NULL AND NEW.movements IS NULL)
+  OR (OLD.pets IS NOT NULL AND NEW.pets IS NULL)
+BEGIN
+  UPDATE character_repos SET head = NULL WHERE player_id = OLD.player_id;
+END;

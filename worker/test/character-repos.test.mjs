@@ -1337,3 +1337,30 @@ test("rule: a streamed character response stops at the byte limit, including acr
   await assert.rejects(readText(new Response(stream(true)), bytes.length), /oversized/);
   assert.equal(cancelled, true);
 });
+
+test("regression: a reset to the previous head restores a withdrawn body or pet before the older read finishes", async t => {
+  const { DB, env, gh, me, told } = setup(t);
+  const manifest = JSON.stringify({ standard: 2, characters: [me.login], pets: true });
+  const book = { format: 1, active: "crocodile", sizes: { crocodile: 100 } };
+  Object.assign(gh, { name: "ooga", folder: "character", manifest, pets: JSON.stringify(book) });
+  const initial = await syncRepository(env, me);
+  assert.equal(initial.error, null);
+  for (const handles of [[me.login], []]) {
+    gh.head = SHA(2); gh.files[gh.head] = CANONICAL;
+    gh.manifest = JSON.stringify({ standard: 2, characters: handles });
+    const batch = DB.batch;
+    DB.batch = async statements => {
+      if (statements[0].sql.includes("UPDATE character_repos SET repo_id")) {
+        DB.batch = batch;
+        const row = DB.raw.prepare("SELECT pets FROM character_published").get();
+        assert.equal(row?.pets, handles.length ? null : undefined);
+        gh.head = initial.head; gh.manifest = manifest;
+        assert.equal((await syncRepository(env, me)).error, null);
+      }
+      return batch(statements);
+    };
+    await syncRepository(env, me);
+    assert.deepEqual(JSON.parse(DB.raw.prepare("SELECT pets FROM character_published").get().pets), book);
+    assert.equal(told.at(-1).changes[0].digest, DIGEST);
+  }
+});

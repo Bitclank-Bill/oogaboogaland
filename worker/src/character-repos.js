@@ -340,10 +340,11 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
         }
         if (!sha) throw refusal("The repository has no commits yet");
         if (force || sha !== head) {
-          // Held back, nothing new is published and the old head is kept, so the same commit is read once it may be. What
-          // its owner took out of the manifest still goes: a limit on publishing never keeps a character up.
+          // A limit on publishing never keeps a withdrawn character up.
+          // Only mark the head current once this pass can finish.
           let held = await heldBack(env, playerId);
           const { standard, characters: handles, wardrobe, mainRoom, movements, pets } = found.manifest || parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
+          head = null;
           const problems = [], kept = new Set();
           let presets, layout, collection = null;
           // One bounded validation pass per changed manifest or forced
@@ -509,8 +510,15 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   // Earlier handle transactions stand even when another read finished
   // the link. Still invalidate lists and send their revision hints.
   const superseded = !result[0].meta.changes;
-  if (superseded) error = "Repository changed during publication";
-  else ({ error, head } = result.at(-1).results[0]);
+  if (superseded) {
+    error = "Repository changed during publication";
+    // A newer read may already have restored a withdrawn handle. Do not
+    // send a late removal over its current revision.
+    for (const change of changes) {
+      const latest = await env.DB.prepare("SELECT digest FROM character_published WHERE handle = ?").bind(change.handle).first();
+      change.digest = latest?.digest ?? null;
+    }
+  } else ({ error, head } = result.at(-1).results[0]);
   if (!superseded && decoration && !error && !result[2].meta.changes && !result[4].meta.changes) {
     error = "This door is taken or you already have a room or a pending claim.";
     await env.DB.prepare("UPDATE character_repos SET error = ? WHERE player_id = ? AND sync_id = ?").bind(error, playerId, committed).run();
