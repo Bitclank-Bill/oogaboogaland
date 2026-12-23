@@ -385,7 +385,7 @@
         actions.hidden = true;
         title.textContent = label + (access.mine ? " · Your room" : " · " + access.login);
         reopen.textContent = title.textContent + " ›";
-        note.textContent = access.mine ? "Manage access from your profile." : "Bedroom of @" + access.login;
+        note.textContent = access.mine ? "Manage access from your profile." : "@" + access.login + "’s Room";
         return;
       }
       if (owner) { ownerCard(site, mine); return; }
