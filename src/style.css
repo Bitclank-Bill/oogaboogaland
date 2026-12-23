@@ -20466,3 +20466,46 @@ body[data-active-scene="deep"] .message-line { padding: 0 9px; border-radius: 8p
   from { transform: translateY(0); opacity: .55; }
   to { transform: translateY(-36px); opacity: .95; }
 }
+
+/* Olympus Bellyflop Classic */
+.dsb-active #dsb-slide { top: calc(var(--safe-top) + 64px); left: auto; right: calc(var(--safe-right) + 12px); bottom: auto; transform: none; min-height: 44px; padding: 10px 16px; color: #abfff4; background: #103844; border-color: #52ebdc; }
+/* The touch radar and its zoom controls occupy the upper right. */
+@media (pointer: coarse) {
+  body[data-ui="next"].dsb-active #dsb-slide {
+    top: var(--banner-controls-bottom, calc(var(--safe-top) + 64px));
+    left: calc(var(--safe-left) + 12px); right: auto;
+  }
+}
+body.dsb-riding #scene { pointer-events: none; }
+body.dsb-active:has(#dsb-context.slide-preview) :is(#minimap,.equipment-hud,.bottom-hud,#weapon-reticle) { display: none; }
+body.dsb-active #dsb-context.slide-preview { bottom: calc(14px + var(--safe-bottom)); white-space: nowrap; }
+@media (max-width: 540px) and (orientation: portrait) {
+  body.dsb-active #dsb-context.slide-preview { bottom: calc(58px + var(--safe-bottom)); }
+}
+@media (max-height: 640px) and (orientation: landscape) {
+  body.dsb-active #dsb-context.slide-preview { left: auto; right: 14px; transform: none; }
+}
+body.dsb-riding :is(#minimap,.topbar,.equipment-hud,.bottom-hud,#joy-look,.position-debug,.dsb-context,.sheet) { display: none; }
+@media (pointer: coarse), (max-width: 720px) {
+  body.dsb-riding #sheet~.joysticks { display: block; }
+  body.dsb-riding #joy-move { bottom: calc(24px + var(--safe-bottom)); }
+}
+#dsb-dive {
+  position: absolute; top: calc(var(--safe-top) + 14px); left: 50%; transform: translateX(-50%); z-index: 9;
+  box-sizing: border-box; width: min(428px,94vw); padding: 12px 16px; border: 1px solid #75e5e7;
+  border-radius: 12px; color: #fff8d9; background: #092a40ed; box-shadow: 0 4px 18px #03182d50;
+  font: bold 16px/1.35 system-ui; text-align: center;
+}
+#dsb-dive div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#dsb-dive output { color: #ffcf57; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#dsb-dive progress { display: block; width: 100%; height: 10px; margin: 5px 0; accent-color: #65e8df; }
+#dsb-dive small { color: #c9f8ff; }
+#dsb-dive button {
+  position: fixed; top: calc(100vh - var(--safe-top) - var(--safe-bottom) - 82px); right: 0;
+  min-height: 44px; padding: 0 16px; border: 1px solid #d0faff; border-radius: 22px;
+  color: #fff; background: #092a40de; font: 600 14px system-ui; pointer-events: auto; cursor: pointer;
+}
+@media (max-width: 540px), (max-height: 480px) {
+  #dsb-dive { font-size: 14px; top: calc(var(--safe-top) + 6px); padding: 6px 10px; }
+  #dsb-dive small { font-size: 12px; }
+}

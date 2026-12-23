@@ -1,0 +1,392 @@
+// Bellyflop Classic. A local ride in the live DSB exterior, with the visitor's own Ooga.
+(() => {
+  "use strict";
+  const BL=window.BL,M=BL.models,{clamp,lerp,quat}=BL.math,SEA=BL.dsbCoast.LEVEL,TAU=2*Math.PI;
+  const AIR=1200,TOP_SPEED=46;
+  const PICKUP=3.5,RETURN=6.1,THROW=1.35,BOUNCE=.95;
+  const names=["Back cork left","Backflip","Back cork right","Left twist","","Right twist","Front cork left","Front flip","Front cork right"];
+  const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+  const set=(v,x,y,z)=>{v.x=x;v.y=y;v.z=z;};
+  // A flat smack, a second wet crack a few milliseconds later, then the
+  // low boom of the displaced water. Bake once, ahead of the first impact.
+  const slapBuffer=ctx=>{
+    const rate=ctx.sampleRate,buffer=ctx.createBuffer(2,Math.floor(rate*.72),rate),rand=BL.math.mulberry32(777);
+    const cutoff=1-Math.exp(-TAU*1600/rate);
+    for(let channel=0;channel<2;channel++){
+      const data=buffer.getChannelData(channel);
+      let low=0;
+      for(let i=0;i<data.length;i++){
+        const t=i/rate,noise=rand()*2-1;
+        low+=(noise-low)*cutoff;
+        const crack=1.7*Math.exp(-t*76)+1.1*Math.exp(-Math.abs(t-.014)*250)+.5*Math.exp(-Math.abs(t-.039)*115);
+        const slap=(noise*.58+low*2)*crack+Math.sin(TAU*386*t)*.49*Math.exp(-t*47);
+        const boom=Math.sin(TAU*(53*t+4.8*(1-Math.exp(-t*34))))*1.25*Math.exp(-t*11);
+        data[i]=Math.tanh(slap+boom+low*1.4*Math.exp(-t*7))*Math.min(1,t*3000,(.72-t)*20);
+      }
+    }
+    return buffer;
+  };
+  // The scene's existing weather master owns gesture activation, mute and suspension.
+  // One stereo loop feeds the wash and the lower, buffeting wind.
+  const sound=(ctx,master)=>{
+    const tone=ctx.createOscillator(),note=ctx.createGain(),noise=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),wash=ctx.createGain();
+    const howl=ctx.createBiquadFilter(),wind=ctx.createGain(),rate=ctx.sampleRate;
+    const smack=slapBuffer(ctx),hit=ctx.createGain();
+    hit.gain.value=2.25;hit.connect(master);
+    let strike=null;
+    const arm=()=>{
+      strike?.disconnect();strike=ctx.createBufferSource();strike.buffer=smack;strike.connect(hit);
+    };
+    const buffer=ctx.createBuffer(2,rate*3,rate),rand=BL.math.mulberry32(817);
+    // Short independent bursts of froth in each ear over a slower rolling swell.
+    for(let channel=0;channel<2;channel++){
+      const data=buffer.getChannelData(channel);
+      let froth=0;
+      const decay=Math.exp(-1/(rate*.017));
+      for(let i=0;i<data.length;i++){
+        if(rand()<28/rate)froth=rand();
+        froth*=decay;
+        const u=TAU*i/data.length;
+        data[i]=(rand()*2-1)*(.58+.12*Math.sin(5*u+channel)+.09*Math.sin(11*u)+.38*froth);
+      }
+    }
+    noise.buffer=buffer;noise.loop=true;filter.type="lowpass";filter.Q.value=-3;
+    howl.type="bandpass";howl.Q.value=.72;
+    note.gain.value=wash.gain.value=wind.gain.value=0;
+    tone.connect(note);note.connect(master);noise.connect(filter);filter.connect(wash);wash.connect(master);
+    noise.connect(howl);howl.connect(wind);wind.connect(master);
+    tone.start();noise.start();
+    const horn=ctx.createOscillator(),alarm=ctx.createGain();
+    horn.type="triangle";alarm.gain.value=0;horn.connect(alarm);alarm.connect(master);horn.start();
+    // Change from a long wail to a yelp at the swimmer. Follow the ride
+    // clock so cancelling the ride also cancels every future sweep.
+    const siren=t=>{
+      const now=ctx.currentTime;
+      const sweep=t*.87+1.65*clamp(t-2,0,1.6);
+      horn.frequency.setTargetAtTime(830-302*Math.cos(TAU*sweep),now,.026);
+      alarm.gain.setTargetAtTime(t<0?0:smooth((t-.52)/1.7)*(.36-.16*smooth((t-PICKUP)/2)),now,.046);
+    };
+    const cue=(from,to,seconds)=>{
+      const t=ctx.currentTime,f=tone.frequency,g=note.gain;
+      f.cancelScheduledValues(t);f.setValueAtTime(from,t);f.exponentialRampToValueAtTime(to,t+seconds);
+      g.cancelScheduledValues(t);g.setValueAtTime(0,t);g.linearRampToValueAtTime(.14,t+.015);g.linearRampToValueAtTime(0,t+seconds);
+    };
+    const rush=(level,hz,gust=0,pitch=240)=>{
+      const t=ctx.currentTime;
+      wash.gain.setTargetAtTime(level,t,.08);filter.frequency.setTargetAtTime(hz,t,.09);
+      wind.gain.setTargetAtTime(gust,t,.12);howl.frequency.setTargetAtTime(pitch,t,.12);
+    };
+    const glide=v=>rush(.12+.59*v,800+3600*v,1.25*v*v,120+310*v);
+    const slap=()=>{strike.start();rush(1.05,4700);};
+    const stop=()=>{strike?.disconnect();strike=null;siren(-1);rush(0,400);};
+    return {cue,rush,glide,arm,slap,siren,stop,dispose:()=>{stop();horn.stop();alarm.disconnect();hit.disconnect();noise.stop();tone.stop();wash.disconnect();wind.disconnect();note.disconnect();}};
+  };
+  const create=({models,land,olympus,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer})=>{
+    const sheet=olympus.sheets[1];
+    const {track,ambulance,spray,plume}=models,{boat,pad}=ambulance,{start,end}=track,body=avatar.root,p=body.position,parts=avatar.parts;
+    const west=land.harborDecks.find(d=>d.id==="west"),east=land.harborDecks.find(d=>d.id==="east");
+    const quay=land.harborDecks.find(d=>d.id==="quay");
+    const lane=(west.x+east.x)/2,dock=quay.z+quay.d/2+5.5;
+    const mouth=land.harborDecks.reduce((z,d)=>Math.max(z,d.z+d.d/2),0)+11;
+    const c=Math.cos(end.yaw),s=Math.sin(end.yaw),eye=camera.position,target=camera.target;
+    // Discard the spiral's full turns before blending into the boat's heading.
+    const launchYaw=Math.atan2(s,c);
+    const at={},ahead={},pose=quat.create(),turn=quat.create(),off=new Float32Array(3);
+    const centre=avatar.bodyHeight*.5-avatar.baseY,belly=avatar.bodyHeight*.21;
+    // Look over the brink to the spiral instead of into the back of the tank.
+    const lip={},run={};
+    track.sample(2.4,lip);track.sample(39,run);
+    const heading=Math.atan2(run.x-lip.x,run.z-lip.z),hx=Math.sin(heading),hz=Math.cos(heading);
+    const topView={position:lip,yaw:heading+Math.PI,pitch:.76,dist:6};
+    const topX=lip.x-2.6*hx,topY=lip.y+13,topZ=lip.z-2.6*hz;
+    const topCamera=mix=>{
+      const tall=renderer.size.height>renderer.size.width;
+      const span=tall?1.36:1.12;
+      set(eye,lerp(eye.x,topX,mix),lerp(eye.y,topY,mix),lerp(eye.z,topZ,mix));
+      set(target,lerp(target.x,topX+hx*6,mix),lerp(target.y,topY-12,mix),lerp(target.z,topZ+hz*6,mix));
+      camera.fov=lerp(camera.fov,span,mix);
+    };
+    // Moving, zooming or turning away gives the camera back to the pilot.
+    const preview=()=>{
+      const o=pilot.orbit;
+      const left=Math.hypot(p.x-lip.x,p.z-lip.z)+Math.max(0,Math.abs(p.y-avatar.baseY-lip.y)-.45);
+      const turn=Math.abs(o.yaw-topView.yaw)+Math.abs(o.pitch-topView.pitch);
+      const mix=1-smooth(left+turn*3+Math.abs(o.dist-topView.dist));
+      if(mix>0)topCamera(mix);
+      return mix>0;
+    };
+    const returnView={position:noderunner.dropOff,yaw:noderunner.building.yaw+.41,pitch:-.2,dist:5};
+    // Open sand between the last mooring and the coils and barrels uphill.
+    const bank={x:-51,z:45.7,y:land.heightAt(-51,45.7)},sand=M.particleGeometry("#f3d29d",.089,.04);
+    const mist=M.particleGeometry("#eaffff",.065,.35);
+    const panel=document.getElementById("dsb-dive"),title=panel.querySelector("strong"),help=panel.querySelector("small");
+    const result=panel.querySelector("output"),meter=panel.querySelector("progress"),touch=matchMedia("(pointer: coarse)").matches;
+    const state={phase:"idle",moves:0,score:1,unique:0,airTicks:0,range:0};
+    let readout=-1,tick=0,remainder=0,distance=0,speed=0,boost=0,jet=false,seen=0,points=0,last=-1;
+    let move=4,progress=0,duration=0,landX=0,landZ=0,wake=0;
+    let context=null,master=null,audio=null;
+    const startSound=()=>{
+      if(context&&!audio)audio=sound(context,master);
+      audio?.arm();
+      audio?.glide(speed/TOP_SPEED);
+    };
+    const connect=(ctx,gain)=>{
+      context=ctx;master=gain;
+      // The Slide click can itself be the gesture that opens the weather context.
+      if(state.phase==="slide")startSound();
+    };
+    // Keep the walk-up entrance at the original waterfall as well as the high start.
+    const near=()=>{
+      const feet=p.y-avatar.baseY;
+      return (Math.abs(feet-start.y)<5||Math.abs(feet-(sheet.top-1.8))<5)&&Math.hypot(p.x-start.x,p.z-start.z)<6;
+    };
+    const phase=(name,label,hint)=>{
+      tick=0;readout=-1;state.phase=name;title.textContent=label;help.textContent=hint;
+    };
+    const finish=(completed=false)=>{
+      if(state.phase==="idle")return;
+      audio?.stop();state.phase="idle";panel.hidden=true;document.body.classList.remove("dsb-riding");
+      body.quaternion=null;BL.scene.hideFromCamera(parts.head,state,false);boat.visible=spray.root.visible=plume.root.visible=false;
+      crew.recoverDragged(avatar);crew.poseWeapon(avatar);
+      if(jet)crew.wearJetpack(avatar,BL.hubModels.jetpack(),BL.hubModels.jetFlame());
+      pilot.setExternalControl(false);pilot.setActive(true);input.reset();waterInteraction.clear();
+      pilot.navigate(returnView);pilot.showAct();
+      if(completed)audio?.cue(420,840,.22);
+    };
+    const begin=()=>{
+      if(state.phase!=="idle"||pilot.player!==avatar)return false;
+      input.reset();pilot.setActive(false);pilot.setExternalControl(true);
+      // Clear steering, jump state and articulated walking poses before crew updates pause.
+      crew.relocatePlayer(start,start.yaw);
+      jet=crew.removeJetpack(avatar);
+      parts.club.visible=parts.gun.visible=false;parts.armR.quaternion=parts.armL.quaternion=null;
+      camera.up=null;camera.fov=1.08;
+      state.moves=state.unique=state.airTicks=state.range=0;state.score=1;
+      remainder=distance=boost=points=seen=progress=duration=wake=0;last=-1;move=4;speed=7;
+      startSound();
+      body.quaternion=pose;
+      panel.hidden=false;document.body.classList.add("dsb-riding");
+      phase("slide","Bellyflop Classic",touch?"Push up for turbo · Hold directions in the air":"Hold W or ↑ for turbo · Steer in the air");
+      result.textContent="TURBO";meter.value=0;
+      return true;
+    };
+
+    // A direction commits a full turn. Score once, at completion. Repeats still count,
+    // but only changing direction and combining axes can reach a perfect ten.
+    const trick=axes=>{
+      if(!duration){
+        const x=Math.abs(axes.x)>.38?Math.sign(axes.x):0,y=Math.abs(axes.y)>.38?Math.sign(axes.y):0;
+        if(!x&&!y)return;
+        const needed=x&&y?116:x?84:98;
+        if(AIR-state.airTicks<needed)return;
+        move=4+3*y+x;duration=needed;
+        title.textContent=names[move];
+      }
+      if(++progress<duration)return;
+      const fresh=!(seen&(1<<move)),combo=move%3!==1&&Math.abs(move-4)>1;
+      if(fresh){state.unique++;seen|=1<<move;}
+      points+=(combo?6:4)+(fresh?4:0)+(last===move?0:1);
+      state.moves++;state.score=Math.min(10,1+Math.floor(points/10));last=move;
+      result.textContent=state.score+"/10 · "+state.moves+(state.moves===1?" move":" moves");
+      audio?.cue(360+state.moves*28,combo?1100:780,.13);
+      title.textContent=names[move]+" ✓";duration=progress=0;
+    };
+    const splash=()=>{
+      phase("splash","BELLY FLOP!",state.range+" m flight · Ambulance inbound");
+      audio?.slap();meter.value=1;
+      for(let i=0;i<3;i++)waterInteraction.emit(landX,SEA,landZ,.6+i*.8,.94,2+i*.5,0,0,0,-1,0,0,7);
+      boat.visible=true;
+    };
+    const step=axes=>{
+      tick++;
+      if(state.phase==="slide"){
+        if(tick<=96)return;
+        const turbo=axes.y>.35||axes.sprint;
+        // Gravity accelerates the long plunge. Water jets carry the rider up
+        // the return hill, with drag increasing at speed.
+        track.sample(distance+2.4,at);
+        const acceleration=9.81*Math.sin(at.pitch)+(turbo?6.8:3.6)-.0036*speed*speed;
+        speed=clamp(speed+acceleration/120,7,TOP_SPEED);
+        distance+=speed/120;
+        if(turbo)boost+=speed/120;
+        if(distance+2.4<track.length)return;
+        state.range=Math.round(144+61*Math.min(1,boost/(track.length-2.4)));
+        landX=end.x+s*state.range;landZ=end.z+c*state.range;
+        BL.scene.hideFromCamera(parts.head,state,false);spray.root.visible=false;
+        phase("air","10 seconds to show off",touch?"Up/down flips · Side twists · Diagonal corks":"W/S flip · A/D twist · Diagonals corkscrew");
+        audio?.cue(240,920,.48);audio?.rush(0,660,.31,260);
+        result.textContent="1/10 · 0 moves";
+      }else if(state.phase==="air"){
+        trick(axes);state.airTicks++;
+        if(state.airTicks===AIR)splash();
+      }else if(state.phase==="splash"){
+        if(tick===55)audio?.rush(.64,2600);
+        if(tick===162)audio?.rush(.58,1400);
+        if(tick===268){title.textContent="Sea ambulance";help.textContent="Scoop deployed!";audio?.rush(.2,680);}
+        if(tick!==PICKUP*120)return;
+        audio?.rush(.38,680);
+        phase("rescue","Sea ambulance",state.unique+(state.unique===1?" style":" styles")+" · Returning to Noderunner");
+      }else if(state.phase==="rescue"&&tick===RETURN*120){
+        audio?.siren(-1);audio?.cue(150,1250,.38);audio?.rush(0,1200,.32,430);
+        phase("shore","Express discharge","Next stop · DJ booth");
+      }else if(state.phase==="shore"){
+        if(tick===THROW*120){
+          audio?.cue(210,60,.16);audio?.rush(.24,1050);
+          for(let i=0;i<32;i++){
+            const a=i*2.4,v=1+i%6;
+            fx.spawnParticle(sand,bank.x,bank.y+.1,bank.z,Math.sin(a)*v,1+i%5,Math.cos(a)*v,.7,1,14,bank.y);
+          }
+        }
+        if(tick===(THROW+BOUNCE)*120)finish(true);
+      }
+    };
+
+    const limbs=(reach,spread,tuck)=>{
+      parts.armL.rotation.x=parts.armR.rotation.x=-reach;
+      parts.armL.rotation.z=spread;parts.armR.rotation.z=-spread;
+      parts.legL.rotation.x=parts.legR.rotation.x=-tuck;
+      parts.legL.rotation.z=spread*.19;parts.legR.rotation.z=-spread*.19;
+      parts.head.rotation.x=-reach*.16;
+    };
+    // Pivot through the middle of the torso, not the feet, including for tall visitors.
+    const place=(x,y,z,yaw)=>{
+      quat.rotateVec(off,pose,0,centre,0);set(p,x-off[0],y-off[1],z-off[2]);body.rotation.y=yaw;
+    };
+    const ride=t=>{
+      track.sample(Math.min(track.length,distance+1.25+1.15*smooth(t/.8)),at);
+      const dive=smooth(t/.8),yaw=at.yaw,dx=Math.sin(yaw),dz=Math.cos(yaw);
+      const lift=lerp(avatar.bodyHeight*.5,belly,dive)+Math.sin(Math.PI*dive)*.82;
+      quat.fromEuler(pose,dive*(Math.PI/2+at.pitch),yaw,0);
+      limbs(2.9*dive,.23,0);
+      const x=at.x+dx*Math.sin(at.pitch)*lift,y=at.y+Math.cos(at.pitch)*lift,z=at.z+dz*Math.sin(at.pitch)*lift;
+      place(x,y,z,yaw);
+      // Cut on the dive. Follow the rider's head with the horizon level and
+      // look through each bend, continuing along the tangent past the lip.
+      if(t<.3)topCamera(1);
+      else{
+        BL.scene.hideFromCamera(parts.head,state,true);
+        const h=avatar.traits.height,fast=smooth((speed-7)/(TOP_SPEED-7));
+        quat.rotateVec(off,pose,0,parts.head.position.y+.19*h,-.1*h);
+        set(eye,p.x+off[0],p.y+off[1],p.z+off[2]);
+        const look=distance+2.4+4.6+fast*2.6,beyond=Math.max(0,look-track.length);
+        track.sample(Math.min(track.length,look),ahead);
+        const reach=beyond*Math.cos(end.pitch);
+        set(target,ahead.x+s*reach,ahead.y+.32-beyond*Math.sin(end.pitch),ahead.z+c*reach);
+        camera.fov=(renderer.size.height>renderer.size.width?1.57:1.24)+fast*.28;
+        spray.update(at,camera,Math.tan(camera.fov*.5)*renderer.size.width/renderer.size.height,t,distance,speed/TOP_SPEED);
+      }
+      meter.value=Math.min(1,boost/(track.length-2.4));
+      const speedKmh=Math.round(speed*3.6);
+      if(readout!==speedKmh){
+        readout=speedKmh;audio?.glide(speed/TOP_SPEED);
+        result.textContent=(boost>0?"Turbo · ":"")+speedKmh+" km/h";
+      }
+    };
+    const flight=()=>{
+      camera.fov=1.08;
+      const u=state.airTicks/AIR,arc=u*(1-u),yaw=launchYaw;
+      const along=state.range*u+belly*Math.sin(end.pitch)*(1-u);
+      const x=end.x+s*along,y=lerp(end.y+belly*Math.cos(end.pitch),SEA+.14,u)+352*arc,z=end.z+c*along;
+      const k=duration?smooth(progress/duration):0,flip=Math.floor(move/3)-1,twist=move%3-1;
+      quat.fromEuler(pose,Math.PI/2+end.pitch*(1-smooth(u*4))+TAU*flip*k,yaw,0);
+      quat.fromAxisAngle(turn,0,1,0,TAU*twist*k);quat.multiply(pose,pose,turn);
+      const curl=Math.sin(Math.PI*k),fan=smooth(u*6);
+      limbs(2.9*(1-fan)+curl*.85,lerp(.23,1.52,fan)*(1-curl*.85),Math.abs(flip)*curl*1.5);
+      place(x,y,z,yaw);
+      const angle=yaw+smooth(u*1.65)*2.45,r=5.8+arc*3;
+      set(eye,x-Math.sin(angle)*r,y+3+Math.cos(u*TAU)*1.2,z-Math.cos(angle)*r);
+      set(target,x,y-.45,z);
+      meter.value=1-u;
+      const tenths=Math.ceil((AIR-tick)/12);
+      if(readout!==tenths){readout=tenths;help.textContent=(tenths/10).toFixed(1)+" s · "+(touch?"↕ flip · ↔ twist · ↗ corkscrew":"W/S flip · A/D twist · Mix both");}
+    };
+    const discharge=(t,bx,by,bz,yaw)=>{
+      // Fire over the timber crossbeam. One sandy bounce clears the
+      // stacked barrels between the beach and the DJ console.
+      const q=returnView.position,first=t<THROW,k=first?t/THROW:(t-THROW)/BOUNCE;
+      const h=4*k*(1-k),air=first?k:1,roll=first?0:k;
+      const x=first?lerp(bx,bank.x,k):lerp(bank.x,q.x,k),z=first?lerp(bz,bank.z,k):lerp(bank.z,q.z,k);
+      const y=first?lerp(by,bank.y+belly,k)+h*10.5:lerp(bank.y+belly,q.y+avatar.bodyHeight*.5,k)+h*4.2;
+      quat.fromEuler(pose,Math.PI*.5+TAU*air+Math.PI*1.5*smooth(roll),lerp(yaw,returnView.yaw-Math.PI,smooth(roll)),0);
+      limbs(1.6*h,1.36*(1-smooth(roll)),h*.87);place(x,y,z,yaw);
+      const close=smooth(roll),r=lerp(touch?11:8,5,close),angle=lerp(.66,returnView.yaw,close);
+      set(eye,x+Math.sin(angle)*r,y+lerp(3.6,-.65,close),z+Math.cos(angle)*r);
+      set(target,x,y+.55,z);
+    };
+    const rescue=t=>{
+      const pickup=state.phase==="splash",shore=state.phase==="shore";
+      const u=pickup?0:shore?1:1-(1-t/RETURN)**1.45;
+      // Round the outer beacons before entering the channel. Match the cubic's
+      // final tangent and speed to the straight run between the two piers.
+      const bend=90/(90+mouth-dock),v=Math.min(1,u/bend),a=1-v,along=1.86;
+      const yaw0=Math.atan2(-70,-12),reach=3.35;
+      const x0=landX+along*Math.sin(yaw0)-reach*Math.cos(yaw0),z0=landZ+along*Math.cos(yaw0)+reach*Math.sin(yaw0);
+      const x=lerp(x0,lane,v*v*(3-2*v))-210*v*a*a;
+      const z=a*a*a*z0+3*v*a*a*(z0-12)+3*v*v*a*(mouth+30)+v*v*v*mouth
+        -(mouth-dock)*Math.max(0,(u-bend)/(1-bend));
+      const yaw=v===1?-Math.PI:Math.atan2(-70*a*a+2*v*a*(lane-x0+70),-12*a*a+2*v*a*(mouth+42-z0)-30*v*v);
+      // Arrive bow first, skip off the wake and brake alongside the swimmer.
+      const dx=Math.sin(yaw),dz=Math.cos(yaw),left=pickup?Math.max(0,2.45-t):0;
+      const approach=left>.9?39.6*(left-.45):22*left*left;
+      const jump=pickup?clamp((t-1.32)/.76,0,1):0,skip=4*jump*(1-jump);
+      const clock=pickup?t:shore?PICKUP+RETURN+t:PICKUP+t;
+      set(boat.position,x-approach*dx,SEA+.06*Math.sin(clock*5)+skip*1.55,z-approach*dz);
+      boat.rotation.y=yaw;boat.rotation.x=skip*(jump-.5)*.96;
+      ambulance.run(clock,pickup?Math.min(1,left/.9):shore?0:Math.min(1,(RETURN-t)*2));
+      if(!shore)audio?.siren(clock);
+      const deploy=pickup?smooth((t-1.76)/.55):0,lift=pickup?smooth((t-2.45)/.98):1;
+      const retract=pickup?smooth((t-2.86)/.54):1,out=deploy*(1-retract);
+      const launch=shore?1-smooth(t/.5):pickup?0:smooth((t-RETURN+.18)/.18);
+      const deck=1.16+out*(.71-2.12*(1-smooth((t-2.47)/.38)));
+      ambulance.lift(reach*out,deck+launch*1.15,-launch*.67);
+      const bx=x-dx*along+dz*pad.position.x,bz=z-dz*along-dx*pad.position.x;
+      const by=boat.position.y+deck+belly+launch*1.15;
+      if(shore){discharge(t,bx,SEA+2.31+belly,bz,yaw);return;}
+      const py=pickup?Math.max(SEA+.16,by):by;
+      quat.fromEuler(pose,Math.PI/2,lerp(launchYaw,yaw+TAU,lift),0);
+      const waiting=pickup&&t<2.45;
+      limbs(0,1.5-lift*1.34,0);place(waiting?landX:bx,waiting?SEA+.16:py,waiting?landZ:bz,yaw);
+      const focusX=waiting?landX:bx,focusZ=waiting?landZ:bz;
+      const angle=yaw+lerp(-1.32,-.29,smooth(u*3)),r=touch?13:8.4;
+      set(eye,focusX-Math.sin(angle)*r,SEA+4.45,focusZ-Math.cos(angle)*r);
+      set(target,focusX+dx*1.35,SEA+1.1,focusZ+dz*1.35);
+      if(pickup){
+        plume.update(landX,SEA,landZ,t);spray.burst(landX,SEA,landZ,t);
+        // Pull back with the rising water, closing on the stretcher as it falls.
+        const wide=(1-Math.max(0,1-t/.61)**3)*(1-smooth((t-1.32)/1.13));
+        const tall=renderer.size.height>renderer.size.width,back=wide*(tall?32:33);
+        eye.x-=Math.sin(angle)*back;eye.z-=Math.cos(angle)*back;eye.y+=wide*6.5;
+        target.x+=wide*6*smooth((t-1.02)/.6);target.y+=wide*17.5*(1-smooth((t-1.25)/.8));
+        camera.fov=1.08+wide*(tall?.36:.2);
+      }
+    };
+    const update=(dt,time)=>{
+      models.flow(time,renderer.quality==="low");
+      if(state.phase==="idle")return;
+      const axes=pilot.controls.read();
+      // The director caps a frame at 100 ms. Preserve the ten-second window at
+      // 10–30 fps too, but never try to make up time from a suspended tab.
+      remainder+=Math.min(dt,.1)*120;
+      while(remainder>=1&&state.phase!=="idle"){remainder--;step(axes);}
+      const t=tick/120;
+      if(state.phase==="idle")return;
+      if(state.phase==="slide")ride(t);
+      else if(state.phase==="air")flight();
+      else rescue(t);
+      if(state.phase==="rescue"){
+        wake+=dt;
+        if(wake>.045){
+          wake=0;
+          const yaw=body.rotation.y,dx=Math.sin(yaw),dz=Math.cos(yaw);
+          for(let side=-1;side<=1;side+=2){
+            const x=p.x+side*dz*1.35,z=p.z-side*dx*1.35;
+            waterInteraction.emit(x,SEA,z,.45,.75,1.4,dx,dz,1);
+            fx.spawnParticle(mist,x,SEA+.14,z,side*dz*2-dx*3,2,side*-dx*2-dz*3,.45,2,9,SEA);
+          }
+        }
+      }
+    };
+    return {state,track,boat,pad,bank,lights:ambulance.lights,spray:spray.root,plume:plume.root,topView,preview,near,begin,finish,connect,update,get active(){return state.phase!=="idle";},dispose:()=>{finish();audio?.dispose();models.dispose();}};
+  };
+  BL.dsbSlide={create};
+})();

@@ -293,6 +293,14 @@ In the Chora's lower row, **Free Puppies Rescue** (VAC 1) has six puppies waitin
 
 On the beach in the Chora's lower row, **Free Hardware Wallets** (VAC 2) gives away ClownCard, Rektdger, BrickBox02, Passpoor, Jaded and SeedSnitcher devices from its vending machine (**Space** at it, or a tap). Click or tap the ground to set a carried one down, **Y** or the **Throw** button to throw it.
 
+### Olympus Bellyflop Classic
+
+Choose **Slide** outdoors or press **Space** beside the second waterfall or at the top of the tower. Hold **W**, **↑** or push the left stick forward for turbo. The 437-metre ride takes about 12 seconds at full turbo, starting with a first-person plunge from 94 metres above the bay.
+
+The camera pulls back at launch. You have ten seconds to do tricks. Hold forward or back to flip, left or right to twist, or a diagonal for a corkscrew. Every completed move earns points. Mix directions and combine axes for a 10/10.
+
+After the belly flop, the ambulance boat scoops you up and launches you onto the beach. You bounce off the sand and land in front of the Noderunner DJ booth with the radio on your left. **Escape** or **Exit ride** returns you there early.
+
 ### Zuzu
 
 Zuzu is DSB Land's physical black cat. Approach her and choose **Talk to Zuzu** for a compact free-form conversation panel. Replies are currently clearly labelled local mocks, with deterministic fallback; no real AI provider is connected. Conversation history resets when leaving DSB. The provider-neutral backend foundation is documented in [server/zuzu/README.md](server/zuzu/README.md); it is not deployed or bundled into the game.
