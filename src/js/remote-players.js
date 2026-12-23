@@ -271,6 +271,7 @@
       cave.sleepParts = { armRX: parts.armR.position.x, armLX: parts.armL.position.x, headX: parts.head.position.x, headY: parts.head.position.y, headZ: parts.head.position.z };
       addChild(root, cave.root);
       cave.baseY = cave.root.position.y; cave.visualHeight = height; cave.bodyHeight = BL.crew.PLAY_BODY.height; cave.bodyRadius = BODY_RADIUS; cave.jetFuel = 1; cave.hopV = 0;
+      cave.flightOffset = { x: 0, y: 0, z: 0 };
       cave.attachCompanion = () => {
         // The shared terrain queries read the owner's standing envelope and passenger origin.
         cave.hop = 0;
@@ -808,6 +809,7 @@
             if (rec.pet || pet.remoteRide || pet.remoteFlight) BL.petControl.remoteRider(entry.cave, rec.visualBody && rec.visual, t);
             pets.update(entry.cave, dt, !!entry.cave.hammockRest && (!rec.rest || rec.rest[1] === 2));
           } else entry.cave.root.poseOffset = null;
+          if (entry.cave.jet || entry.cave.root.poseOffset === entry.cave.flightOffset) crew?.fitFlight?.(entry.cave);
         }
         if (rec.camera || entry.broadcast) {
           const rig = entry.broadcast ||= BL.broadcastGear.observer(root);

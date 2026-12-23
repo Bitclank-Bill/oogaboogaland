@@ -863,6 +863,12 @@
     const list = await navigator.mediaDevices.enumerateDevices();
     return list.filter((device) => device.kind === "audioinput").map((device) => ({ deviceId: device.deviceId, label: device.label }));
   };
+  const inputError = (err) => {
+    if (err.name === "NotAllowedError") return "microphone blocked";
+    if (err.name === "NotFoundError" || err.name === "OverconstrainedError") return "microphone not found";
+    if (err.name === "NotReadableError" || err.name === "AbortError") return "microphone could not start";
+    return "microphone unavailable";
+  };
   // Hardware preview is local only: it never calls the SFU or grants publication consent.
   const preflight = async (deviceId = stats.deviceId) => {
     if (stats.publishing || stats.joining) return false;
@@ -886,7 +892,7 @@
       if (token === lifecycle && generation === micGeneration) {
         stats.preflightPending = false;
         stats.permission = err.name === "NotAllowedError" ? "denied" : "unknown";
-        stats.micError = err.name === "NotAllowedError" ? "microphone blocked" : "microphone unavailable"; emit();
+        stats.micError = inputError(err); emit();
       }
       return false;
     }
@@ -894,9 +900,7 @@
   const cancelPreflight = () => {
     if (stats.publishing || microphoneWanted) return;
     micGeneration++;
-    if (mic) for (const track of mic.getTracks()) track.stop();
-    mic = null; stats.deviceId = ""; dropFilter();
-    dropMeter(); stats.preflight = false; stats.preflightPending = false; stats.micLevel = 0;
+    releaseInput(); stats.preflight = false; stats.preflightPending = false; stats.micLevel = 0;
     if (stats.permission === "requesting") stats.permission = "unknown";
     if (!up()) { window.clearInterval(speakTimer); speakTimer = 0; }
     emit();
@@ -1002,14 +1006,21 @@
     else if (!switchingMic) { resend(); dropFilter(); }
     emit();
   };
-  // The microphone itself went (unplugged, a headset switched off): the speaker would go on hearing everyone and sending
-  // nothing, with nothing to say so. Back in on the device that is there.
-  const micLost = () => {
-    if (!stats.publishing) return;
-    if (mic) for (const track of mic.getTracks()) track.stop();
+  const releaseInput = () => {
+    if (mic) for (const track of mic.getTracks()) { track.onended = null; track.stop(); }
     mic = null; dropFilter();
     stats.deviceId = "";
     dropMeter();
+  };
+  // An unplug during negotiation must cancel that publication too. Once
+  // live, come back on the device that is there.
+  const micLost = (event) => {
+    if (event && event.target !== mic?.getAudioTracks()[0]) return;
+    if (!stats.publishing) {
+      if (stats.joining && microphoneWanted) { stats.micError = "microphone disconnected"; dropMic(); }
+      return;
+    }
+    releaseInput();
     restart();
   };
   // `recovering` (the recovery's own tries): a connection that will not come up keeps the microphone and the mute for
@@ -1029,9 +1040,14 @@
     emit();
     let openingReceiver = false, openingPublisher = false;
     try {
+      // A preview or a capture held over a disconnect can end while no
+      // publication is watching it. Never report that silent track as live.
+      if (mic && !microphone().active) releaseInput();
       const stream = mic || await navigator.mediaDevices.getUserMedia(micConstraints(stats.deviceId, true));
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) { for (const track of stream.getTracks()) track.stop(); return; }
-      mic = stream; stats.permission = "granted";
+      mic = stream;
+      if (!microphone().active) throw new Error("microphone stopped");
+      stats.permission = "granted";
       // Opened on the saved pick: name it, so the pickers show it and a later capture asks for it again.
       const opened = mic.getAudioTracks()[0]?.getSettings?.().deviceId;
       if (!stats.deviceId && opened && opened === savedMic()) stats.deviceId = opened;
@@ -1064,7 +1080,7 @@
         if (connection) stats.error = "voice connection unavailable";
         else {
           stats.permission = err.name === "NotAllowedError" ? "denied" : "unknown";
-          stats.micError = err.name === "NotAllowedError" ? "microphone blocked" : "microphone unavailable or not permitted";
+          stats.micError = inputError(err);
         }
         if (recovering && connection) teardown();
         else dropMic();
@@ -1306,6 +1322,9 @@
   const toggle = () => {
     // While a speaker's voice is coming back the button is still their mute: it sets how they land.
     if (recover && recover.wanted) { recover.muted = stats.muted = !recover.muted; recover.at = Date.now(); emit(); return; }
+    // The Studio room decides who may speak. Show its sound and seat
+    // choices before asking for a device or trying to publish.
+    if (!stats.publishing && BL.net.state.zone === STUDIO_ZONE) { BL.studioSession?.openAudio(); return; }
     if (armed) rejoin();
     if (rejoining) unmuteAsked = true;
     else if (!stats.publishing) join();
@@ -1313,7 +1332,11 @@
   };
 
   // Leave voice, the visitor's own choice: unlike every other stop, the next session starts out of voice.
-  const leave = () => { rememberJoined(false); stop(); };
+  const leave = () => {
+    rememberJoined(false);
+    if (BL.net.state.zone === STUDIO_ZONE && BL.studioSession?.leaveAudio()) return;
+    stop();
+  };
 
   // Leaving voice for good (Leave voice, sign-out, another tab took over): the microphone is released too.
   const stop = () => {
@@ -1323,10 +1346,8 @@
     const was = up() || stats.joining || !!pubPc || !!subPc;
     disarmPassive();
     stats.joining = false; teardown();
-    if (mic) for (const t of mic.getTracks()) t.stop();
-    mic = null; stats.deviceId = ""; dropFilter(); stats.preflight = false; stats.preflightPending = false; stats.micLevel = 0;
+    releaseInput(); stats.preflight = false; stats.preflightPending = false; stats.micLevel = 0;
     if (stats.permission === "requesting") stats.permission = "unknown";
-    dropMeter();
     if (audio) audio.close().catch(() => {});
     audio = null; filterModule = null;
     cueOsc = cueGain = null;
@@ -1346,10 +1367,8 @@
     if (recover) recover.wanted = false;
     micGeneration++; microphoneWanted = stats.micWanted = false; stats.joining = false;
     if (!stats.enabled) clearRelay();
-    if (mic) for (const track of mic.getTracks()) track.stop();
-    mic = null; stats.deviceId = ""; dropFilter(); stats.preflight = false; stats.preflightPending = false; stats.micLevel = 0;
+    releaseInput(); stats.preflight = false; stats.preflightPending = false; stats.micLevel = 0;
     if (stats.permission === "requesting") stats.permission = "unknown";
-    dropMeter();
     if (pubPc) pubPc.close();
     pubPc = null; stats.publishing = false; stats.speaking = false; stats.alone = stats.held = false;
     stats.muted = true; BL.net.setMuted(true);
@@ -1376,9 +1395,7 @@
     if (!recover || stats.publishing || stats.joining) return;
     recover.wanted = false; recover.returning = true;
     micGeneration++; microphoneWanted = stats.micWanted = false;
-    if (mic) for (const track of mic.getTracks()) track.stop();
-    mic = null; stats.deviceId = ""; dropFilter(); stats.micLevel = 0;
-    dropMeter();
+    releaseInput(); stats.micLevel = 0;
     emit();
   };
   // Every try has failed: out of voice, saying so, and back as a returning listener if the room still lets them in.
@@ -1406,7 +1423,10 @@
     if (token !== lifecycle || recover !== r) return;
     if (stats.enabled && (!r.wanted || stats.publishing)) { endRecovery(); emit(); return; }
     // The microphone itself is the trouble (taken away, or no longer allowed): back hearing, as a returning listener.
-    if (speaker && !r.wanted) { r.returning = true; stats.micError = ""; }
+    if (speaker && !r.wanted) {
+      r.returning = true;
+      if (BL.net.state.zone !== STUDIO_ZONE) stats.micError = "";
+    }
     else if (++r.tries >= RECOVER_TRIES) { giveUp(token); return; }
     stats.reconnecting = true; emit();
     recoverTimer = window.setTimeout(async () => {

@@ -380,6 +380,7 @@
       const me = net.state.me, id = me ? me.id : 0;
       if (id !== account && !fixture) {
         account = id; reviews = []; island = []; unpopAll(); close();
+        moveAway = moveTold = false;
         if (account) read();
       }
       paintButton(); render();
@@ -435,7 +436,7 @@
     if (fixture) { account = -1; take(sample(Math.floor(Date.now() / 1000))); }
     onNet();
     move = BL.characterMove.create({ fixture: fixture && params.get("move") === "1", onChange: () => {
-      if (move?.needed && !moveTold && !popsUp()) { moveTold = true; BL.hud?.toast?.(move.rename ? "Rename your Ooga repo. Open the bell to see how." : "Your Ooga can move to your own GitHub. Open the bell to see how.", "move"); }
+      if (move?.needed && !moveTold && !popsUp()) { moveTold = true; BL.hud?.toast?.(move.title + ". Open the bell to see how.", "move"); }
       paintButton(); render();
     } });
     paintButton(); render();
