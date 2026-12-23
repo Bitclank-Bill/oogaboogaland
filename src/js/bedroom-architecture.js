@@ -114,12 +114,15 @@
     // Reserve only while the eye is nearby. The hub's normal lamp cache keys on the remaining budget.
     const edge = aperture.flare.edge;
     const spillX = edge * sx, spillZ = edge * sz;
-    let fire = 0, inside = false, outside = false;
-    const wanted = eye => {
-      inside = (eye.x - room.x) ** 2 + (eye.y - y) ** 2 + (eye.z - room.z) ** 2 < 13 ** 2;
+    let fire = 0, lamps = 0, sky = false, outside = false;
+    const wanted = (eye, budget = Infinity) => {
+      const inside = (eye.x - room.x) ** 2 + (eye.y - y) ** 2 + (eye.z - room.z) ** 2 < 13 ** 2;
       const lit = circuit?.lit || 0;
-      outside = transfer && (lit || fire) && (eye.x - spillX) ** 2 + (eye.y - y) ** 2 + (eye.z - spillZ) ** 2 < 14 ** 2;
-      return (inside ? lit + (transfer ? 1 : 0) : 0) + (outside ? 1 : 0);
+      lamps = inside ? Math.min(lit, budget) : 0;
+      sky = inside && transfer && lamps < budget;
+      const used = lamps + (sky ? 1 : 0);
+      outside = used < budget && transfer && (lit || fire) && (eye.x - spillX) ** 2 + (eye.y - y) ** 2 + (eye.z - spillZ) ** 2 < 14 ** 2;
+      return used + (outside ? 1 : 0);
     };
     const light = opts => {
       if (outside) {
@@ -133,9 +136,8 @@
         }
         lights[at + 7] = 1;
       }
-      if (!inside) return;
-      circuit?.light(opts);
-      if (!transfer) return;
+      if (lamps) circuit.light(opts, lamps);
+      if (!sky) return;
       const sun = opts.sunDirection, facing = Math.max(0, sun.x * sx + sun.z * sz);
       const direct = opts.sunStrength * facing * (diffuse ? 0.2 + open * 0.8 : 1);
       const reach = 0.6 + direct * 1.6, side = (sun.x * sz - sun.z * sx) * direct;

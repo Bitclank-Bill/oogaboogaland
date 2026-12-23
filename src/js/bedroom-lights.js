@@ -143,11 +143,12 @@
       }
       return action;
     };
-    const light = opts => {
+    const light = (opts, count = lit) => {
       const data = opts.lights;
-      for (let i = 0; i < lamps.length; i++) {
+      for (let i = 0; i < lamps.length && count; i++) {
         const lamp = lamps[i];
         if (!lamp.on) continue;
+        count--;
         const at = opts.lightCount++ * 8;
         data[at] = lamp.x; data[at + 1] = lamp.y; data[at + 2] = lamp.z; data[at + 3] = 4.4;
         data[at + 4] = lamp.r; data[at + 5] = lamp.g; data[at + 6] = lamp.b; data[at + 7] = 1;

@@ -1129,8 +1129,14 @@
     const pickupReserved = Math.min(cloudHopper?.pickupLightsWanted() || 0, 2, tierLimit);
     const eye = camera.position;
     const bedroom = BL.bedroomArchitecture.nearest(headquarters, eye.x, eye.y, eye.z);
-    const reserved = bedroom && !cloudPlaying() ? bedroom.wanted(camera.position) : 0;
-    const limit = tierLimit - pickupReserved - reserved;
+    // Keep one island light and give the first burning fixture (the hearth first) a slot
+    // before the room spends the rest. The fallback shares six lights across all of them.
+    const roomFire = (BL.bedroomInteriors?.preview || BL.net.state.interiors) && headquarters?.mainRooms?.fireAt?.(camera.target);
+    const fireWanted = roomFire ? roomFire.wanted() : 0;
+    const available = tierLimit - pickupReserved - 1;
+    const reserved = bedroom && !cloudPlaying() ? bedroom.wanted(eye, available - (fireWanted ? 1 : 0)) : 0;
+    const fireReserved = Math.min(fireWanted, available - reserved);
+    const limit = tierLimit - pickupReserved - reserved - fireReserved;
     const phaseNow = daylight.phaseAt(skyHour);
     // Flipside's finish, once its world has turned over, lights the island's lanterns whatever the hour.
     const lanternsOn = phaseNow === "dusk" || phaseNow === "night" || phaseNow === "midnight" || (cloudPlaying() && !!cloudHopper.finishLights && cloudHopper.turns > 0);
@@ -1310,6 +1316,7 @@
     }
     RENDER_OPTS.lightCount = lampLights;
     if (reserved) bedroom.light(RENDER_OPTS);
+    if (fireReserved) roomFire.light(RENDER_OPTS, fireReserved);
     if (pickupReserved) RENDER_OPTS.lightCount += cloudHopper.pickupLights(lights, RENDER_OPTS.lightCount, pickupReserved);
   };
   // Both meadow pits and the HQ basin share one flame, smoke and contact profile.

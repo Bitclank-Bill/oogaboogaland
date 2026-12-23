@@ -84,9 +84,18 @@ static inner panel has no access effect. Multiplayer acceptance is pending.
 
 ## Lighting
 
-The hub reserves only the current site's requested slots from the renderer's
-existing tier. The spill samples the window mouth and can take an independent
-fire contribution from the interiors controller through `firelight(level)`.
+Use a single light reservation in the hub for architecture and interiors.
+After pickups, keep one slot for the island and one for the first active
+fire source, with the hearth first. Pass the remaining budget to
+`site.wanted(eye, budget)`. Lamps take priority over daylight and then
+exterior spill. Any spare slots go to the other burning fixtures.
+Call each light writer once with its reservation, even on the fallback renderer.
+
+The interiors controller calls `site.firelight(level)` independently of
+electrical power. The spill samples the window mouth. Drawing the cover
+cuts both spill and incoming daylight without moving the panes. A closed
+cover does not silence an open window. Sound uses the gate controller's
+transmission at the listener and the source.
 The sunlight and spill are local point-light approximations. They do not trace
 individual shadows. Validate the provisional lamp budget on both device sizes
 before enabling multiple rooms.
