@@ -100,7 +100,7 @@
     const parts = footprint(id, p, layout);
     const design = layout.architecture, initial = defaults(layout, key);
     const wall = initial === vestibule ? -1.58 : -4.02;
-    const half = BL.bedroomDesign?.partitionHalf ?? 0.4875;
+    const half = BL.bedroomDesign.partitionHalf;
     for (const b of parts) {
       const dx = Math.abs(b.c) * b.w + Math.abs(b.s) * b.d, dz = Math.abs(b.s) * b.w + Math.abs(b.c) * b.d;
       if (Math.abs(b.x) + dx > 3.57 + 1e-6 || b.z + dz > 4.1 || b.z - dz < -4.27)
@@ -111,7 +111,7 @@
         return "Keep the vestibule clear";
       if (!b.access && Math.abs(b.x) < dx + 0.55) return "Keep a path to the window";
       if (!b.access && !clear(b, threshold)) return "Keep the doorway clear";
-      if (design?.lights && !b.access && id === "cabinet" && BL.bedroomDesign) {
+      if (design?.lights && !b.access && id === "cabinet") {
         const anchors = BL.bedroomDesign.anchors(7.5, 9, design.partition ? -wall : 0);
         for (const key of [design.master, ...design.lights.map(light => light.switch)]) {
           // Keep the approach on the face of the switch free as well.

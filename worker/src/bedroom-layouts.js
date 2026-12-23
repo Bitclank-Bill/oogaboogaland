@@ -1,6 +1,7 @@
 // Draft integration is limited to an explicitly enabled local island.
 // The signed-in owner reads the library. Only the selected design (without
 // slot names, conflicts or history) reaches the existing moderated room feed.
+import "../../src/js/bedroom-design.js";
 import "../../src/js/room-placement.js";
 import { parseMainRoom, MAIN_ROOM_BYTES } from "./main-room.js";
 import { revisionOf } from "./appearance-revisions.js";
@@ -31,7 +32,7 @@ export const parseDesigns = text => {
   const design = ({ architecture, ...settings }) => {
     const parsed = parseMainRoom(JSON.stringify(settings));
     if (architecture !== undefined) {
-      if (!globalThis.BL.bedroomDesign?.valid(architecture)) invalid();
+      if (!globalThis.BL.bedroomDesign.valid(architecture)) invalid();
       parsed.architecture = architecture;
     }
     return parsed;

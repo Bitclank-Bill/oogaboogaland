@@ -32,6 +32,11 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     by that name and a valid manifest, with a fallback to `ooga-characters`, then followed by GitHub's numeric id (a rename keeps it; a transfer, deletion or turning private
     withdraws everything it published). `GET /api/characters/repo` says what was read for the signed-in account;
     `POST /api/characters/repo/sync` is Check now.
+    The [migration notice](review-notices.md#moving-your-ooga-srcjscharacter-movejs) adds `?migration=1` to either
+    request. Only this private reply includes the account ID and a layout hint from the synced head.
+    After a successful sync the Worker can read one bounded manifest and check one conventional builder
+    path by HEAD, subject to the character read limiter per owner. Neither check changes publication.
+    An unavailable hint or unknown source status gives no evidence of a missing file.
   - Reading: on sign-in; at once on a push, from the island App's webhook or the repository's own
     (`POST /api/characters/push`, unsigned, limited per address and used only as a nudge: it names a repository the
     Worker already reads, by id, and the Worker reads it from GitHub as always, at most once every 10 s an account; an
@@ -311,8 +316,10 @@ height in a player's pose.
 The camera, portraits, seated poses, equipment, effects and nameplates
 still fit the drawing. Players can stand on the visible tops of other
 players' heads. Animals ridden as mounts keep their own clearance.
-An oversized hat can pass through a low ceiling and a shot through its
-brim alone misses. Extending the legs gives no extra reach.
+In jetpack flight the visible body adjusts so the top of the posed head
+meets the roof, including when the legs change length. The flight path
+and reach stay the same. On foot an oversized hat can still pass through
+a low ceiling and a shot through its brim alone misses.
 
 ### Reviewing extensions
 
@@ -795,9 +802,10 @@ preset.
 
 Use the same repository name to update a variation. An in-game rename changes
 its display name. A duplicate is independent. Imports fill available slots
-without replacing local snapshots. With Stage 3 loaded, each preset can
-include a validated `architecture` object for its window, lights, door and
-partition. Without that validator the island refuses architecture changes.
+without replacing local snapshots. Each preset can include a validated
+[`architecture` object](bedroom-architecture.md) for its window, lights,
+door and partition. The shelf light moves with the cabinet and shares
+the master switch with the fixed lanterns.
 Only the active design goes into the claim. Copying or deleting a slot keeps
 its lighting and interactive state aligned.
 

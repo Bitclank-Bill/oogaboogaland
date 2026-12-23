@@ -1,5 +1,6 @@
 // Personal room claims, transfers and decor. The island owns the door, floor plan, lighting
 // budget, collision, beds and every anchor. No locations or assets in JSON.
+import "../../src/js/bedroom-design.js";
 import "../../src/js/room-placement.js";
 import { revisionOf } from "./appearance-revisions.js";
 import { contributorRows, oogatron, readContributorSnapshot } from "./contributor-policy.js";

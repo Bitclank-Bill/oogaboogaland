@@ -2790,11 +2790,15 @@
       guard.root.visible=tally.visible=true;
       const phase=time*.42,still=motion?.matches;
       const target=still?2.4:4.4*Math.sin(phase);
-      const x=toss?toss.x:target,dx=still||toss?0:1.85*Math.cos(phase);
+      // Scoop under the visitor, release at the top of the swing, then
+      // ease back into patrol while they fly over the audience.
+      const back=toss?Math.min(1,Math.max(0,(toss.t-.32)/.68)):1;
+      const blend=back*back*(3-2*back);
+      const x=toss?toss.x+(target-toss.x)*blend:target,dx=still?0:1.85*Math.cos(phase)*blend;
       guard.poseManaged(dt,x,.6,-10.65,Math.atan2(dx,1),Math.abs(dx),false,true);
-      if(toss){
-        const lift=Math.sin(Math.min(1,toss.t*2.6)*Math.PI)*2.3;
-        guard.parts.armL.rotation.x=guard.parts.armR.rotation.x=-lift;
+      if(toss&&toss.t<.36){
+        const lift=toss.t<.15?toss.t/.15:1-(toss.t-.15)/.21;
+        guard.parts.armL.rotation.x=guard.parts.armR.rotation.x=-2.3*lift;
       }
     };
     let neonLevel=1;
@@ -2891,6 +2895,7 @@
     const reviews={"studio-entry":{position:{x:5.2,y:1.4,z:20.55},yaw:-.80,pitch:.10,dist:3},"studio-mic":{position:{x:16,y:.6,z:-10.7},yaw:0,pitch:.09,dist:4},"studio-reveal":{position:{x:-.45,y:1.4,z:16.4},yaw:-.047,pitch:-.099,dist:6},"studio-records":{position:{x:-18.34,y:0,z:-10.18},yaw:-1.22,pitch:-.158,dist:1.9},"studio-harbour":{position:{x:21.6,y:0,z:-6.8},yaw:-1.28,pitch:-.06,dist:3.5},"studio-balcony":{position:{x:-13.5,y:0,z:9.5},yaw:-.54,pitch:.12,dist:4},"studio-stage":{position:{x:0,y:0,z:-5.2},yaw:0,pitch:-.10,dist:5},"studio-jukebox":{position:{x:-9.2,y:1.4,z:22.35},yaw:Math.PI,pitch:.1,dist:3},"studio-upstairs":{position:{x:-17.35,y:upperY,z:-15.3},yaw:-.95,pitch:.12,dist:2.4},"studio-private-desk":{position:{x:-17.10,y:upperY,z:-13.65},yaw:-2.28,pitch:.12,dist:2.4},"studio-private-bed":{position:{x:-17.45,y:upperY,z:-18.64},yaw:-1.84,pitch:.16,dist:2.3},"studio-gallery":{position:{x:18.8,y:upperY,z:-23.1},yaw:Math.PI,pitch:.08,dist:3},"studio-stairs":{position:{x:-21.25,y:stairTop(4.0),z:4.0},yaw:0,pitch:.1,dist:3}};
     // Keep a full follow view on the upper landing before the rear wall clamps the camera.
     return {id:"dsb-studio",root,exitDoor,seats,privateSeats,privateBed,screen,hostSeat,stageSeats,solids,surfaces,lighting,updateNeon,security,pictureNodes,groundAt:floor,walkable,flyable,ceilingAt,clampCamera,layered:true,upperNav,ceiling,spawnYaw:0,followDistance:5,previewStandby:imageQuad("lastFerry",7,3.5).imageSurface,reviews,
+      get reducedMotion(){return motion?.matches;},
       zuzu,dispose:()=>{guard?.dispose();zuzu.dispose();},spawn:{x:0,y:1.4,z:19.5},exit:{x:0,y:1.4,z:24.0},jukeboxAt:{x:-9.2,y:1.4,z:22.35},bounds,
       tomatoContact:(ax,ay,az,p,seat)=>{const steps=Math.max(1,Math.ceil(Math.hypot(p.x-ax,p.y-ay,p.z-az)/.15));
         for(let i=1;i<=steps;i++){const k=i/steps,x=ax+(p.x-ax)*k,y=ay+(p.y-ay)*k,z=az+(p.z-az)*k;const base=lowerFloor(x,z);let hit=x<=bounds.minX||x>=bounds.maxX||z<=bounds.minZ||z>=bounds.maxZ||y>=roofAt(x)||y<=base+.12;

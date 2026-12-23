@@ -279,19 +279,22 @@
         n.position.y+=lift;
       }
     };
-    const update=(dt,rhythm,near,lx,lz,live=true,clock=null,lead=0,visitors=null,count=0)=>{
+    const update=(dt,rhythm,near,lx,lz,live=true,clock=null,lead=0,visitors=null,count=0,party=false)=>{
       const still=reduced?.matches,active=rhythm?.playing;
       const measured=rhythm?.analysed;
       const energy=active?rhythm.energy:.28;
-      drive+=(energy-drive)*(1-Math.exp(-dt*4));
+      // With other players here, a late join or a muted radio must land on
+      // the same DJ phrase, lighting and turntable angles as the dancers.
+      if(party)drive=active?energy:.5;
+      else drive+=(energy-drive)*(1-Math.exp(-dt*4));
       cheer=Math.max(0,cheer-dt);
-      const call=still?0:smooth(cheer*2)*smooth((4.5-cheer)*4);
+      const call=still?0:party?(lead===2?windowed(clock%16,12,16):0):smooth(cheer*2)*smooth((4.5-cheer)*4);
       if(active){
         // Follow the current fractional beat without resetting a phrase on reconnect.
         const error=rhythm.beat-beat;
         beat+=dt*(rhythm.rate+Math.max(-.75,Math.min(.75,6*(error-Math.round(error)))));
       }else beat+=dt*.94;
-      const t=beat*TAU;
+      const showBeat=party?clock:beat,t=showBeat*TAU;
       hit=still?0:measured?rhythm.kick:drive*Math.pow(.5+.5*Math.cos(t),5);
       const motion=still?.15:1;
       if(!live)circleStart=-Infinity;
@@ -302,14 +305,14 @@
       // Absolute room time lets newcomers pick up the current step immediately.
       joined=clamp(joined+(lead===2?1:-1)*dt*1.6);
       // While players are dancing, the room's move wins over a late local poll.
-      const opening=lead&&clock!==null?0:smooth(elapsed/3)*smooth((36-elapsed)/3);
+      const opening=party||lead&&clock!==null?0:smooth(elapsed/3)*smooth((36-elapsed)/3);
       circle=Math.max(smooth(joined),opening);
       stepBeat=clock??beat;
       const stepTime=stepBeat*TAU;
       stepHit=clock===null?hit:still?0:Math.pow(.5+.5*Math.cos(stepTime),5);
       if(!near){people.visible=false;return;}
       people.visible=true;
-      pose(dj,beat,drive,hit,call,motion);
+      pose(dj,showBeat,drive,hit,call,motion);
       const link=smooth((circle-.5)*2),turn=motion*(.237*Math.sin(stepTime/16)+.043*Math.sin(stepTime*.5));
       // Widen the two ends of the line for partners dancing side by side.
       // Never move a player's feet or change their collision envelope.
@@ -347,7 +350,11 @@
       for(let i=0;i<crowd.length;i++){
         pose(crowd[i],stepBeat,drive,stepHit,call,motion,link,crowd);
       }
-      for(let i=0;i<2;i++)records[i].rotation.y+=dt*motion*(3.49+hit*(i?1:-1)*2);
+      for(let i=0;i<2;i++){
+        const r=records[i].rotation,side=i?1:-1;
+        if(party)r.y=still?0:t*.25+side*Math.sin(t)*.15;
+        else r.y+=dt*motion*(3.49+hit*side*2);
+      }
       for(let i=0;i<cones.length;i++)cones[i].position.z=5.7+hit*.058;
       for(let i=0;i<bars.length;i++){
         const bar=bars[i],k=Math.abs(i-14)/14;

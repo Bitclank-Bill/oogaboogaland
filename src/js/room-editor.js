@@ -47,7 +47,7 @@
     const local = { ...room, x: 0, floor: 0, z: 0, ceiling: room.height, angle: Math.PI };
     row.key = room.roomKey;
     const design = row.layout?.architecture;
-    const fittings = design && BL.bedroomArchitecture && BL.bedroomDesign.valid(design);
+    const fittings = design && BL.bedroomDesign.valid(design);
     const root = row.layout?.palette ? BL.mainRoom.dress(local, { ...row, portable: true, privatePreview: true }, pieces, camera, size) : createNode();
     root.visible = true;
     const parts = [], plank = (x, y, z, w, h, d, color, emissive = 0) =>
@@ -79,7 +79,7 @@
         // Keep the wall footprint visible when cutting away the tall panels.
         const half = room.corridorWidth / 2, w = room.width / 2 - half;
         for (const side of [-1, 1]) addChild(root, createNode({
-          geometry: BL.models.box({ w, h: 0.13, d: (BL.bedroomDesign.partitionHalf ?? 0.4875) * 2, color: trim }),
+          geometry: BL.models.box({ w, h: 0.13, d: BL.bedroomDesign.partitionHalf * 2, color: trim }),
           position: { x: side * (half + w / 2), y: 0.065, z: -site.partition.depth }
         }));
       }

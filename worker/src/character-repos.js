@@ -821,6 +821,30 @@ const status = async (env, playerId) => {
     save: { available: appConfigured(env), install: installUrl(env) } };
 };
 
+// The bell alone asks about the layout. Use the last successful manifest head, which can be newer
+// than an unchanged body's publication. Never download a builder or turn a failed read into a gap.
+const migrationStatus = async (env, player, handle, state) => {
+  const { head, repository, repositoryId, error, characters } = state;
+  if (!repositoryId || !repository || !SHA.test(head) || error) return null;
+  let layout = null;
+  try {
+    if (!await allowed(env.CHARACTER_READ_LIMITER, "migration:" + player.id)) return null;
+    const { standard, characters: names } = parseManifest(await file(repository, head, "ooga.json", MANIFEST_BYTES));
+    const own = handle.toLowerCase();
+    const named = names.find(h => h.toLowerCase() === own) ||
+      names.find(h => castName(h, player.login).toLowerCase() === own);
+    layout = { standard, named: named || null };
+    if (named && state.canExport && characters.some(c => c.handle.toLowerCase() === own)) {
+      layout.source = null;
+      const path = characterPath(standard, named).replace("character.json", "src/" + named + ".js");
+      const reply = await fetch(`https://raw.githubusercontent.com/${repository}/${head}/${path}`,
+        { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(3000) });
+      if (reply.status === 200 || reply.status === 404) layout.source = reply.status === 200;
+    }
+  } catch { /* The owner can still see their last sync and retry. */ }
+  return layout;
+};
+
 // POST /api/characters/repo/save: the studio's Save for a character its owner publishes from their repository. The page
 // bakes the Ooga as it is now dressed (character-baked.js, with `made` naming the island's code and the look it wears)
 // and sends `{ handle, base, character }`, `base` the digest it was editing (null: none published yet). The Worker checks
@@ -1014,9 +1038,19 @@ const handleRepo = async (request, env, url) => {
   catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
   if (!found) return json({ error: "unauthenticated" }, 401);
   const player = found.player;
+  const report = async () => {
+    const state = await status(env, player.id);
+    if (url.searchParams.get("migration") === "1") {
+      const cast = CAST.get(found.character.handle.toLowerCase());
+      state.ownerId = player.id;
+      state.canExport = !!cast?.custom_character && (cast.has_look_code || Object.keys(cast.look).length > 0);
+      state.migration = await migrationStatus(env, player, found.character.handle, state);
+    }
+    return json(state);
+  };
   if (url.pathname === "/api/characters/repo") {
     if (request.method !== "GET") return json({ error: "method not allowed" }, 405, { allow: "GET" });
-    return json(await status(env, player.id));
+    return report();
   }
   const room = url.pathname === "/api/characters/repo/room";
   const custom = room && CAST.get(castHandleOf(player.login)?.toLowerCase())?.custom_character === true;
@@ -1065,7 +1099,7 @@ const handleRepo = async (request, env, url) => {
     ON CONFLICT(player_id) DO UPDATE SET acted_at = excluded.acted_at WHERE character_repos.acted_at <= ?`).bind(player.id, now, now - CHECK_EVERY_S).run();
   if (!claimed.meta?.changes) return json({ error: "Checked a moment ago; try again shortly" }, 429, { "retry-after": String(CHECK_EVERY_S) });
   await syncRepository(env, player, { force: true });
-  return json(await status(env, player.id));
+  return report();
 };
 
 // Recover a missed webhook even while the owner is away. Only already

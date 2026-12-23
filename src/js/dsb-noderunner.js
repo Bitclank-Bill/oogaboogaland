@@ -145,12 +145,14 @@
         for(let i=0;i<count;i++)lead=Math.max(lead,visitors[i].move);
         const roomTime=shared?BL.net.serverNow():null;
         const live=audio?.status.startsWith("LIVE");
-        const wanted=visible&&distance<42&&(live&&audio.rhythm.playing||shared&&lead>0)&&
+        // A spectator can be looking at the party with their own radio off.
+        const party=shared&&(lead>0||count>0);
+        const wanted=visible&&(party||distance<42&&live&&audio.rhythm.playing)&&
           BL.net.state.backend&&!document.hidden;
         tempo=timing.update(wanted,roomTime);
         const clock=tempo?.beat??(shared?roomTime%32000/500:null);
-        const rhythm=tempo&&(live||shared&&!audio?.rhythm.playing)?tempo:audio?.rhythm;
-        band.update(dt,rhythm,visible,c*dx-s*dz,s*dx+c*dz,live,clock,lead,visitors,count);
+        const rhythm=party?tempo:tempo&&live?tempo:audio?.rhythm;
+        band.update(dt,rhythm,visible,c*dx-s*dz,s*dx+c*dz,live,clock,lead,visitors,count,party);
         if(avatar&&move)band.dance(avatar);
         for(let i=0;i<count;i++){
           const v=visitors[i];
