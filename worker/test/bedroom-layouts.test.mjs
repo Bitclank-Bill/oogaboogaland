@@ -116,6 +116,21 @@ test("rule: standard and partitioned rooms let the owner reset every furnishing 
     }
     assert.equal(await place("rocker", { x: 0, z: -3.6, yaw: 0 }), null);
     if (partition) assert.equal(await place("rocker", { x: 1.93, z: room === "B1-10" ? -1.58 : -3.6, yaw: 0 }), null);
+    if (partition && room === "B1-10") {
+      // Stage 3 supplies these jamb and side switch anchors on the combined island.
+      const previous = globalThis.BL.bedroomDesign;
+      globalThis.BL.bedroomDesign ??= { anchors: () => ({ near: [-1.56, -1, 0], side: [-3.31, 1.94, Math.PI / 2] }) };
+      try {
+        layout.architecture.master = "near";
+        layout.architecture.lights = [{ kind: "ceiling", at: "centre", switch: "side", color: "#ffdd88", brightness: 1 }];
+        await DB.batch(await publication(DB, 1, 101, room, layout, null));
+        state = await ownerLayouts(DB, 1);
+        assert.equal(await place("cabinet", { x: -1.875, z: -0.75, yaw: -90 }), null);
+        assert.ok(await place("cabinet", { x: -2.8, z: 0.25, yaw: 0 }));
+      } finally {
+        if (!previous) delete globalThis.BL.bedroomDesign;
+      }
+    }
   }
 });
 

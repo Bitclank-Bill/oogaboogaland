@@ -111,11 +111,14 @@
         return "Keep the vestibule clear";
       if (!b.access && Math.abs(b.x) < dx + 0.55) return "Keep a path to the window";
       if (!b.access && !clear(b, threshold)) return "Keep the doorway clear";
-      if (design?.lights && !b.access && id === "cabinet" && BL.bedroomDesign && !same(p, initial[id])) {
+      if (design?.lights && !b.access && id === "cabinet" && BL.bedroomDesign) {
         const anchors = BL.bedroomDesign.anchors(7.5, 9, design.partition ? -wall : 0);
         for (const key of [design.master, ...design.lights.map(light => light.switch)]) {
-          const [x, z] = anchors[key];
-          if (covers(b, x, z, 0.12)) return "Keep the light switch clear";
+          // Keep the approach on the face of the switch free as well.
+          // A radial margin alone would crowd the short B1 side wall.
+          const [x, z, yaw] = anchors[key];
+          if (covers(b, x, z, 0.12) || covers(b, x + 0.36 * Math.sin(yaw), z + 0.36 * Math.cos(yaw), 0.2))
+            return "Keep the light switch clear";
         }
       }
     }
