@@ -37,10 +37,14 @@ test("contract: a swap carries existing built-in rooms by account and never gran
   const swapped = await rooms();
   assert.equal(swapped.find(r => r.key === source).builtIn, "stone");
   assert.equal(swapped.find(r => r.key === room).builtIn, "hearth");
+  assert.equal((await ownerLayouts(DB, 1)).builtIn, "hearth");
+  assert.equal((await ownerLayouts(DB, stone)).builtIn, "stone");
   assert.ok(!JSON.stringify(swapped).includes(String(stone)));
   DB.raw.exec("DELETE FROM main_room_claims WHERE player_id = 1");
   await DB.batch(publishRoom(DB, 3, 303, { format: 1, room }));
   assert.equal((await rooms()).find(r => r.key === room).builtIn, undefined);
+  assert.equal((await ownerLayouts(DB, 3)).builtIn, undefined);
+  assert.equal(await ownerLayouts(DB, 1), null);
   assert.equal(DB.raw.prepare("SELECT kind FROM bedroom_builds WHERE player_id = 1").get().kind, "hearth");
   DB.raw.exec("DELETE FROM players WHERE id = 1");
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_builds").get().n, 1);

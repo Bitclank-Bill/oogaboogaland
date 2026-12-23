@@ -7,6 +7,34 @@
   const { clamp } = BL.math;
   const { home, bounds, position, same, obstruction } = BL.roomPlacement;
   const HISTORY = 21;
+  // The private library supplies the build, never the destination door.
+  // Keep the camera in the standard room frame, even after a swap.
+  const builtIn = row => !row.layout.palette && row.builtIn;
+  const stone = async (root, room, signal) => {
+    await BL.deferred.load("hq-stone");
+    signal.throwIfAborted();
+    const { pictures, build, bedding } = BL.headquarters33, art = await pictures();
+    const walls = { left: [], right: [], back: [], entrance: [], hall: [] };
+    const local = { ...room, x: 0, z: 0, floor: 0, ceiling: room.height, angle: Math.PI,
+      entrance: { x: 0, z: -Math.hypot(room.entrance.x - room.x, room.entrance.z - room.z) } };
+    const slice = { work: 0, budget: 4, until: 0 };
+    const { group, animate } = await BL.buildTasks.run(build(local, art, slice, walls), "hub", signal);
+    const bed = createNode({ geometry: await BL.buildTasks.run(bedding(room, slice), "hub", signal) });
+    signal.throwIfAborted();
+    bed.rotation.y = Math.PI;
+    bed.position.x = home.bed.x;
+    bed.position.z = home.bed.z;
+    group.visible = true;
+    for (const part of walls.hall) part.visible = false;
+    addChild(root, group, bed);
+    return (c, s, eye) => {
+      for (const part of walls.left) part.visible = s > 0;
+      for (const part of walls.right) part.visible = s < 0;
+      for (const part of walls.back) part.visible = c >= 0;
+      for (const part of walls.entrance) part.visible = c < 0;
+      animate(0, eye);
+    };
+  };
   const shell = (room, row, pieces, camera, size, opts) => {
     const backWall = pieces.backWall = createNode();
     const wood = "#633c2b", beam = "#382726", trim = "#df9954";
@@ -152,6 +180,7 @@
       }
     };
     const release = () => {
+      pieces.loading?.abort();
       pieces.interiors?.dispose();
       pieces.architecture?.dispose();
       pieces = {};
@@ -167,22 +196,48 @@
       renderer?.dispose();
       dialog.close(); dialog.remove(); closed?.();
     };
+    const unavailable = () => {
+      release();
+      pieces.fallback = true;
+      redraw();
+    };
+    const loadBuild = async (kind, signal) => {
+      const title = kind === "stone" ? "Stone room" : "Fireside room";
+      caption.textContent = "Loading " + title.toLowerCase() + "…";
+      try {
+        const view = await (kind === "stone" ? stone(root, room, signal) : BL.hq21.preview(root, room, signal));
+        if (signal.aborted) return;
+        pieces.view = view;
+        caption.textContent = "Private preview · " + title;
+        redraw();
+      } catch {
+        if (!signal.aborted) unavailable();
+      }
+    };
     const draw = () => {
       frame = 0;
       if (!renderer || disposed) return;
-      if (!root) {
+      if (!root && builtIn(row) && !pieces.fallback && rendererKind === "webgl2") {
+        root = createNode();
+        pieces.loading = new AbortController();
+        loadBuild(row.builtIn, pieces.loading.signal);
+      } else if (!root) {
         root = shell(room, row, pieces, camera, renderer.size, opts);
         let count = 0;
         BL.scene.traverseVisible(root, node => { if (node.geometry) count++; });
         const lights = opts.lightCount || 0;
         const blocked = !state && BL.roomPlacement.conflict(row.layout, row.placements, room.roomKey);
-        caption.textContent = blocked ? BL.roomPlacement.name(blocked, row.layout) + " · " +
+        caption.textContent = builtIn(row) ? "Custom preview unavailable · Standard room shown" :
+          blocked ? BL.roomPlacement.name(blocked, row.layout) + " · " +
           obstruction(blocked, row.placements[blocked], row.layout, row.placements, room.roomKey) :
           "Private preview · " + count + " meshes · " + lights + (lights === 1 ? " light" : " lights");
       }
-      pieces.backWall.visible = c >= 0;
-      pieces.artWall.visible = s > 0;
-      pieces.bedWall.visible = s < 0;
+      if (pieces.loading) pieces.view?.(c, s, camera.position);
+      else {
+        pieces.backWall.visible = c >= 0;
+        pieces.artWall.visible = s > 0;
+        pieces.bedWall.visible = s < 0;
+      }
       if (state) {
         if (id && draft !== pieces.drawn && Number.isFinite(draft.x + draft.z + draft.yaw)) {
           position(pieces, id, draft);
@@ -190,7 +245,14 @@
         }
         project();
       }
-      if (!renderer.render(root, camera, opts)) {
+      let rendered;
+      try { rendered = renderer.render(root, camera, opts); }
+      catch (error) {
+        if (!root.hearthPreview) throw error;
+        unavailable();
+        return;
+      }
+      if (!rendered) {
         if (renderer.failure) dispose();
         else redraw();
       }
@@ -222,10 +284,13 @@
       try { renderer ||= (rendererKind === "canvas2d" ? BL.canvasRenderer : BL.glRenderer).createRenderer(canvas, { quality: "medium" }); }
       catch { dispose(); return; }
       renderer.resize();
-      height = Math.max(12.8, 10.8 * canvas.clientHeight / canvas.clientWidth);
+      // A tall phone viewport must fit the diagonal as the room turns.
+      const span = Math.hypot(room.width, room.depth) + 0.65;
+      height = Math.max(12.8, span * canvas.clientHeight / canvas.clientWidth);
       updateView();
     });
     observer.observe(canvas);
+    canvas.addEventListener("webglcontextlost", dispose);
     dialog.oncancel = e => { e.preventDefault(); if (!busy) dispose(); };
     close.onclick = dispose;
 
@@ -259,7 +324,7 @@
       items.hidden = !editing;
       details.hidden = !managing || !!state.retained;
       close.disabled = busy;
-      manage.hidden = !!state.retained || reviewing || !id && active() && !action;
+      manage.hidden = !!state.retained || reviewing || !id && !builtIn(row) && active() && !action;
       manage.textContent = managing ? "Done" : "Manage";
       manage.disabled = locked || dirty || !!action;
       layouts.disabled = locked || dirty || !!action;
@@ -283,7 +348,8 @@
       confirm.disabled = locked || !!reason || editing && !dirty || !action && !editing && active();
       note.textContent = busy ? "Saving…" : reason || message || (reviewing && state.conflict.relocation ? "Position clear · Saves this layout only." :
         reviewing ? "Adjust the item to accept the update." :
-        dirty ? "Preview only" : !active() ? "Preview only · Your room is unchanged." : managing ? state.slots.length + " of 3 layouts" : "Position clear");
+        dirty ? "Preview only" : !active() ? "Preview only · Your room is unchanged." : managing ? state.slots.length + " of 3 layouts" :
+        builtIn(row) ? "Fixed furnishings · Drag to look around." : "Position clear");
       note.classList.toggle("blocked", !!reason);
       redraw();
     };
@@ -293,7 +359,7 @@
       const slot = state.slots[index];
       reviewing = !!state.conflict && index === (state.conflict.index ?? 0);
       const design = reviewing ? state.conflict : slot;
-      row = { owner, layout: design.base, placements: design.placements };
+      row = { owner, layout: design.base, placements: design.placements, builtIn: state.builtIn };
       layouts.replaceChildren();
       for (const [i, entry] of state.slots.entries())
         layouts.add(new Option(entry.name + (!state.retained && i === state.active ? " · Active" : ""), i));
@@ -306,7 +372,7 @@
       id = reviewing ? design.item : furniture.value;
       furniture.value = id;
       draft = id && saved(id);
-      managing = !reviewing && (keepManaging || active() && !id);
+      managing = !reviewing && (keepManaging || active() && !id && !builtIn(row));
       action = ""; history = null;
       refresh(message);
     };
@@ -365,10 +431,10 @@
     remove.onclick = () => ask("delete", "Delete " + state.slots[index].name + "?");
     restore.onclick = () => {
       const slot = state.slots[index];
-      row = { owner, layout: slot.repository ? slot.pending?.base || slot.base : state.source, placements: {} };
+      row = { owner, layout: slot.repository ? slot.pending?.base || slot.base : state.source, placements: {}, builtIn: state.builtIn };
       release();
       id = "";
-      ask("restore", "Replace this layout with the repository design?");
+      ask("restore", "Restore the repository design? Everyone will return to the hall.");
     };
     undo.onclick = () => previewStep(past);
     redo.onclick = () => previewStep(future);
@@ -385,7 +451,7 @@
     confirm.onclick = () => {
       if (action) submit(action);
       else if (reviewing) submit("resolve");
-      else if (!active()) ask("select", "Switch to " + state.slots[index].name + "?");
+      else if (!active()) ask("select", "Switch to " + state.slots[index].name + "? Everyone will return to the hall.");
       else submit("place");
     };
     const select = key => { id = furniture.value = key; draft = saved(id); refresh(); };

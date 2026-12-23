@@ -328,7 +328,7 @@
       if (target) {
         const state = claim.library, slot = state.slots[state.active];
         editor = BL.roomEditor.open({ room: target, rendererKind: renderer.kind, label: labelOf(target) + " · Private move preview",
-          row: { owner: user, layout: slot.base, placements: slot.placements }, closed });
+          row: { owner: user, layout: slot.base, placements: slot.placements, builtIn: state.builtIn }, closed });
       } else editor = BL.roomEditor.open({ room: own.room, rendererKind: renderer.kind, owner: user,
         label: labelOf(own.room), state: claim.library, write, closed, occupied });
     };

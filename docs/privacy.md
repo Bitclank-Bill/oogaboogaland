@@ -82,6 +82,9 @@ the account deletes the library. The editor writes nothing to GitHub.
 Migration `0053` also records the account and kind of each qualifying built-in
 room. This association survives loss of the door and ends on account deletion.
 The local feed identifies the visible build by kind, without the account ID.
+The private library also tells its owner which build they can preview, even
+while a preset is active. A move preview uses only that owner's build and
+the destination shell.
 
 **Pet presence.** A signed-in owner can send their selected pet away or recall it. D1 keeps the latest signed equipment revision in `player_equipment.pet_trip` until replaced or the account is deleted. Its sign tells the game whether the pet follows. Players who can see the owner receive the same visual state, with no destination. Signed-in island clients also receive the roster handles whose followers are away, including offline owners. This list carries no wardrobe, address, account ID or room status. The public wardrobe feed is unchanged. The Room uses existing claims and accepted positions to show a resting pet only inside its owner's eligible bedroom. That message carries the owner login, character, pet choice and revisions, with no room key or travel history. Public profile and room lists carry no pet location.
 

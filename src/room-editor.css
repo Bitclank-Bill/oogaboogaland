@@ -58,6 +58,7 @@
   .room-editor section { padding: 11px 13px; }
   .room-editor :is(section, .room-items, .room-manage) { gap: 8px; }
   .room-editor canvas { height: clamp(218px, 96dvh - 596px, 48dvh); }
+  .room-editor figure:has(+ section .room-items[hidden] + .room-manage[hidden]) canvas { height: min(48dvh, 96dvw); }
   .room-editor figure:has(+ section[hidden]) canvas { height: 58dvh; }
   .room-editor .room-camera { gap: 3px; padding: 2px 0 5px; }
   .room-editor .room-camera button:last-child { padding: 0 5px; }

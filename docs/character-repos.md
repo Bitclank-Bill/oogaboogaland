@@ -764,6 +764,13 @@ plain layout then. Later claims at those doors grant neither build. On the
 local island the account's build appears on any active standard door with
 a plain layout. A preset takes its place until the owner removes the preset.
 
+On WebGL, **Edit room** and **Preview my room here** show the owner's
+fireside or stone room when the selected design has no preset. Orbit, zoom
+and pan work as usual. The custom furniture stays fixed. The preview does
+not run the desk, seats or door. If WebGL or the artwork is unavailable,
+the caption identifies the standard room shown instead. Switching designs
+or restoring a layout sends everyone in the room back to the hall.
+
 On the local editor island, a format 1 preset can add a `layouts` array of
 up to two named variations in the same 2 KiB file. Each entry supplies a
 unique `name` and the settings it changes. It inherits the main preset and

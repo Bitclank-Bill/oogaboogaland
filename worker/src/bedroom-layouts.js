@@ -62,9 +62,10 @@ const displayed = (library, room) => {
   return JSON.stringify({ ...base, room, ...(Object.keys(placements).length ? { placements } : {}) });
 };
 const read = async (db, id) => {
-  const row = await db.prepare(`SELECT m.room_key, m.layout, m.repo_id, o.token, l.version, l.designs
+  const row = await db.prepare(`SELECT m.room_key, m.layout, m.repo_id, o.token, l.version, l.designs, b.kind
     FROM main_room_claims m JOIN appearance_owners o USING(player_id)
     JOIN players p ON p.id = m.player_id LEFT JOIN bedroom_layouts l USING(player_id)
+    LEFT JOIN bedroom_builds b USING(player_id)
     WHERE m.player_id = ? AND p.banned_at IS NULL AND m.repo_id IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = m.room_key)
       AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = m.player_id)`).bind(id).first();
@@ -83,7 +84,8 @@ const adjustment = ({ library, room_key }) => {
     if (item) return { item, index, relocation: true, base: slot.base, placements: slot.placements };
   }
 };
-const privateView = row => ({ ...row.library, conflict: adjustment(row), room: row.room_key, version: row.version || row.revision });
+const privateView = row => ({ ...row.library, conflict: adjustment(row), room: row.room_key, version: row.version || row.revision,
+  ...(row.kind ? { builtIn: row.kind } : {}) });
 export const ownerLayouts = async (db, id) => {
   const row = await read(db, id);
   if (!row?.layout || await db.prepare("SELECT 1 FROM appearance_quarantine WHERE revision = ?").bind(row.revision).first()) return null;
