@@ -3,6 +3,7 @@
 // reservoir. The clock runs in samples, independent of Icecast's network bursts.
 const FRAME_MS = 1152 * 1000 / 44100;
 const HISTORY = 460; // twelve seconds
+const CLOCK_GAP_MS = 1500; // tolerate ordinary network jitter, not missing samples
 const bits = (a, i, n) => {
   const j = i >> 3;
   return ((a[j] << 16 | a[j + 1] << 8 | a[j + 2]) >>> (24 - n - (i & 7))) & ((1 << n) - 1);
@@ -117,6 +118,17 @@ export function createDetector() {
         skip = 626 + ((header[2] >> 1) & 1) - size;
         used = 0;
       }
+    }
+    // Judge the clock only after the whole chunk: a delayed burst that catches
+    // up carries its missing time in the frames themselves. If the sample
+    // clock is still behind, the stream skipped time (even when the listener
+    // never hit its stall timeout). Never fit a beat across that discontinuity.
+    if (frames > before && now - frames * FRAME_MS - origin > CLOCK_GAP_MS) {
+      frames = 0;
+      origin = Infinity;
+      candidate = 0;
+      grid = null;
+      return;
     }
     if (Math.floor(frames / 38) !== Math.floor(before / 38)) measure(now);
   }

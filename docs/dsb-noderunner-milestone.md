@@ -201,7 +201,10 @@ It has no map viewers or room connections. No player reports the beat.
 44.1 kHz stereo MPEG-1 Layer III frames and skips the audio payload. It looks
 for periodic activity between 80 and 190 BPM over the last twelve seconds.
 Faster regular subdivisions up to 380 per minute can mark two pulses per step.
-Two agreeing estimates establish the beat. The response gives the server
+Two agreeing estimates establish the beat. When the sample clock is still more
+than 1.5 seconds behind wall time after a complete chunk, the detector discards
+its old reference and waits for fresh agreeing estimates. A delayed burst that
+catches the sample clock up does not reset the beat. The response gives the server
 time and either a null grid or a beat number, timestamp, period in milliseconds,
 strength and measurement time. No recording, archive or audio response.
 

@@ -56,6 +56,35 @@ test("paired subdivisions keep the same downbeat through successive measurements
   assert.ok(updates > 10);
 });
 
+test("a sub-watchdog stream gap discards stale phase and reacquires a current beat", () => {
+  const data = frames(128, 1000), frameMs = 1152 * 1000 / 44100;
+  for (const gap of [2000, 7000]) {
+    const d = createDetector();
+    for (let i = 0; i < 460; i++) d.push(data.subarray(i * 627, (i + 1) * 627), i * frameMs);
+    assert.ok(d.read(459 * frameMs));
+    const restart = 460 * frameMs + gap;
+    d.push(data.subarray(460 * 627, 461 * 627), restart);
+    assert.equal(d.read(restart), null, "do not publish a grid spanning the interruption");
+    for (let i = 461; i < 1000; i++) d.push(data.subarray(i * 627, (i + 1) * 627), i * frameMs + gap);
+    const now = 999 * frameMs + gap, grid = d.read(now);
+    assert.ok(grid, "polling listeners recover without reconnecting");
+    assert.ok(Math.abs(60000 / grid.period - 128) <= 1);
+    assert.ok(Math.abs(now - grid.at) < 1000, "reference is recent, not behind the gap");
+  }
+});
+
+test("a delayed chunk replaying its samples preserves a locked beat", () => {
+  const d = createDetector(), data = frames(128, 600);
+  const frameMs = 1152 * 1000 / 44100;
+  for (let i = 0; i < 460; i++) d.push(data.subarray(i * 627, (i + 1) * 627), i * frameMs);
+  const before = d.read(459 * frameMs);
+  const now = 599 * frameMs;
+  d.push(data.subarray(460 * 627), now);
+  const grid = d.read(now);
+  assert.ok(grid && before);
+  assert.ok(Math.abs(grid.at - (before.at + (grid.beat - before.beat) * before.period)) < 100);
+});
+
 test("timing is same-site, limited and fixed to a single named object with no caller input", async () => {
   let reads = 0;
   const env = { SITE_ORIGIN: "https://example.org", WORLD: { getByName(name) {
@@ -102,6 +131,42 @@ test("two listeners share one fixed station connection which expires when pollin
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(station().grid, null);
   assert.equal(calls, 1);
+});
+
+test("polling station recovers from a seven-second data gap on the same connection", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 100000 });
+  let stream, calls = 0;
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    calls++;
+    return new Response(new ReadableStream({ start(c) {
+      stream = c;
+      opts.signal.addEventListener("abort", () => c.close());
+    } }), { headers: { "content-type": "audio/mpeg" } });
+  });
+  const station = createStation(), data = frames(128, 1000);
+  station();
+  async function chunk(i) {
+    stream.enqueue(data.subarray(i * 38 * 627, (i + 1) * 38 * 627));
+    await new Promise(resolve => setImmediate(resolve));
+    return station();
+  }
+  for (let i = 0; i < 10; i++) {
+    t.mock.timers.tick(1000);
+    await chunk(i);
+  }
+  assert.ok(station().grid);
+  t.mock.timers.tick(7000);
+  assert.equal((await chunk(10)).grid, null);
+  for (let i = 11; i < 24; i++) {
+    t.mock.timers.tick(1000);
+    await chunk(i);
+  }
+  const current = station();
+  assert.equal(calls, 1);
+  assert.ok(current.grid);
+  assert.ok(Math.abs(current.now - current.grid.at) < 1000);
+  t.mock.timers.tick(11000);
+  await new Promise(resolve => setImmediate(resolve));
 });
 
 test("two pages agree on beat and phrase after a late join, reject stale timing and ignore a cancelled reply", async () => {
