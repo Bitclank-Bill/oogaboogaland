@@ -2038,6 +2038,7 @@
         </div>
       </section>
     </div>
+    <button id="dsb-dance" class="dsb-context" data-action="dsb-dance" type="button" hidden>Join the Dance</button>
     <button id="dsb-context" class="dsb-context" data-action="dsb-context" type="button" hidden>Use</button>
     <section id="dsb-panel" class="dsb-panel" data-scene="dsb" data-phase="entrance" aria-label="DSB Land" hidden>
       <div class="dsb-intro"><p>DSB LAND</p><h2>Follow the light.</h2><button type="button" id="dsb-start-audio" data-action="dsb-start-audio">Enter with sound</button><p>Hold W or ↑ · on touch, push the left stick forward</p><p>The music gets closer with every step.</p><button type="button" data-action="dsb-skip-entry">Skip</button><button type="button" data-action="dsb-mute">Mute sound</button><button type="button" data-action="leave">Back to ₿IFRÖST</button></div>
@@ -2064,21 +2065,27 @@
       <p id="zuzu-status" role="status"></p>
     </dialog>
     <dialog id="dsb-tv" aria-labelledby="dsb-tv-title">
-      <header><div><p class="dsb-eyebrow">DSB LAND BROADCASTING</p><h2 id="dsb-tv-title">DSB TV</h2></div><button type="button" id="dsb-tv-close" autofocus>Close TV</button></header>
-      <nav class="dsb-tv-routes" aria-label="Noderunner interfaces"><button id="dsb-tv-main-route" type="button">DSB TV / Main</button><button id="dsb-tv-radio-route" type="button">Noderunners Radio</button><button id="dsb-tv-request-route" type="button">Jukebox / Request</button></nav>
+      <header><div><p class="dsb-eyebrow">DSB TV &nbsp; / &nbsp; CHORA HARBOR</p><h2 id="dsb-tv-title">Noderunners Radio</h2></div><button type="button" id="dsb-tv-close">Close TV</button></header>
+      <nav class="dsb-tv-routes" aria-label="DSB TV"><button id="dsb-tv-main-route" type="button">Channels</button><button id="dsb-tv-radio-route" type="button">Playlist</button><button id="dsb-tv-request-route" type="button">Jukebox</button></nav>
       <div class="dsb-tv-glass">
+        <div class="dsb-tv-track">
+          <span class="dsb-vinyl" aria-hidden="true"></span>
+          <div><p class="dsb-eyebrow" id="dsb-tv-signal">TUNING IN</p><h3 id="dsb-tv-song">Waiting for song info</h3><p id="dsb-tv-artist"></p><p id="dsb-tv-note"></p></div>
+          <button type="button" id="dsb-tv-play">Play radio</button>
+        </div>
+        <p id="dsb-tv-status" role="status"></p>
         <nav aria-label="TV channels" id="dsb-tv-menu">
-          <button type="button" id="dsb-tv-channel" aria-expanded="false" aria-controls="dsb-tv-radio">1. Noderunners Radio</button>
-          <button type="button" disabled>2. Soon added</button><button type="button" disabled>3. Soon added</button><button type="button" disabled>4. Soon added</button><button type="button" disabled>5. Soon added</button>
+          <button type="button" id="dsb-tv-channel" aria-expanded="false" aria-controls="dsb-tv-radio">01 &nbsp; Noderunners Radio <span>View playlist &rsaquo;</span></button>
+          <button type="button" disabled>02 &nbsp; Soon</button><button type="button" disabled>03 &nbsp; Soon</button><button type="button" disabled>04 &nbsp; Soon</button><button type="button" disabled>05 &nbsp; Soon</button>
         </nav>
         <section id="dsb-tv-radio" hidden aria-label="Noderunners Radio">
-          <button type="button" id="dsb-tv-back">Back to TV menu</button>
-          <button type="button" id="dsb-tv-play">Play / enable radio</button>
-          <p id="dsb-tv-status" role="status">Connecting to the station</p>
-          <p class="dsb-eyebrow">NOW PLAYING</p><h3 id="dsb-tv-song">Waiting for song info</h3><p id="dsb-tv-artist"></p><p id="dsb-tv-note"></p>
+          <div class="dsb-tv-columns" id="dsb-tv-lists">
+            <div><h3>Up next</h3><ol id="dsb-tv-queue"></ol><button id="dsb-tv-pick" type="button" hidden>Request a song &rsaquo;</button></div>
+            <div><h3>Recently played</h3><ol id="dsb-tv-history"></ol></div>
+          </div>
           <section class="dsb-tv-jukebox" aria-label="Request a song">
-            <h3>Request a song</h3><label for="dsb-tv-query">Song or artist</label>
-            <div class="dsb-tv-search"><input id="dsb-tv-query" maxlength="100" placeholder="Search Noderunners"><button id="dsb-tv-search" type="button">Search</button></div>
+            <h3><label for="dsb-tv-query">Request a song</label></h3>
+            <div class="dsb-tv-search"><input id="dsb-tv-query" maxlength="100" placeholder="Search by song or artist"><button id="dsb-tv-search" type="button">Search</button></div>
             <p id="dsb-tv-request-status" role="status"></p><div id="dsb-tv-results"></div>
             <section id="dsb-tv-invoice" hidden aria-label="Lightning payment">
               <p>Invoice from Noderunners Radio. Scan or open your wallet to pay. No payment is made automatically.</p>
@@ -2087,9 +2094,13 @@
               <textarea id="dsb-tv-invoice-text" readonly aria-label="Lightning invoice"></textarea><p id="dsb-tv-payment-status" role="status"></p>
             </section>
           </section>
-          <div class="dsb-tv-columns"><div><h3>Up next</h3><ol id="dsb-tv-queue"></ol><h3>Recently played</h3><ol id="dsb-tv-history"></ol></div>
-          <div class="dsb-tv-request"><canvas id="dsb-tv-qr" role="img" aria-label="Scan to open the official Noderunners jukebox"></canvas><a href="https://noderunnersradio.com/?jukebox" target="_blank" rel="noopener noreferrer">Choose a song on Noderunners &#8599;</a><p>Scan or open the jukebox, choose a song, then pay its Lightning invoice. The station sets the price and confirms your place in the queue.</p></div></div>
-          <p class="dsb-tv-help">Broadcast audio can lag behind song information. The existing DSB Mute control silences radio and ambience. Closing this TV keeps the outdoor radio playing and stops invoice monitoring. Close invoice stops monitoring only; it does not cancel a Lightning invoice. No payment is made automatically.</p>
+          <div class="dsb-tv-request">
+            <canvas id="dsb-tv-qr" role="img" aria-label="Scan to open the official Noderunners jukebox"></canvas>
+            <div><a href="https://noderunnersradio.com/?jukebox" target="_blank" rel="noopener noreferrer">Open station jukebox &#8599;</a>
+            <p>Or scan to request a track on Noderunners. The station sets the price in sats and confirms the queue.</p></div>
+          </div>
+          <p class="dsb-tv-help">The broadcast can trail the playlist. Use Sound to mute the radio. Closing DSB TV keeps the radio playing. Closing an invoice stops tracking it without cancelling it. No payment is automatic.</p>
+          <button type="button" id="dsb-tv-back">Back to channels</button>
         </section>
         <p id="dsb-tv-welcome">Choose a channel. The island is listening.</p>
       </div>
@@ -3622,6 +3633,7 @@
   <script src="js/farmer-menu.js" data-defer="dsb"></script>
   <script src="js/dsb-interiors.js" data-defer="dsb"></script>
   <script src="js/dsb-radio.js" data-defer="dsb"></script>
+  <script src="js/dsb-performance.js" data-defer="dsb"></script>
   <script src="js/dsb-noderunner.js" data-defer="dsb"></script>
   <script src="js/dsb-collision.js" data-defer="dsb"></script>
   <script src="js/scene-dsb.js" data-defer="dsb"></script>

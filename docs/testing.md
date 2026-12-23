@@ -6,7 +6,7 @@
 
 **Scenes are the unit of testing.** `npm test -- race mine` runs the global tier plus those two scenes, one Chrome each, side by side. Pick scenes from the files you touched:
 
-Run `VERBOSE=1 ONLY="dsb lifecycle" npm test -- dsb` to check six DSB round trips. The trips together must finish in under 25 seconds (`SCENE_BUDGET_S`), including normal fades, rendered frames and settling. Both the focused and full suites compare two complete heap graphs and the JS, embedder and backing storage counters after garbage collection. Weak references check that each visit releases its avatar and interiors.
+Run `VERBOSE=1 ONLY="dsb lifecycle" npm test -- dsb` to check six DSB round trips. The trips together must finish in under 25 seconds (`SCENE_BUDGET_S`), including normal fades, rendered frames and settling. Both the focused and full suites compare two complete heap graphs and the JS, embedder and backing storage counters after garbage collection. Weak references check that each visit releases its avatar and interiors. The hub finishes preparing Clanker models before the warm-up trip. Before both DSB snapshots, the test uploads and verifies the hub guide’s beam, glint, sparks and trail. They count toward both totals whether she is flying or working.
 
 The travel check reports the two heap audit times separately. The session's `TIME` line, `SLOW` warning and watchdog still cover the whole run, including startup, warmup and both audits. A travel budget miss fails the check even if memory stays bounded.
 
