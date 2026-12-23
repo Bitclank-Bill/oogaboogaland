@@ -36,14 +36,19 @@
     const source = published && migration?.source === false;
     const publish = !published && canBake && data.canExport !== false;
     const uncertain = !problem && !!repository && "migration" in data && (!migration || migration.source === null);
-    const needed = (published || publish || !!repository && !!problem) && !!(problem || rename || publish || upgrade || source);
+    const needed = problem ? !!(repository || published || publish) : publish || published && (rename || upgrade || source);
     return { needed, uncertain, published, publish, rename, upgrade, source, named, install, repository, repositoryId, error, problem };
   };
-  const titleOf = (plan) => plan.problem ? plan.problem === "wait" ? "Your Ooga update is on hold" : "Check your Ooga sync" :
-    plan.publish ? plan.repository ? "Add your Ooga to your repo" : "Move your Ooga to your own GitHub" :
-    plan.rename ? "Rename your Ooga repo" : plan.upgrade ? "Update your Ooga folders" : "Keep an editable copy of your Ooga";
+  const titleOf = (plan) => {
+    if (plan.retry) return "Recheck your Ooga migration";
+    if (plan.problem) return plan.problem === "wait" ? "Your Ooga update is on hold" : "Check your Ooga sync";
+    if (plan.publish) return plan.repository ? "Add your Ooga to your repo" : "Move your Ooga to your own GitHub";
+    if (plan.rename) return "Rename your Ooga repo";
+    return plan.upgrade ? "Update your Ooga folders" : "Keep an editable copy of your Ooga";
+  };
   const summaryOf = (plan) => {
-    if (plan.problem) return plan.error + (plan.published ? " Your last published look is still available." : "") +
+    if (plan.retry) return "Your look is published. Check again to see which steps remain.";
+    if (plan.problem) return plan.error + (plan.published ? " Your previous version is still on file." : "") +
       (plan.problem === "wait" ? " Check again later." : " Check sync before changing your look.");
     const steps = [];
     if (plan.rename) steps.push("Rename ooga-characters to ooga in place.");
@@ -140,6 +145,7 @@
       status.setAttribute("role", "status");
       node.append(element("b", "notification-move-title", titleOf(found)),
         element("p", "", summaryOf(found)), ask, text, status);
+      if (found.retry) ask.remove();
       first = null;
       go = element("button", "notification-move-go notification-rename-check", found.rename && !found.problem ? "Already renamed? " : "");
       go.append(element("strong", "", "Check now"));
@@ -184,8 +190,14 @@
       const data = await res.json();
       if (disposed || ticket !== asked || account !== id || data?.ownerId != null && data.ownerId !== id) return null;
       const next = read(data, who.handle, !!who.source && !who.generated);
-      // A failed metadata check cannot clear an outstanding task or attest to completion.
-      return next.invalid || next.uncertain && !next.needed ? null : next;
+      if (next.invalid) return null;
+      // The publication is authoritative even when its optional metadata times out. Never leave
+      // a stale download button up for a now-published body, or announce completion prematurely.
+      if (next.uncertain && !next.needed) {
+        if (!needed || !next.published) return null;
+        next.needed = next.retry = true;
+      }
+      return next;
     };
     const look = async () => {
       const who = own(), id = account;
@@ -255,7 +267,7 @@
           if (next.published) BL.hud?.toast?.("Your Ooga is up to date.", "move");
           return;
         }
-        if (studio && next.publish && !next.problem && !blocked(next, net.state.me.login)) {
+        if (studio && next.publish && !next.problem && !next.uncertain && !blocked(next, net.state.me.login)) {
           status.textContent = "Found it. Opening the studio…";
           location.assign(`/?scene=studio&character=${encodeURIComponent(who.handle)}`);
           return;
@@ -263,7 +275,7 @@
       }
       if (card === node && !automatic) {
         go.disabled = false;
-        status.textContent = !next ? "Could not check. Try again in a moment." : studio && !next.problem ? blocked(next, net.state.me.login) : "No change yet. Try again after your update.";
+        status.textContent = !next || next.uncertain ? "Could not finish checking. Try again in a moment." : studio && !next.problem ? blocked(next, net.state.me.login) : "No change yet. Try again after your update.";
       }
       if (looking && timer) lookAgain();
     }

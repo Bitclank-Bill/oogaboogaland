@@ -1147,6 +1147,7 @@ test("regression: a page loaded after the message was copied looks for the repos
   reply = { ...old, migration: null };
   await check();
   assert.equal(notice.needed, true, "an unreadable manifest cannot clear a remaining step");
+  assert.match(notice.title, /Recheck/);
   reply = { ...old, migration: { ...old.migration, standard: 2, source: true } };
   await check();
   assert.equal(notice.needed, false);

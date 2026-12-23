@@ -36,6 +36,7 @@ is optional. The island never requires a pet, outfit, movement or bedroom for mi
 
 The private [repository status](character-repos.md) is read on sign-in and when the player's
 character changes. **Check now** also finds a rename, layout change or source-only commit.
+If metadata is temporarily unavailable during an update, the card offers a retry.
 After a handoff the visible page checks every 20 seconds for up to 20 minutes. The account's
 copy time in localStorage lets a reload resume checks for up to two days. Successful completion
 clears it. A publishing hold stops polling.
