@@ -116,6 +116,9 @@ export class BedroomPrivacy {
       this.updateApproach(p);
     }
     this.sync();
+    // A public entrance can keep a former guest inside after their
+    // permission to hold the bed or a book has ended.
+    this.protocol.interiors?.refreshAccess?.(this.room);
   }
 
   at(p) {

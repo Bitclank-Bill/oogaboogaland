@@ -210,6 +210,22 @@ test("rule: secured text and ordinary voice exclude outsiders and revoked guests
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_privacy").get().n, 0);
 });
 
+test("contract: interiors see the new grants even when a public room keeps its occupants", async () => {
+  const { privacy, DB, move, owner, guest, set } = await setup();
+  await set(owner, "locked", false);
+  assert.ok(move(guest, 38));
+  let refreshed = false;
+  privacy.protocol.interiors = { refreshAccess(room) {
+    assert.equal(room, privacy.room);
+    assert.equal(guest.bedroom, privacy.rooms.get(key));
+    assert.equal(guest.bedroom.guests.has(guest.id), false);
+    refreshed = true;
+  } };
+  DB.raw.exec("DELETE FROM bedroom_guests WHERE owner=1");
+  await privacy.refresh();
+  assert.ok(refreshed);
+});
+
 test("rule: an editor evacuation only affects selected occupants and stale poses cannot put them back", async () => {
   const { privacy, move, owner, guest } = await setup();
   move(owner, 37); move(guest, 38);
