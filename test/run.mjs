@@ -70115,6 +70115,8 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
     const ride=await b.evaluate(`(()=>{
       const B=__ooga,D=B.dsb,A=D.avatar,S=D.slide,P=__shoreline,p=A.root.position,jet=!!A.jet;
       const panel=document.getElementById("dsb-dive");
+      // Replay the same visuals the scene submits with its outdoor position.
+      const sample=()=>({...BL.net.state.self,yaw:A.root.rotation.y,visual:Array.from(A.visualData)});
       const key=(key,on)=>window.dispatchEvent(new KeyboardEvent(on?"keydown":"keyup",{key}));
       const eye=B.camera.position,head=A.parts.head;
       const distance=()=>Math.hypot(eye.x-p.x,eye.y-p.y,eye.z-p.z);
@@ -70126,6 +70128,7 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const context=document.getElementById("dsb-context"),boarding=!context.hidden&&context.textContent.includes("Ride Slide");
       BL.crew.poseGait(A,BL.crew.GAIT.walk,1.2);
       context.click();P.advance(1.2);
+      const liftPose=sample();
       const rising=S.rideRoot.visible&&S.state.phase==="lift"&&!skipButton.hidden&&p.y>dock.y+20&&dock.jet.visible&&!head.cameraHidden;
       skipButton.click();P.advance(1.5);
       const riding=A.gait===BL.crew.GAIT.stand&&S.state.phase==="slide"&&head.cameraHidden&&distance()<A.bodyHeight;
@@ -70153,7 +70156,7 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       B.pilot.navigate(S.topView);P.advance(.3);
       const spring=!context.hidden&&context.textContent.includes("Ride Slide")&&!S.rideRoot.visible;
       key(" ",true);key(" ",false);key("w",true);
-      let lastSlide=false,firstAir=null,rideFrames=0,steepFrames=0;
+      let lastSlide=false,firstAir=null,takeoff=null,rideFrames=0,steepFrames=0;
       const watch=()=>{
         if(S.state.phase==="slide"){
           const t=B.camera.target;
@@ -70162,10 +70165,13 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
           // Count time actually looking down more than 60 degrees in first person.
           if(lastSlide&&eye.y-t.y>Math.sqrt(3)*Math.hypot(t.x-eye.x,t.z-eye.z))steepFrames++;
         }
-        if(S.state.phase==="air"&&firstAir===null)firstAir=!head.cameraHidden&&distance()>A.bodyHeight*2;
+        if(S.state.phase==="air"&&firstAir===null){
+          firstAir=!head.cameraHidden&&distance()>A.bodyHeight*2;
+          takeoff=sample();
+        }
       };
       P.advance(10,watch);
-      const fast=[sprayCount(-1),sprayCount(1)];
+      const chutePose=sample(),fast=[sprayCount(-1),sprayCount(1)];
       for(let n=0;n<20&&firstAir===null;n++)P.advance(.2,watch);
       const dryLaunch=!S.spray.visible;
       const launched=S.state.phase==="air"&&!panel.hidden&&!A.jet;
@@ -70175,7 +70181,7 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
         P.advance(.96);
         for(const k of keys)key(k,false);
       }
-      const flying={...S.state,plume:S.plume.visible};
+      const airPose=sample(),flying={...S.state,plume:S.plume.visible};
       P.advance(.6);
       const impact={...S.state,shown:panel.querySelector("output").textContent,boat:S.boat.visible,depth:D.water.depthAt(p.x,p.z)};
       let crest=0,wide=0,approach=0,skip=0,lifted=false,peak=0,sand=false;
@@ -70189,6 +70195,7 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
         for(const n of S.plume.children)if(n.visible&&n.position.y>crest){crest=n.position.y;wide=distance();}
       });
       impact.crest=crest;impact.wide=wide;impact.settled=!S.plume.visible&&!S.spray.visible;
+      const boatPose=sample();
       const aboard=S.state.phase==="rescue"&&S.boat.visible&&Math.hypot(p.x-S.boat.position.x,p.z-S.boat.position.z)<3&&p.y>0;
       P.advance(8,()=>{
         checkHull();
@@ -70203,9 +70210,28 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const again=S.rideRoot.visible&&S.state.phase==="lift"&&ticket.hidden&&!S.state.moves&&S.state.score===1;
       key("Escape",true);key("Escape",false);P.advance(.1);
       const canceled=!S.active&&!S.rideRoot.visible&&panel.hidden&&ticket.hidden&&!dock.jet.visible&&jet===!!A.jet&&B.pilot.player===A;
-      return {spring,boarding,rising,arrival,results,again,canceled,approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
+      const peer=(id,body,pose)=>BL.net.remotes.set(id,{id,body,bodyKind:"ooga",login:body,display:body,poseZone:"dsb-outside",visualBody:true,visualAt:BL.net.serverNow(),...pose});
+      peer(81,"portlandhodl",chutePose);peer(82,"w-s-bitcoin",liftPose);P.advance(.2);
+      const guest=D.remotes.body(81).root;
+      const together=S.rideRoot.visible&&!S.active&&!!guest.quaternion&&!!D.remotes.body(82).root.quaternion&&
+        Math.hypot(guest.position.x-chutePose.x,guest.position.z-chutePose.z)<1;
+      BL.net.remotes.delete(82);peer(81,"portlandhodl",takeoff);P.advance(.1);
+      const lip=S.track.end,atLip=S.rideRoot.visible&&!!guest.quaternion&&
+        Math.hypot(guest.position.x-lip.x,guest.position.y-lip.y,guest.position.z-lip.z)<2;
+      peer(81,"portlandhodl",airPose);P.advance(.2);
+      const launch=S.rideRoot.visible&&!!guest.quaternion&&Math.hypot(guest.position.x-S.track.end.x,guest.position.z-S.track.end.z)>100&&
+        Math.hypot(guest.position.x-airPose.x,guest.position.z-airPose.z)<1;
+      peer(81,"portlandhodl",boatPose);P.advance(.2);
+      const rescue=!S.rideRoot.visible&&!!guest.quaternion&&Math.hypot(guest.position.x-boatPose.x,guest.position.z-boatPose.z)<4;
+      peer(81,"portlandhodl",sample());P.advance(.2);
+      const normal=!guest.quaternion&&!S.rideRoot.visible;
+      peer(81,"portlandhodl",chutePose);P.advance(.1);BL.net.remotes.delete(81);P.advance(.1);
+      const gone=!S.rideRoot.visible&&!D.remotes.body(81)&&!S.active&&B.pilot.player===A;
+      return {together,atLip,launch,rescue,normal,gone,spring,boarding,rising,arrival,results,again,canceled,approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
     })()`);
     const {idle,stopped,launched,flying,impact,aboard,returned,obstruction}=ride;
+    record("DSB slide: spectators see simultaneous riders, launch and rescue, then clear the ride on exit or disconnect",
+      ride.together&&ride.atLip&&ride.launch&&ride.rescue&&ride.normal&&ride.gone,JSON.stringify(ride));
     record("DSB slide: waterfront prompt, skippable ascent and full lift from the waterfall",ride.boarding&&ride.rising&&ride.arrival,JSON.stringify(ride));
     record("DSB slide: results match, replay resets tricks and canceling the lift restores control",ride.results&&ride.again&&ride.canceled,JSON.stringify(ride));
     record("DSB slide: ride at eye level through the ramp and reveal the rider on launch or early exit",ride.riding&&ride.restored&&ride.lastSlide&&ride.firstAir,JSON.stringify(ride));
@@ -70386,6 +70412,33 @@ const dsbRadioTvCorrection = { name:"dsb radio TV correction", why:"regression: 
   await b.evaluate('window.__correction={audio:__ooga.dsb.noderunner.audio,tv:__ooga.dsb.tv};__ooga.dsb.tv.close()');
   await click("dsb-dance");await step();
   record("DSB dance: a visitor can join at the booth",await b.evaluate('document.getElementById("dsb-dance").textContent==="Stop dancing"'));
+  const sampleParty=()=>b.evaluate(`(()=>{
+    const D=__ooga.dsb,N=D.noderunner,net=BL.net,old=net.serverNow,{room,dance}=net.state;
+    const peer={id:82,body:"portlandhodl",login:"peer",display:"Peer",bodyKind:"ooga",zone:"dsb-outside",poseZone:"dsb-outside",...N.dropOff,yaw:0,dance:1};
+    let now=12300;
+    try{
+      net.serverNow=()=>now;net.state.room="live";net.state.dance=true;net.remotes.set(peer.id,peer);
+      const draw=()=>{
+        BL.scenes.dsb.update(1/60,0);
+        const guest=D.remotes.body(peer.id),arm=guest.parts.armR.rotation.x;
+        const light={lightCount:0,lampFactor:1,lights:new Float32Array(8)};
+        N.lights(light);
+        return {arm,own:D.avatar.parts.armR.rotation.x,lamp:light.lights[4]};
+      };
+      const first=draw();now+=250;const next=draw();now+=31750;const repeat=draw();
+      return {first,next,repeat};
+    }finally{net.remotes.delete(peer.id);net.serverNow=old;net.state.room=room;net.state.dance=dance;}
+  })()`);
+  const quiet=await sampleParty();
+  record("DSB dance: reduced motion keeps the lights steady while partners still step together",
+    quiet.first.arm===quiet.first.own&&quiet.next.arm===quiet.next.own&&quiet.next.arm!==quiet.first.arm&&quiet.first.lamp===quiet.next.lamp,JSON.stringify(quiet));
+  let sync;
+  await b.send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
+  try{sync=await sampleParty();}
+  finally{await b.send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});}
+  record("DSB dance: partners and stage lights follow the room beat across a phrase boundary",
+    sync.first.arm===sync.first.own&&sync.next.arm===sync.next.own&&sync.next.arm!==sync.first.arm&&sync.next.lamp!==sync.first.lamp&&
+    sync.first.arm===sync.repeat.arm&&sync.first.lamp===sync.repeat.lamp,JSON.stringify(sync));
   await click("dsb-dance");await step();
   record("DSB dance: stopping restores the invitation and a queued track alone never starts a circle",await b.evaluate('document.getElementById("dsb-dance").textContent==="Join the Dance"&&!__ooga.dsb.tv.requested'));
   await click("dsb-dance");await step();

@@ -469,7 +469,7 @@
   };
   const create=({root,land,sheet,structures})=>{
     const track=course(sheet),group=add(root,null),start=track.start;
-    // Only the dock has an outdoor footprint. The full course belongs to the rider.
+    // Only the dock has an outdoor footprint. Show the course while someone is riding.
     const lift=station(group,land,structures),ride=add(group,null);
     ride.visible=false;
     add(ride,spill(sheet));
@@ -488,7 +488,9 @@
         n.rotation.y=p.yaw;n.rotation.x=p.pitch;n.scale.x=.09+.04*(i%3);n.scale.z=Math.min(s,track.length-s,.5+(i%4)*.25);
       }
     };
-    return {track,lift,ride,ambulance:ambulance(group),flow,spray:createSpray(group),plume:createPlume(group),dispose:()=>S.removeChild(root,group)};
+    // Shared meshes, separate transforms. Allocate only for simultaneous visible guests.
+    const guestPod=()=>add(group,piston()),guestBoat=()=>ambulance(group),guestPlume=()=>createPlume(group);
+    return {track,lift,ride,guestPod,guestBoat,guestPlume,ambulance:ambulance(group),flow,spray:createSpray(group),plume:createPlume(group),dispose:()=>S.removeChild(root,group)};
   };
   BL.dsbSlideModels={create};
 })();
