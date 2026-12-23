@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,{clamp,lerp,quat}=BL.math,SEA=BL.dsbCoast.LEVEL,TAU=2*Math.PI;
-  const AIR=1200,TOP_SPEED=46;
+  const AIR=1200,TOP_SPEED=46,LIFT_TICKS=324;
   const PICKUP=3.5,RETURN=6.1,THROW=1.35,BOUNCE=.95;
   const names=["Back cork left","Backflip","Back cork right","Left twist","","Right twist","Front cork left","Front flip","Front cork right"];
   const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
@@ -83,7 +83,7 @@
   };
   const create=({models,land,olympus,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer})=>{
     const sheet=olympus.sheets[1];
-    const {track,ambulance,spray,plume}=models,{boat,pad}=ambulance,{start,end}=track,body=avatar.root,p=body.position,parts=avatar.parts;
+    const {track,ambulance,spray,plume,lift}=models,{boat,pad}=ambulance,{start,end}=track,body=avatar.root,p=body.position,parts=avatar.parts;
     const west=land.harborDecks.find(d=>d.id==="west"),east=land.harborDecks.find(d=>d.id==="east");
     const quay=land.harborDecks.find(d=>d.id==="quay");
     const lane=(west.x+east.x)/2,dock=quay.z+quay.d/2+5.5;
@@ -124,37 +124,103 @@
     const state={phase:"idle",moves:0,score:1,unique:0,airTicks:0,range:0};
     let readout=-1,tick=0,remainder=0,distance=0,speed=0,boost=0,jet=false,seen=0,points=0,last=-1;
     let move=4,progress=0,duration=0,landX=0,landZ=0,wake=0;
+    const skip=panel.querySelector('[data-action="dsb-skip-lift"]'),ticket=document.getElementById("dsb-ticket");
+    const headline=ticket.querySelector("strong"),description=ticket.querySelector("p"),board=ticket.querySelector("button");
+    const reduced=matchMedia("(prefers-reduced-motion: reduce)");
+    let ticketTime=0,originX=0,originZ=0,flips=0,twists=0,corks=0;
+    const dismiss=()=>{ticket.hidden=true;ticketTime=0;};
+    const count=(n,name)=>n+" "+name+(n===1?"":"s");
+    const offer=completed=>{
+      originX=p.x;originZ=p.z;ticketTime=completed?15:12;
+      headline.textContent=completed?"Bellyflop Classic · "+state.score+"/10":"Olympus Bellyflop Classic";
+      description.textContent=completed
+        ?(state.moves?[flips&&count(flips,"flip"),twists&&count(twists,"twist"),corks&&count(corks,"corkscrew")].filter(Boolean).join(" · "):"A textbook belly flop!")+"\n"+state.range+" m through the air"
+        :"Ready for a 94 m plunge?\nThe lift takes you straight to the top.";
+      board.textContent=completed?"Ride Again":"Ride Slide";
+      ticket.hidden=false;
+    };
+    // Resolve only deliberate taps against the actual triangles. The channel's
+    // bounding sphere alone covers most of town. Keep it out of hover and combat.
+    const picker=BL.weaponTargets.create(models.targets.map(node=>({node,owner:models}))),ray={},hit={};
+    const hitTest=(x,y,solids)=>{
+      renderer.ray(x,y,camera,ray);
+      const {ox,oy,oz,dx,dy,dz}=ray;
+      if(!picker.ray(hit,ox,oy,oz,dx,dy,dz,camera.far))return false;
+      for(let t=.5;t<hit.distance-.1;t+=.5)if(oy+t*dy<land.heightAt(ox+t*dx,oz+t*dz))return false;
+      const dock=hit.node===lift.dock||hit.node===lift.wheel||hit.node===lift.pod;
+      return solids.segmentClear(ox,oy,oz,hit.x,hit.y,hit.z,.01,.01,dock?lift.shell:models.group);
+    };
+    const atDock=(radius=5)=>{
+      const x=p.x-lift.x,z=p.z-lift.z;
+      return Math.abs(p.y-avatar.baseY-lift.y)<2&&x*x+z*z<radius*radius&&x*Math.sin(lift.yaw)+z*Math.cos(lift.yaw)>-1;
+    };
+    const boardingLabel=touch?"Ride Slide":"Space · Ride Slide";
+    const dockLabel=boardingLabel+"\nLift to the top";
+    const label=()=>atDock()?dockLabel:boardingLabel;
     let context=null,master=null,audio=null;
     const startSound=()=>{
       if(context&&!audio)audio=sound(context,master);
       audio?.arm();
-      audio?.glide(speed/TOP_SPEED);
+      if(state.phase==="lift"){audio?.cue(85,350,.25);audio?.rush(.65,2400);}
+      else audio?.glide(speed/TOP_SPEED);
     };
     const connect=(ctx,gain)=>{
       context=ctx;master=gain;
       // The Slide click can itself be the gesture that opens the weather context.
-      if(state.phase==="slide")startSound();
+      if(state.phase==="slide"||state.phase==="lift")startSound();
     };
     // Keep the walk-up entrance at the original waterfall as well as the high start.
     const near=()=>{
       const feet=p.y-avatar.baseY;
-      return (Math.abs(feet-start.y)<5||Math.abs(feet-(sheet.top-1.8))<5)&&Math.hypot(p.x-start.x,p.z-start.z)<6;
+      return atDock()||(Math.abs(feet-start.y)<5||Math.abs(feet-(sheet.top-1.8))<5)&&Math.hypot(p.x-start.x,p.z-start.z)<6;
     };
     const phase=(name,label,hint)=>{
       tick=0;readout=-1;state.phase=name;title.textContent=label;help.textContent=hint;
     };
     const finish=(completed=false)=>{
       if(state.phase==="idle")return;
+      lift.reset();skip.hidden=true;
       audio?.stop();state.phase="idle";panel.hidden=true;document.body.classList.remove("dsb-riding");
       body.quaternion=null;BL.scene.hideFromCamera(parts.head,state,false);boat.visible=spray.root.visible=plume.root.visible=false;
       crew.recoverDragged(avatar);crew.poseWeapon(avatar);
       if(jet)crew.wearJetpack(avatar,BL.hubModels.jetpack(),BL.hubModels.jetFlame());
       pilot.setExternalControl(false);pilot.setActive(true);input.reset();waterInteraction.clear();
       pilot.navigate(returnView);pilot.showAct();
-      if(completed)audio?.cue(420,840,.22);
+      if(completed){audio?.cue(420,840,.22);offer(true);}
+    };
+    const dive=()=>{
+      lift.reset();skip.hidden=true;
+      phase("slide","Bellyflop Classic",touch?"Push up for turbo · Hold directions in the air":"Hold W or ↑ for turbo · Steer in the air");
+      result.textContent="TURBO";meter.value=0;
+      audio?.glide(speed/TOP_SPEED);
+    };
+    const skipLift=()=>{if(state.phase==="lift")dive();};
+    // The piston clears the dock vertically, then coasts over the roofs and
+    // settles at the lip. Blend into the existing plunge camera before release.
+    const ascent=t=>{
+      const u=tick/LIFT_TICKS,rise=smooth((u-.09)/.76),across=smooth((u-.24)/.65),dock=smooth((u-.7)/.3);
+      const q=lift.pod.position,yaw=lerp(lift.yaw,at.yaw,across);
+      const pressure=Math.sin(Math.PI*rise);
+      // Pass above the rolled rim, then lower the platform vertically into the trough.
+      set(q,lerp(lift.x,at.x,across),lerp(lift.y,at.y+.05,rise)+pressure*15+6*rise*(1-dock),lerp(lift.z,at.z,across));
+      lift.pod.rotation.y=yaw;lift.jet.visible=pressure>.01;
+      lift.jet.scale.y=pressure*(3.8+.35*Math.sin(t*48));
+      lift.exhaust(t,pressure);
+      quat.fromEuler(pose,0,yaw,0);limbs(.28+pressure*.6,.23+pressure*1.15,0);
+      place(q.x,q.y+avatar.bodyHeight*.5,q.z,yaw);
+      const tall=renderer.size.height>renderer.size.width;
+      const sweep=smooth((u-.1)/.42),angle=lift.yaw+rise*.63,r=(tall?6.9:5.7)+pressure*1.2;
+      set(eye,q.x+Math.sin(angle)*r,q.y+3+sweep*(tall?10:7.5),q.z+Math.cos(angle)*r);
+      set(target,q.x,q.y+2.05-sweep*2.4,q.z);
+      camera.fov=lerp(tall?1.44:1.1,tall?1.19:1,sweep);topCamera(dock);
+      meter.value=rise;
+      const altitude=Math.round(q.y-SEA);
+      if(readout!==altitude){readout=altitude;result.textContent=altitude+" m";}
     };
     const begin=()=>{
       if(state.phase!=="idle"||pilot.player!==avatar)return false;
+      dismiss();
+      const onTop=Math.abs(p.y-avatar.baseY-start.y)<5&&Math.hypot(p.x-start.x,p.z-start.z)<6;
       input.reset();pilot.setActive(false);pilot.setExternalControl(true);
       // Clear steering, jump state and articulated walking poses before crew updates pause.
       crew.relocatePlayer(start,start.yaw);
@@ -163,11 +229,15 @@
       camera.up=null;camera.fov=1.08;
       state.moves=state.unique=state.airTicks=state.range=0;state.score=1;
       remainder=distance=boost=points=seen=progress=duration=wake=0;last=-1;move=4;speed=7;
-      startSound();
+      flips=twists=corks=0;
       body.quaternion=pose;
       panel.hidden=false;document.body.classList.add("dsb-riding");
-      phase("slide","Bellyflop Classic",touch?"Push up for turbo · Hold directions in the air":"Hold W or ↑ for turbo · Steer in the air");
-      result.textContent="TURBO";meter.value=0;
+      if(onTop||reduced.matches)dive();
+      else{
+        phase("lift","Olympus Express",touch?"Straight to the top!":"Enter to skip lift");
+        skip.hidden=false;track.sample(1.25,at);ascent(0);
+      }
+      startSound();
       return true;
     };
 
@@ -186,6 +256,7 @@
       const fresh=!(seen&(1<<move)),combo=move%3!==1&&Math.abs(move-4)>1;
       if(fresh){state.unique++;seen|=1<<move;}
       points+=(combo?6:4)+(fresh?4:0)+(last===move?0:1);
+      if(combo)corks++;else if(move%3===1)flips++;else twists++;
       state.moves++;state.score=Math.min(10,1+Math.floor(points/10));last=move;
       result.textContent=state.score+"/10 · "+state.moves+(state.moves===1?" move":" moves");
       audio?.cue(360+state.moves*28,combo?1100:780,.13);
@@ -199,7 +270,17 @@
     };
     const step=axes=>{
       tick++;
-      if(state.phase==="slide"){
+      if(state.phase==="lift"){
+        if(tick===30){
+          audio?.cue(110,720,.72);audio?.rush(.16,1450,.72,340);
+          for(let i=0;i<24;i++){
+            const a=i*TAU/24,x=Math.sin(a),z=Math.cos(a);
+            fx.spawnParticle(mist,lift.x+x*.87,lift.y,lift.z+z*.87,3*x,1+i%4,3*z,.65,1,3,lift.y-.2);
+          }
+        }
+        if(tick===280){audio?.cue(990,660,.22);audio?.rush(.12,900);}
+        if(tick===LIFT_TICKS)dive();
+      }else if(state.phase==="slide"){
         if(tick<=96)return;
         const turbo=axes.y>.35||axes.sprint;
         // Gravity accelerates the long plunge. Water jets carry the rider up
@@ -362,6 +443,10 @@
     };
     const update=(dt,time)=>{
       models.flow(time,renderer.quality==="low");
+      if(!ticket.hidden){
+        if(!ticket.contains(document.activeElement))ticketTime-=dt;
+        if(ticketTime<=0||Math.hypot(p.x-originX,p.z-originZ)>2)dismiss();
+      }
       if(state.phase==="idle")return;
       const axes=pilot.controls.read();
       // The director caps a frame at 100 ms. Preserve the ten-second window at
@@ -370,7 +455,8 @@
       while(remainder>=1&&state.phase!=="idle"){remainder--;step(axes);}
       const t=tick/120;
       if(state.phase==="idle")return;
-      if(state.phase==="slide")ride(t);
+      if(state.phase==="lift")ascent(t);
+      else if(state.phase==="slide")ride(t);
       else if(state.phase==="air")flight();
       else rescue(t);
       if(state.phase==="rescue"){
@@ -386,7 +472,7 @@
         }
       }
     };
-    return {state,track,boat,pad,bank,lights:ambulance.lights,spray:spray.root,plume:plume.root,topView,preview,near,begin,finish,connect,update,get active(){return state.phase!=="idle";},dispose:()=>{finish();audio?.dispose();models.dispose();}};
+    return {state,track,lift,boat,pad,bank,lights:ambulance.lights,spray:spray.root,plume:plume.root,topView,preview,near,atDock,label,hitTest,invite:()=>offer(false),dismiss,get offered(){return !ticket.hidden;},begin,skipLift,finish,connect,update,get active(){return state.phase!=="idle";},dispose:()=>{dismiss();finish();audio?.dispose();models.dispose();}};
   };
   BL.dsbSlide={create};
 })();

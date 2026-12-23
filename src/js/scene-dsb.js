@@ -323,13 +323,40 @@
   const atBeach=()=>!slide.active&&!held&&!interiors.active&&!interiors.transitioning&&crew.player===avatar&&beach.contains(avatar.root.position);
   // Dancers keep Jump. The context button and screen tap still open the TV.
   const canSlide=()=>!held&&!leaving&&!interiors.active&&!interiors.transitioning&&!gate.isOpen&&!menuOpen()&&
-    crew.player===avatar&&!pilot.looking&&!avatar.camp.seat&&wallets.held()<0&&!slide.active;
+    crew.player===avatar&&wallets.held()<0&&!slide.active;
+  const canPickSlide=()=>slide&&canSlide();
+  let press=null;
+  const boardPointer=e=>{
+    if(e.pointerType!=="mouse")return;
+    if(e.type==="pointerdown"){
+      press=null;
+      if(e.button!==0||e.buttons!==1||document.pointerLockElement||!pilot.aiming||!canPickSlide())return;
+      const r=e.currentTarget.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+      if(input.pick(x,y,avatar)||!slide.hitTest(x,y,collision.solids))return;
+      press={id:e.pointerId,x,y,time:e.timeStamp};
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }else{
+      if(press?.id!==e.pointerId)return;
+      const start=press;press=null;
+      if(e.type==="pointerup"&&e.button===0&&e.timeStamp-start.time<420&&canPickSlide()){
+        const r=e.currentTarget.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+        if(Math.hypot(x-start.x,y-start.y)<7&&slide.hitTest(x,y,collision.solids))slide.invite();
+      }
+    }
+    e.preventDefault();e.stopImmediatePropagation();
+  };
+  const nearSlide=()=>!pilot.looking&&!avatar.camp.seat&&slide.near();
   const startSlide=()=>{
     if(!canSlide())return;
+    pilot.endLook();
+    if(avatar.camp.seat){
+      if(!crew.standPlayer()){hud.toast("Stand up to ride the slide.");return;}
+      pilot.exitClose();beach.releaseSeat();
+    }
     walletWalk.on=false;
     setDancing(false);noderunner.releasePose();slide.begin();
   };
-  const act=(playerPress=false)=>{if(toss||menuOpen()||slide?.active)return true;if(canSlide()&&slide.near()){startSlide();return true;}if(!interiors?.transitioning&&studioAct())return true;if(atBeach()&&beach.act())return true;if(nearTv()){if(playerPress&&dancing)return false;tv.open();return true;}if(!held&&interiors?.request(avatar.root.position,avatar.root.rotation.y))return true;if(interiors?.active)return false;if(nearGate()&&!held){gate.open();return true;}return false;};
+  const act=(playerPress=false)=>{if(toss||menuOpen()||slide?.active)return true;slide.dismiss();if(canSlide()&&nearSlide()){startSlide();return true;}if(!interiors?.transitioning&&studioAct())return true;if(atBeach()&&beach.act())return true;if(nearTv()){if(playerPress&&dancing)return false;tv.open();return true;}if(!held&&interiors?.request(avatar.root.position,avatar.root.rotation.y))return true;if(interiors?.active)return false;if(nearGate()&&!held){gate.open();return true;}return false;};
   const mute=()=>{const on=weather.toggleMuted();interiors?.audio.update(on);};
   const modeAction=name=>!leaving&&!gate?.isOpen&&!interiors?.transitioning&&pilot.modeAction(name);
   const setDancing=on=>{
@@ -338,8 +365,10 @@
     if(on&&!matchMedia("(pointer: coarse)").matches)hud.toast("Move or jump to stop dancing");
   };
   const action=(name,value)=>{
-    if(slide?.active){if(name==="dsb-stop-slide")slide.finish();else if(name==="dsb-mute")mute();return;}
-    if(name==="dsb-slide"){startSlide();return;}
+    if(slide?.active){if(name==="dsb-stop-slide")slide.finish();else if(name==="dsb-skip-lift")slide.skipLift();else if(name==="dsb-mute")mute();return;}
+    if(name==="dsb-dismiss"){slide.dismiss();return;}
+    if(name==="dsb-slide"||name==="dsb-board"&&slide.offered){startSlide();return;}
+    if(name!=="dsb-mute")slide.dismiss();
     if(entrance?.action(name))return;if(menuOpen())return;if(modeAction(name))return;if(name==="dsb-mute")mute();else if(name==="jetpack-toggle")toggleJetpack();else if(interiors?.transitioning)return;else if(name==="mode-preset")return presetView(value);else if(name==="reset-view")pilot.resetCamera();else if(name==="dsb-dance"&&!danceButton.hidden){setDancing(!dancing);danceButton.blur();}else if(name==="dsb-context")act();else if(name==="act")pilot.action();else if(name==="leave")exitHint();};
   const shore={x:0,z:0,nx:0,nz:0};
   const deepWaterReturn=()=>{
@@ -390,6 +419,11 @@
     hud.setAreaLabel("CHORA");
     hud.el.modeDestination.title="DSB island · choose a viewpoint";
     hud.el.modeDestinationLabel.textContent="DSB island. Open Map to choose a viewpoint";
+    // In shoulder view the pilot captures the first mouse press for aiming.
+    // Give a visible slide priority only under an unlocked, deliberate click.
+    ctx.canvas.addEventListener("pointerdown",boardPointer,true);
+    ctx.canvas.addEventListener("pointerup",boardPointer,true);
+    ctx.canvas.addEventListener("pointercancel",boardPointer,true);
     const hooks={};input=BL.interact.create({canvas:ctx.canvas,renderer:ctx.renderer,camera,hooks});
     const STEP=BL.pilot.WALK.step;
     const groundAt=(x,z,feet,_top,actor)=>{
@@ -487,8 +521,15 @@
       for(const d of [.5,0]){const x=p.x+Math.sin(h)*d,z=p.z+Math.cos(h)*d;if(walletFloor(x,z)){walkWallet(x,z,-1);return;}}
       hud.toast("No room there. Tap open ground.");
     };
-    const tap=hooks.onTap;hooks.onTap=(hit,p)=>{
-      if(slide?.active)return;
+    const tap=hooks.onTap,double=hooks.onDoubleTap;
+    const pickSlide=(hit,p)=>{
+      if(hit||!canPickSlide()||!slide.hitTest(p.x,p.y,collision.solids))return false;
+      slide.invite();return true;
+    };
+    hooks.onDoubleTap=(hit,p)=>{if(!slide.active&&!pickSlide(hit,p))double(hit,p);};
+    hooks.onTap=(hit,p)=>{
+      if(slide.active||pickSlide(hit,p))return;
+      slide.dismiss();
       if(hit?.owner?.kind==="popper"&&snacks&&!interiors.transitioning){
         if(!snacks.take())hud.toast("Walk up to the popcorn machine.");
         return;
@@ -515,6 +556,8 @@
     atmosphere.dress(enrichment,beach.shops);
     yield* BL.buildTasks.pause(slice);
     slide=BL.dsbSlide.create({models:slideModels,land,olympus,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer:ctx.renderer});
+    const dock=slide.lift;
+    nature.rehome((x,z,r)=>Math.hypot(x-dock.x,z-dock.z)<3.1+r,(x,z,r)=>!enrichment.reserved(x,z,r));
     slideButton=document.getElementById("dsb-slide");
     collision=BL.dsbCollision.create({land,nature,detail,enrichment,town,olympus,noderunner,vacancies,structures});
     shared.shoulderObstacleActive=collision.solids.isActive;
@@ -837,10 +880,13 @@
     beach.update(dt,time,here);
     const beachLabel=here?beach.near()?.label:null;
     const studioLabel=crew.sleeping?"Wake up":avatar.camp.seat?"Stand up":snacks?.near()?(snacks.full?"Return popcorn":"Get popcorn"):nearbySeat?(nearbySeat===studioRoom()?.privateBed?"Rest on bed":nearbySeat.kind==="chair"&&studioRoom()?.privateSeats?.includes(nearbySeat)?"Sit at Yellow's desk":"Sit"):nearBlacklight()?(walletsRoom().blacklightMode?"Turn blacklights off":"Turn blacklights on"):!nearDoor&&zone?zone.label:beachLabel;
-    const available=canSlide(),atSlide=available&&slide.near();
-    slideButton.hidden=!available||atSlide;
+    const available=canSlide(),atSlide=available&&nearSlide();
+    if(!available&&slide.offered)slide.dismiss();
+    slideButton.hidden=!available||atSlide||slide.offered;
+    context.classList.toggle("slide-board",atSlide);
+    document.body.classList.toggle("dsb-boarding",available&&!pilot.looking&&slide.atDock(7));
     context.classList.toggle("slide-preview",atSlide&&slide.preview());
-    const label=atSlide?"Dive into the slide":studioLabel||(door&&door===farmer?.portal?door.label:door?.parent?"Return to shop":nearTv()?"Open DSB TV":door?`${interiors.active?"Exit":"Enter"} ${door.label||door.building.name}`:"Dial Portara → Bifrost");
+    const label=atSlide?slide.label():studioLabel||(door&&door===farmer?.portal?door.label:door?.parent?"Return to shop":nearTv()?"Open DSB TV":door?`${interiors.active?"Exit":"Enter"} ${door.label||door.building.name}`:"Dial Portara → Bifrost");
     if(context.textContent!==label){
       context.textContent=label;
       context.classList.toggle("farmer-entry",!interiors.active&&door?.id==="farmer-bills");
@@ -859,7 +905,7 @@
       if(aimButton.textContent!==title){aimButton.textContent=title;aimButton.setAttribute("aria-pressed",String(snacks.aiming));}
     }
     if(crew.player===avatar&&!leaving&&!interiors.transitioning&&!gate.isOpen&&!slide.active)BL.visitSpot.note("dsb",interiors.active?interiors.active.definition.id:"",avatar);
-    context.hidden=!!avatar.camp.seat||slide.active||!!show?.ticket||crew.player!==avatar||pilot.looking||interiors.transitioning||gate.isOpen||menuOpen()||(!atSlide&&!studioLabel&&!nearTv()&&!door&&(interiors.active||!nearGate()));
+    context.hidden=!!avatar.camp.seat||slide.offered||slide.active||!!show?.ticket||crew.player!==avatar||pilot.looking||interiors.transitioning||gate.isOpen||menuOpen()||(!atSlide&&!studioLabel&&!nearTv()&&!door&&(interiors.active||!nearGate()));
     const danceFloor=!slide.active&&nearTv()&&crew.player===avatar&&!gate.isOpen&&!leaving&&!avatar.camp.seat&&wallets.held()<0&&!avatar.jet?.thrust&&!avatar.hop;
     danceButton.hidden=context.hidden||!danceFloor;
     if(dancing&&(!danceFloor||pilot.moving))setDancing(false);
@@ -872,7 +918,12 @@
     fx.update(dt);
   };
   const leave=()=>{
-    slide.dispose();slide=null;slideButton.hidden=true;slideButton=null;context.classList.remove("slide-preview");
+    const canvas=document.getElementById("scene");
+    canvas.removeEventListener("pointerdown",boardPointer,true);
+    canvas.removeEventListener("pointerup",boardPointer,true);
+    canvas.removeEventListener("pointercancel",boardPointer,true);press=null;
+    document.body.classList.remove("dsb-boarding");
+    slide.dispose();slide=null;slideButton.hidden=true;slideButton=null;context.classList.remove("slide-preview","slide-board");
     world.pilot=pilot.player?pilot.player.traits.name:null;
     BL.net.state.localOffset=null;
     unsubscribeAccount();unsubscribeAccount=null;BL.net.setBody(null);BL.net.setZone("scene-transition");
@@ -901,7 +952,8 @@
   };
   // ₿IFRÖST's deferred code (the poker room's, for its window) did not arrive: DSB Land stays, and its ways home work again.
   Object.assign(scene,{enter,enterSteps,update,stay:()=>{leaving=false;},leave,onKey:e=>{
-    if(slide?.active){if(e.key==="Escape")slide.finish();else if(e.key.toLowerCase()==="m")mute();return true;}
+    if(slide?.offered&&e.key==="Escape"){slide.dismiss();return true;}
+    if(slide?.active){if(e.key==="Escape")slide.finish();else if(e.key==="Enter"&&e.target?.tagName!=="BUTTON")slide.skipLift();else if(e.key.toLowerCase()==="m")mute();return true;}
     if(show?.open){if(e.key==="Escape")show.close();return true;}if(farmerMenu?.isOpen){if(e.key==="Escape")farmerMenu.close();return true;}if(studioSession?.isOpen){if(e.key==="Escape")studioSession.close();return true;}if(entrance?.onKey(e))return true;if(rescue?.onKey(e))return true;if(walletsMenu?.isOpen){if(e.key==="Escape")walletsMenu.close();return true;}if(BL.controls.matches(e,"throwWallet")&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&wallets.throwCarried()){e.preventDefault();return true;}if(svrnMenu?.isOpen){if(e.key==="Escape")svrnMenu.close();return true;}if(stackchainMenu?.isOpen){if(e.key==="Escape")stackchainMenu.close();return true;}if(memeMenu?.isOpen){if(e.key==="Escape")memeMenu.close();return true;}if(tv?.isOpen){if(e.key==="Escape")tv.close();return true;}if(bigMenu?.isOpen){if(e.key==="Escape")bigMenu.close();return true;}if(inkMenu?.isOpen){if(e.key==="Escape")inkMenu.close();return true;}if(shopMenu?.isOpen){if(e.key==="Escape")shopMenu.close();return true;}if(e.key==="0"&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!leaving&&!gate.isOpen&&!interiors.transitioning)return pilot.resetCamera();if(BL.controls.matches(e, "view")&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&modeAction("mode-toggle")){e.preventDefault();return true;}if(BL.controls.matches(e,"tomato")&&seatRoom()){throwTomato();return true;}if(tv?.isOpen){if(e.key==="Escape")tv.close();return true;}if(e.key.toLowerCase()==="m"){mute();return true;}if(BL.controls.matches(e, "jetpack")&&!e.repeat)return toggleJetpack();if(e.key==="Escape"&&!gate.isOpen)return escapeView();return !leaving&&!gate.isOpen&&!interiors.transitioning&&BL.crew.signatureKeyDown(e,crew);},overlay:dt=>{const dpr=Math.min(devicePixelRatio||1,2),w=Math.round(overlayCanvas.clientWidth*dpr),h=Math.round(overlayCanvas.clientHeight*dpr);if(overlayCanvas.width!==w||overlayCanvas.height!==h){overlayCanvas.width=w;overlayCanvas.height=h;}overlayCanvas.getContext("2d").setTransform(dpr,0,0,dpr,0,0);fx.drawOverlay(dt,drawExtra);},stats:()=>({targets:input.targetCount,tweens:0,...remotes.stats(),...rescue.stats(),...wallets.stats()}),liveGeometry:set=>{remotes.liveGeometry(set);if(avatar)set.add(avatar.headOpen).add(avatar.headClosed);},onDonation:(donation,counted=null)=>{game.recordDonation(donation,counted&&counted.exact);world.level=Math.min(BL.pile.MAX_BANANAS,world.level+(counted?counted.exact:BL.game.bananasFor(donation.sats)));},onLootCleared:()=>{}});
   // The menu's Leave (game-menu.js): the HUD's own `leave`, named for where it goes.
   scene.wayOut=()=>null;

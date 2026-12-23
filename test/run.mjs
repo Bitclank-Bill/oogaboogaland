@@ -69808,13 +69808,19 @@ scene("dsb",{label:"shoreline beach service",query:"&weather=clear&time=1200",op
       const served=C.hand.visible&&C.hand.geometry===BL.dressing.beach.treat(0)&&!!A.camp.seat;
       B.pilot.action();step(.25);
       const stood=!!A.jet&&!A.camp.seat,second=sit(free[free.length-1]);step(.3);B.pilot.action();step(.3);
+      const canceled=!C.order&&!A.camp.seat&&!C.hand.visible&&!!A.jet;
+      const seated=sit(free[0]);
+      document.querySelector('[data-action="dsb-slide"]').click();step(.3);
+      const boarded=seated&&D.slide.active&&!A.camp.seat&&!C.order&&!A.jet;
+      document.querySelector('[data-action="dsb-stop-slide"]').click();step(.2);
       return {samples,early,cue,best:C.ball.best,chairs:free.length,guests:C.beds.length-free.length,ordered,carrying,served,stood,second,
-        canceled:!C.order&&!A.camp.seat&&!C.hand.visible&&!!A.jet};
+        canceled,restored:boarded&&!D.slide.active&&!A.camp.seat&&!!A.jet};
     })()`);
     record("DSB beach: both carts and both bars put their order in the player's hand",visit.samples.length===4&&visit.samples.every(Boolean),JSON.stringify(visit));
     record("DSB beach: a timed return counts and the sand ends the rally",visit.early===1&&visit.cue==="Hit now!"&&visit.best===2,JSON.stringify(visit));
     record("DSB beach: a server brings the seated player a drink, standing cancels a pending order and restores flight",
       visit.chairs===4&&visit.guests===4&&visit.ordered&&visit.carrying&&visit.served&&visit.stood&&visit.second&&visit.canceled,JSON.stringify(visit));
+    record("DSB beach: riding from a lounger releases the order and restores flight on exit",visit.restored,JSON.stringify(visit));
     await shorelineFinish(b,"beach-service",visit);
   }
 }]});
@@ -69883,7 +69889,31 @@ scene("dsb",{label:"shoreline checkpoint reentry",query:"&view=water-dry&weather
   await shorelineFinish(b,"reentry",{before,visits});
 }}]});
 
-scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:640,h:400},steps:[{
+scene("dsb",{label:"shoreline slide phone",query:"&weather=clear&time=1200",opts:{w:390,h:844,mobile:true},steps:[{
+  name:"dsb shoreline slide phone",why:"playthrough: tap the sign, confirm boarding and bypass the lift with reduced motion",run:async b=>{
+    const sign=await b.evaluate(`(()=>{
+      const B=__ooga,D=B.dsb,L=D.slide.lift,s=Math.sin(L.yaw),c=Math.cos(L.yaw),x=L.x+6*s,z=L.z+6*c;
+      B.pilot.navigate({position:{x,y:D.land.heightAt(x,z),z},yaw:L.yaw,pitch:.14,dist:5});
+      __shoreline.advance(.6);
+      return B.project(L.x-1.16*s,L.y+3.31,L.z-1.16*c,{});
+    })()`);
+    const tap=async p=>{
+      await b.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:p.x,y:p.y}]});
+      await b.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    };
+    await tap(sign);
+    const offer=await b.evaluate(`(()=>{
+      const S=__ooga.dsb.slide,b=document.querySelector('[data-action="dsb-board"]'),r=b.getBoundingClientRect();
+      return {visible:S.offered&&!S.active&&r.height>=44&&r.left>=0&&r.right<=innerWidth,x:r.x+r.width/2,y:r.y+r.height/2};
+    })()`);
+    record("DSB slide: a tap invites without starting the ride",offer.visible,JSON.stringify({sign,offer}));
+    await tap(offer);
+    record("DSB slide: confirming on touch with reduced motion goes straight to the plunge",
+      await b.evaluate('!__ooga.dsb.slide.offered&&__ooga.dsb.slide.state.phase==="slide"'));
+    await shorelineFinish(b,"slide-phone",{sign,offer});
+  }
+}]});
+scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:640,h:400,motion:true},steps:[{
   name:"dsb shoreline Bellyflop Classic",why:"playthrough: a turbo dive scores completed tricks for ten seconds and returns the same player by ambulance to the radio",run:async b=>{
     const ride=await b.evaluate(`(()=>{
       const B=__ooga,D=B.dsb,A=D.avatar,S=D.slide,P=__shoreline,p=A.root.position,jet=!!A.jet;
@@ -69892,14 +69922,23 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const eye=B.camera.position,head=A.parts.head;
       const distance=()=>Math.hypot(eye.x-p.x,eye.y-p.y,eye.z-p.z);
       const sprayCount=side=>S.spray.visible?S.spray.children.filter(n=>n.visible&&n.position.x*side>0&&n.position.y>0&&n.scale.y>0).length:0;
+      const skipButton=panel.querySelector('[data-action="dsb-skip-lift"]'),ticket=document.getElementById("dsb-ticket");
+      const dock=S.lift,offset=3.4,x=dock.x+offset*Math.sin(dock.yaw),z=dock.z+offset*Math.cos(dock.yaw);
+      B.pilot.navigate({position:{x,y:D.land.heightAt(x,z),z},yaw:dock.yaw,pitch:.18,dist:5});
+      P.advance(.3);
+      const context=document.getElementById("dsb-context"),boarding=!context.hidden&&context.textContent.includes("Ride Slide");
       BL.crew.poseGait(A,BL.crew.GAIT.walk,1.2);
-      button.click();P.advance(1.5);
+      context.click();P.advance(1.2);
+      const rising=S.state.phase==="lift"&&!skipButton.hidden&&p.y>dock.y+20&&dock.jet.visible&&!head.cameraHidden;
+      skipButton.click();P.advance(1.5);
       const riding=A.gait===BL.crew.GAIT.stand&&S.state.phase==="slide"&&head.cameraHidden&&distance()<A.bodyHeight;
       const slow=[sprayCount(-1),sprayCount(1)];
       key("Escape",true);key("Escape",false);
       const dryExit=!S.spray.visible;
       const restored=!S.active&&!head.cameraHidden&&B.pilot.player===A;
-      button.click();const coast=P.until(()=>S.state.phase==="splash",30);
+      button.click();P.advance(2.7);
+      const arrival=S.state.phase==="slide"&&skipButton.hidden&&!dock.jet.visible&&Math.abs(p.y-S.track.start.y)<3;
+      const coast=P.until(()=>S.state.phase==="splash",30);
       let obstruction=null;
       const checkHull=()=>{
         if(!S.boat.visible||obstruction)return;
@@ -69958,9 +69997,17 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
         if(Math.hypot(p.x-S.bank.x,p.z-S.bank.z)<1&&Math.abs(p.y-S.bank.y)<1.5)sand=true;
       });
       const returned=!S.active&&panel.hidden&&!S.boat.visible&&!A.root.quaternion&&B.pilot.player===A&&jet===!!A.jet&&D.noderunner.near(p)&&Math.abs(p.y-A.baseY-D.land.groundAt(p.x,p.z))<.05;
-      return {approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
+      const replay=ticket.querySelector("button");
+      const results=!ticket.hidden&&ticket.textContent.includes(flying.score+"/10")&&ticket.textContent.includes(impact.range+" m")&&replay.textContent==="Ride Again";
+      replay.click();P.advance(.4);
+      const again=S.state.phase==="lift"&&ticket.hidden&&!S.state.moves&&S.state.score===1;
+      key("Escape",true);key("Escape",false);P.advance(.1);
+      const canceled=!S.active&&panel.hidden&&ticket.hidden&&!dock.jet.visible&&jet===!!A.jet&&B.pilot.player===A;
+      return {boarding,rising,arrival,results,again,canceled,approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
     })()`);
     const {idle,stopped,launched,flying,impact,aboard,returned,obstruction}=ride;
+    record("DSB slide: waterfront prompt, skippable ascent and full lift from the toolbar",ride.boarding&&ride.rising&&ride.arrival,JSON.stringify(ride));
+    record("DSB slide: results match, replay resets tricks and canceling the lift restores control",ride.results&&ride.again&&ride.canceled,JSON.stringify(ride));
     record("DSB slide: ride at eye level through the ramp and reveal the rider on launch or early exit",ride.riding&&ride.restored&&ride.lastSlide&&ride.firstAir,JSON.stringify(ride));
     record("DSB slide: turbo still gives a sustained first-person plunge and ten seconds on the chute",ride.rideFrames>=600&&ride.steepFrames>=90&&ride.coast>ride.rideFrames/60+10,JSON.stringify(ride));
     record("DSB slide: both sides throw more spray at speed and clear on launch or exit",ride.slow.every((n,i)=>n>0&&ride.fast[i]>n)&&ride.dryExit&&ride.dryLaunch,JSON.stringify(ride));
