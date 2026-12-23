@@ -12,9 +12,12 @@
     // sleep. The solo fixture leaves both positions free.
     const other = BL.contributors.activeRoster.find(entry => entry.name.toLowerCase() !== params.get("character")?.toLowerCase());
     const owner = other ? BL.characters.ownerOf(other.name) : "sample";
-    return { keys: [key], rooms: [{ key, owner, layout: { format: 1, room: key,
+    const layout = { format: 1, room: key,
       palette: "lagoon", welcome: "The reading room", furniture: "writing-desk", art: "orchard",
-      rug: "diamond", shelf: ["plant", "books", "apple"], lighting: "amber" } }] };
+      rug: "diamond", shelf: ["plant", "books", "apple"], lighting: "amber" };
+    if (params.get("bedrooms") === "1" && BL.bedroomArchitecture)
+      layout.architecture = { window: { material: "stained", cover: "curtains" } };
+    return { keys: [key], rooms: [{ key, owner, layout }] };
   };
 
   const create = (room, group, row, palette, panel, camera, size) => {
