@@ -8699,24 +8699,43 @@
     const p = player.root.position, feet = p.y - player.baseY;
     return feet < island.surfaceAt(p.x, p.z) - STEP_MAX && !mempoolIsland.coveredAt(p.x, feet + 0.5, p.z);
   };
-  // From an outlook chair the orbit can put the eye in the roof or behind
-  // the rock at a bend. Shorten only the displayed boom, along the chosen ray.
-  const clampOutlookOrbit = (p, player) => {
+  // Only the displayed distance changes. The player's yaw, pitch and zoom stay live.
+  const OUTLOOK_SECONDS = 0.5, OUTLOOK_EYE = { x: 0, y: 0, z: 0 };
+  let outlookPlayer = null, outlookChair = null, outlookTime = 0, outlookFrom = 1, outlookScale = 1;
+  const outlookLimit = (player, dx, dy, dz) => {
     const body = player.root.position, feet = body.y - player.baseY, hq = island.headquarters;
-    if (feet > hq.ceiling || feet < hq.basement.floor) return;
+    if (feet > hq.ceiling || feet < hq.basement.floor) return 1;
     const level = feet < hq.floor ? hq.basement : hq, radius = Math.hypot(body.x, body.z);
-    if (radius < level.room.radius) return;
+    if (radius < level.room.radius) return 1;
     const angle = Math.atan2(body.x, -body.z);
     for (const bay of level.outlooks) {
       if (feet < bay.floor || feet >= bay.floor + (level.ceiling - level.balconyFloor) || radius > bay.radius ||
           angle < bay.startAngle || angle > bay.endAngle || radius < bay.turn && Math.abs(angle) < bay.throat) continue;
-      const { tx, ty, tz } = pilot.orbit;
-      // The follow target can lag behind a player rounding the corner. Never collapse the eye onto it.
-      if (!cameraClearAt(tx, ty, tz)) return;
-      setVec(CAMERA_VOLUME_FROM, tx, ty, tz);
-      sweepCameraVolume(CAMERA_VOLUME_FROM, p, false);
-      return;
+      // The follow point eases into the chair. Sweep from its destination so a
+      // roof that only crosses the ray late in the sit cannot cause a second jump.
+      const target = pilot.orbit.target;
+      if (!cameraClearAt(target.x, target.y, target.z)) return 1;
+      setVec(OUTLOOK_EYE, target.x + dx, target.y + dy, target.z + dz);
+      sweepCameraVolume(target, OUTLOOK_EYE, false);
+      return Math.min(1, Math.hypot(OUTLOOK_EYE.x - target.x, OUTLOOK_EYE.y - target.y, OUTLOOK_EYE.z - target.z) / Math.hypot(dx, dy, dz));
     }
+    return 1;
+  };
+  const easeOutlookOrbit = (p, player, chair, dt) => {
+    if (chair !== outlookChair || player !== outlookPlayer) {
+      // A second press mid-transition starts from the distance already on screen.
+      outlookFrom = player === outlookPlayer ? outlookScale : 1;
+      outlookPlayer = player;
+      outlookChair = chair;
+      outlookTime = 0;
+    }
+    const { tx, ty, tz } = pilot.orbit, dx = p.x - tx, dy = p.y - ty, dz = p.z - tz;
+    const limit = chair ? outlookLimit(player, dx, dy, dz) : 1;
+    outlookTime = Math.min(OUTLOOK_SECONDS, outlookTime + dt);
+    const t = outlookTime / OUTLOOK_SECONDS;
+    outlookScale = lerp(outlookFrom, limit, t * t * (3 - 2 * t));
+    if (!chair && outlookTime === OUTLOOK_SECONDS) outlookPlayer = null;
+    if (outlookScale < 1) setVec(p, tx + dx * outlookScale, ty + dy * outlookScale, tz + dz * outlookScale);
   };
   const clampCamera = (p, closeMix = 0, closeClearance = CLEARANCE, smoothStep = false, dt = 0, resetSmooth = false, directView = false, freeMove = false, preserveExitAngle = false) => {
     if (architectCave?.active) {
@@ -8742,11 +8761,15 @@
       CAMERA_TRAIL[0] = CAMERA_VOLUME_FROM.x; CAMERA_TRAIL[1] = CAMERA_VOLUME_FROM.y; CAMERA_TRAIL[2] = CAMERA_VOLUME_FROM.z;
       cameraTrailPlayer = player; cameraTrailCount = cameraTrailNext = 1; cameraTrailSleeping = crew.sleeping;
     }
-    if (player && closeMix === 0 && pilot.view === "orbit" && !pilot.birdsEyeMix) {
-      const bed = player.bedroll;
-      if (bed?.personalBunk && bed.bunk && crew.sleeping) bed.interior.clampUpperOrbit(p, pilot.orbit);
-      else if (cameraChair()) clampOutlookOrbit(p, player);
+    if (outlookPlayer && (player !== outlookPlayer || !cameraPreviousValid)) outlookPlayer = outlookChair = null;
+    const chair = cameraChair();
+    if (chair || outlookPlayer) {
+      if (closeMix === 0 && pilot.view === "orbit" && !pilot.birdsEyeMix && !pilot.looking) easeOutlookOrbit(p, player, chair, dt);
+      else outlookPlayer = outlookChair = null;
     }
+    const bed = player?.bedroll;
+    if (bed?.personalBunk && bed.bunk && crew.sleeping && closeMix === 0 && pilot.view === "orbit" && !pilot.birdsEyeMix)
+      bed.interior.clampUpperOrbit(p, pilot.orbit);
     // A close-view dolly starting in rock keeps its authored path to the final head position.
     if (combatClose || pilot?.birdsEyeMix > 0 || preserveExitAngle || closeMix === 0 || cameraReentering && closeMix < 1) {
       if (pilot?.birdsEyeMix > 0 || preserveExitAngle || closeMix === 0) { cameraUnrestricted = true; cameraReentering = false; }
@@ -12587,6 +12610,7 @@
     cameraTrailPlayer = null;
     cameraTrailCount = cameraTrailNext = 0;
     cameraTrailSleeping = false;
+    outlookPlayer = outlookChair = null;
     cameraManualContact = false;
     cameraTerrainValid = false;
     cameraTerrainRecovering = false;
@@ -14060,6 +14084,7 @@
     cameraTrailPlayer = null;
     cameraTrailCount = cameraTrailNext = 0;
     cameraTrailSleeping = false;
+    outlookPlayer = outlookChair = null;
     cameraManualContact = false;
     cameraTerrainValid = false;
     cameraTerrainRecovering = false;

@@ -202,6 +202,7 @@
     // changes. Chamfered plaster, a dressed-stone base on the voxel grid, and a roof form per lot.
     const WHITE="#fdfbf4",DOME="#2c6cb4",rgb=BL.math.hexToRgb,shells=new Map();
     const STYLE={32:"vault",34:"dome",35:"upper",36:"vault",37:"upper",38:"dome",40:"vault",41:"upper",43:"dome",8:"dome",12:"dome",19:"dome",23:"dome",3:"vault",7:"vault",11:"vault",14:"vault",16:"vault",22:"vault",24:"vault",26:"vault",27:"vault",2:"upper",6:"upper",18:"upper",29:"upper",31:"upper"};
+    const roofStyle=index=>STYLE[index]||"flat";
     const shell=(w,h,d,style)=>{
       const key=`${w}|${h}|${d}|${style}`;if(shells.has(key))return shells.get(key);
       const flat=[M.bevelBox({w,h,d,color:WHITE,bevel:.16,offset:{x:0,y:h/2,z:0}})],round=[];
@@ -240,7 +241,7 @@
       const yaw=Math.atan2(front.x-x,front.z-z),c=Math.cos(yaw),s=Math.sin(yaw);
       let floor=-Infinity;
       for(const dx of [-w/2,w/2])for(const dz of [-d/2,d/2])floor=Math.max(floor,heightAt(x+c*dx+s*dz,z-s*dx+c*dz));
-      const low=heightAt(x,z)-2,style=name==="Noderunner waterfront"?"flat":STYLE[buildings.length]||"flat";
+      const low=heightAt(x,z)-2,style=roofStyle(buildings.length);
       S.addChild(root,S.createNode({geometry:base(w+.5,Math.ceil((floor-low)/.25)*.25,d+.5),position:{x,y:floor,z},rotation:{x:0,y:yaw,z:0}}));
       S.addChild(root,S.createNode({geometry:shell(w,h,d,style),position:{x,y:floor,z},rotation:{x:0,y:yaw,z:0}}));
       put("#2f6aa0",x+s*(d/2+.035),floor+1.1,z+c*(d/2+.035),1.1,2.2,.08,yaw);
@@ -294,7 +295,7 @@
         if(Math.abs(h-last)>.55)return false;last=h;
       }return true;
     };
-    return {root,sea,heightAt,supportAt:groundAt,groundAt,clearAt,walkable,harbor,harborDecks:HARBOR_DECKS,buildings,marks,trail,waterfront,lanes,coast};
+    return {root,sea,heightAt,supportAt:groundAt,groundAt,clearAt,walkable,harbor,harborDecks:HARBOR_DECKS,buildings,roofStyle,marks,trail,waterfront,lanes,coast};
   };
   const build = () => {
     const steps = buildSteps();
