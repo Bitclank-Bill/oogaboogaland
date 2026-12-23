@@ -183,6 +183,9 @@
       pieces.loading?.abort();
       pieces.interiors?.dispose();
       pieces.architecture?.dispose();
+      // The detached renderer belongs only to this preview. Its old
+      // geometry and panels are all dead when the layout is replaced.
+      if (root && !disposed) renderer.releaseUnused(new Set());
       pieces = {};
       opts.lightCount = 0;
       root = null;
@@ -544,6 +547,7 @@
           startX: ((a.x + b.x) / 2 - midX) / Math.max(1, zoom), startY: ((a.y + b.y) / 2 - midY) / Math.max(1, zoom) };
         viewDrag = null;
         if (drag || first.blocked && first.original !== id) {
+          if (drag && first.original !== id) position(pieces, id, first.before);
           id = furniture.value = first.original;
           draft = first.beforeSelection;
           drag = null;

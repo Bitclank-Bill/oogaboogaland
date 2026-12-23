@@ -232,6 +232,9 @@
   // same transform. Never move the cached communal navigation endpoint.
   const positionBed = (bed, placement, ladders) => {
     if (!placement && !bed.originalWalk) return;
+    // The hearth restores the stock mattress and aisle when it leaves.
+    // Do that before capturing walkAt and moving the new preset's bed.
+    if (bed.hearth) BL.hq21.leave();
     const room = bed.room, p = placement || BL.roomPlacement.home.bed;
     const c = Math.cos(room.angle), s = Math.sin(room.angle);
     bed.node.position.x = bed.x = room.x - c * p.x + s * p.z;

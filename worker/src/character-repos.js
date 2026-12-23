@@ -514,6 +514,8 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
     WHERE player_id = ?1 AND ${current("?1", "?9", "?11")}`)
     .bind(playerId, repoId, repo, head, verified, now, error, outfits ?? null, grant, outfits === undefined ? 0 : 1,
       sync, BLOCKED, "Publishing is paused on the island for now; your newest is read once it resumes", decoration ? 0 : 1, committed);
+  // Relinking clears the previous decor, but never changes the assigned door.
+  if (editing(env) && decoration && link.room_key) decoration.room = link.room_key;
   const key = decoration?.room;
   const replacing = key && !link.room_key ? (await inactiveRooms(env, key, playerId)).get(key) : null;
   // An established assignment wins over the file's key. Recheck the
