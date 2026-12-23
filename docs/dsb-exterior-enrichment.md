@@ -79,6 +79,11 @@ waves and the fishing boat stir up blue light. It also appears every third
 day of the year. Reduced motion disables the sparkles and freezes the village
 animation. All finds remain available.
 
+The arch stands on the tidal shelf beyond the rescue dogs' patrols. The
+offline route builder includes the passage and village furniture in its
+collision check. Moving either calls for a fresh bake and comparison of
+the route revision before shipping. This layout preserves all 300 routes.
+
 For local review use the query below with `day=171` and these combinations.
 
 | View | Time | Look for |

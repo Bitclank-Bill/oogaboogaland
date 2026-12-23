@@ -58,7 +58,8 @@
       // Finish the existing door within its jambs. This decorative skin stays
       // outside the collision tree and leaves the bespoke storefronts alone.
       if(b.name!=="Maxis Club Theater"&&b.name!==BL.dsbVacancies.provisions.buildingId){
-        const live=BL.dsbInteriors.definitions.some(d=>d.building===b.name);
+        // The offline rescue terrain has no rooms. Door skins are visual only.
+        const live=BL.dsbInteriors?.definitions.some(d=>d.building===b.name);
         const door=live?"shop-door":i%3===1?"green-door":"blue-door";
         const n=S.createNode({geometry:BL.dressing.coastal(door),position:{x:b.x+b.sinYaw*(front+.086),y:b.floor,z:b.z+b.cosYaw*(front+.086)},rotation:{x:0,y:b.yaw,z:0},sightHidden:true});
         S.addChild(group,n);

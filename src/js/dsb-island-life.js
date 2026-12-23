@@ -11,7 +11,7 @@
     "evening-gate":{yaw:1.075,pitch:.1,dist:12,target:{x:-45,y:40.1,z:-48}},
     "fishers":{yaw:.26,pitch:.34,dist:11,target:{x:-40.7,y:1.1,z:64}},
     "panigyri":{yaw:.29,pitch:.23,dist:16,target:{x:-58,y:5.2,z:35}},
-    "sea-rose":{yaw:2.9,pitch:.52,dist:9,target:{x:73,y:4,z:16}}
+    "sea-rose":{yaw:-2.64,pitch:.62,dist:9,target:{x:74.7,y:3.7,z:15.4}}
   };
   // Sitting folds both legs forward. Hands, head and feet share the beach staff's joints.
   const local=(parent,x,y,z,yaw,i,sitting=false)=>{
@@ -138,9 +138,10 @@
       d.rotation.z=Math.atan((land.heightAt(x+.4,z)-land.heightAt(x-.4,z))/.8);
       d.rotation.x=-Math.atan((land.heightAt(x,z+.4)-land.heightAt(x,z-.4))/.8);return d;
     };
-    const rose=mosaic(73,16,1.19),key=mosaic(74,23,.8);
-    // A short vaulted passage, wide enough to walk in either direction. Use the same faces for support.
-    const passage=node(group,null,74,land.heightAt(74,23),23),parts=[];
+    const rose=mosaic(74.7,15.4,1.19),key=mosaic(80.16,25.46,.8);
+    rose.position.y+=.035;
+    // Straddle the tidal shelf beyond the dogs' patrols. The opening faces the jar.
+    const passage=node(group,null,81,0,27,.5),parts=[];
     for(let k=-1;k<=1;k++){
       for(const side of [-1,1]){
         const x=side*2.64;
@@ -172,7 +173,7 @@
       }
       return -1;
     };
-    const hint=["Start at the sea rose by the ruins.","Walk south beneath the arch.","Look in the shallows east of the arch.","Sea rose · Voyage complete"];
+    const hint=["Start at the sea rose by the ruins.","Walk southeast beneath the arch.","Look in the shallows beyond the arch.","Sea rose · Voyage complete"];
     const act=p=>{
       const i=near(p);if(i<0)return false;
       if(i<step)return false;
@@ -220,8 +221,9 @@
   };
   const create=({root,land,structures,nature,enrichment,waterInteraction,hud,renderer})=>{
     const group=node(root,null);
-    const blocked=(x,z,r)=>Math.abs(x-74)<3.85+r&&z>15-r&&z<29+r;
-    const free=(x,z,r)=>!blocked(x,z,r)&&!enrichment.reserved(x,z,r)&&z<61;
+    // Clear low scrub from the mosaic, keeping the rocks along the dogs' patrols.
+    const blocked=(x,z)=>Math.hypot(x-74.7,z-15.4)<2.25;
+    const free=(x,z,r)=>!enrichment.reserved(x,z,r)&&z<18;
     nature.rehome(blocked,free);enrichment.rehome(blocked,free);
     const port=harbor(group,structures),town=village(group,land,structures),path=trail(group,land,structures,hud);
     const glow=seaLight(group,waterInteraction,port.boat,path.finds[2]);

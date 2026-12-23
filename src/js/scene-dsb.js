@@ -1002,7 +1002,7 @@
     "evening-gate":[-35.85,-43,"Face west toward the marble gate"],
     fishers:[-43,64,"Watch the catch arrive in late afternoon"],
     panigyri:[-57.47,35.82,"Join the dance at the booth"],
-    "sea-rose":[73,16,"Read the sea rose"],
+    "sea-rose":[74.7,15.4,"Read the sea rose"],
     portara:[-43,-43,"Use the dialer beside the gate"],
     "coastal-beach":[0,0,"Play keep-ups on the sand"],
     "coastal-chora":[22,41,"Follow the lanes to the shops"],
