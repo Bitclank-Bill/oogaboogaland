@@ -1,7 +1,7 @@
 // Private bedroom permissions. No client-supplied owner, role or door can
 // authorize a change. A standing grant alone never changes a door or voice.
 import { allowed, fromSite, json, readBody, serviceSession } from "./http.js";
-import { nearBedroomDoor } from "./main-room.js";
+import { nearBedroomDoor, refreshBedroomAccess } from "./main-room.js";
 import { bedroomNotice, pushNoticeToRoom, retainNoticeStatements, RETAIN } from "./review-notices.js";
 
 const LIMIT = 64;
@@ -72,6 +72,7 @@ export const knockRoom = async (room, visitor, key) => {
 const door = async (db, key, id) => {
   const row = await db.prepare(`SELECT b.login, b.player_id = ?2 AS mine, ${ringing}
     AND NOT EXISTS (SELECT 1 FROM bedroom_guests WHERE owner = b.player_id AND guest = ?2) AS knock,
+    EXISTS (SELECT 1 FROM bedroom_knocks WHERE visitor = ?2 AND room_key = ?1 AND at > unixepoch() - 300) AS cooling,
     NOT EXISTS (SELECT 1 FROM bedroom_settings WHERE player_id = b.player_id AND dnd = 1) AS swap
     FROM (${homes}) b WHERE b.room_key = ?1`).bind(key, id).first();
   return json({ door: row });
@@ -141,6 +142,8 @@ export const handleBedroom = async (request, env, ctx) => {
       }
       const grant = body.action !== "remove";
       const changed = await changeGuest(env.DB, id, body.guest, grant, answer ? body.token : null);
+      // A retry after a lost RPC also repairs a stale admission snapshot.
+      if (changed || body.action === "remove") await refreshBedroomAccess(env);
       if (changed && grant && env.ROOM) {
         ctx.waitUntil(bedroomNotice(env.DB, body.guest, id)
           .then(n => n && pushNoticeToRoom(env, body.guest, n)).catch(() => {}));

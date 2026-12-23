@@ -684,7 +684,10 @@ Guest lists follow the owner through moves and swaps. Losing a claim
 deletes the list. A one-hour reservation grants no guest controls.
 A visitor can knock or view the owner from the corridor. An eligible
 owner can request a swap there without guest access. Do Not Disturb
-suppresses both new requests.
+suppresses both new requests. In the combined local doors preview,
+use the door card or My Room to turn Do Not Disturb on or off. Turning
+it off restores the owner's choice about knocks. Removing a guest while
+the door is secured returns them to the hall.
 
 ### Move or swap bedrooms
 

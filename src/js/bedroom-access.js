@@ -29,11 +29,46 @@
     if (!res.ok) throw res.status;
     return res.json();
   };
+  // The live privacy session is the only source of switch state. An
+  // access-only build has no such session and cannot offer a lock.
+  const privacy = (key, atDoor, onChange) => {
+    const node = make("div", "bedroom-switches");
+    const options = atDoor ? [["locked", "Lock door"], ["held", "Leave open"], ["dnd", "Do Not Disturb"]] :
+      [["locked", "Lock door"], ["pane", "Leave window open"], ["dnd", "Do Not Disturb"],
+        ["suspend", "Suspend guest access"], ["away", "Allow guests while away"]];
+    const switches = options.map(([op, title]) => {
+      const control = button(title, () => {
+        const own = BL.bedroomSession?.own;
+        if (own?.key === key && !control.disabled) net.bedroomCommand({ op, key, on: !own[op] });
+      });
+      node.append(control);
+      return control;
+    });
+    const render = () => {
+      const own = BL.bedroomSession?.own;
+      node.hidden = !own || own.key !== key;
+      const dnd = !node.hidden && own.dnd;
+      onChange?.(dnd);
+      if (node.hidden) return;
+      for (let i = 0; i < options.length; i++) {
+        const [op, title] = options[i], control = switches[i];
+        const set = dnd && op === "locked" || !(dnd && op === "pane") && own[op];
+        control.hidden = op === "suspend" && !dnd || op === "pane" && !own.window;
+        control.disabled = dnd && (op === "locked" || op === "pane") || op === "held" && (dnd || !own.inside);
+        control.textContent = title + (set ? " · On" : " · Off");
+        control.setAttribute("aria-pressed", String(set));
+      }
+    };
+    render();
+    window.addEventListener("bedroom-privacy", render);
+    return { node, dispose: () => window.removeEventListener("bedroom-privacy", render) };
+  };
   const panel = make("section", "bedroom-panel profile-collection slab");
   panel.hidden = true;
-  let active = 0, generation = 0, timer = 0;
+  let active = 0, generation = 0, timer = 0, controls = null;
   const clear = () => {
     ++generation; active = 0;
+    controls?.dispose(); controls = null;
     clearTimeout(timer);
     panel.hidden = true;
     panel.replaceChildren();
@@ -67,6 +102,7 @@
       busy = go.disabled = false;
     });
     go.className = "panel-primary";
+    let quiet = false;
     const knocks = button("", async () => {
       if (busy || !current()) return;
       const enabled = knocks.getAttribute("aria-pressed") !== "true";
@@ -76,7 +112,7 @@
         setKnocks(enabled);
         status.textContent = enabled ? "Visitors can knock." : "Knocks are off.";
       } catch { status.textContent = "Couldn't update knocking."; }
-      busy = knocks.disabled = false;
+      busy = false; knocks.disabled = quiet;
     });
     const setKnocks = enabled => {
       knocks.setAttribute("aria-pressed", String(enabled));
@@ -115,6 +151,10 @@
         const data = await request(account, "profile", term ? { search: term } : lookup);
         if (!current() || ask !== serial) return;
         if (!self && (!data.target || player && data.target.id !== player)) return clear();
+        if (room !== data.room) {
+          controls?.dispose(); controls = null;
+          panel.hidden = true;
+        }
         room = data.room;
         go.textContent = room ? "Go to My Room" : "Go to Banana Pile";
         if (!room) {
@@ -144,7 +184,12 @@
           list.append(button(row.granted ? "Remove Room Access" : "Give Room Access", () => change(row)));
         }
         if (panel.hidden) {
-          panel.replaceChildren(head, ...(self ? [go, knocks, details] : [list]), status);
+          if (self) controls = privacy(room, false, dnd => {
+            quiet = dnd;
+            knocks.hidden = dnd;
+            if (!busy) knocks.disabled = dnd;
+          });
+          panel.replaceChildren(head, ...(self ? [go, controls.node, knocks, details] : [list]), status);
           panel.hidden = false;
         }
       } catch {
@@ -173,5 +218,5 @@
       typeof msg.login === "string" && /^[a-z0-9-]{1,39}$/i.test(msg.login)) listener?.(msg);
   };
   const listen = fn => { listener = fn; return () => { listener = null; }; };
-  BL.bedroomAccess = { panel, show, clear, request, label, bind, locate, receive, listen };
+  BL.bedroomAccess = { panel, show, clear, request, label, bind, locate, receive, listen, privacy };
 })();

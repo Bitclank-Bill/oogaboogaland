@@ -70,6 +70,8 @@ contain this list. Granting access has no effect on voice links.
 **Knocking.** D1 keeps the owner's knock preference and a Do Not Disturb
 flag by account. It retains a visitor and owner ID, room key, time and random
 answer token for the five-minute cooldown. The token works for one minute.
+Turning off knocks or enabling Do Not Disturb invalidates pending tokens.
+During the cooldown the visitor can see that they have already knocked.
 Expired rows are removed on another knock or daily cleanup. Account deletion
 clears the related rows. Nearby players and occupants receive the visitor ID,
 time and door key for the sound and gesture. Only a connected owner gets the

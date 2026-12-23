@@ -27,9 +27,9 @@ const setup = async t => {
     const headers = { origin, cookie: "__Host-obl_session=" + tokens[id] };
     return (action ? handleApi : handleReviews)(new Request(url, action ? {
       method: "POST", headers, body: JSON.stringify({ account: id, action, ...fields })
-    } : { headers }), env, url);
+    } : { headers }), env, url, { waitUntil(promise) { t.after(() => promise); } });
   };
-  return { DB, call, knockRoom, access: (key, player) => bedroomAccess(DB, key, player) };
+  return { DB, env, call, knockRoom, access: (key, player) => bedroomAccess(DB, key, player) };
 };
 
 test("contract: an offline grant is private, follows a swap and disappears silently on removal", async t => {
@@ -70,7 +70,7 @@ test("rule: moves retain guests but withdrawal and inactive replacement destroy 
 });
 
 test("rule: only a nearby visitor can knock and only the current owner can accept a live request", async t => {
-  const { DB, call, knockRoom, access } = await setup(t);
+  const { DB, env, call, knockRoom, access } = await setup(t);
   const visitor = { body: "guest", login: "guest", inHub: true, zone: "hq", x: -23.84, y: -12.5, z: -6.64 };
   const cues = [], requests = [];
   const room = {
@@ -78,8 +78,10 @@ test("rule: only a nearby visitor can knock and only the current owner can accep
     background() {}, send: (_, msg) => cues.push(msg), bedroomRequest: (id, msg) => requests.push([id, msg])
   };
   const knock = () => knockRoom(room, 2, "HQ-21");
+  const door = async () => (await (await call(2, "door", { key: "HQ-21" })).json()).door;
   assert.equal(await knockRoom(room, 2, "HQ-33"), false);
   assert.equal(await knock(), true);
+  assert.equal((await door()).cooling, 1);
   assert.equal(await knock(), false);
   assert.equal(cues.length, 1);
   assert.equal(cues[0].token, undefined);
@@ -94,7 +96,14 @@ test("rule: only a nearby visitor can knock and only the current owner can accep
   await call(1, "knocks", { enabled: false });
   assert.equal(await knock(), false);
   await call(1, "knocks", { enabled: true });
+  assert.equal((await door()).cooling, 0);
+  assert.equal(await knock(), true);
   DB.raw.exec("UPDATE bedroom_settings SET dnd = 1");
+  assert.equal((await door()).swap, 0);
+  DB.raw.exec("UPDATE bedroom_settings SET dnd = 0");
+  assert.equal((await call(1, "accept", answer())).status, 409);
+  DB.raw.exec("UPDATE bedroom_settings SET dnd = 1");
+  later();
   assert.equal(await knock(), false);
   DB.raw.exec("UPDATE bedroom_settings SET dnd = 0");
   assert.equal(await knock(), true);
@@ -102,10 +111,20 @@ test("rule: only a nearby visitor can knock and only the current owner can accep
   assert.equal((await call(1, "accept", answer())).status, 409);
   later();
   assert.equal(await knock(), true);
+  const admitted = [];
+  env.ENVIRONMENT = "local";
+  env.BEDROOM_PRIVACY = "1";
+  env.ROOM = { getByName: name => ({
+    async refreshBedrooms() { admitted.push([name, (await access("HQ-21", 2)).guest]); },
+    async notifyReview() {}
+  }) };
   assert.equal((await call(1, "accept", answer())).status, 200);
+  assert.deepEqual(admitted, [["island", 1]]);
   assert.equal((await access("HQ-21", 2)).guest, 1);
   later();
   assert.equal(await knock(), false);
+  assert.equal((await call(1, "remove", { guest: 2 })).status, 200);
+  assert.deepEqual(admitted, [["island", 1], ["island", 0]]);
 });
 
 test("rule: a legacy bedroom stays with the numeric owner across a rename and refuses a competing claim", async t => {

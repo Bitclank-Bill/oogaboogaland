@@ -15,7 +15,8 @@ holds two kinds:
   not on-screen rendering. An unchanged, invalid or withdrawn revision produces no receipt.
 
 A live knock appears in the same bell with Give Room Access and Decline.
-It expires after a minute. Only a successful grant produces a receipt.
+It expires after a minute. Turning on Do Not Disturb clears pending
+requests in the local doors preview. Only a successful grant produces a receipt.
 Unlike saved updates, knocks never accumulate for offline owners.
 
 The panels' own bells are gone. A closed tab still shows its own count.

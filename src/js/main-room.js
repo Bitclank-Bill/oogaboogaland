@@ -313,13 +313,14 @@
     };
     // This private read is independent of the public decor feed. Keep
     // hallway swaps on the existing offer and confirmation path.
-    let access = null, accessRead = 0, knockButton = null;
+    let access = null, accessRead = 0, knockButton = null, switches = null;
     const doorActions = document.createElement("nav");
     doorActions.hidden = true;
     card.append(doorActions);
     const readDoor = async () => {
       const read = ++accessRead, account = BL.net.state.me?.id;
       if (access) {
+        switches?.dispose(); switches = null;
         access = knockButton = null;
         doorActions.hidden = true;
         doorActions.replaceChildren();
@@ -335,9 +336,16 @@
         doorActions.append(button);
         return button;
       };
-      if (info.mine) add("Manage Guests", () => BL.profileOpen(BL.net.ownCharacter()?.handle || info.login, { guests: true }));
-      else {
-        if (info.knock) knockButton = add("Knock", async e => {
+      if (info.mine) {
+        switches = BL.bedroomAccess.privacy(key, true);
+        doorActions.append(switches.node);
+        add("Manage Guests", () => BL.profileOpen(BL.net.ownCharacter()?.handle || info.login, { guests: true }));
+      } else {
+        if (info.knock && info.cooling) {
+          knockButton = add("Knocked", null);
+          knockButton.disabled = true;
+          knockButton.title = "Wait five minutes between knocks.";
+        } else if (info.knock) knockButton = add("Knock", async e => {
           const b = e.currentTarget;
           b.disabled = true;
           try {
@@ -641,6 +649,7 @@
     };
     const dispose = () => {
       active = false;
+      switches?.dispose();
       if (displayed === sites) displayed = null;
       document.removeEventListener("keydown", escape, true);
       clearInterval(interval); card.remove(); reopen.remove();

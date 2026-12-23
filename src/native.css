@@ -903,6 +903,10 @@ ul.profile-note-steps { padding-left: 0; list-style: none; }
 .profile-dialog .bedroom-panel { flex: none; gap: 10px; }
 .bedroom-panel .profile-section-head { display: flex; justify-content: space-between; align-items: center; }
 .bedroom-panel strong { color: var(--pf-gold-bright); font-size: 13px; }
+.bedroom-switches:not([hidden]) { display: grid; gap: 6px; width: 100%; }
+.bedroom-switches button[hidden], .bedroom-panel button[hidden] { display: none; }
+.hq-claim .bedroom-switches:not([hidden]) { grid-template-columns: 1fr 1fr; }
+.hq-claim .bedroom-switches button:last-child { grid-column: 1 / -1; }
 .bedroom-guests summary { padding: 9px 0; cursor: pointer; font-size: 14px; font-weight: 600; }
 .bedroom-guests summary::marker { color: var(--pf-gold-bright); }
 .bedroom-guests .profile-input { margin: 3px 0 6px; font-size: 14px; }

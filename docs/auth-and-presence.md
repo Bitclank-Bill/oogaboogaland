@@ -18,16 +18,24 @@ Use `bedroomOf(db, accountId)` for the current assignment and
 `bedroomAccess(db, roomKey, accountId)` for the numeric owner and this guest's
 standing grant. A missing assignment returns null. Read at admission and
 invalidate on permission or ownership changes. Never query D1 on every pose.
-The doors stage must apply the current lock and privacy rules separately
-and write `bedroom_settings.dnd` with its privacy change. No role bypasses
-the roster. The door material for a knock is `room.doorMaterial` when fitted.
+No role bypasses the roster. The door material for a knock is
+`room.doorMaterial` when fitted.
+
+With the local doors preview (`BEDROOM_PRIVACY=1` alongside access), the
+island Room reads `bedroom_owners` and `bedroom_guests` under its input gate.
+Roster writers await its binding-only `refreshBedrooms()` before replying.
+Claims and transfers also invalidate that snapshot. The Room applies lock,
+absence and privacy rules to the standing grant. Only its live owner state
+drives profile and door switches through the `bedroom-privacy` event.
+The privacy migration mirrors Do Not Disturb into `bedroom_settings.dnd`
+in the same write, cancelling pending answers without changing the knock preference.
 
 The Room checks its own visitor position at the entrance. `bedroom-knock`
 is a local sound and gesture cue. `bedroom-request` reaches the owner's live
 socket only, with a one-minute answer token. A visitor gets the same response
 whether the owner is home, elsewhere or offline. New swap offers and knocks
 check Do Not Disturb in the write. A grant stays in place until removed or
-ownership ends. This stage never locks a room.
+ownership ends. Access alone never locks a room.
 
 ## B2 slot floor
 

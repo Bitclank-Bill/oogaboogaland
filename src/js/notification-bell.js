@@ -111,11 +111,19 @@
       if (!row) return;
       clearTimeout(row.timeout);
       knocks.delete(token);
+      BL.hud.clearToast(row.node);
+      if (live.textContent === row.node.firstChild.textContent) live.textContent = "";
       row.node.remove();
     };
+    const silenceKnocks = () => {
+      if (!knocks.size || !BL.bedroomSession?.own?.dnd) return;
+      for (const token of knocks.keys()) forget(token);
+      paintButton(); render();
+    };
+    window.addEventListener("bedroom-privacy", silenceKnocks);
     const offKnocks = BL.bedroomAccess?.listen(msg => {
       const user = account, life = (msg.at + 60) * 1000 - net.serverNow();
-      if (!user || life <= 0 || knocks.has(msg.token)) return;
+      if (!user || life <= 0 || knocks.has(msg.token) || BL.bedroomSession?.own?.dnd) return;
       if (knocks.size >= 16) forget(knocks.keys().next().value);
       const node = document.createElement("li"), text = document.createElement("span");
       node.className = "notification-row bedroom-request";
@@ -140,7 +148,7 @@
       knocks.set(msg.token, { node, timeout });
       paintButton(); render(); ring(); chime();
       live.textContent = text.textContent;
-      if (panel.hidden) BL.hud.toast(text.textContent + " Open the bell to answer.");
+      if (panel.hidden) BL.hud.toast(text.textContent + " Open the bell to answer.", node);
     });
     const unseen = () => { let n = knocks.size + (move?.needed ? 1 : 0); for (const x of reviews) if (!x.seen) n++; return n; };
     const api = (path, init) => fetch(path, { credentials: "same-origin", headers: { accept: "application/json", ...(init && init.body ? { "content-type": "application/json" } : {}) }, ...init });
@@ -365,6 +373,7 @@
     const open = () => {
       if (!panel.hidden || button.hidden) return;
       if (net.state.bedroomAccess) read();
+      for (const row of knocks.values()) BL.hud.clearToast(row.node);
       place(); unpopAll();
       panel.hidden = false;
       button.setAttribute("aria-expanded", "true");
@@ -502,6 +511,7 @@
 
     const dispose = () => {
       disposed = true;
+      window.removeEventListener("bedroom-privacy", silenceKnocks);
       offKnocks?.();
       for (const token of knocks.keys()) forget(token);
       close(); unpopAll(); offNet(); offPush(); offNotices(); move.dispose();
