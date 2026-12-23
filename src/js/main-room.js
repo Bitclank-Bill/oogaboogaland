@@ -1,6 +1,6 @@
 // HQ claims, moves, swap offers and decor. The server supplies the permanent room key and
 // approved settings. Geometry lives in the room's own frame, +z toward the
-// window, +x toward the bunk. Nothing here owns a collider, light or bed.
+// window, +x toward the bunk. The island owns the bed. Its live anchor follows the active layout.
 (() => {
   "use strict";
   const BL = window.BL;
@@ -37,6 +37,7 @@
   const dress = (room, row, pieces = null, camera, size) => {
     const interactive = row.portable && BL.bedroomInteriors && camera;
     const l = row.layout, [dark, wood, cloth, trim] = palettes[l.palette];
+    const initial = row.portable && l.architecture?.partition && BL.roomPlacement.defaults(l, row.key);
     const light = l.lighting === "ice" ? "#8fe7ff" : l.lighting === "amber" ? "#ffbe53" : dark;
     const glow = l.lighting === "off" ? 0 : 0.95, back = room.depth / 2 - 0.25, side = room.width / 2 - 0.25;
     const group = createNode({ position: { x: room.x, y: room.floor, z: room.z },
@@ -69,7 +70,7 @@
     // The right wall leaves a straight route to the window, the opposite
     // ladder and the standing spot between the two bunks.
     if (l.furniture !== "none") {
-      const separate = pieces || row.placements?.worktop, start = parts.length;
+      const separate = pieces || initial || row.placements?.worktop, start = parts.length;
       const desk = l.furniture === "writing-desk", x = separate ? 0 : -side + 0.38, z = separate ? 0 : 1.5;
       slab(x, 0.85, z, 0.8, 0.12, 2.48, wood);
       slab(x + 0.4, 0.86, z, 0.018, 0.05, 2.48, trim);
@@ -95,16 +96,17 @@
       }
       if (separate) {
         const node = picture(noShadow(merge(...parts.splice(start))), 0, 0, 0, 0);
-        BL.roomPlacement.place(node, row.placements?.worktop || BL.roomPlacement.home.worktop);
+        BL.roomPlacement.place(node, row.placements?.worktop || (initial || BL.roomPlacement.home).worktop);
         if (pieces) pieces.worktop = node;
       }
     }
-    const shelf = -1.55;
-    slab(-side, 1.74, shelf, 0.1, 1.82, 2.55, dark);
-    for (const y of [0.86, 1.2, 2.61]) slab(-side + 0.18, y, shelf, 0.46, 0.085, 2.65, wood);
-    slab(-side + 0.08, 2.53, shelf, 0.12, 0.05, 2.39, light, glow);
+    const movable = pieces || initial || row.placements?.cabinet, shelfStart = parts.length;
+    const shelf = movable ? 0 : -1.55, edge = movable ? 0 : -side;
+    slab(edge, 1.74, shelf, 0.1, 1.82, 2.55, dark);
+    for (const y of [0.86, 1.2, 2.61]) slab(edge + 0.18, y, shelf, 0.46, 0.085, 2.65, wood);
+    if (!movable) slab(edge + 0.08, 2.53, shelf, 0.12, 0.05, 2.39, light, glow);
     for (let i = 0; i < 3; i++) {
-      const x = -side + 0.22, z = shelf + (i - 1) * 0.8, piece = l.shelf[i];
+      const x = edge + 0.22, z = shelf + (i - 1) * 0.8, piece = l.shelf[i];
       if (piece === "plant") {
         slab(x, 1.4, z, 0.28, 0.32, 0.31, "#c55e36");
         slab(x, 1.56, z, 0.32, 0.08, 0.36, trim);
@@ -123,6 +125,13 @@
         slab(x, 1.71, z, 0.05, 0.12, 0.04, wood);
         slab(x, 1.75, z + 0.1, 0.09, 0.08, 0.18, "#7fc352");
       }
+    }
+    if (movable) {
+      const node = picture(noShadow(merge(...parts.splice(shelfStart))), 0, 0, 0, 0);
+      BL.roomPlacement.place(node, row.placements?.cabinet || (initial || BL.roomPlacement.home).cabinet);
+      group.shelfAccent = picture(noShadow(box({ w: 0.12, h: 0.05, d: 2.39, color: light, emissive: glow })),
+        0.08, 2.53, 0, 0, 0, node);
+      if (pieces) pieces.cabinet = node;
     }
     if (l.art !== "none") {
       slab(-side, 2.59, 1.5, 0.12, 1.44, 2.36, wood);
@@ -156,7 +165,7 @@
           for (let y = -120; y <= 120; y += 30) g.fillRect(-115, y, 230, 7);
         }
       }), 0, 0.016, -1.38, 0, -Math.PI / 2);
-      if (row.placements?.rug) BL.roomPlacement.place(node, row.placements.rug);
+      if (row.placements?.rug || initial) BL.roomPlacement.place(node, row.placements?.rug || initial.rug);
       if (pieces) pieces.rug = node;
     }
     picture(noShadow(merge(...parts)), 0, 0, 0, 0);
@@ -219,6 +228,43 @@
     }
     return null;
   };
+  // Keep both rest IDs, the ladder, weapons and the wake-up point on the
+  // same transform. Never move the cached communal navigation endpoint.
+  const positionBed = (bed, placement, ladders) => {
+    if (!placement && !bed.originalWalk) return;
+    const room = bed.room, p = placement || BL.roomPlacement.home.bed;
+    const c = Math.cos(room.angle), s = Math.sin(room.angle);
+    bed.node.position.x = bed.x = room.x - c * p.x + s * p.z;
+    bed.node.position.z = bed.z = room.z - s * p.x - c * p.z;
+    const angle = bed.node.rotation.y = p.yaw * Math.PI / 180 - room.angle;
+    bed.sr = Math.sin(angle);
+    bed.cr = Math.cos(angle);
+    if (bed.bunk) {
+      bed.bunk.position.x = bed.x;
+      bed.bunk.position.z = bed.z;
+      bed.bunk.rotation.y = angle;
+      const ladder = ladders.find(entry => entry.bunk === bed.bunk), local = bed.bunk.geometry.bunk.ladder;
+      ladder.nx = bed.cr;
+      ladder.nz = -bed.sr;
+      ladder.x = bed.x + bed.cr * local.x + bed.sr * local.z;
+      ladder.z = bed.z - bed.sr * local.x + bed.cr * local.z;
+    }
+    if (!placement) {
+      if (bed.standAt) bed.standAt = bed.originalWalk;
+      bed.walkAt = bed.originalWalk;
+      bed.originalWalk = null;
+      return;
+    }
+    if (!bed.originalWalk) {
+      bed.originalWalk = bed.walkAt;
+      bed.walkAt = { ...bed.walkAt };
+      if (bed.standAt) bed.standAt = bed.walkAt;
+    }
+    const side = bed.sleep.width / 2 + 0.5;
+    bed.walkAt.x = bed.x + side * bed.cr;
+    bed.walkAt.z = bed.z - side * bed.sr;
+  };
+
   // `showBed` redraws a bed after its `dressed` bedding is set or cleared.
   const create = (root, hq, viewed, holds, assignBeds, { renderer, camera, showBed }) => {
     const doors = new Map(), sites = new Map(), visible = [], eligible = new Set();
@@ -264,9 +310,13 @@
         if (active) render();
       };
       card.hidden = reopen.hidden = true;
+      const mattress = hq.mattresses.find(bed => bed.room === own.room && !bed.bunk);
+      const upper = hq.mattresses.find(bed => bed.room === own.room && bed.bunk);
+      const occupied = item => own?.group?.interiors?.occupied?.(item) ||
+        item === "bed" && !!(mattress?.sleeper || upper?.sleeper);
       const write = async data => {
         if (!active || !editor || user !== BL.net.state.me?.login || key !== own?.key) throw new Error("Room unavailable");
-        if (data.item && own.group?.interiors?.occupied?.(data.item)) throw new Error("Item occupied");
+        if (data.item && occupied(data.item)) throw new Error("Item occupied");
         const reply = await fetch("/api/characters/repo/room", { method: "PUT", signal: AbortSignal.timeout(10000),
           headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
         if (!reply.ok) throw new Error("Room changed");
@@ -280,7 +330,7 @@
         editor = BL.roomEditor.open({ room: target, rendererKind: renderer.kind, label: labelOf(target) + " · Private move preview",
           row: { owner: user, layout: slot.base, placements: slot.placements }, closed });
       } else editor = BL.roomEditor.open({ room: own.room, rendererKind: renderer.kind, owner: user,
-        label: labelOf(own.room), state: claim.library, write, closed, occupied: id => own?.group?.interiors?.occupied?.(id) });
+        label: labelOf(own.room), state: claim.library, write, closed, occupied });
     };
     let review = null, selected = null, presented = null, count = 0;
     const choice = (label, run) => {
@@ -599,6 +649,11 @@
           sites.set(room, site); visible.push(site);
         }
         if (editor && (editingRoom !== own?.room || !claim?.library || own?.owner !== login)) editor.dispose();
+        if (changed) for (const bed of hq.mattresses) {
+          const site = sites.get(bed.room);
+          const initial = site?.portable && site.layout?.architecture?.partition && BL.roomPlacement.defaults(site.layout, site.key);
+          positionBed(bed, site?.placements?.bed || initial?.bed, hq.ladders);
+        }
         assignBeds(sites);
         clearInterval(interval);
         if (timed) { interval = setInterval(tick, 1000); tick(); }

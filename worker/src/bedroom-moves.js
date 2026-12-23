@@ -15,12 +15,10 @@ const occupied = (room, key, item) => {
 const admitted = (room, p, key) => p && p.body && p.inHub && !p.held && p.visible &&
   insideBedroom(key, p) && room.bedrooms?.rooms.get(key)?.owner === p.id && room.bedrooms.occupants(key).includes(p.id);
 
-const intersects = (r, p, position) => {
-  const x = -p.x * r.cos - p.z * r.sin - position.x;
-  const z = p.x * r.sin - p.z * r.cos - r.radius - position.z;
-  const a = position.yaw * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-  const side = x * c - z * s, depth = x * s + z * c;
-  return Math.abs(side) < .8 && Math.abs(depth) < 1.62 || Math.abs(side - 1.12) < .8 && Math.abs(depth + .27) < .8;
+const intersects = (r, p, parts) => {
+  const x = -p.x * r.cos - p.z * r.sin;
+  const z = p.x * r.sin - p.z * r.cos - r.radius;
+  return parts.some(b => !b.access && globalThis.BL.roomPlacement.covers(b, x, z, 0.38));
 };
 const clear = (room, key, ids) => {
   for (const p of room.players.values()) {
@@ -65,14 +63,9 @@ export const commit = async (room, id, body) => {
   }
   if (action !== "layout") return null;
   const placing = operation === "place" || operation === "resolve";
-  let affected;
   if (placing) {
     const p = room.players.get(id);
     if (gates && !admitted(room, p, key) || occupied(room, key, item)) return null;
-    if (gates && item === "worktop" && body.position) {
-      const r = gates.rooms.get(key);
-      affected = gates.occupants(key).filter(actor => intersects(r, room.players.get(actor), body.position));
-    }
   }
   const write = () => editLayout(room.env.DB, id, { ...body, action: operation });
   const state = placing && interiors ? await interiors.withLayoutEdit(room, key, item, write) : await write();
@@ -84,7 +77,14 @@ export const commit = async (room, id, body) => {
     replaced(room, key);
     return state;
   }
-  if (affected?.length && state.active === body.index) clear(room, key, affected);
+  if (placing && gates && item !== "rug" && state.active === body.index) {
+    const slot = state.slots[state.active];
+    const { footprint, defaults } = globalThis.BL.roomPlacement;
+    const parts = footprint(item, slot.placements[item] || defaults(slot.base, key)[item], slot.base);
+    const r = gates.rooms.get(key);
+    const affected = gates.occupants(key).filter(actor => intersects(r, room.players.get(actor), parts));
+    if (affected.length) clear(room, key, affected);
+  }
   // The circuit subscription is tied to the library version, even if only
   // an inactive slot was deleted and the visible design stayed the same.
   room.refreshBedroomLighting?.(key, false);

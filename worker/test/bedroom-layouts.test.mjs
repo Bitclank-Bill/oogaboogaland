@@ -62,7 +62,12 @@ test("contract: placements follow the account through moves and stale-key update
   assert.equal(await edit(initial, "restore"), null);
   assert.equal(await edit(moved, "place", { item: "worktop", position: { ...position, x: 0 } }), null);
   assert.equal(await editLayout(DB, 2, { ...moved, index: 0, action: "restore" }), null);
-  const saved = await edit(moved, "duplicate", { name: "Study" });
+  const bed = { x: 2.01, z: 2.76, yaw: -90 };
+  const turned = await edit(moved, "place", { item: "bed", position: bed });
+  assert.deepEqual(turned.slots[0].placements.bed, bed);
+  assert.equal(await edit(turned, "place", { item: "cabinet", position: bed }), null);
+  assert.equal(await edit(turned, "place", { item: "unknown", position: bed }), null);
+  const saved = await edit(turned, "duplicate", { name: "Study" });
   const full = await edit(saved, "duplicate", { name: "Evening" });
   assert.equal(await edit(full, "duplicate", { name: "Extra" }), null);
   assert.ok(await changeRoom({ DB }, 1, { action: "move", source: base.room, room: "B1-10" }));
@@ -70,7 +75,7 @@ test("contract: placements follow the account through moves and stale-key update
   await DB.batch(await publication(DB, 1, 101, "B1-10", { ...base, palette: "cedar" }, null));
   const read = id => JSON.parse(DB.raw.prepare("SELECT layout FROM main_room_claims WHERE player_id = ?").get(id).layout);
   assert.deepEqual(read(2), { format: 1, room: base.room });
-  assert.deepEqual(read(1), { ...base, room: "B1-10", palette: "cedar", placements: { worktop: position } });
+  assert.deepEqual(read(1), { ...base, room: "B1-10", palette: "cedar", placements: { worktop: position, bed } });
   const active = await ownerLayouts(DB, 1);
   assert.equal(active.slots[1].base.palette, "lagoon");
   const conflict = { x: -2, z: 1.5, yaw: 180 };
@@ -88,9 +93,30 @@ test("contract: placements follow the account through moves and stale-key update
   assert.ok(retained.retained);
   assert.equal(retained.slots.length, 3);
   await edit(retained, "select", { index: 1 });
-  assert.deepEqual(read(1).placements, { worktop: position });
+  assert.deepEqual(read(1).placements, { worktop: position, bed });
   DB.raw.exec("DELETE FROM players WHERE id = 1");
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_layouts").get().n, 0);
+});
+
+test("rule: standard and partitioned rooms let the owner reset every furnishing without blocking its neighbours", async () => {
+  const { defaults } = globalThis.BL.roomPlacement;
+  for (const room of ["HQ-22", "B1-10"]) for (const partition of [false, true]) {
+    const DB = memoryD1(new URL("../migrations/", import.meta.url));
+    DB.raw.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (1, 'Studio', 1, 1);
+      INSERT INTO character_repos(player_id, repo_id, checked_at) VALUES (1, 101, 1)`);
+    const layout = { format: 1, room, palette: "lagoon", furniture: "writing-desk", rug: "diamond" };
+    if (partition) layout.architecture = { partition: { material: "timber" } };
+    await DB.batch(publishRoom(DB, 1, 101, layout));
+    let state = await ownerLayouts(DB, 1);
+    const place = (item, position) => editLayout(DB, 1, { action: "place", room, index: 0, item, position, version: state.version });
+    for (const [item, position] of Object.entries(defaults(layout, room))) {
+      state = await place(item, position);
+      assert.ok(state, room + " partition=" + partition + " " + item);
+      assert.deepEqual(state.slots[0].placements, {});
+    }
+    assert.equal(await place("rocker", { x: 0, z: -3.6, yaw: 0 }), null);
+    if (partition) assert.equal(await place("rocker", { x: 1.93, z: room === "B1-10" ? -1.58 : -3.6, yaw: 0 }), null);
+  }
 });
 
 test("rule: only confirmed changes refresh admitted occupants and only affected players leave", async () => {

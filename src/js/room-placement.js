@@ -1,50 +1,133 @@
-// Shared by the Worker and the private editor. All distances are in the
-// bedroom frame, angles in degrees. Slot identity survives palette changes.
+// Shared by the Worker and the private editor. Coordinates are in metres
+// in the room frame. Yaw is in degrees. Child meshes share one stable ID.
 (() => {
   "use strict";
   const BL = globalThis.BL = globalThis.BL || {};
-  const home = { worktop: { x: -3.12, z: 1.5, yaw: 0 }, rug: { x: 0, z: -1.38, yaw: 0 } };
-  const present = (layout, id) => !!layout?.palette && (id === "worktop" ? layout.furniture !== "none" : id === "rug" && layout.rug !== "none");
+  const home = {
+    worktop: { x: -3.12, z: 1.5, yaw: 0 }, rug: { x: 0, z: -1.38, yaw: 0 },
+    bed: { x: 2.375, z: 2.625, yaw: 0 }, cabinet: { x: -3.5, z: -1.55, yaw: 0 },
+    fireplace: { x: 3.12, z: -1.05, yaw: 0 },
+    sofa: { x: -2.42, z: -3.75, yaw: 0 }, rocker: { x: 1.89, z: -3.57, yaw: 20.63 }
+  };
+  // The inner threshold sits 4.02 m from centre, except on the short B1
+  // approaches at radius 21. Keep these defaults out of the saved overrides
+  // so a move to a different corridor resolves its own furniture positions.
+  const compact = new Set(["3.434562,-12.5,17.669289", "-10.065472,-12.5,14.922676", "B1-10", "B1-11", "B1-12", "B1-13"]);
+  const partitioned = { ...home, sofa: { x: -2.42, z: -3.02, yaw: 0 }, rocker: { x: 1.86, z: -2.96, yaw: 0 },
+    cabinet: { x: -3.5, z: -1.13, yaw: 0 } };
+  const vestibule = { ...home, rocker: { x: 2.1, z: -3.65, yaw: 0 }, cabinet: { x: -3.5, z: 0.25, yaw: 0 },
+    worktop: { x: -3.12, z: 2.84, yaw: 0 }, fireplace: { x: 3.12, z: 0.31, yaw: 0 },
+    bed: { x: 2, z: 3.25, yaw: -90 }, rug: { x: 0, z: 1, yaw: 0 } };
+  const defaults = (layout, key) => !layout?.architecture?.partition ? home : compact.has(key) ? vestibule : partitioned;
+  // Half extents and handle elevation. The cabinet's pivot is on its back.
+  const bounds = {
+    worktop: { name: "Writing desk", w: 0.42, d: 1.24, y: 0.91 },
+    rug: { name: "Rug", w: 1.48, d: 1.68, y: 0.016 },
+    bed: { name: "Bed", w: 0.84, d: 1.34, y: 0.245 },
+    cabinet: { name: "Bookcase and cabinet", w: 0.34, d: 1.325, y: 1.2, offset: 0.28 },
+    fireplace: { name: "Fireplace", w: 0.55, d: 1.39, y: 1.91, offset: -0.1 },
+    sofa: { name: "Sofa", w: 1.1, d: 0.5, y: 0.56 },
+    rocker: { name: "Rocking chair", w: 0.53, d: 0.51, y: 0.58 }
+  };
+  const present = (layout, id) => typeof id === "string" && Object.hasOwn(home, id) && !!layout?.palette &&
+    (id !== "worktop" || layout.furniture !== "none") && (id !== "rug" || layout.rug !== "none");
+  const name = (id, layout) => id === "worktop" && layout.furniture === "console" ? "Console" : bounds[id].name;
   const place = (node, p) => {
     node.position.x = p.x;
     node.position.z = p.z;
     node.rotation.y = p.yaw * Math.PI / 180;
   };
   const position = (pieces, id, p) => {
-    const node = pieces?.[id];
-    if (!node) return;
-    if (id === "worktop" && pieces.interiors?.placeWorktop?.(p) === false) return;
-    place(node, p);
+    const use = pieces.interiors;
+    if (id === "worktop") {
+      if (use?.placeWorktop?.(p) === false) return;
+    } else if (use?.furnitureNodes?.[id] && use.placeFurniture(id, p) === false) return;
+    if (pieces[id]) {
+      place(pieces[id], p);
+      if (id === "bed") pieces.bed.rotation.y += Math.PI;
+    }
   };
   const same = (a, b) => a.x === b.x && a.z === b.z && a.yaw === b.yaw;
-  // A conservative footprint includes the desk's front trim. Flat rugs can
-  // lie under furnishings. Keep the whole approach to the bed and exit free.
-  const obstruction = (id, p, layout) => {
+  // Test oriented rectangles in both local frames. Clear standing areas
+  // may overlap one another, but a solid cannot take a seat's exit.
+  const separate = (a, b) => {
+    const x = b.x - a.x, z = b.z - a.z;
+    const c = Math.abs(a.c * b.c + a.s * b.s), s = Math.abs(a.s * b.c - a.c * b.s);
+    // Touching the edge of an exit is valid, including after rotation.
+    return Math.abs(x * a.c - z * a.s) >= a.w + c * b.w + s * b.d - 1e-6 ||
+      Math.abs(x * a.s + z * a.c) >= a.d + s * b.w + c * b.d - 1e-6;
+  };
+  // A standing Ooga needs a circular footprint. A square would reject the
+  // open corner between the rocker and the hearth.
+  const clear = (a, b) => {
+    if (a.access && b.access) return true;
+    if (a.access && a.w === a.d) return !covers(b, a.x, a.z, a.w);
+    if (b.access && b.w === b.d) return !covers(a, b.x, b.z, b.w);
+    return separate(a, b) || separate(b, a);
+  };
+  const footprint = (id, p, layout) => {
+    const a = p.yaw * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    const { w, d, offset = 0 } = bounds[id];
+    const parts = [];
+    const add = (x, z, w, d, access = false) => parts.push({
+      x: p.x + c * x + s * z, z: p.z - s * x + c * z, c, s, w, d, access
+    });
+    add(offset, 0, w, d);
+    if (id === "worktop") {
+      if (layout.furniture === "writing-desk") {
+        add(1.12, -0.27, 0.42, 0.42);
+        add(2.05, -0.27, 0.32, 0.32, true);
+      } else add(0.64, -0.73, 0.23, 0.27, true);
+      add(0.64, 0.73, 0.23, 0.27, true);
+    } else if (id === "bed") {
+      add(-1.225, 0, 0.34, 0.34, true);
+      add(-1.225, -0.865, 0.32, 0.32, true);
+    } else if (id === "sofa") add(0.175, 1.03, 0.635, 0.3, true);
+    else if (id === "rocker") add(-0.074, 1.017, 0.32, 0.32, true);
+    else if (id === "fireplace") add(-1.02, 0, 0.32, 0.52, true);
+    else if (id === "cabinet") add(0.96, 0, 0.42, 0.97, true);
+    return parts;
+  };
+  const covers = (b, x, z, margin) => {
+    const dx = Math.max(0, Math.abs((x - b.x) * b.c - (z - b.z) * b.s) - b.w);
+    const dz = Math.max(0, Math.abs((x - b.x) * b.s + (z - b.z) * b.c) - b.d);
+    return dx * dx + dz * dz < margin * margin;
+  };
+  const threshold = { x: 0, z: -4.25, c: 1, s: 0, w: 1.3, d: 0.25 };
+  const obstruction = (id, p, layout, placements = {}, key) => {
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z) || !Number.isFinite(p.yaw) ||
         Math.abs(p.yaw) > 360) return "Invalid position";
-    const rug = id === "rug", a = p.yaw * Math.PI / 180;
-    const c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
-    const w = rug ? 1.48 : 0.42, d = rug ? 1.68 : 1.24;
-    const dx = c * w + s * d, dz = c * d + s * w;
-    if (Math.abs(p.x) + dx > 3.55 || Math.abs(p.z) + dz > 4.1) return "Too close to the wall";
-    if (rug) return "";
-    if (layout.furniture === "writing-desk") {
-      // Stage 4 seats the writer on the +x side of the worktop, slightly
-      // toward its open end. Reserve the seat and its standing point.
-      const cos = Math.cos(a), sin = Math.sin(a);
-      for (const dist of [1.12, 2.05]) {
-        const x = p.x + dist * cos - 0.27 * sin, z = p.z - dist * sin - 0.27 * cos;
-        if (Math.abs(x) > 3.1 || Math.abs(z) > 3.7 || x < -2.6 && z > -3.35 && z < 0.26 ||
-            x > 1.1 && z > 0.9 || x > 2.05 && z > -2.8 && z < 0.85 || z < -2.25) return "Leave space for the chair";
+    const parts = footprint(id, p, layout);
+    const design = layout.architecture, initial = defaults(layout, key);
+    const wall = initial === vestibule ? -1.58 : -4.02;
+    const half = BL.bedroomDesign?.partitionHalf ?? 0.4875;
+    for (const b of parts) {
+      const dx = Math.abs(b.c) * b.w + Math.abs(b.s) * b.d, dz = Math.abs(b.s) * b.w + Math.abs(b.c) * b.d;
+      if (Math.abs(b.x) + dx > 3.57 + 1e-6 || b.z + dz > 4.1 || b.z - dz < -4.27)
+        return b.access ? "Leave space to use this item" : "Too close to the wall";
+      if (design?.partition && Math.abs(b.z - wall) < dz + half) return "Leave space for the partition";
+      if (id === "rug") return "";
+      if (design?.partition && !b.access && b.z - dz < wall + half && Math.abs(b.x) < dx + 1.3)
+        return "Keep the vestibule clear";
+      if (!b.access && Math.abs(b.x) < dx + 0.55) return "Keep a path to the window";
+      if (!b.access && !clear(b, threshold)) return "Keep the doorway clear";
+      if (design?.lights && !b.access && id === "cabinet" && BL.bedroomDesign && !same(p, initial[id])) {
+        const anchors = BL.bedroomDesign.anchors(7.5, 9, design.partition ? -wall : 0);
+        for (const key of [design.master, ...design.lights.map(light => light.switch)]) {
+          const [x, z] = anchors[key];
+          if (covers(b, x, z, 0.12)) return "Keep the light switch clear";
+        }
       }
     }
-    if (p.x - dx < -3.06 && p.z - dz < -0.21 && p.z + dz > -2.9) return "Blocked by the shelf";
-    if (p.x + dx > 0.95 && p.z + dz > 1.12) return "Leave space beside the bed";
-    if (Math.abs(p.x) < dx + 1.3 && p.z - dz < -2.6) return "Keep the doorway clear";
-    if (p.z - dz < -2.25) return "Leave space for the seats";
-    if (p.x + dx > 2.43 && p.z - dz < 0.34 && p.z + dz > -2.44) return "Blocked by the fireplace";
-    if (Math.abs(p.x) < dx + 0.55) return "Keep a path to the window";
+    for (const neighbour in home) {
+      if (neighbour === id || neighbour === "rug" || !present(layout, neighbour)) continue;
+      for (const other of footprint(neighbour, placements[neighbour] || initial[neighbour], layout)) for (const b of parts)
+        if (!clear(b, other))
+          return (b.access || other.access ? "Leave space beside " : "Blocked by ") + name(neighbour, layout).toLowerCase();
+    }
     return "";
   };
-  BL.roomPlacement = { home, present, place, position, same, obstruction };
+  const conflict = (layout, placements, key) => Object.keys(placements).find(id =>
+    !present(layout, id) || obstruction(id, placements[id], layout, placements, key));
+  BL.roomPlacement = { conflict, home, defaults, bounds, name, present, place, position, same, obstruction, footprint, covers };
 })();

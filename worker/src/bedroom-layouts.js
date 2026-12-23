@@ -5,7 +5,7 @@ import "../../src/js/room-placement.js";
 import { parseMainRoom, MAIN_ROOM_BYTES } from "./main-room.js";
 import { revisionOf } from "./appearance-revisions.js";
 
-const { present, obstruction, home, same } = globalThis.BL.roomPlacement;
+const { present, obstruction, defaults, same, conflict } = globalThis.BL.roomPlacement;
 export const editing = env => env.BEDROOM_EDITOR === "1" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.SITE_ORIGIN);
 const split = layout => {
   const { room, placements = {}, ...base } = layout;
@@ -135,7 +135,7 @@ export const publication = async (db, id, repo, key, layout, generation, alterna
   const update = (slot, base) => {
     const placements = {};
     for (const [item, p] of Object.entries(slot.placements)) if (present(base, item)) placements[item] = p;
-    const item = Object.keys(placements).find(key => obstruction(key, placements[key], base));
+    const item = conflict(base, placements, row.room_key);
     if (item) slot.pending = { item, base, placements };
     else {
       Object.assign(slot, { base, placements });
@@ -183,6 +183,7 @@ export const editLayout = async (db, id, body) => {
     if (index < library.active) library.active--;
     review(library);
   } else if (action === "select") {
+    if (conflict(slot.base, slot.placements, row.room_key)) return null;
     if (library.retained) {
       library.source = split(JSON.parse(row.layout)).base;
       delete library.retained;
@@ -199,13 +200,17 @@ export const editLayout = async (db, id, body) => {
     const resolving = action === "resolve", target = resolving ? library.conflict : slot;
     if (resolving ? index !== (target?.index ?? 0) || target?.item !== item : index !== library.active) return null;
     if (!resolving && (slot.pending || library.conflict && (library.conflict.index ?? 0) === index)) return null;
-    if (!target || !present(target.base, item) || obstruction(item, position, target.base)) return null;
+    if (!target || !present(target.base, item) || obstruction(item, position, target.base, target.placements, row.room_key)) return null;
     const { x, z, yaw } = position;
-    if (same(home[item], position)) delete target.placements[item];
+    if (same(defaults(target.base, row.room_key)[item], position)) delete target.placements[item];
     else target.placements[item] = { x, z, yaw };
     if (resolving) {
-      Object.assign(slot, { base: target.base, placements: target.placements });
-      delete slot.pending;
+      const next = conflict(target.base, target.placements, row.room_key);
+      if (next) slot.pending = { item: next, base: target.base, placements: target.placements };
+      else {
+        Object.assign(slot, { base: target.base, placements: target.placements });
+        delete slot.pending;
+      }
       review(library);
     }
   } else return null;

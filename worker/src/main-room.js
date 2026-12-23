@@ -1,5 +1,6 @@
 // Personal room claims, transfers and decor. The island owns the door, floor plan, lighting
 // budget, collision, beds and every anchor. No locations or assets in JSON.
+import "../../src/js/room-placement.js";
 import { revisionOf } from "./appearance-revisions.js";
 import { contributorRows, oogatron, readContributorSnapshot } from "./contributor-policy.js";
 
@@ -207,6 +208,14 @@ const movable = async (db, key) => {
   return row;
 };
 
+// Only the island can write placements. A short entrance can change the
+// inner wall and default furniture positions. Check both directions against
+// the exact same claim snapshots pinned by the transfer transaction.
+const fits = (row, key) => {
+  const layout = row.layout && JSON.parse(row.layout);
+  return !layout?.placements || !globalThis.BL.roomPlacement.conflict(layout, layout.placements, key);
+};
+
 // PUT is distinct from the original reservation POST even with an older Worker.
 // Source always means the offerer's door, including when the recipient accepts.
 export const changeRoom = async (env, id, body) => {
@@ -227,6 +236,7 @@ export const changeRoom = async (env, id, body) => {
   if (!a || !move && !b) return false;
   if ((accept ? b : a).player_id !== id) return false;
   if (!move && (accept ? a : b).login !== other) return false;
+  if (!offer && (!fits(a, room) || b && !fits(b, source))) return false;
   const remote = accept ? source : room;
   if (!move && (await inactiveRooms(env, remote, id)).has(remote)) return false;
 

@@ -5,10 +5,8 @@
   const BL = window.BL;
   const { createNode, createCamera, addChild } = BL.scene;
   const { clamp } = BL.math;
-  const { home, position, same, obstruction } = BL.roomPlacement;
+  const { home, bounds, position, same, obstruction } = BL.roomPlacement;
   const HISTORY = 21;
-  // Keep selection out of the room's resource count and the shared scene.
-  const bounds = { rug: { w: 1.48, d: 1.68, y: 0.016 }, worktop: { w: 0.4, d: 1.24, y: 0.91 } };
   const shell = (room, row, pieces, camera, size, opts) => {
     const backWall = pieces.backWall = createNode();
     const wood = "#633c2b", beam = "#382726", trim = "#df9954";
@@ -19,6 +17,7 @@
     addChild(pieces.artWall, createNode({ geometry: sideGeometry, position: { x: -3.78, y: 0, z: 0 } }));
     pieces.bedWall = createNode({ geometry: sideGeometry, position: { x: 3.78, y: 0, z: 0 } });
     const local = { ...room, x: 0, floor: 0, z: 0, ceiling: room.height, angle: Math.PI };
+    row.key = room.roomKey;
     const design = row.layout?.architecture;
     const fittings = design && BL.bedroomArchitecture && BL.bedroomDesign.valid(design);
     const root = row.layout?.palette ? BL.mainRoom.dress(local, { ...row, portable: true, privatePreview: true }, pieces, camera, size) : createNode();
@@ -47,7 +46,15 @@
       const aperture = { x: 0, y: 1.8, z: 4.45, angle: Math.PI, width: 1.86, height: 1.6, flare: { edge: 4.5 } };
       const site = pieces.architecture = BL.bedroomArchitecture.create(backWall, local, aperture, design);
       // Cut away the near wall to keep the approach and furniture visible.
-      if (site.partition) site.partition.group.visible = false;
+      if (site.partition) {
+        site.partition.group.visible = false;
+        // Keep the wall footprint visible when cutting away the tall panels.
+        const half = room.corridorWidth / 2, w = room.width / 2 - half;
+        for (const side of [-1, 1]) addChild(root, createNode({
+          geometry: BL.models.box({ w, h: 0.13, d: (BL.bedroomDesign.partitionHalf ?? 0.4875) * 2, color: trim }),
+          position: { x: side * (half + w / 2), y: 0.065, z: -site.partition.depth }
+        }));
+      }
       if (site.circuit) {
         opts.lights = new Float32Array(BL.bedroomDesign.MAX_LIGHTS * 8);
         opts.lightCount = 0;
@@ -59,11 +66,15 @@
     }
     plank(0, 1, 4.29, 2.2, 0.12, 0.38, trim);
     plank(0, 3.95, 4.5, 7.8, 0.14, 0.32, beam);
-    const { MATTRESS: bed, mattress } = BL.headquartersModels;
     backWall.geometry = BL.models.merge(...parts);
-    addChild(root, floor, backWall, pieces.artWall, pieces.bedWall,
-      createNode({ geometry: mattress(room), rotation: { x: 0, y: Math.PI, z: 0 },
-        position: { x: (room.width - bed.width) / 2 - bed.wallInset, y: 0, z: (room.depth - bed.depth) / 2 - bed.wallInset } }));
+    pieces.bed = createNode({ geometry: BL.headquartersModels.mattress(room) });
+    if (pieces.interiors?.bunk) {
+      const frame = createNode({ geometry: BL.headquartersModels.bunkFrame() });
+      const top = createNode({ geometry: pieces.bed.geometry, position: { x: 0, y: BL.headquartersModels.BUNK.upper, z: 0 } });
+      addChild(pieces.bed, frame, top);
+    }
+    position(pieces, "bed", row.placements?.bed || BL.roomPlacement.defaults(row.layout, row.key).bed);
+    addChild(root, floor, backWall, pieces.artWall, pieces.bedWall, pieces.bed);
     return root;
   };
 
@@ -126,14 +137,14 @@
     const project = () => {
       handles.hidden = panning || items.hidden || !!history || !Number.isFinite(draft.x + draft.z + draft.yaw);
       if (handles.hidden) return;
-      const { w, d, y } = bounds[id], scale = canvas.clientHeight / camera.orthoHeight;
+      const { w, d, y, offset = 0 } = bounds[id], scale = canvas.clientHeight / camera.orthoHeight;
       const a = draft.yaw * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
       const dx = draft.x - camera.target.x, dz = draft.z - camera.target.z;
       cx = canvas.clientWidth / 2 - scale * (c * dx + s * dz);
-      cy = canvas.clientHeight / 2 - scale * (rise * (c * dz - s * dx) + run * (y - camera.target.y));
+      cy = canvas.clientHeight / 2 - scale * (rise * (c * dz - s * dx) + run * (y + (id === "bed" && pieces.interiors?.bunk ? BL.headquartersModels.BUNK.upper : 0) - camera.target.y));
       handles.classList.toggle("blocked", note.classList.contains("blocked"));
       for (let i = 0; i < 4; i++) {
-        const u = i & 1 ? w : -w, v = i & 2 ? d : -d, corner = corners[i];
+        const u = offset + (i & 1 ? w : -w), v = i & 2 ? d : -d, corner = corners[i];
         const x = u * cos + v * sin, z = v * cos - u * sin;
         corner.x = cx - scale * (c * x + s * z);
         corner.y = cy - scale * rise * (c * z - s * x);
@@ -215,15 +226,21 @@
     dialog.oncancel = e => { e.preventDefault(); if (!busy) dispose(); };
     close.onclick = dispose;
 
-    const saved = key => row.placements[key] || home[key];
+    const initial = key => BL.roomPlacement.defaults(row.layout, room.roomKey)[key];
+    const saved = key => row.placements[key] || initial(key);
     // Use the same mesh picker as the island, scoped to this private scene.
     // A desk above a rug wins the ray at the visible surface, even after a turn.
     const ray = {};
     const pick = (x, y) => {
       if (!pieces.picker) {
         const targets = [];
-        for (const key in home) if (pieces[key]) targets.push({ node: pieces[key], owner: { key } });
-        for (const node of pieces.interiors?.worktopNodes || []) targets.push({ node, owner: { key: "worktop" } });
+        for (const key in home) if (BL.roomPlacement.present(row.layout, key)) {
+          const owner = { key };
+          if (pieces[key]) targets.push({ node: pieces[key], owner });
+          if (key === "bed") for (const node of pieces.bed.children) targets.push({ node, owner });
+          const nodes = pieces.interiors?.furnitureNodes?.[key] || (key === "worktop" && pieces.interiors?.worktopNodes);
+          if (nodes) for (const node of nodes) targets.push({ node, owner });
+        }
         pieces.picker = BL.weaponTargets.create(targets);
         pieces.hit = {};
       }
@@ -235,7 +252,7 @@
       const locked = busy || !!drag, editing = (active() || reviewing) && !managing && !!id;
       const dirty = editing && !same(draft, saved(id));
       taken = editing && !!occupied(id);
-      const reason = editing && (obstruction(id, draft, row.layout) || (taken ? "This item is occupied" : ""));
+      const reason = editing && (obstruction(id, draft, row.layout, row.placements, room.roomKey) || (taken ? "This item is occupied" : ""));
       items.hidden = !editing;
       details.hidden = !managing || !!state.retained;
       close.disabled = busy;
@@ -246,11 +263,11 @@
       furniture.disabled = locked || dirty || reviewing;
       for (const key in fields) {
         fields[key].disabled = locked || !!history;
-        if (!typing && id) fields[key].value = draft[key];
+        if (!typing && id) fields[key].value = key === "yaw" ? Math.round(draft[key] * 100) / 100 : draft[key];
       }
       undo.disabled = locked || dirty || reviewing || !past.length;
       redo.disabled = locked || dirty || reviewing || !future.length;
-      reset.disabled = locked || !!history || !id || same(draft, home[id]);
+      reset.disabled = locked || !!history || !id || same(draft, initial(id));
       snap.disabled = locked || !!history;
       for (const button of [name, rename, duplicate, remove, restore]) button.disabled = busy || !!action;
       duplicate.disabled ||= state.slots.length >= 3;
@@ -279,8 +296,9 @@
       layouts.selectedIndex = index;
       name.value = slot.name;
       furniture.replaceChildren();
-      for (const key in home) if (BL.roomPlacement.present(row.layout, key))
-        furniture.add(new Option(key === "rug" ? "Rug" : row.layout.furniture === "console" ? "Console" : "Writing desk", key));
+      for (const key in home) if (BL.roomPlacement.present(row.layout, key) &&
+          (BL.bedroomInteriors || key !== "sofa" && key !== "rocker" && key !== "fireplace"))
+        furniture.add(new Option(BL.roomPlacement.name(key, row.layout), key));
       id = reviewing ? design.item : furniture.value;
       furniture.value = id;
       draft = id && saved(id);
@@ -296,7 +314,7 @@
     const submit = async operation => {
       if (busy || drag) return;
       const place = operation === "place" || operation === "resolve";
-      if (place && (occupied(id) || obstruction(id, draft, row.layout))) { refresh(); return; }
+      if (place && (occupied(id) || obstruction(id, draft, row.layout, row.placements, room.roomKey))) { refresh(); return; }
       busy = true; refresh();
       const step = place && { id, before: saved(id), after: draft };
       try {
@@ -349,7 +367,7 @@
     };
     undo.onclick = () => previewStep(past);
     redo.onclick = () => previewStep(future);
-    reset.onclick = () => { draft = home[id]; refresh(); };
+    reset.onclick = () => { draft = initial(id); refresh(); };
     cancel.onclick = () => {
       if (action === "restore") show(index);
       else if (action) { action = ""; refresh(); }
