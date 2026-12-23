@@ -20,9 +20,9 @@ models, not photorealistic reproductions.
 - Chora: 186 flower boxes, 62 flowering vines, 62 rear shuttered windows,
   124 warm window panes, seven rooftop pergola/table groups, courtyard planters,
   benches, olives and agaves. Facade additions avoid existing venue signs/doors.
-- Harbor: three decorative moored caiques, 16 pier posts, 16 fenders, 12 rope
-  spans, fishing crates, nets, barrels and coils. Piers retain their centre lanes;
-  Noderunner's equipment, terrace and walking approach are reserved.
+- Harbor fishing equipment stays on the quay and along the service buildings.
+  Decorative caiques follow the berths in `dsb-harbor.js`. The timber piles,
+  lanterns and cleats leave the walking lanes open, including access from shore.
 - Beach: 295 sand/wet-sand triangles follow the original terrain with a 16 mm
   visual offset, four straw parasols, five loungers, two shaded table areas,
   individually terrain-seated canopy posts, and driftwood. The approach skirts

@@ -96,11 +96,11 @@
       return {ids,keys:new Float64Array(items.length),scratch:BL.math.sortScratch(items.length)};
     };
     const warmOrder=orderFor(warm);let accentOrder=orderFor(accents);
-    // Dress the actual existing beach pergolas and harbor pier lanterns after the enrichment is built.
+    // Dress the actual existing beach pergolas and quay lanterns after the enrichment is built.
     // No new building, planting, collider, pier, or swimming access is introduced.
     const dress=enrichment=>{
       if(dressed)return;dressed=true;
-      let beach=0,parasol=0,pier=0,harbor=0,quay=0;
+      let beach=0,parasol=0,quay=0;
       for(const p of enrichment.placements){
         if(p.region==="beach"&&p.kind==="pergolaroof"&&beach<2){
           const tone=beach===0?"cyan":"pink";
@@ -123,12 +123,6 @@
           band(group,tone,p.x-.6,y2,p.z+.5,.48,.09,.14);
           accent(p.x+.6,y+.7,p.z+.5,tone,10.5,3.4);
           parasol++;
-        }
-        if(p.region==="pier"&&p.kind==="glass"&&pier++%4===0&&harbor<4){
-          const tone=harbor%3===0?"cyan":harbor%3===1?"pink":"violet";
-          band(group,tone,p.x,p.y+.20,p.z,.22,.17,.20);
-          accent(p.x,p.y+.25,p.z,tone,10,3.0);
-          harbor++;
         }
         if(p.region==="quay"&&p.kind==="glass"&&quay<2){
           const tone=quay===0?"pink":"cyan";
@@ -153,15 +147,17 @@
     // Preserve the renderer's 32/20/10 light budgets. Reserve a few nearby colored
     // sources and spend the rest on nearby warm doors, never hundreds of dynamic lights.
     const lights=o=>{
+      const tier=renderer.kind==="canvas2d"?"low":renderer.quality;
+      const max=Math.min(BL.glRenderer.POINT_LIGHT_CAPACITY,tier==="low"?10:tier==="medium"?20:32);
+      const reserve=tier==="low"?2:tier==="medium"?5:8;
+      if(camera&&land.harbor)land.harbor.update(o,camera.position,Math.max(0,max-o.lightCount-reserve));
       const k=o.lampFactor,a=o.lights;let count=o.lightCount;
       const sun=Number.isFinite(o.sunAltitude)?o.sunAltitude:-12;
       const neon=k*Math.max(0,Math.min(1,(7-sun)/10));
       for(const n of glows){n.glow=neon*.98;n.visible=neon>.025;}
       if(k<=.001){o.lightCount=count;return;}
       refresh();
-      const tier=renderer.kind==="canvas2d"?"low":renderer.quality;
-      const max=Math.min(BL.glRenderer.POINT_LIGHT_CAPACITY,tier==="low"?10:tier==="medium"?20:32);
-      const colored=neon>.001?Math.min(accents.length,tier==="low"?2:tier==="medium"?5:8,Math.max(0,max-count)):0;
+      const colored=neon>.001?Math.min(accents.length,reserve,Math.max(0,max-count)):0;
       for(let i=0;i<colored;i++){
         const v=accents[accentOrder.ids[i]],p=count++*8,b=neon*v.power;
         a[p]=v.x;a[p+1]=v.y;a[p+2]=v.z;a[p+3]=v.range;
