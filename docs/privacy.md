@@ -76,6 +76,16 @@ or gives up the body. They also keep voice-link pauses. Only mutual partners rec
 Neither the reason nor a bedroom location is included. Ordinary movement
 is still sent to draw other players.
 
+The opt-in local multiplayer interiors preview keeps the latest open, drawn and
+lit settings and a change number in D1 by numeric owner and saved layout.
+They follow that owner across room moves and remain until account deletion.
+No history or identity of the person operating a furnishing is stored there.
+The room holds a player's current seat, book or bed on their socket, including
+its attachment across hibernation. Nearby players receive occupied positions
+and the corresponding island player IDs. Only the requesting player gets their
+own permission result. Leaving or disconnecting releases the position.
+Offline interaction changes last only for the local visit.
+
 Only when all claimable bedrooms are claimed does the room service compare
 existing sign-in and session activity with Oogatron's team activity. An
 available inactive room shows whole days away after 30 days. Neither the
