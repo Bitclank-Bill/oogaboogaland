@@ -84,11 +84,12 @@ const query = env => {
     JOIN players h ON h.id = b.player_id JOIN players a ON a.id = ?1
     ${editor ? "LEFT JOIN bedroom_layouts d ON d.player_id = b.player_id" : ""}
     LEFT JOIN bedroom_interiors s ON s.owner = b.player_id AND s.slot = ${slot}
-    WHERE b.room_key = ?2 AND m.layout IS NOT NULL
+    WHERE b.room_key = ?2 AND json_extract(m.layout, '$.palette') IS NOT NULL
       AND a.banned_at IS NULL AND h.banned_at IS NULL AND a.last_login_at > 0
       AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id IN (a.id,h.id))
       AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision = ?3)`;
 };
+const read = (env, id, m) => env.DB.prepare(query(env)).bind(id, m.key, m.revision).first();
 const write = (env, p, m, row) => env.DB.prepare(`INSERT INTO bedroom_interiors (owner,slot,bits,version)
   SELECT owner, slot, (bits & ~?4) | ?5, version + 1 FROM (${query(env)})
   WHERE operate AND version = ?6 AND slot = ?7 AND owner = ?8 AND token = ?9 AND layout = ?10
@@ -212,7 +213,7 @@ export const command = async (room, p, m) => {
   const reply = fields => room.send(p.ws, { t: "interior", key: m.key, revision: m.revision, seq: m.seq, ...fields });
   p.interiorBusy = m;
   try {
-    const row = await room.env.DB.prepare(query(room.env)).bind(p.id, m.key, m.revision).first();
+    const row = await read(room.env, p.id, m);
     const revision = row && await revisionOf({ ...row, subject: m.key, kind: "room" });
     if (!live()) return;
     const seat = p.interior;
@@ -229,12 +230,19 @@ export const command = async (room, p, m) => {
     let ok = false;
     if (granted && i < 13) {
       const result = await write(room.env, p, m, row);
-      if (!live()) return;
       if (result) {
+        // A departure cancels the reply, not a committed change. A layout
+        // refresh can also cancel the request, even on a same-revision restore.
+        if (!live()) {
+          const current = await read(room.env, row.owner, m);
+          if (current?.owner !== row.owner || current.token !== row.token || current.layout !== row.layout ||
+            current.slot !== row.slot || current.version !== result.version || current.bits !== result.bits) return;
+        }
         Object.assign(row, result);
         publish(room, m.key, revision, { ...result, slot: row.slot, cue: i });
         ok = true;
       }
+      if (!live()) return;
     } else if (granted) {
       const rest = i >= 20 ? bedId(m.key) + i - 20 : 0;
       const home = i === 20 && atHome(room, m.key);

@@ -1635,7 +1635,12 @@
     traceConnection("visibility");
     sendHub();
     sendVisible();
-    if (document.hidden) return;
+    if (document.hidden) {
+      // The director stops frames here. Drop the same holds as the island
+      // before another player can take the seat, book or bunk.
+      if (state.interiors) BL.bedroomUse.reset();
+      return;
+    }
     touched();
     setIdle(false);
     if (state.room === "paused") rejoin();

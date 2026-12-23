@@ -148,9 +148,10 @@
         setBurning(item, false);
       }
     };
-    const step = (dt, ear, gates) => {
+    const step = (dt, ear, gates, viewed) => {
       audio.update(ear, hearth, gates);
-      if (!ear) return;
+      // A corridor can have a clear view of a silent hearth.
+      if (!viewed && !ear) return;
       if (!reduced.matches) time += dt;
       for (let i = 0; i < fires.length; i++) {
         const item = fires[i], f = item.fire;

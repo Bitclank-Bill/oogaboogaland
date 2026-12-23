@@ -502,7 +502,7 @@
       listen.x = p.x;
       listen.y = Math.max(room.floor, p.y);
       listen.z = p.z;
-      fire.step(dt, heard ? listen : null, gates);
+      fire.step(dt, heard ? listen : null, gates, group.visible);
       if (!near) { sampled = false; return; }
       if (gates) {
         if (sampled) {

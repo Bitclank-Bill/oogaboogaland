@@ -186,16 +186,20 @@ by owner NPCs. Each one displaces its player and never takes an upper bunk.
 The welcome flag `interiors` enables `interior` frames. A nearby client reads
 its own access and the latest state on approach and periodically while near.
 Every operation checks the authenticated account, zone, body, physical reach
-and current moderated claim. The island resolves reach from the saved
+and current moderated claim. A claim without a preset has no interactive
+furnishings or reservations. The island resolves reach from the saved
 placement or the room’s default, including the rotated ladder approach.
 An occupied seat, book or bunk blocks moving its parent assembly. The
 lower bed also stays fixed for a sleeping NPC. A public seat needs no guest grant. Reading,
 sleeping or changing a furnishing needs the owner or a Stage 1 guest.
 A mechanism command supplies its desired position and expected version.
 The write rechecks the publication, slot, grant and version. Nearby clients
-get committed positions, a cue and occupancy. Only the requester gets an
-acknowledgement. A failed read, timeout or lost connection clears local use.
-A fresh snapshot is required on reconnect. No movement frame reads D1.
+get committed positions, a cue and occupancy even if the requester leaves
+during the write, provided the same publication and state are still current.
+Only the live requester gets an acknowledgement. Hiding the tab releases
+local use immediately, as does a failed read, timeout or lost connection.
+Returning to the tab or reconnecting requires a fresh snapshot. No movement
+frame reads D1.
 
 After a layout change, an `interior` frame with `refresh: true` and the
 room key tells nearby players to discard pending commands and read again.

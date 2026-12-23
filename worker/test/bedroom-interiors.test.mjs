@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { equipmentDatabase } from "./equipment-fixture.mjs";
 import { revisionOf } from "../src/appearance-revisions.js";
-import { bedroomFrame } from "../src/main-room.js";
+import { bedroomFrame, parseMainRoom } from "../src/main-room.js";
 import { parseClientMessage, interiors } from "../src/protocol.js";
 
 const key = "HQ-12";
@@ -24,7 +24,8 @@ const fixture = async (t, placements) => {
     INSERT INTO appearance_owners VALUES (1,'token');
     INSERT INTO bedroom_guests VALUES (1,2);`);
   sql.exec(readFileSync(new URL("../migrations/0051_bedroom_interiors.sql", import.meta.url), "utf8"));
-  const layout = JSON.stringify({ furniture: "writing-desk", shelf: ["plant","books","apple"], placements });
+  const layout = JSON.stringify({ format: 1, room: key, palette: "lagoon", welcome: "Hello", art: "orchard",
+    rug: "diamond", lighting: "amber", furniture: "writing-desk", shelf: ["plant","books","apple"], placements });
   sql.prepare("INSERT INTO main_room_claims VALUES (1,?,?)").run(key, layout);
   const revision = await revisionOf({ kind: "room", subject: key, token: "token", layout });
   const room = { env: { DB, SITE_ORIGIN: "http://localhost:8787", BEDROOM_ACCESS: "1", BEDROOM_INTERIORS: "1" },
@@ -90,6 +91,53 @@ test("rule: a visitor can sit but a revoked account or a stale layout cannot ope
   assert.equal((await act(owner, -1)).version, 0);
   sql.prepare("INSERT INTO appearance_quarantine VALUES (?)").run(revision);
   assert.equal((await act(owner, -1)).denied, true);
+
+  const claim = JSON.stringify(parseMainRoom(JSON.stringify({ format: 1, room: key })));
+  sql.prepare("UPDATE main_room_claims SET layout = ?").run(claim);
+  const empty = await revisionOf({ kind: "room", subject: key, token: "token", layout: claim });
+  move(visitor, -2.42, -3);
+  assert.equal((await act(visitor, 17, { revision: empty })).denied, true);
+  assert.equal((await act(owner, 20, { revision: empty })).denied, true);
+  move(owner, 2.87, -1.05);
+  assert.equal((await act(owner, 10, { revision: empty })).denied, true);
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM bedroom_interiors").get().n, 0);
+  assert.equal(await interiors.withLayoutEdit(room, key, null, () => true), true);
+});
+
+test("regression: committed changes reach nearby players after the sender leaves unless the layout was replaced", async t => {
+  const { room, sql, move, act, owner, guest } = await fixture(t);
+  move(guest, 2.87, -1.05);
+  const { DB } = room.env, { prepare } = DB;
+  // Pause between SQLite committing the conditional write and D1 returning it.
+  let after;
+  DB.prepare = query => query.startsWith("INSERT INTO bedroom_interiors") ? {
+    bind: (...args) => ({ first: async () => {
+      const result = await prepare(query).bind(...args).first();
+      after();
+      return result;
+    } })
+  } : prepare(query);
+  after = () => {
+    guest.visible = false;
+    interiors.leave(room, guest);
+  };
+  assert.equal(await act(guest, 10), undefined);
+  assert.equal(owner.ws.frames.length, 1);
+  const frame = owner.ws.frames[0];
+  assert.equal(frame.version, 1);
+  assert.equal(frame.cue, 10);
+  assert.ok(frame.bits & (1 << 10));
+  assert.equal(guest.ws.frames.length, 0);
+
+  guest.visible = true;
+  after = () => {
+    sql.exec("DELETE FROM bedroom_interiors");
+    interiors.refreshLayout(room, key);
+  };
+  assert.equal(await act(guest, 10, { version: 1, on: false }), undefined);
+  assert.equal(owner.ws.frames.length, 2);
+  assert.equal(owner.ws.frames[1].refresh, true);
+  assert.equal((await act(owner, -1)).version, 0);
 });
 
 test("contract: concurrent lower bunk requests have one winner, the owner NPC only takes the lower", async t => {
