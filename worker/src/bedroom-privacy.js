@@ -36,14 +36,15 @@ const claims = "(SELECT player_id, room_key FROM main_room_claims WHERE room_key
 // Match the editor feed. A suppressed build or a replacement occupant
 // must not inherit the painted window's sound and passage restrictions.
 const paintedWindow = async env => {
-  if (env.BEDROOM_EDITOR !== "1" || !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.SITE_ORIGIN)) return "HQ-33";
   const db = env.DB;
-  if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bedroom_builds'").first()) return "HQ-33";
+  const portable = env.BEDROOM_EDITOR === "1" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.SITE_ORIGIN) &&
+    await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bedroom_builds'").first();
+  const build = portable ? "EXISTS (SELECT 1 FROM bedroom_builds WHERE player_id = p.id AND kind = 'stone')" :
+    "m.room_key = 'HQ-33' AND p.login = 'rules-without-rulers'";
   const row = await db.prepare(`SELECT 'room' AS kind, m.room_key AS subject, m.layout, o.token
-    FROM bedroom_builds b JOIN main_room_claims m USING(player_id)
-    JOIN appearance_owners o USING(player_id) JOIN character_repos r USING(player_id, repo_id)
-    JOIN players p ON p.id = b.player_id
-    WHERE b.kind = 'stone' AND m.layout IS NOT NULL AND p.banned_at IS NULL
+    FROM main_room_claims m JOIN appearance_owners o USING(player_id) JOIN character_repos r USING(player_id, repo_id)
+    JOIN players p ON p.id = m.player_id
+    WHERE ${build} AND m.layout IS NOT NULL AND p.banned_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = p.id)
       AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = m.room_key)`).first();
   if (!row || (await inactiveRooms(env)).has(row.subject)) return null;
@@ -195,11 +196,16 @@ export class BedroomPrivacy {
     p.camera = null;
     this.cancelGrace(p);
     if (notify && !p.held) {
-      this.room.send(p.ws, { t: "bedroom-return", x: p.x, y: p.y, z: p.z, key: r.key });
+      this.sendReturn(p);
       this.room.saveAttachment(p);
     }
     this.room.dirty = true;
     this.room.scheduleFlush();
+  }
+
+  // A socket can disappear between the correction and the first hall pose.
+  sendReturn(p) {
+    this.room.send(p.ws, { t: "bedroom-return", x: p.x, y: p.y, z: p.z, key: p.returnKey });
   }
 
   // Check coordinates before committing any pose, even with a false zone.
@@ -310,6 +316,7 @@ export class BedroomPrivacy {
     this.depart(p, lost);
     // Changing zones or relinquishing a body revokes the last position
     // too. A replacement body must not spawn there before its first pose.
+    if (!lost) p.returnKey = null;
     if (!lost && r && this.room.players.get(p.id) === p) this.relocate(p, r, false);
     p.petWindow = null;
     p.gate = null; p.gateMask = 0; p.outsidePose = p.windowEntry = false;

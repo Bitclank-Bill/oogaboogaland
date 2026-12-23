@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import { BedroomPrivacy } from "../src/bedroom-privacy.js";
+import { changeRoom } from "../src/main-room.js";
 import { appearances } from "../src/appearance-revisions.js";
 
 const key = "HQ-34";
@@ -276,6 +277,35 @@ test("rule: manual and bedroom pauses preserve relationships and ordinary proxim
   assert.deepEqual(heard(), [3]);
   pause("pause", false);
   assert.ok(mutual(privacy.audibleLinks, 1, 3));
+});
+
+test("regression: a move refreshes the lock at the new claim unless the island handles the transfer", async () => {
+  const { privacy, DB } = await setup();
+  DB.raw.exec(`UPDATE character_repos SET repo_id=123 WHERE player_id=1;
+    UPDATE main_room_claims SET repo_id=123, layout='{"room":"HQ-34","format":1}' WHERE player_id=1`);
+  let refreshes = 0;
+  const env = { ENVIRONMENT: "local", BEDROOM_PRIVACY: "1", DB, ROOM: { getByName: name => {
+    assert.equal(name, "island");
+    return { async refreshBedrooms() { refreshes++; await privacy.refresh(); } };
+  } } };
+  assert.ok(await changeRoom(env, 1, { action: "move", source: key, room: "HQ-33" }));
+  assert.equal(refreshes, 1);
+  assert.ok(!privacy.rooms.has(key) && privacy.rooms.get("HQ-33").locked);
+  DB.raw.exec("DELETE FROM main_room_limits");
+  assert.ok(await changeRoom(env, 1, { action: "move", source: "HQ-33", room: key }, false));
+  assert.equal(refreshes, 1);
+});
+
+test("regression: the original HQ-33 painting belongs only to its active plain claim", async () => {
+  const { privacy, DB } = await setup();
+  DB.raw.exec(`UPDATE character_repos SET repo_id=123 WHERE player_id=1;
+    UPDATE main_room_claims SET room_key='HQ-33', repo_id=123, layout='{"room":"HQ-33","format":1}' WHERE player_id=1`);
+  const glass = async () => { await privacy.refresh(); return privacy.rooms.get("HQ-33").window; };
+  assert.equal(await glass(), true);
+  DB.raw.exec("UPDATE players SET login='rules-without-rulers' WHERE id=1");
+  assert.equal(await glass(), false);
+  DB.raw.exec(`UPDATE main_room_claims SET layout=json_set(layout,'$.palette','cedar') WHERE player_id=1`);
+  assert.equal(await glass(), true);
 });
 
 test("contract: a portable painted window blocks sound only while its build is visible in the local editor", async t => {

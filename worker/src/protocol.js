@@ -447,7 +447,8 @@ export const parseClientMessage = (text) => {
     if (msg.t !== "pose" || !broadcastWire.valid(msg.bc)) return false;
     const suffix = ',"bc":[' + msg.bc.join(",") + ']}';
     if (!text.endsWith(suffix) || text.length - suffix.length + 1 > MESSAGE_MAX) return false;
-  } else if (text.length > MESSAGE_MAX && msg.t !== "chat" && msg.t !== "pm") return false;
+  } else if (text.length > MESSAGE_MAX && msg.t !== "chat" && msg.t !== "pm" &&
+      !(msg.t === "bedroom" && msg.op === "say")) return false;
   if (msg.t === "site-roster-resync") return { t: msg.t };
   if (msg.t === "cabinet") {
     const seat = CABINETS.get(msg.id);

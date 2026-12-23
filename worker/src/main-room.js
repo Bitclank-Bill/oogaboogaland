@@ -76,6 +76,12 @@ export const insideBedroom = (key, p) => {
     && Math.abs(p.x * room.sin - p.z * room.cos - room.radius) < 4.5
     && Math.abs(p.x * room.cos + p.z * room.sin) < 3.75;
 };
+// Stage 2 owns the admission snapshot. Wait for its input gate before
+// acknowledging a write. The standalone access preview has no door service.
+export const refreshBedroomAccess = async env => {
+  if (env?.ENVIRONMENT === "local" && env.BEDROOM_PRIVACY === "1")
+    await env.ROOM.getByName("island").refreshBedrooms();
+};
 const day = 86400, inactive = 30 * day;
 const keys = JSON.stringify(roomKeys);
 const full = "(SELECT count(*) FROM main_room_claims WHERE room_key IN (SELECT value FROM json_each('" + keys + "'))) = " + roomKeys.length;
@@ -220,7 +226,9 @@ const movable = async (db, key) => {
 
 // PUT is distinct from the original reservation POST even with an older Worker.
 // Source always means the offerer's door, including when the recipient accepts.
-export const changeRoom = async (env, id, body) => {
+// The island can refresh admission directly under its input gate. Calling
+// back into that gate by RPC would wait on the transfer itself.
+export const changeRoom = async (env, id, body, refresh = true) => {
   const db = env.DB, { action, source, room, token, other } = body;
   const move = action === "move", offer = action === "offer", accept = action === "accept";
   const closing = action === "withdraw" || action === "decline";
@@ -259,10 +267,12 @@ export const changeRoom = async (env, id, body) => {
       AND NOT EXISTS (SELECT 1 FROM bedroom_settings WHERE player_id = ?5 AND dnd = 1)
       AND NOT EXISTS (SELECT 1 FROM main_room_limits WHERE player_id = ?3 AND offer_after > unixepoch())
       AND NOT EXISTS (SELECT 1 FROM main_room_offers WHERE sender = ?3 OR (sender = ?5 AND recipient = ?3))`).bind(...args));
-  return write(db.prepare(`INSERT INTO main_room_transfers(source, target, player_id, repo_id, layout)
+  const moved = await write(db.prepare(`INSERT INTO main_room_transfers(source, target, player_id, repo_id, layout)
     SELECT ?1, ?2, ?3, a.repo_id, a.layout ${check}
       AND (?5 IS NULL OR EXISTS (SELECT 1 FROM main_room_offers WHERE sender = ?3 AND recipient = ?5
         AND source = ?1 AND target = ?2 AND token = ?9 AND expires_at > unixepoch()))`).bind(...args, accept ? token : null));
+  if (moved && refresh) await refreshBedroomAccess(env);
+  return moved;
 };
 
 // Avoid a write on every visitor poll. Never show an expired door as free

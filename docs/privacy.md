@@ -60,8 +60,9 @@ Only the owner receives the preferences. Secured room text goes directly
 to the current occupants. The Commons keeps a separate Room draft and
 up to 40 messages in page memory until membership changes or ends.
 The Worker records no bedroom text or visitor
-history. Voice-link pauses are kept on the connection, including its
-hibernation attachment. Only mutual partners receive the paused status.
+history. The connection and its hibernation attachment keep the room key
+for a pending return to the hall until the player reports an outside pose
+or gives up the body. They also keep voice-link pauses. Only mutual partners receive the paused status.
 Neither the reason nor a bedroom location is included. Ordinary movement
 is still sent to draw other players.
 

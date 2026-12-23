@@ -42,15 +42,24 @@
     return noShadow(merge(...parts));
   });
   const windowBlock = cached(() => box({ w: 1, h: 1, d: 0.14, color: "#89d7ed" }));
-  const slidingWindow = (root, solids, bay, architecture) => {
+  // The painted night is fixed on both renderers. Canvas has no deferred
+  // interior, so fill the opening with stone where WebGL draws the print.
+  const stoneWall = cached(() => merge(surround(), box({ w: 1.02, h: 1.02, d: 0.2, color: "#504139" })));
+  const slidingWindow = (root, solids, bay, architecture, painted, interior) => {
     const { x, y, z, angle, width, height } = bay;
     // Each leaf travels its full width plus the depth of the grip behind
     // the jamb. Stop drawing only once the entire leaf is inside its pocket.
     const travel = 0.5 + 0.065 / width;
     const position = { x, y, z }, rotation = { x: 0, y: -angle, z: 0 };
+    const block = createNode({ position, rotation, scale: { x: width, y: height, z: 1 }, geometry: windowBlock() });
+    if (painted) {
+      const wall = !interior && createNode({ position, rotation, scale: { x: width, y: height, z: 1 }, geometry: stoneWall() });
+      if (wall) addChild(root, wall);
+      solids.add(block);
+      return { blocked: true, slide: 0, dispose() { solids.remove(block); if (wall) removeChild(root, wall); } };
+    }
     const group = createNode({ position, rotation, geometry: surround(), sightHidden: true,
       scale: { x: width, y: height, z: 1 } });
-    const block = createNode({ position, rotation, scale: { x: width, y: height, z: 1 }, geometry: windowBlock() });
     // The wall steps back behind the stone. Clip moving leaves at the jambs
     // so their outer edges never slide across the face of the rock.
     let pocketFrame, pocketGlass;
@@ -122,19 +131,19 @@
   };
   const create = (root, hq, site) => {
     const { room } = site, solids = hq.solids.props;
-    const painted = site.portable ? site.builtIn === "stone" && !site.layout?.palette : !!site.interior;
-    const bay = !painted && hq.windows.find(w => w.kind === "room" && w.basement === room.basement && w.roomIndex === room.index);
+    const painted = site.painted ?? (site.portable ? site.builtIn === "stone" : !!site.interior);
+    const bay = hq.windows.find(w => w.kind === "room" && w.basement === room.basement && w.roomIndex === room.index);
     // The architecture owner retains its visual nodes, including any cover.
-    const owned = bay && BL.bedroomArchitecture?.fromLayout?.(root, hq, site);
+    const owned = bay && !painted ? BL.bedroomArchitecture?.fromLayout?.(root, hq, site) : null;
     const architecture = owned || (hq.architecture?.room === room ? hq.architecture : null);
     const door = BL.hq21Door(root, room, solids, true, architecture?.doorFace);
     const partition = architecture?.partition;
     const inner = partition?.panel ? threshold(solids, partition) : null;
     const innerAt = inner ? room.radius - partition.depth : 0;
-    const pane = bay ? slidingWindow(root, solids, bay, architecture) : null;
+    const pane = bay ? slidingWindow(root, solids, bay, architecture, painted, site.interior) : null;
     const s = Math.sin(room.angle), c = Math.cos(room.angle);
     const doorAt = room.radius - door.z, windowAt = bay && Math.hypot(bay.x, bay.z);
-    const roomAt = room.radius - room.depth / 2, back = bay ? windowAt : room.radius + room.depth / 2;
+    const roomAt = room.radius - room.depth / 2, back = bay && !painted ? windowAt : room.radius + room.depth / 2;
     const halfDoor = room.corridorWidth / 2;
     // The private space begins at the moving panel, including the narrow
     // passage between the panel and the bedroom proper.
@@ -231,7 +240,7 @@
         return !inside || !inner?.blocked || (eye.x * s - eye.z * c < innerAt) === (p.x * s - p.z * c < innerAt);
       },
       get innerSlide() { return inner ? inner.slide : 0; },
-      outsideWindow(p) { return !!pane && BL.bedroomWindow.outside(s, c, back, room.floor, p); },
+      outsideWindow(p) { return !!pane && !painted && BL.bedroomWindow.outside(s, c, back, room.floor, p); },
       crossesWindow(from, to) {
         return !!pane && !pane.blocked && BL.bedroomWindow.crosses(s, c, back, room.floor, from, to);
       },
@@ -266,7 +275,7 @@
         if (inner) pair(dt, p, feet, access ? null : actors, held, deny, access);
         else door.move(dt, held || access && (access.mask & 1) ||
           local && passage(door, doorAt, halfDoor, p, feet, eye, access ? null : actors), deny);
-        if (pane) pane.move(dt, access && (access.mask & 2) ||
+        if (pane && !painted) pane.move(dt, access && (access.mask & 2) ||
           local && passage(pane, windowAt, bay.width / 2, p, feet, eye, access ? null : actors), deny && !access.pane);
       },
       dispose() { door.dispose(); inner?.dispose(); pane?.dispose(); owned?.dispose(); }

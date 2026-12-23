@@ -18,6 +18,7 @@
       plate: { "74,51,25": [16, 13, 12], "143,101,56": [30, 25, 22], "156,112,64": [37, 31, 27], "58,42,24": [84, 84, 92] } }
   };
   const interiorOf = row => {
+    if (row.portable) return row.builtIn === "stone" ? INTERIORS["HQ-33"] : null;
     const own = INTERIORS[row.key];
     return own && row.owner === own.owner && row.layout && !row.layout.palette && !row.expiresAt && !row.daysAway ? own : null;
   };
@@ -517,8 +518,9 @@
           const door = doors.get(row.key), room = door?.room;
           if (!room) continue;
           const signature = JSON.stringify(row), old = sites.get(room);
+          const interior = interiorOf(row);
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
-            group: row.layout?.palette ? dress(room, row) : null, interior: renderer.kind === "webgl2" ? interiorOf(row) : null };
+            group: row.layout?.palette ? dress(room, row) : null, painted: !!interior, interior: renderer.kind === "webgl2" ? interior : null };
           if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
           if (row.expiresAt) timed = true;
           seen.set(room, site);

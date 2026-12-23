@@ -3,6 +3,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { castIndex, claimRefusal, DANCE_MAX, BOUND_XZ, BOUND_Y_MIN, BOUND_Y_MAX, CHALK, BEDS_MAX, VISUAL_BODY, VISUAL_LIMITS, VISUAL_LOWS, MESSAGE_MAX, MOVE_HZ, parseClientMessage, playerFromHeaders, spawnPoint, takeToken } from "../src/protocol.js";
 
+test("regression: escaped Room lines get the chat frame allowance only for speech", () => {
+  const line = { t: "bedroom", op: "say", token: crypto.randomUUID(), text: '"\\'.repeat(80) };
+  assert.ok(JSON.stringify(line).length > MESSAGE_MAX);
+  assert.deepEqual(parseClientMessage(JSON.stringify(line)), line);
+  assert.equal(parseClientMessage(JSON.stringify({ ...line, text: line.text + "x" })), null);
+  assert.equal(parseClientMessage(JSON.stringify({ ...line, op: "pause", on: true })), false);
+});
+
 test("poses inside the bounds are accepted, rounded and their yaw wrapped", () => {
   const m = parseClientMessage(JSON.stringify({ t: "pose", x: 1.23456, y: -7, z: 3, yaw: 7 }));
   assert.equal(m.t, "pose");
