@@ -22820,21 +22820,21 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
       return Number.isFinite(angle) && Number.isFinite(frames[1][i][part]) && moved === (angle !== frames[1][i][part]);
     }));
     const datas = new Map(), published = new Map(), real = window.fetch;
-    let finish;
+    let finish, lastEdit;
     const refreshed = new Promise(resolve => { finish = resolve; });
     window.fetch = async (u, o) => {
       u = String(u);
       if (u.startsWith("/api/characters/published?")) {
         const handles = new URL(u, location.href).searchParams.get("handles");
         const characters = handles ? handles.split(",").map(h => published.get(h)).filter(Boolean) : [];
-        if (characters.some(row => row.digest === "f".repeat(64))) finish();
+        if (characters.some(row => row.digest === lastEdit)) finish();
         return Response.json({ characters });
       }
       const d = datas.get(u.slice(-64));
       return d ? Response.json(d) : real(u, o);
     };
     BL.characterLive.start();
-    const publish = async (handle, digest, editPet = false) => {
+    const publish = async (handle, editPet = false, last = false) => {
       const A = BL.characters.get(handle), data = BL.characterWardrobe.bake(donor, {});
       Object.assign(data.character, { handle: A.handle, github: A.github, display: A.display });
       if (editPet) {
@@ -22846,6 +22846,9 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
         data.nodes[pet.legs[0]].rotation[2] = 0.09;
         data.nodes[pet.tail].rotation[2] = -0.24;
       }
+      // Serve the same JSON and digest the real loader verifies.
+      const digest = await BL.characterCatalogSchema.sha256(JSON.stringify(data));
+      if (last) lastEdit = digest;
       published.set(A.handle.toLowerCase(), { handle: A.handle, digest, movements: null });
       datas.set(digest, data); await BL.characterLive.want(A.handle, digest);
     };
@@ -22858,7 +22861,7 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     });
     echo.trigger(); echo.update(1); echo.update(4);
     const oldEcho = hall.children[0];
-    await publish(me.traits.name, "b".repeat(64)); B.advance(0.5, 1 / 60);
+    await publish(me.traits.name); B.advance(0.5, 1 / 60);
     echo.update(0);
     const double = hall.children[0], meshes = new Set();
     echo.liveGeometry(meshes);
@@ -22871,21 +22874,21 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
       hits: me.hitNodes.length > 0 && !hits.some((n) => me.hitNodes.includes(n)) && me.modelNodes.every((n) => n.parent === root || n === me.parts.dog), stood: Math.hypot(me.root.position.x - x, me.root.position.z - z) < 1 };
     const sleeper = plain.find((c) => c !== npc && c !== plain[1] && c.parts.gun.parent === c.sleepWeapons), rest = sleeper && sleeper.sleepWeapons;
     const bedOld = sleeper && [sleeper.parts.club, sleeper.parts.gun], bedCount = rest && rest.children.length;
-    if (sleeper) { await publish(sleeper.traits.name, "d".repeat(64)); B.advance(0.2, 1 / 60); }
+    if (sleeper) { await publish(sleeper.traits.name); B.advance(0.2, 1 / 60); }
     const bed = sleeper ? { name: sleeper.traits.name, rebuilt: sleeper.parts.gun !== bedOld[1], atBed: sleeper.parts.gun.parent === rest && sleeper.parts.club.parent === rest, oldGone: bedOld.every((n) => n.parent !== rest), count: rest.children.length === bedCount } : null;
     const other = plain[1], p = other.root.position;
     const rec = { id: 9903, login: other.traits.name, display: "X", body: other.traits.name, zone: "outside", x: p.x + 2, y: p.y - other.baseY, z: p.z, yaw: 0, jet: 0, weapon: 0 };
     BL.net.remotes.set(rec.id, rec); B.advance(1, 1 / 60);
     const before = BL.remotePlayers.body(rec.id);
-    await publish(other.traits.name, "c".repeat(64)); B.advance(0.5, 1 / 60);
+    await publish(other.traits.name); B.advance(0.5, 1 / 60);
     const after = BL.remotePlayers.body(rec.id);
     const remote = { rebuilt: !!before && after !== before && !before.root.parent && !!after.root.parent, shown: shown(after), stood: Math.hypot(after.root.position.x - rec.x, after.root.position.z - rec.z) < 0.5 };
     const pets = [me, npc, after].map((c) => ({ c, pet: c.pet, parent: c.pet.node.parent, geometry: c.pet.node.geometry, pack: c.pet.pack,
       side: c.pet.side }));
     // Put each shown pet into a non-rest stride, so matching the whole rotation vector would miss authored axes.
     for (const { pet } of pets) BL.models.poseQuadruped(pet.node, -0.2, 0.2, 0.35, 0.13, -0.17);
-    await publish(me.traits.name, "e".repeat(64), true);
-    await publish(other.traits.name, "f".repeat(64), true);
+    await publish(me.traits.name, true);
+    await publish(other.traits.name, true, true);
     B.advance(0.5, 1 / 60);
     const edited = pets.map(({ c, pet, parent, geometry, pack, side }) => {
       const rendered = pet.node.geometry, mesh = rendered.restyled || rendered;

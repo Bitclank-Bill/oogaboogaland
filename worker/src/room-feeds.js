@@ -1,4 +1,4 @@
-// Shared readings: what every page of a room reads on a timer and finds the same (the worn looks, the HQ rooms, the
+// Shared readings: what every page of a room reads on a timer and finds the same (worn looks, HQ rooms, the moderation stamp, the
 // contribution stats, Merge Rock's merges and the two casino lobbies), read once by the room and sent over the sockets
 // the pages already hold, where each page would otherwise ask the Worker for itself: a request is billed, and what a
 // room sends is not. On with `ROOM_FEEDS=1`, which the welcome says (`feeds-v1`); a page the room does not offer them to,
@@ -14,7 +14,7 @@ import { takeToken } from "./protocol.js";
 export const FEATURE = "feeds-v1";
 export const KEEP_MS = 10 * 60000, RETRY_MS = 15000;
 // How long one reading answers for, ms: a little under the age at which a page asks again (its `read(kind, age)`).
-export const FEEDS = new Map([["worn", 20000], ["rooms", 13000], ["stats", 40000], ["merges", 200000], ["poker", 40000], ["blackjack", 40000]]);
+export const FEEDS = new Map([["worn", 20000], ["rooms", 13000], ["decisions", 24000], ["stats", 40000], ["merges", 200000], ["poker", 40000], ["blackjack", 40000]]);
 // Asks a second from one page, and at once: a page that opens the casino asks for all it needs together.
 const ASK_HZ = 1, ASK_BURST = 12;
 // A reading longer than this goes gzipped, as the Worker's own reply would have.

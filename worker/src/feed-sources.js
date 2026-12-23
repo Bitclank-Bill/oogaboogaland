@@ -14,7 +14,8 @@ const textOf = (kind, response) => {
 const lobby = (request, env, url, ctx) => createGameSummaries(undefined, async () => ({ player: { id: request.headers.get("cf-connecting-ip") } }))(request, env, url, ctx);
 const PATHS = {
   worn: ["/api/characters/published?worn=1", handleCharacterRepos],
-  rooms: ["/api/characters/published?rooms=1", handleCharacterRepos],
+  rooms: ["/api/characters/published?rooms=1&revisions=1", handleCharacterRepos],
+  decisions: ["/api/characters/published?decisions=1", handleCharacterRepos],
   merges: ["/api/repo-totems", (request, env, url, ctx) => handleRepoTotems(request, url, env, ctx)],
   poker: ["/api/games/poker?seating=1", lobby],
   blackjack: ["/api/games/blackjack?seating=1", lobby]

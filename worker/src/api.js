@@ -19,7 +19,7 @@ import { equipmentEnabled } from "./equipment-model.js";
 import { revokeChats } from "./chat-revoke.js";
 import { announceRename } from "./renames.js";
 import { forgetGameAccounts, keptSeat } from "./game-summaries.js";
-import { characterReposEnabled, dropFiles, forgetFiles, publishedDigests, syncOnVisit } from "./character-repos.js";
+import { announce, characterReposEnabled, dropFiles, forgetFiles, publishedDigests, syncOnVisit } from "./character-repos.js";
 import { openJoining } from "./open-joining.js";
 import { teamMember } from "./poker-hosting.js";
 
@@ -73,7 +73,10 @@ const me = async (request, env, ctx) => {
     catch { return json({ error: "account cleanup unavailable" }, 503, { "retry-after": "5" }); }
     // What a read under way published since is named by the rows still, which are read as they go.
     const repos = characterReposEnabled(env), [published] = await deletePlayer(env.DB, found.player.id, repos ? [publishedDigests(env, found.player.id)] : []);
-    if (repos) await dropFiles(env, published.results.map((r) => r.digest));
+    if (repos) {
+      await dropFiles(env, published.results.map((r) => r.digest));
+      await announce(env, published.results.map(({ handle }) => ({ handle, digest: null })));
+    }
     // The room's voice links are by account; one that cannot be reached now must not undo the deletion.
     await Promise.allSettled(["island", "emberden-aquarium"].map(async name => env.ROOM.getByName(name).forgetVoiceLinks(found.player.id)));
     // Its hosted chat sockets from the island close; one that cannot be reached now must not undo the deletion.

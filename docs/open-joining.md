@@ -34,9 +34,9 @@ stranger who then took the old login before the cast followed. That stranger get
 | | Cost |
 |---|---|
 | The page | Nothing. It ships the cast alone. |
-| `GET /api/characters/published` | The cast's rows alone, at the edge for 30 s. |
-| `GET /api/characters/published?handles=a,b` | What a page asks for the players it meets, one request for those of a moment, 40 handles at most, one indexed read. Each is asked about once while the room stays, since the room tells of every change after. |
-| A character's file | In R2 (`CHARACTERS`) by its digest, a year in browsers and a day at the edge. D1 keeps the row. A replaced file is deleted. |
+| `GET /api/characters/published` | The cast's rows alone. Revision-aware reads bypass the legacy 30-second edge list. |
+| `GET /api/characters/published?handles=a,b` | What a page asks for the players it meets, one request for those of a moment, 40 handles at most. A second indexed lookup resolves moderation decisions for the batch. Rebuilding a player reuses the lookup while connected. Notices, reconnects, changes to the shared moderation stamp and temporary rollbacks prompt fresh decisions. |
+| A character's file | In R2 (`CHARACTERS`) by its digest, revalidated by digest ETag. D1 checks permission before an edge hit or a 304 response. Replacement deletes the old object. D1 can hold one prior version for seven days. |
 | A page's memory | The players met, with those gone forgotten past 96 (`character-live.js` `MET_KEEP`). |
 | GitHub's limit (5,000 requests an hour on one token) | One request a sign-in, then free conditional reads. Once GitHub says the limit is spent, nothing asks again until it lifts. |
 | `GET /api/profiles/sayings` | The cast's alone. |
@@ -51,7 +51,7 @@ stranger who then took the old login before the cast followed. That stranger get
 | How far any published character reaches from its root | 12 units, every scale counted, each part at the largest scale and heaviest mesh the page can give it, a pet at the 150% the wardrobe allows, with its jetpack, and the stock rifle where the page swaps it in; turns are restored at unit length (the cast's reach 3.2 at most) | `characterBaked.LIMITS.extent` |
 | What places a part (grip, sling, hip, a hanging charm's drop) | 3 units, a laid charm 0.5 | `characterBaked.LIMITS.measure`, `drop` |
 | Its name | The account's login; the file may name no other | `checkCharacter` |
-| Public character reads the edge does not hold | 120 a minute an address | `CHARACTER_READ_LIMITER` |
+| Revision lists, moderation stamps, handle and room lookups, and public file reads including edge hits and conditional requests | 120 a minute an address | `CHARACTER_READ_LIMITER` |
 | Reports | 20 a day a player, one kept for each Ooga | `REPORTS_PER_DAY` |
 
 There is no account age limit and no daily cap on joining, on purpose: many players make their GitHub account to play.
@@ -64,6 +64,24 @@ every page and publishes no more of it (they play on as a default Ooga, or, for 
 copy of it, which only a change to the island takes out), and **Ban account**, which puts them out at
 once and refuses their next sign-in. A report alone hides nothing. A removal outlives a deleted account.
 
+A team member can also quarantine just the reported revision. This works on
+team appearances too. A new revision, sibling Oogas and other doors remain
+independent. A report from an older page may lack a verified revision.
+Inspect first. Use the observed revision, never silently substitute a newer one.
+For décor pass `{ room: key }` instead of `{ handle }`.
+
+**Hide custom look & actions** on another Ooga’s profile uses a stock body,
+motions and preview on this device. It leaves conversation, voice and other
+players alone. Use **Restore** there or on your own profile, including when
+the player has left. Room décor has its own report on the occupant’s profile
+when the HQ layout is available. A host’s capture includes their local view.
+A viewer cannot change pixels already recorded or sent in a video.
+
+If a recheck fails, a known character rollback falls back to stock.
+An offline page cannot learn a new decision or erase a file already
+downloaded. A known hold keeps the stock fallback across reconnects.
+Older pages with earlier cache rules may need reloading.
+
 The rest is `/api/characters/moderation` (`worker/src/character-moderation.js`). From the browser console on the island,
 signed in as a team member:
 
@@ -74,7 +92,18 @@ await moderate({ action: "pause", what: "joining" });       // no new accounts; 
 await moderate({ action: "pause", what: "publishing" });    // no new characters or changes
 await moderate({ action: "resume", what: "joining" });
 await moderate({ action: "unblock", handle: "someone" });   // also: block, ban, unban, dismiss (their reports)
+const subject = { handle: "someone" };
+const { current, previous } = await moderate({ ...subject, action: "inspect" });
+const target = { ...subject, revision: current.revision };  // verify against the report
+await moderate({ ...target, action: "quarantine" });
 ```
+
+A reviewed prior version with `previous.available` can be shown temporarily
+with `await moderate({ ...target, action: "rollback", previous: previous.revision })`.
+Its original expiry still applies. Expiry, removal or a hold on the replacement
+ends the rollback. The target stays quarantined, even on republication.
+Use `await moderate({ ...target, action: "release" })` to lift that decision.
+A 409 means check again. None of these actions edit the player's repository.
 
 ## Turning it on
 

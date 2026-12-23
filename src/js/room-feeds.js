@@ -1,4 +1,4 @@
-// Shared readings: what every page reads on a timer and finds the same (the worn looks, the HQ rooms, the contribution
+// Shared readings: what every page reads on a timer and finds the same (worn looks, HQ rooms, the moderation stamp, the contribution
 // stats, Merge Rock's merges, the casino lobbies), taken from the island's room when it offers them (net.js
 // `state.feeds`, worker/src/room-feeds.js) instead of asked of the Worker by each page. The room sends a new reading to
 // everyone who asked for its kind lately, so a page's own timer mostly finds one already here and asks for nothing.

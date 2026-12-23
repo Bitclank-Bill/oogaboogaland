@@ -1,7 +1,7 @@
 // Reports and moderation of players' Oogas (docs/open-joining.md). Nobody approves a character before it shows, so what
 // the validator cannot judge (a crude shape, a name's meaning, a line of speech) is handled after, and so is how somebody
 // behaves in chat or voice (`behaviour`; nothing said is kept with it):
-//   POST /api/characters/report       any signed-in player: `{ handle, reason }`, one kept a player and Ooga, the newest
+//   POST /api/characters/report       any signed-in player: `{ handle, reason, revision?, room? }`, the newest
 //                                     reason, at most REPORTS_PER_DAY a day. A report by itself hides nothing.
 //   GET  /api/characters/moderation   Team Ooga Booga (TEAM_IDS, poker-hosting.js): what is paused, the reported Oogas
 //                                     with the most reporters first, and the blocked accounts.
@@ -9,9 +9,12 @@
 //                                     the island and publish no more of it: it wears the default Ooga), `unblock`, `ban`
 //                                     (out of the island at once and no more signing in), `unban`, `dismiss` (its
 //                                     reports), `pause` and `resume` (`what`: `joining` or `publishing`).
-// No action here reaches another team member's account.
+// Team accounts are protected from account actions. Quarantine, rollback and
+// release act on a verified appearance only, including a team member's.
 
-import { announce, withdrawAll } from "./character-repos.js";
+import { appearances, visibleRevisions } from "./appearance-revisions.js";
+import { roomKeys } from "./main-room.js";
+import { announce, invalidateFiles, withdrawAll } from "./character-repos.js";
 import { revokeChats } from "./chat-revoke.js";
 import { deleteAllSessions } from "./db.js";
 import { allowed, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
@@ -29,31 +32,87 @@ const accountOf = (env, handle) => env.DB.prepare("SELECT id, login, banned_at F
 
 const report = async (env, me, body, now) => {
   if (!REASONS.includes(body.reason)) return json({ error: "unknown reason" }, 400);
-  const them = await accountOf(env, body.handle);
+  const kind = body.room === undefined ? "character" : "room", subject = body.room ?? body.handle;
+  if (kind === "room" && (!roomKeys.includes(subject) || !body.revision)) return json({ error: "which room?" }, 400);
+  // A verified handle belongs to the publication's owner, even for a
+  // secondary character whose name differs from the GitHub login.
+  let seen = null;
+  if (body.revision != null) {
+    const rows = await appearances(env.DB, kind, subject);
+    seen = rows.find(row => row.revision === body.revision);
+    if (!seen) return json({ error: "That appearance changed. Check it again." }, 409);
+  }
+  // Room reports must also name the actual occupant. Leave older pages'
+  // account reports unattributed to any particular appearance.
+  const them = seen && kind === "character" ? { id: seen.player_id } : await accountOf(env, body.handle);
   if (!them) return json({ error: "not found" }, 404);
+  if (seen && seen.player_id !== them.id) return json({ error: "That occupant changed. Check again." }, 409);
   if (them.id === me.id) return json({ error: "That is your own Ooga" }, 400);
-  const { n } = await env.DB.prepare("SELECT count(*) AS n FROM character_reports WHERE reporter_id = ? AND created_at > ?").bind(me.id, now - 86400).first();
+  const { n } = await env.DB.prepare("SELECT count(*) AS n FROM appearance_report_feed WHERE reporter_id = ? AND created_at > ?").bind(me.id, now - 86400).first();
   if (n >= REPORTS_PER_DAY) return json({ error: "That is all the reports for today" }, 429, { "retry-after": "3600" });
-  await env.DB.prepare(`INSERT INTO character_reports (player_id, reporter_id, reason, digest, created_at)
-    VALUES (?1, ?2, ?3, (SELECT digest FROM character_published WHERE player_id = ?1 LIMIT 1), ?4)
-    ON CONFLICT(player_id, reporter_id) DO UPDATE SET reason = excluded.reason, digest = excluded.digest, created_at = excluded.created_at`)
-    .bind(them.id, me.id, body.reason, now).run();
+  await env.DB.prepare(`INSERT INTO appearance_reports (player_id, reporter_id, reason, digest, created_at, kind, subject, revision)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(player_id, reporter_id, kind, subject) DO UPDATE SET reason = excluded.reason, digest = excluded.digest,
+      created_at = excluded.created_at, revision = excluded.revision`)
+    .bind(them.id, me.id, body.reason, seen?.digest ?? null, now, kind, subject, seen?.revision ?? null).run();
   return json({ ok: true });
 };
 
 const overview = async (env) => {
-  const [pauses, reports, blocks] = await Promise.all([
+  const [pauses, reports, blocks, quarantine] = await Promise.all([
     env.DB.prepare("SELECT name, paused_by AS pausedBy, paused_at AS pausedAt FROM island_pauses").all(),
-    env.DB.prepare(`SELECT p.login, count(*) AS reporters, group_concat(DISTINCT r.reason) AS reasons, max(r.created_at) AS newest
-      FROM character_reports r JOIN players p ON p.id = r.player_id GROUP BY r.player_id ORDER BY reporters DESC, newest DESC LIMIT ${LIST_MAX}`).all(),
+    env.DB.prepare(`SELECT p.login, r.kind, r.subject, r.revision, count(*) AS reporters, group_concat(DISTINCT r.reason) AS reasons, max(r.created_at) AS newest
+      FROM appearance_report_feed r JOIN players p ON p.id = r.player_id GROUP BY r.player_id, r.kind, r.subject, r.revision ORDER BY reporters DESC, newest DESC LIMIT ${LIST_MAX}`).all(),
     env.DB.prepare(`SELECT b.player_id AS id, p.login, b.reason, b.blocked_at AS blockedAt FROM character_blocks b
       LEFT JOIN players p ON p.id = b.player_id ORDER BY b.blocked_at DESC LIMIT ${LIST_MAX}`).all(),
+    env.DB.prepare(`SELECT kind, subject, revision, replacement, created_at AS createdAt
+      FROM appearance_quarantine ORDER BY created_at DESC LIMIT ${LIST_MAX}`).all(),
   ]);
-  return json({ pauses: pauses.results, reports: reports.results, blocks: blocks.results });
+  return json({ pauses: pauses.results, reports: reports.results, blocks: blocks.results, quarantine: quarantine.results });
+};
+
+const moderateAppearance = async (env, body, now) => {
+  const kind = body.room === undefined ? "character" : "room", subject = body.room ?? body.handle;
+  if (typeof subject !== "string" || !(kind === "room" ? roomKeys.includes(subject) : HANDLE.test(subject)))
+    return json({ error: "which appearance?" }, 400);
+  const db = env.DB, [current, previous] = await appearances(db, kind, subject);
+  if (body.action === "inspect") {
+    const describe = row => row && { revision: row.revision, digest: row.digest, expires: row.expires, available: row.available };
+    return json({ current: describe(current), previous: describe(previous) });
+  }
+  const changed = () => json({ error: "Check the current and previous revisions again." }, 409);
+  if (typeof body.revision !== "string" || !/^[a-f0-9]{64}$/.test(body.revision)) return changed();
+  if (body.action === "release") {
+    const result = await db.prepare("DELETE FROM appearance_quarantine WHERE revision = ? AND kind = ? AND subject = ?")
+      .bind(body.revision, kind, subject).run();
+    if (!result.meta.changes) return changed();
+  } else {
+    const target = [current, previous].find(row => row && row.revision === body.revision);
+    if (!target) return changed();
+    const rollback = body.action === "rollback";
+    if (rollback && (target !== current || !previous || previous.revision !== body.previous || !previous.available)) return changed();
+    // Pin both sides. Even a concurrent publication or handoff can never
+    // extend this decision to a new revision or another account.
+    const result = await db.prepare(`INSERT INTO appearance_quarantine(revision, player_id, kind, subject, replacement, created_at)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM appearance_owners WHERE player_id = ?2 AND token = ?7)
+        AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision = ?5)
+      ON CONFLICT(revision) DO UPDATE SET replacement = excluded.replacement, created_at = excluded.created_at`)
+      .bind(target.revision, target.player_id, kind, target.subject, rollback ? previous.revision : null, now, target.token).run();
+    if (!result.meta.changes) return changed();
+  }
+  if (kind === "character" && current) {
+    await invalidateFiles([current.digest, previous?.digest].filter(Boolean));
+    // Existing clients understand withdrawal. Revision-aware pages also
+    // refresh the decision to pick up a rollback or release.
+    const [visible] = await visibleRevisions(db, [current]);
+    await announce(env, [{ handle: current.subject, digest: visible.digest || null }]);
+  }
+  return overview(env);
 };
 
 const act = async (env, me, body, now) => {
   const { action } = body;
+  if (["inspect", "quarantine", "rollback", "release"].includes(action)) return moderateAppearance(env, body, now);
   if (action === "pause" || action === "resume") {
     if (!PAUSES.includes(body.what)) return json({ error: "pause joining or publishing" }, 400);
     if (action === "pause") await env.DB.prepare("INSERT INTO island_pauses (name, paused_by, paused_at) VALUES (?, ?, ?) ON CONFLICT(name) DO NOTHING").bind(body.what, me.id, now).run();
@@ -66,7 +125,10 @@ const act = async (env, me, body, now) => {
   if (!them) return json({ error: "not found" }, 404);
   if (teamMember(env, them.id)) return json({ error: "A team member's account" }, 403);
   const reason = typeof body.reason === "string" && body.reason.trim() ? body.reason.trim().slice(0, 200) : "moderated";
-  const dismiss = () => env.DB.prepare("DELETE FROM character_reports WHERE player_id = ?").bind(them.id).run();
+  const dismiss = () => env.DB.batch([
+    env.DB.prepare("DELETE FROM character_reports WHERE player_id = ?").bind(them.id),
+    env.DB.prepare("DELETE FROM appearance_reports WHERE player_id = ?").bind(them.id),
+  ]);
   if (action === "block" || action === "ban") {
     await env.DB.prepare(`INSERT INTO character_blocks (player_id, reason, blocked_by, blocked_at) VALUES (?, ?, ?, ?)
       ON CONFLICT(player_id) DO UPDATE SET reason = excluded.reason, blocked_by = excluded.blocked_by, blocked_at = excluded.blocked_at`).bind(them.id, reason, me.id, now).run();
@@ -109,5 +171,8 @@ export const handleCharacterModeration = async (request, env, url) => {
 };
 
 /** Daily (index.js): reports nobody acted on go after REPORT_KEEP_S. */
-export const pruneCharacterReports = (db) =>
-  db.prepare("DELETE FROM character_reports WHERE created_at < ?").bind(Math.floor(Date.now() / 1000) - REPORT_KEEP_S).run();
+export const pruneCharacterReports = db => db.batch([
+  db.prepare("DELETE FROM appearance_reports WHERE created_at < ?").bind(Math.floor(Date.now() / 1000) - REPORT_KEEP_S),
+  db.prepare("DELETE FROM character_reports WHERE created_at < ?").bind(Math.floor(Date.now() / 1000) - REPORT_KEEP_S),
+  db.prepare("DELETE FROM appearance_previous WHERE expires <= unixepoch()"),
+]);

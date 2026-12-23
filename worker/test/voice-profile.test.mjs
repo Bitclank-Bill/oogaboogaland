@@ -7,7 +7,7 @@ import { runInNewContext } from "node:vm";
 test("contract: remote profile follows voice consent and revocation without creating a local duel target", () => {
   const calls = [], buttons = new Map(), listeners = [];
   const document = { createElement() {
-    return { isConnected: true, append() {}, setAttribute() {},
+    return { isConnected: true, append() {}, replaceChildren() {}, setAttribute() {},
       addEventListener(type, fn) { buttons.set(this.className.split(" ").at(-1), this); this.press = fn; } };
   } };
   const row = { id: 42, profile: "bea", zone: "emberden-aquarium", display: "Bea", audio: 1 };
@@ -15,11 +15,11 @@ test("contract: remote profile follows voice consent and revocation without crea
   let state = "asked";
   const net = {
     state: { me: { id: 1 }, siteRoster: { rows }, voiceLinks: true }, remotes: new Map(),
-    subscribe() {}, subscribeRoster(fn) { listeners.push(fn); }, subscribeDuel() {},
+    ownCharacter: () => null, subscribe() {}, subscribeRoster(fn) { listeners.push(fn); }, subscribeDuel() {},
     toggleVoiceLink: id => calls.push(["link", id]), voiceLink: () => state
   };
   const dialog = { open(handle, options) { this.handle = handle; this.aside = options.aside; } };
-  const BL = { net, characterProfile: { create: () => dialog },
+  const BL = { net, characters: { get: () => null }, characterProfile: { create: () => dialog },
     audienceTiles: { profileControls: () => ({ update() {} }) },
     duel: { offered: () => true, challenge: () => assert.fail("remote challenge") },
     voice: { VOLUME_MAX: 2, subscribe() {}, mutedLocally: () => false, volumeOf: () => 1,
