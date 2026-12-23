@@ -320,17 +320,22 @@
     const rigs = {};
     const rigOf = (id) => {
       if (rigs[id]) return rigs[id];
-      const D = PROPS[id], group = createNode({}), owner = { kind: "sweep", prop: null }, parts = [];
-      const pickable = (n, radius = 0) => { input.add(n, owner, { radius }); targets.push(n); };
-      if (D.still) { const m = D.still(); for (const kind of ["body", "glow", "glass", "floor"]) if (m[kind]) { const n = createNode({ geometry: m[kind], sightHidden: kind !== "body" }); addChild(group, n); if (kind === "body") pickable(n, 0.7); } }
+      const D = PROPS[id], group = createNode({}), owner = { kind: "sweep", prop: null }, parts = [], picks = [];
+      if (D.still) { const m = D.still(); for (const kind of ["body", "glow", "glass", "floor"]) if (m[kind]) { const n = createNode({ geometry: m[kind], sightHidden: kind !== "body" }); addChild(group, n); if (kind === "body") picks.push([n, 0.7]); } }
       for (const spec of [...D.parts, ...D.screens.map((s) => ({ ...s, screen: true }))]) {
         const n = createNode({ geometry: spec.screen ? spec.g[0]() : spec.g(), rotation: { x: spec.tilt || 0, y: 0, z: 0 }, sightHidden: !!spec.screen });
         addChild(group, n); parts.push({ n, spec });
-        if (spec.screen) pickable(n);
+        if (spec.screen) picks.push([n, 0]);
       }
-      return rigs[id] = { group, owner, parts };
+      return rigs[id] = { group, owner, parts, picks };
     };
+    // What a tap finds, for as long as the sweep it stands in.
+    const picked = [];
+    const pickable = (n, owner, radius = 0) => { input.add(n, owner, { radius }); picked.push(n); };
+    const allOf = (n, owner) => { if (n.geometry) pickable(n, owner); for (const child of n.children) allOf(child, owner); };
     const clear = () => {
+      for (const n of picked) input.remove(n);
+      picked.length = 0;
       for (const p of props) removeChild(root, p.rig.group);
       if (stranger) { removeChild(root, stranger.root); stranger.dispose(); stranger = null; }
       props = [];
@@ -345,11 +350,12 @@
         rig.owner.prop = p;
         rig.group.position.x = spot.x; rig.group.position.z = spot.z; rig.group.rotation.y = spot.turn;
         addChild(root, rig.group);
+        for (const [n, radius] of rig.picks) pickable(n, rig.owner, radius);
         if (id === "support") {
           const c = Math.cos(spot.turn), s = Math.sin(spot.turn);
           stranger = BL.agent.create({ groundAt: () => 0, form: "ape", x: spot.x - 0.4 * c, z: spot.z + 0.4 * s, heading: spot.turn, scale: 0.86 });
           if (stranger.wear.fitted) stranger.wear.outfit("staff");
-          addChild(root, stranger.root); hailed = false;
+          addChild(root, stranger.root); allOf(stranger.root, rig.owner); hailed = false;
         }
         // (one in good order stands as it would once put right)
         pose(p, wrong ? 0 : 1);
