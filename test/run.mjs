@@ -3709,6 +3709,9 @@ const { npcLaneSpacingProbe, npcLaneCornerProbe, npcLaneCurveProbe, npcLabLanePr
             reordered = true;
           }
           crew.update(dt, time += dt); S.updateWorld(root);
+          // The puppet keeps walking for the whole sample. Once the follower arrives,
+          // hold it there instead of sending it to a pile this lane fixture has no slots for.
+          if (oscillating && !b.walk) b.act.until = Infinity;
           if (stationary && Math.abs(b.root.position.z + 3) < 1) {
             shoulderTurn = Math.max(shoulderTurn, Math.abs(b.shoulder.yaw));
             passDrift = Math.max(passDrift, Math.abs(b.root.position.x + 0.35));
@@ -24671,6 +24674,8 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
   const result = await b.evaluate(`(() => {
     const B = __ooga, H = B.headquarters, seats = H.seats, failed = [];
     B.pilot.possess(B.cavemen.get("w-s-bitcoin"));
+    // The office finishes in first person. Test the ordinary orbit even on that same page.
+    B.pilot.exitClose();
     for (const seat of seats) {
       if (H.discSeats.includes(seat)) {
         const support = H.solids.props.supportAt(seat.x, seat.z, seat.y, 0.01);
@@ -28477,7 +28482,19 @@ const labKeys = { name: "lab keys", why: "rule: B, L and P leave the pile alone,
   const before = await b.evaluate(`window.__ooga.stats().dropsLanded`);
   for (const key of ["b", "l", "p"]) await b.key(key);
   const landed = await b.evaluate(`(() => { const B = window.__ooga; B.advance(4, 1 / 30); return B.stats().dropsLanded - ${before}; })()`);
-  const focused = await b.evaluate(`(() => { const B = window.__ooga, P = B.pilot, a = B.cavemen.get("portlandhodl"); P.possess(a); if (B.crew.sleeping) B.crew.wakePlayer(); P.navigate({ position: { x: 5, y: 0, z: 5 }, yaw: 0, pitch: 0.3, dist: 4 }); a.weapon.aiming = true; B.advance(1, 1 / 60); const active = P.focusAim(); B.hud.selectTab("bananas"); return active && document.getElementById("sheet").dataset.open === "true"; })()`);
+  const focused = await b.evaluate(`(() => {
+    const B = window.__ooga, P = B.pilot;
+    P.possess(B.cavemen.get("portlandhodl"));
+    if (B.crew.sleeping) B.crew.wakePlayer();
+    P.navigate({ position: { x: 5, y: 0, z: 5 }, yaw: 0, pitch: 0.3, dist: 4 });
+    // Enter combat through the pilot. Forcing overhead aim in the lab switches to
+    // shoulder view and requests native lock asynchronously during the Escape check.
+    P.enterClose(true);
+    B.advance(1, 1 / 60);
+    const active = P.focusAim();
+    B.hud.selectTab("bananas");
+    return active && !document.pointerLockElement && document.getElementById("sheet").dataset.open === "true";
+  })()`);
   await b.key("Escape");
   const ui = await b.evaluate(`({ scene: __ooga.scene, driving: !!__ooga.pilot.player, focused: document.body.classList.contains("aim-cursor-focused"), open: document.getElementById("sheet").dataset.open })`);
   await b.key("Escape");
@@ -37143,7 +37160,8 @@ scene("hub", { label: "timechain observatory", query: "solo=1&character=portland
 scene("hub", { label: "timechain doorway", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereApproach, sphereThreshold, sphereKeypad, sphereCrossing, sphereCombatHead, sphereBridgeKeypad, sphereAccount, heldViewHead, trip("hub")] });
 // The released hub (phones under 8 GB): the walk-out rebuilds the hub behind the room's held frame.
 scene("hub", { label: "timechain doorway release", query: "solo=1&character=portlandhodl&view=timechain&pos=0&hubcache=release", opts: { motion: true }, steps: [sphereApproach, sphereCrossing] });
-scene("hub", { label: "timechain doorway canvas2d", query: "solo=1&character=portlandhodl&view=timechain&pos=0&canvas2d=1", opts: { motion: true }, steps: [sphereApproach, sphereCrossing] });
+// The full Canvas crossing hit the 120 s watchdog alongside other browsers and took 108 s alone.
+scene("hub", { label: "timechain doorway canvas2d", exclusive: true, query: "solo=1&character=portlandhodl&view=timechain&pos=0&canvas2d=1", opts: { motion: true }, steps: [sphereApproach, sphereCrossing] });
 const roomPage = (room, query = "") => `${src}?debug=1&nosim=1${clock(`character=portlandhodl&pos=0${query ? "&" + query : ""}`)}#/sphere-${room}`;
 const roomGo = (room) => `(() => { const B = window.__ooga; B.go("timechain", "${room}"); for (let i = 0; i < 150 && (B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== ${room}); i++) B.advance(1 / 30, 1 / 30); B.advance(0.3, 1 / 30); B.housekeep(); const s = B.stats(); return { scene: B.scene, room: B.timechain.room.id, records: B.renderer.stats.records, nodes: s.allNodes, targets: s.targets, dom: s.dom, timers: s.timers, requests: s.requests }; })()`;
 const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out arrival gets a solo copy of its room with first-person, shoulder and orbit views, without weapons or a jetpack, its screens painted, and touches no network under nosim", run: async (b) => {
@@ -50249,6 +50267,11 @@ const dsbSoak = async (b, { factory = false } = {}) => {
       if (cave.headOpen) characters.add(cave.headOpen);
       if (cave.headClosed) characters.add(cave.headClosed);
     }
+    // Alternate gorilla poses share parts with the hall workers, including meshes
+    // outside the current scene graph. Count them even before the pose first changes.
+    const rigs = new Set();
+    H.debug.clankers.liveGeometry(rigs);
+    for (const mesh of rigs) if (mesh.characterPart) characters.add(mesh);
     const geometries = new Set([...frames, ...characters, ...foliage]);
     let prepared = true;
     for (const geometry of geometries) prepared = B.renderer.prepareGeometry(geometry) && prepared;
@@ -50364,6 +50387,17 @@ const dsbSoak = async (b, { factory = false } = {}) => {
   return { until, rendered, snapshot, travel: visit, heapDetail, within, warmHubGeometry, warmWindowBatches };
 };
 
+// Tess may be flying at one snapshot and scanning at the other. Prepare her
+// fixed beam, glint, trail and three sparks at each GPU count, like the window batches.
+// Keep every record in the measured totals and let her normal patrol continue.
+const warmGuideEffects = b => b.evaluate(`(() => {
+  const effects = new Set(), renderer = __ooga.renderer;
+  BL.scenes.hub.debug.tess.liveGeometry(new Set(), effects);
+  for (const mesh of effects) if (!renderer.prepareGeometry(mesh)) return false;
+  const resident = new Set(renderer.geometryRecords());
+  return effects.size === 6 && [...effects].every(mesh => resident.has(mesh));
+})()`);
+
 // Like Factory, measure both retained heaps on the staged page in a dedicated foreground
 // renderer. Freezing for the baseline can otherwise throttle construction after resume.
 scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSnapshots: true }, url: hubPage(src, "repospin=0&quality=low"), steps: [{ name: "dsb lifecycle", why: "contract: repeated DSB visits release nodes, listeners and GPU resources", run: async (b) => {
@@ -50379,17 +50413,7 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   // without travelling. Give it three seconds of rendered frames at 60 Hz before baseline.
   if (await rendered(180, 15000) < 180) throw new Error("The hub did not complete its warm-up");
   if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
-  // Tess may be flying at one snapshot and scanning at the other. Prepare her
-  // fixed beam, glint, trail and three sparks at both ends, like the window batches.
-  // Keep every record in the measured totals and let her normal patrol continue.
-  const warmGuideEffects = () => b.evaluate(`(() => {
-    const effects = new Set(), renderer = __ooga.renderer;
-    BL.scenes.hub.debug.tess.liveGeometry(new Set(), effects);
-    for (const mesh of effects) if (!renderer.prepareGeometry(mesh)) return false;
-    const resident = new Set(renderer.geometryRecords());
-    return effects.size === 6 && [...effects].every(mesh => resident.has(mesh));
-  })()`);
-  const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), beforeGuide = await warmGuideEffects();
+  const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), beforeGuide = await warmGuideEffects(b);
   // Charge all six trips, including fades, settling and driver calls, to one clock.
   // The session timer and watchdog still cover warmup and both full heap audits.
   const baselineStart = performance.now(), before = await snapshot(), travelStart = performance.now();
@@ -50402,7 +50426,7 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
     await travel("hub");
   }
   const travelMs = performance.now() - travelStart;
-  const afterWindows = await warmWindowBatches(), afterGuide = await warmGuideEffects(), auditStart = performance.now(), after = await snapshot();
+  const afterWindows = await warmWindowBatches(), afterGuide = await warmGuideEffects(b), auditStart = performance.now(), after = await snapshot();
   const auditMs = performance.now() - auditStart;
   const { tracked, retained } = await b.evaluate("({ tracked: __dsbVisits.length, retained: __dsbVisits.filter(ref => ref.deref()).length })");
   record("soak: dsb cycles: six faded round trips finish within the travel budget",
@@ -50467,7 +50491,7 @@ scene("factory", { label: "lifecycle", exclusive: true, opts: { hosted: true, he
   // Each visit's tip grows the shared pile, whose wider footprint culls scenery off the ring (a target fewer): the
   // closing count is taken at the opening pile, set back through the hub's own pile.
   const startLevel = await b.evaluate("__ooga.level");
-  const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), before = await snapshot(), visits = [];
+  const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), beforeGuide = await warmGuideEffects(b), before = await snapshot(), visits = [];
   // Resume actual hub frames after the profiler freezes the page, before timing travel.
   if (await rendered(3) < 3) throw new Error("The hub did not resume after the heap snapshot");
   let previous = before;
@@ -50480,6 +50504,7 @@ scene("factory", { label: "lifecycle", exclusive: true, opts: { hosted: true, he
     await travel("lab");
     const away = await b.evaluate('__factoryLife.subscriptions');
     await travel("hub"); await rendered(2);
+    if (!await warmGuideEffects(b)) throw Error("Guide effects missing on return to the hub");
     // One synchronous read cannot straddle a frame. Keep full owner diagnostics at the endpoints,
     // and send only the resident IDs used by factoryGeometryBound on intermediate visits.
     const { visit, current } = await b.evaluate(`(() => {
@@ -50493,7 +50518,7 @@ scene("factory", { label: "lifecycle", exclusive: true, opts: { hosted: true, he
     visits.push({ ...visit, hall, away, lighter, inFlight, geometry });
   }
   await b.evaluate(`(() => { __ooga.setPileLevel(${startLevel}); __ooga.advance(0.5, 1 / 60); })()`);
-  const afterWindows = await warmWindowBatches(), after = await snapshot(), same = (key) => before.stats[key] === after.stats[key];
+  const afterWindows = await warmWindowBatches(), afterGuide = await warmGuideEffects(b), after = await snapshot(), same = (key) => before.stats[key] === after.stats[key];
   record("soak: factory cycles: both snapshots warm all bounded window batches and restore their visibility", [beforeWindows, afterWindows].every(w => w.noRoof && w.batches === 9 && w.warmed && w.restored), JSON.stringify({ before: beforeWindows, after: afterWindows }));
   // Only the entrance window subscribes in the hub.
   record("soak: factory cycles: one bounded node survives six round trips, each left mid-show, the hall's subscription released, without retaining scene nodes, targets or DOM", visits.every((v) => v.same && v.hall === 2 && v.away === 0 && v.lighter && v.subscriptions === 1 && v.lines <= v.places && v.inFlight > 0)
@@ -50501,7 +50526,7 @@ scene("factory", { label: "lifecycle", exclusive: true, opts: { hosted: true, he
   // Hall pool uploads vary with the show. Check the exact bounded owner generation separately,
   // keep the same ±3 limit outside it, and reject retired records on every measured departure.
   const residency = factoryGeometryBound(before, previous, after, { sameVisit: true });
-  const bounded = hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
+  const bounded = beforeGuide && afterGuide && hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
     && residency.ok && visits.every(v => v.geometry.ok) && before.nodes === after.nodes && before.listeners === after.listeners && within(before, after, 0.1);
   record("soak: factory cycles: GPU records, listeners and retained heap remain bounded", bounded, heapDetail(before, after) + `, GPU ${before.stats.gl.records} -> ${after.stats.gl.records}, DOM ${before.nodes} -> ${after.nodes}, listeners ${before.listeners} -> ${after.listeners}`
     + (bounded ? "" : `, hub warmup ${JSON.stringify(hubWarm)}, ownership ${JSON.stringify(residency)}, failed visits ${JSON.stringify(visits.flatMap((v, i) => v.geometry.ok ? [] : [{ visit: i + 1, ...v.geometry }]))}, geometry ${JSON.stringify(gpuGeometryDelta(before.geometry, after.geometry))}`));
