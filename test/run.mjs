@@ -70190,7 +70190,7 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
     await tap("#act");
     const stood=await b.evaluate('({seat:!!__ooga.dsb.avatar.camp.seat,close:__ooga.pilot.closeWanted,clear:__ooga.dsb.interiors.walkable(__ooga.dsb.avatar.root.position.x,__ooga.dsb.avatar.root.position.z,__ooga.dsb.avatar.root.position.x,__ooga.dsb.avatar.root.position.z,.6,2,__ooga.dsb.avatar)})');
     record("Studio: "+(coarse?"touch":"keyboard")+" stand "+cycle+" restores clear ground and follow camera",!stood.seat&&!stood.close&&stood.clear,JSON.stringify(stood));
-    await b.evaluate('__ooga.pilot.navigate({position:__ooga.dsb.interiors.active.room.spawn,yaw:Math.PI,pitch:.22,dist:3})');await step();await tap("#dsb-context");
+    await b.evaluate('__ooga.pilot.navigate({position:__ooga.dsb.interiors.active.room.exit,yaw:Math.PI,pitch:.22,dist:3})');await step();await tap("#dsb-context");
     const snapshot=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb;return {end:{indoor:!!D.interiors.active,seat:!!D.avatar.camp.seat,weather:D.weather.state.exterior,trigger:D.avatar.weapon.triggerHeld,projectiles:B.crew.stats().projectiles,rooms:D.interiors.rooms.size,records:B.renderer.stats.records},geometry:${gpuGeometryPageSnapshot}};})()`),end=snapshot.end;
     record("Studio: exit "+cycle+" disposes seat and projectiles and restores exterior",!end.indoor&&!end.seat&&end.weather&&!end.trigger&&end.projectiles===0,JSON.stringify(end));
     if(cycle===2)baseline=snapshot;else if(cycle===5){const bounded=end.records<=baseline.end.records;record("Studio: warmed room records remain bounded",bounded,JSON.stringify({baseline:baseline.end,end,...(bounded?{}:{geometry:gpuGeometryDelta(baseline.geometry,snapshot.geometry)})}));}
@@ -70319,6 +70319,11 @@ const dsbIntegrationCheckpoint={name:"dsb integration checkpoint",why:"contract:
     await step();state=await read();
     const inside=await b.evaluate('({scope:BL.outdoorScope.state.scope,reason:BL.outdoorScope.state.reason})');
     scopes.push({id,outside,entering,inside});
+    if(id==="dsb-studio"||id==="maxis-club"){
+      const entry=await b.evaluate(`(()=>{const D=__ooga.dsb,A=D.avatar,p=A.root.position,I=D.interiors,R=I.active.room,eye=BL.scenes.dsb.camera.position;
+        return {behind:eye.z-p.z,inside:eye.z<R.bounds.maxZ,clear:I.walkable(p.x,p.z,R.exit.x,R.exit.z,R.spawn.y,A.bodyHeight,A)};})()`);
+      record("DSB integration: "+id+" leaves a full third-person view inside the door and a clear walk back",entry.behind>=3&&entry.inside&&entry.clear,JSON.stringify(entry));
+    }
     record("DSB integration: "+id+" immediately selects its voice zone",state.zone===zone&&!!state.body,JSON.stringify(state));
     if(id==="proof-of-ink"||id==="svrn-society"){
       const menu=id==="proof-of-ink"?"inkMenu":"svrnMenu",selector=id==="proof-of-ink"?"#ink-catalog":".svrn-menu";

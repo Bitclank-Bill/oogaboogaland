@@ -183,8 +183,9 @@
     const lights=new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY*8);
     lights.set([0,5,-12,14,.42,.65,.38,0, -8,5,-8,10,.88,.39,.17,0, 8,5,-8,10,.88,.39,.17,0, -5.6,5,13,6,.95,.6,.28,0, 6,5.2,12,10,1,.55,.23,0]);
     const lighting={clear:[.024,.028,.022],sky:[.36,.31,.23],ground:[.2,.15,.1],direct:[.64,.46,.28],directStrength:.23,ambientFloor:.34,sun:{x:.2,y:.8,z:.4},shadowCenter:{x:0,y:3,z:0},shadowExtent:24,shadowStrength:.18,bloomStrength:.3,lights,lightCount:5,fog:[.024,.028,.022],fogNear:55,fogFar:85};
-    return {id:"maxis-club",root,exitDoor,seats,solids,lighting,groundAt:floor,ceiling:8.5,spawnYaw:0,followDistance:2.8,
-      spawn:{x:-5.6,y:2.4,z:16},exit:{x:-5.6,y:2.4,z:17},popper,mediaAt:{x:7.4,y:0,z:-10.4},screen,console,
+    // Leave room behind the visitor for the camera, still short of the popcorn machine.
+    return {id:"maxis-club",root,exitDoor,seats,solids,lighting,groundAt:floor,ceiling:8.5,spawnYaw:0,followDistance:4.3,
+      spawn:{x:-5.6,y:2.4,z:13},exit:{x:-5.6,y:2.4,z:17},popper,mediaAt:{x:7.4,y:0,z:-10.4},screen,console,
       bounds:{minX:-12.75,maxX:12.75,minZ:-14,maxZ:17.6},
       setMedia:(on,projecting=false)=>{idle.visible=!on;playing.visible=!!on&&!projecting;screen.visible=!projecting;},
       dimLamps:level=>{
