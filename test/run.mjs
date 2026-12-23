@@ -22896,7 +22896,8 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
         samePet: c.pet === pet && c.parts.dog === pet.node && pet.node.parent === parent && pet.pack === pack && pack.parent === pet.node,
         newGeometry: mesh !== (geometry.restyled || geometry) && mesh === c.template.parts.dog.geometry
           && mesh.faces[0].color.join(",") === "5,211,245",
-        petHidden: !rendered.restyled && (!c.ghostTrack || !pet.node.visible), ghost: !!c.ghostTrack,
+        petLook: c.ghostTrack && c.state === "working" ? pet.node.visible && !!rendered.restyled
+          : !rendered.restyled && (!c.ghostTrack || !pet.node.visible), ghost: !!c.ghostTrack,
         head: (c.parts.head.geometry.restyled || c.parts.head.geometry) === c.headOpen ||
           (c.parts.head.geometry.restyled || c.parts.head.geometry) === c.headClosed,
         styled: !!c.parts.head.geometry.restyled === !!c.ghostTrack,
@@ -22919,9 +22920,9 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     d.selected && d.still && d.sameRoot && d.rebuilt && d.shown && d.hits && d.stood && r.rebuilt && r.shown && r.stood && out.gone && !out.errors.length, JSON.stringify(out));
   record("hub live rebuild: an Ooga asleep in a bed is rebuilt with its new club and gun standing at the bed in place of the old pair",
     !!s && s.rebuilt && s.atBed && s.oldGone && s.count, JSON.stringify(s));
-  record("hub live rebuild: changing an existing pet updates its mesh, follower offset and authored angles, while only the NPC's Ooga is drawn as a ghost",
+  record("hub live rebuild: a changed pet keeps its new mesh, follower offset and authored angles and shows as a ghost only on a working NPC ghost",
     out.sameRemote && out.edited.length === 3 && out.edited[1].ghost &&
-    out.edited.every((p) => p.samePet && p.newGeometry && p.petHidden && p.head && p.styled && p.newSide && p.authoredAxes && p.shown) && !out.errors.length, JSON.stringify(out.edited));
+    out.edited.every((p) => p.samePet && p.newGeometry && p.petLook && p.head && p.styled && p.newSide && p.authoredAxes && p.shown) && !out.errors.length, JSON.stringify(out.edited));
 } };
 const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pets run with their Ooga or catch up before using safe relocation", run: async (b) => {
   const out = await b.evaluate(`(() => {
@@ -68448,10 +68449,28 @@ const unitChecks = async () => {
         crew.update(1 / 60, 11);
         const first = c.root.rotation.y;
         for (let i = 1; i <= 30; i++) crew.update(1 / 60, 11 + i / 60);
-        return { start, first, end: c.root.rotation.y };
+        const end = c.root.rotation.y, walks = [];
+        for (const phase of ["return", "outbound"]) {
+          // The last target or idle glance must not carry into either leg of the trip.
+          const head = c.parts.head.rotation, p = c.root.position, z = p.z, direction = phase === "return" ? -1 : 1;
+          head.x = .35; head.y = -.4;
+          if (follow) {
+            c.follow.act = BL.islandSim.ACT.WALK;
+            c.follow.z += direction * .05;
+            c.follow.heading = phase === "return" ? Math.PI : 0;
+          } else {
+            Object.assign(site.route[0], { x: p.x, z: z + direction * 3 });
+            Object.assign(c.work, { phase, index: 0, direct: true });
+          }
+          crew.update(1 / 60, 12 + walks.length / 60);
+          walks.push({ phase, moved: (p.z - z) * direction > 0, pitch: head.x, yaw: head.y });
+        }
+        return { start, first, end, walks };
       });
       record("NPC station: the shooter turns partway on the first frame and settles on the new aim point in both island modes",
         turns.every(t => Math.abs(t.start) < .01 && t.first > 0 && t.first < t.end / 2 && t.end > .3), JSON.stringify(turns));
+      record("NPC station: workers look ahead walking to the pile and back in both island modes",
+        turns.every(t => t.walks.every(w => w.moved && w.pitch === 0 && w.yaw === 0)), JSON.stringify(turns));
     } finally { crew.dispose(); roster.splice(0, roster.length, ...savedRoster); }
   }
   {
