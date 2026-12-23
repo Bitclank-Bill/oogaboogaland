@@ -186,32 +186,42 @@
       });
     }
 
-    // The local sample illustrates both types of cover. An architecture
-    // instance can instead take the normalized closure with the window slide.
-    const back = room.depth / 2 - .47, halves = [], slats = [];
-    const pleats = [];
-    for (let j = 0; j < 12; j++) pleats.push(slab((j - 5.5) / 12, 0, (j % 2) * .04,
-      .085, 2.17, .08, j % 2 ? cloth : dark));
-    const fabric = noShadow(merge(...pleats));
-    const slat = noShadow(slab(0, 0, 0, 3.47, .135, .06, wood));
-    for (const sign of [-1, 1]) halves.push(node(fabric, 1.68 * sign, 1.94, back));
-    for (let i = 0; i < 16; i++) slats.push(node(slat, 0, 2.94, back + .14));
-    const drape = k => {
-      const width = .24 + 1.57 * k;
-      for (let i = 0; i < halves.length; i++) {
-        halves[i].scale.x = width;
-        halves[i].position.x = (i ? 1 : -1) * (1.81 - width / 2);
+    // An architectural window owns its own fabric or shutters. The
+    // standalone preset illustrates both mechanisms without that module.
+    const back = room.depth / 2 - .47, windowDesign = layout.architecture?.window;
+    let architecture = null, cover = null;
+    if (windowDesign) {
+      if (windowDesign.cover && windowDesign.material !== "wall") {
+        const blind = windowDesign.cover === "blinds";
+        cover = register(blind ? 9 : 8, blind ? .65 : -1.52, blind ? 2.16 : 1.75, back,
+          windowDesign.cover, "Close", "Open", k => architecture?.cover(k));
       }
-    };
-    const blind = k => {
-      for (let i = 0; i < slats.length; i++) {
-        slats[i].position.y = 2.94 - i * .127 * k;
-        slats[i].visible = k > 0;
-      }
-    };
-    drape(0); blind(0);
-    register(8, -1.52, 1.75, back, "curtains", "Close", "Open", drape);
-    register(9, .65, 2.16, back, "blinds", "Close", "Open", blind);
+    } else {
+      const halves = [], slats = [];
+      const pleats = [];
+      for (let j = 0; j < 12; j++) pleats.push(slab((j - 5.5) / 12, 0, (j % 2) * .04,
+        .085, 2.17, .08, j % 2 ? cloth : dark));
+      const fabric = noShadow(merge(...pleats));
+      const slat = noShadow(slab(0, 0, 0, 3.47, .135, .06, wood));
+      for (const sign of [-1, 1]) halves.push(node(fabric, 1.68 * sign, 1.94, back));
+      for (let i = 0; i < 16; i++) slats.push(node(slat, 0, 2.94, back + .14));
+      const drape = k => {
+        const width = .24 + 1.57 * k;
+        for (let i = 0; i < halves.length; i++) {
+          halves[i].scale.x = width;
+          halves[i].position.x = (i ? 1 : -1) * (1.81 - width / 2);
+        }
+      };
+      const blind = k => {
+        for (let i = 0; i < slats.length; i++) {
+          slats[i].position.y = 2.94 - i * .127 * k;
+          slats[i].visible = k > 0;
+        }
+      };
+      drape(0); blind(0);
+      register(8, -1.52, 1.75, back, "curtains", "Close", "Open", drape);
+      register(9, .65, 2.16, back, "blinds", "Close", "Open", blind);
+    }
 
     const fire = BL.bedroomFire.create(room, camera, side, node, slab, register);
     const holds = (x, feet, z) => {
@@ -234,11 +244,12 @@
       if (seatedCrew) for (const item of items) if (item.seat?.sitter) seatedCrew.standPlayer(item.seat.sitter);
       seatedCrew = sleepingCrew = mattress = null;
     };
-    const session = preview ? null : BL.bedroomSession.create(row, apply, revoke);
-    const occupied = id => id === "worktop" && (!!items.find(item => item.index === 16)?.seat.sitter || !!session?.taken[16]);
+    const session = preview || row.privatePreview ? null : BL.bedroomUse.create(row, apply, revoke);
+    const deskSeat = items.find(item => item.index === 16);
+    const occupied = id => id === "worktop" && (!!deskSeat?.seat.sitter || !!session?.taken[16]);
     const placeWorktop = position => {
       if (occupied("worktop")) return false;
-      desk = position;
+      desk = { ...position };
       yaw = desk.yaw * Math.PI / 180;
       dc = Math.cos(yaw);
       ds = Math.sin(yaw);
@@ -254,6 +265,7 @@
           { ry: group.rotation.y + yaw - Math.PI / 2, walkAt: deskAt(x + .93, z) });
         else item.pose(item.t * item.t * (3 - 2 * item.t));
       }
+      if (deskSeat) fire.cue(deskSeat);
       return true;
     };
     const canSleep = bed => !session || session.held === (bed.bunk ? 21 : 20) || session.allowed(bed.bunk ? 21 : 20);
@@ -318,13 +330,19 @@
       }
       return choice && (choice.on ? choice.stop : choice.start);
     };
+    const doorSource = { x: room.entrance.x, y: room.floor + 1.4, z: room.entrance.z };
+    const paneSource = { ...at(0, back), y: room.floor + 1.7 };
+    const innerSource = { x: room.x, y: room.floor + 1.4, z: room.z };
+    const listen = { x: 0, y: 0, z: 0 };
+    let door = 0, pane = 0, inner = 0, sampled = false;
+    const moving = (was, slide) => was !== slide && (was === 0 || was === 1);
     const step = (dt, p, feet, site) => {
       const active = group.visible && inside(p, feet);
+      const dx = p.x - room.x, dz = p.z - room.z;
+      const near = feet >= room.floor - .9 && feet < room.ceiling &&
+        Math.abs(c * dx - s * dz) < 5 && Math.abs(s * dx + c * dz) < 15;
       if (session) {
-        const dx = p.x - room.x, dz = p.z - room.z;
-        const near = feet >= room.floor - .9 && feet < room.ceiling &&
-          Math.abs(c * dx - s * dz) < 5 && Math.abs(s * dx + c * dz) < 12;
-        session.step(dt, near);
+        session.step(dt, near, active);
         if (session.held >= 0 && !reading && !(seatedCrew?.player?.camp.seat) &&
           !(mattress && sleepingCrew?.player?.bedroll === mattress)) {
           session.release();
@@ -335,8 +353,29 @@
         if (!active || reader.root.position !== p || (reading.x - p.x) ** 2 + (reading.z - p.z) ** 2 > 5) putBack();
         else fitPage();
       }
-      fire.step(dt, active ? p : null);
-      if (!active) return;
+      const gates = site.gates;
+      const heard = near && (inside(p, feet) || gates) && (!session || session.ready);
+      listen.x = p.x;
+      listen.y = Math.max(room.floor, p.y);
+      listen.z = p.z;
+      fire.step(dt, heard ? listen : null, gates);
+      if (!near) { sampled = false; return; }
+      if (gates) {
+        if (sampled) {
+          if (moving(door, gates.doorSlide)) fire.cue(doorSource);
+          if (moving(pane, gates.windowSlide)) fire.cue(paneSource);
+          if (moving(inner, gates.innerSlide)) fire.cue(innerSource);
+        }
+        door = gates.doorSlide;
+        pane = gates.windowSlide;
+        inner = gates.innerSlide;
+        sampled = true;
+      }
+      if (architecture !== site.architecture) {
+        architecture = site.architecture;
+        if (cover) cover.pose(cover.t * cover.t * (3 - 2 * cover.t));
+      }
+      architecture?.firelight(fire.level());
       sway(dt);
       for (let i = 0; i < items.length; i++) {
         const item = items[i], goal = item.on ? 1 : 0;
@@ -350,7 +389,7 @@
       else revoke();
       fire.dispose();
     };
-    return { nearby, step, occupied, placeWorktop, bunk: true, sleep, canSleep, occupies, fire, inside, dispose };
+    return { nearby, step, cue: fire.cue, occupied, placeWorktop, bunk: true, sleep, canSleep, occupies, fire, inside, dispose };
   };
   BL.bedroomInteriors = { preview, fixture, create };
 })();

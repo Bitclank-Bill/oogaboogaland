@@ -2590,7 +2590,7 @@
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
     headquarters.mainRooms.step(now, p, p.y - feet, dt);
-    if (BL.net.state.interiors) BL.bedroomSession.reportHomes(now, headquarters.mattresses);
+    if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
     for (const site of headquarters.denSites) {
       const room = site.room;
@@ -10051,7 +10051,10 @@
     } else {
       // The bed fit has already turned the root. A viewer joining the descent needs its starting heading.
       const yaw = driven.bedTravel.mode === "lie" ? driven.bedTravel.fromYaw : driven.root.rotation.y;
-      BL.net.sendPose(p.x, p.y - driven.baseY, p.z, yaw, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven), bedRest(driven));
+      // Fitting a body to its pillow can put the notional feet just below
+      // the slab. Report the bedroom floor while its bed holds the pose.
+      const floor = driven.bedroll?.personalBunk ? driven.bedroll.room.floor : -Infinity;
+      BL.net.sendPose(p.x, Math.max(floor, p.y - driven.baseY), p.z, yaw, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven), bedRest(driven));
       BL.net.setHealth(driven.health.value, driven.health.stunned);
     }
   };
@@ -13237,6 +13240,7 @@
         if (cave.restBed && cave.restBed !== h) cave.restBed.upright(cave);
         if (h) h.poseRemote(cave, feet, rec, remoteShown(rec) && cave.root.visible);
         if (resting) poseRemoteBed(cave, rec, bed, dt);
+        if (BL.net.state.interiors && remoteShown(rec)) headquarters.mainRooms.footstep(cave, rec);
         if (poolEffectsActive) mempoolIsland.wake(cave.root, p.x, feet, p.z, height, 0.35);
       }
     });

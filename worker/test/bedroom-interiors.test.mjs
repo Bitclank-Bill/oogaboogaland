@@ -1,0 +1,113 @@
+// Stage 1 supplies the ownership view and private guest relation. Recreate
+// just those boundaries here so this draft can run independently on rock.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { equipmentDatabase } from "./equipment-fixture.mjs";
+import { revisionOf } from "../src/appearance-revisions.js";
+import { bedroomFrame } from "../src/main-room.js";
+import { parseClientMessage, interiors } from "../src/protocol.js";
+
+const key = "HQ-12";
+const fixture = async t => {
+  const DB = equipmentDatabase(), { sql } = DB;
+  t.after(() => sql.close());
+  sql.exec(`CREATE TABLE main_room_claims(player_id INTEGER PRIMARY KEY, room_key TEXT, layout TEXT);
+    CREATE VIEW bedroom_owners AS SELECT player_id, room_key FROM main_room_claims;
+    CREATE TABLE appearance_owners(player_id INTEGER PRIMARY KEY, token TEXT);
+    CREATE TABLE appearance_quarantine(revision TEXT);
+    CREATE TABLE character_blocks(player_id INTEGER);
+    CREATE TABLE bedroom_guests(owner INTEGER, guest INTEGER);
+    CREATE TABLE bedroom_privacy(player_id INTEGER, dnd INTEGER, suspend INTEGER);
+    CREATE TABLE bedroom_layouts(player_id INTEGER, designs TEXT);
+    INSERT INTO players(id,login,created_at,last_login_at) VALUES (1,'home',1,1),(2,'guest',1,1),(3,'visitor',1,1);
+    INSERT INTO appearance_owners VALUES (1,'token');
+    INSERT INTO bedroom_guests VALUES (1,2);`);
+  sql.exec(readFileSync(new URL("../migrations/0051_bedroom_interiors.sql", import.meta.url), "utf8"));
+  const layout = JSON.stringify({ furniture: "writing-desk", shelf: ["plant","books","apple"] });
+  sql.prepare("INSERT INTO main_room_claims VALUES (1,?,?)").run(key, layout);
+  const revision = await revisionOf({ kind: "room", subject: key, token: "token", layout });
+  const room = { env: { DB, SITE_ORIGIN: "http://localhost:8787", BEDROOM_ACCESS: "1", BEDROOM_INTERIORS: "1" },
+    players: new Map(), hostId: 1, scheduleFlush() {},
+    saveAttachment(p) { p.saved = structuredClone(p.interior); }, send(ws, frame) { ws.frames.push(frame); } };
+  const f = bedroomFrame(key);
+  const move = (p, x, z, y = 0) => Object.assign(p, { x: -x * f.cos + (f.radius + z) * f.sin,
+    z: -x * f.sin - (f.radius + z) * f.cos, y: f.floor + y });
+  const [owner, guest, visitor] = [1,2,3].map(id => {
+    const p = { id, ws: { readyState: 1, frames: [] }, inHub: true, visible: true, body: "ooga", bedroomPose: true, zone: f.zone };
+    room.players.set(id, p);
+    return move(p, 1.15, 2.625);
+  });
+  let serial = 0;
+  const act = async (p, i, extra) => {
+    const seq = ++serial;
+    const msg = parseClientMessage(JSON.stringify({ t: "interior", key, revision, seq, slot: 0, version: 0, i, on: true, ...extra }));
+    await interiors.command(room, p, msg);
+    return p.ws.frames.find(frame => frame.seq === seq);
+  };
+  return { room, sql, move, act, owner, guest, visitor, revision };
+};
+
+test("rule: a visitor can sit but a revoked account or a stale layout cannot operate furnishings", async t => {
+  const { room, sql, move, act, guest, visitor, owner, revision } = await fixture(t);
+  move(visitor, -1.3, 1.5);
+  assert.equal((await act(visitor, 5)).ok, false);
+  assert.equal((await act(visitor, 16)).ok, true);
+  assert.equal(interiors.occupied(room, key, "worktop"), true);
+  assert.equal(await interiors.withLayoutEdit(room, key, "worktop", () => true), null);
+  interiors.leave(room, visitor);
+  assert.equal(interiors.occupied(room, key, "worktop"), false);
+  await interiors.withLayoutEdit(room, key, "worktop", async () => {
+    assert.equal(await act(visitor, 16), undefined);
+  });
+  assert.equal((await act(guest, 5)).ok, false);
+  move(guest, -1.3, 1.5);
+  const drawer = await act(guest, 5);
+  assert.equal(drawer.version, 1);
+  assert.ok(drawer.bits & 32);
+  assert.equal(owner.ws.frames.at(-1).bits, drawer.bits);
+  assert.equal(owner.ws.frames.at(-1).operate, undefined);
+  assert.equal((await act(guest, 5, { on: false })).ok, false);
+  sql.exec("DELETE FROM bedroom_guests");
+  assert.equal((await act(guest, 5, { version: 1, on: false })).ok, false);
+  assert.equal((await act(owner, -1)).bits, drawer.bits);
+  room.env.BEDROOM_EDITOR = "1";
+  sql.exec(`INSERT INTO bedroom_layouts VALUES (1,'{"active":1}')`);
+  assert.equal((await act(owner, -1)).bits & 32, 0);
+  sql.prepare("INSERT INTO appearance_quarantine VALUES (?)").run(revision);
+  assert.equal((await act(owner, -1)).denied, true);
+});
+
+test("contract: concurrent lower bunk requests have one winner, the owner NPC only takes the lower", async t => {
+  const { room, move, act, owner, guest, visitor } = await fixture(t);
+  assert.equal((await act(visitor, 20)).ok, false);
+  assert.equal((await act(owner, 21)).ok, false);
+  const [a, b] = await Promise.all([act(owner, 20), act(guest, 20)]);
+  assert.notEqual(a.ok, b.ok);
+  const [bottom, top] = a.ok ? [owner,guest] : [guest,owner];
+  assert.equal(bottom.saved.rest, 34);
+  move(bottom, 2.375, 2.625, -.02);
+  interiors.pose(room, bottom);
+  assert.equal(bottom.interior.rest, 34);
+  move(top, 2.375, 2.625, 1.745);
+  assert.equal((await act(top, 21)).ok, true);
+  await interiors.command(room, visitor, { npc: [34] });
+  assert.equal(bottom.interior.rest, 34);
+  await interiors.command(room, owner, { npc: [34] });
+  assert.equal(bottom.saved, null);
+  assert.equal(top.interior.rest, 35);
+  interiors.leave(room, top);
+  assert.equal(interiors.occupied(room, key), false);
+});
+
+test("rule: shared furniture honors the privacy controller and guest suspension", async t => {
+  const { room, sql, act, guest } = await fixture(t);
+  Object.assign(room.env, { ENVIRONMENT: "local", BEDROOM_PRIVACY: "1" });
+  assert.equal((await act(guest, 20)).ok, false);
+  guest.bedroom = { key, owner: 1 };
+  room.bedrooms = { rooms: new Map([[key, guest.bedroom]]) };
+  assert.equal((await act(guest, 20)).ok, true);
+  sql.exec("INSERT INTO bedroom_privacy VALUES (1,1,1)");
+  assert.equal((await act(guest, -1)).operate, false);
+  assert.equal(guest.saved, null);
+});

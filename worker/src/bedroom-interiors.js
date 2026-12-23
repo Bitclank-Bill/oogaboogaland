@@ -11,14 +11,17 @@ const lower = [1,3,8,10,12,32,34,36,38,40,46,48,50,52,54,56,58,60,66,68,70,72,74
   14,16,18,20,22,24,27,30,82,84,86,88,94,96];
 const bedId = key => lower[roomKeys.indexOf(key)];
 const defaults = (1 << 11) | (1 << 12); // candle and torch
+const privacy = env => env.BEDROOM_PRIVACY === "1" && env.ENVIRONMENT === "local";
+const admitted = (room, p, key) => !privacy(room.env) ||
+  !!room.bedrooms && p.bedroom?.key === key && room.bedrooms.rooms.get(key) === p.bedroom;
 const chair = i => i >= 16 && i < 20;
-const present = p => p.visible && p.inHub && !p.held && p.bedroomPose && p.body && !p.body.startsWith("gorilla:");
+const present = p => !p.cabinet && p.visible && p.inHub && !p.held && p.bedroomPose && p.body && !p.body.startsWith("gorilla:");
 const nearby = (p, key) => {
   if (!present(p)) return false;
   const f = bedroomFrame(key);
   return f && f.zone === p.zone && p.y >= f.floor - .9 && p.y < f.floor + 4.25 &&
     Math.abs(p.x * f.cos + p.z * f.sin) < 5 &&
-    Math.abs(p.x * f.sin - p.z * f.cos - f.radius) < 12;
+    Math.abs(p.x * f.sin - p.z * f.cos - f.radius) < 15;
 };
 
 // Match the room-local handles and desk placement. Only an upper mattress
@@ -38,6 +41,10 @@ const reachable = (p, key, layout, i) => {
     return Math.hypot((x - desk.x) * c - (z - desk.z) * s - (i === 16 ? 1.12 : .35),
       (x - desk.x) * s + (z - desk.z) * c - (i === 16 ? -.27 : i < 3 ? -.73 : .73)) <= 2.3;
   }
+  if ((i === 8 || i === 9) && layout.architecture?.window) {
+    const { material, cover } = layout.architecture.window;
+    if (material === "wall" || !cover || (i === 9) !== (cover === "blinds")) return false;
+  }
   if (i >= 13 && i <= 15 && layout.shelf[i - 13] !== "books") return false;
   const [tx, tz] = positions[i];
   return Math.hypot(tx - x, tz - z) <= 2.3;
@@ -53,9 +60,10 @@ const positions = {
 // again in the conditional write. Stage 1 excludes held rooms from its view.
 const query = env => {
   const editor = env.BEDROOM_EDITOR === "1";
+  const allowed = privacy(env) ? " AND NOT EXISTS (SELECT 1 FROM bedroom_privacy WHERE player_id = b.player_id AND dnd AND suspend)" : "";
   const slot = editor ? "coalesce(json_extract(d.designs, '$.active'), 0)" : "0";
   return `SELECT b.player_id AS owner, m.layout, o.token, ${slot} AS slot,
-    a.id = b.player_id OR EXISTS (SELECT 1 FROM bedroom_guests WHERE owner = b.player_id AND guest = a.id) AS operate,
+    a.id = b.player_id OR EXISTS (SELECT 1 FROM bedroom_guests WHERE owner = b.player_id AND guest = a.id${allowed}) AS operate,
     coalesce(s.bits, ${defaults}) AS bits, coalesce(s.version, 0) AS version
     FROM bedroom_owners b JOIN main_room_claims m USING(room_key, player_id)
     JOIN appearance_owners o USING(player_id)
@@ -74,10 +82,23 @@ const write = (env, p, m, row) => env.DB.prepare(`INSERT INTO bedroom_interiors 
   RETURNING bits, version`).bind(p.id, m.key, m.revision, 1 << m.i, m.on ? 1 << m.i : 0,
     m.version, m.slot, row.owner, row.token, row.layout).first();
 
+const affected = (id, i) => !id || id === "worktop" && i === 16;
 export const occupied = (room, key, id) => {
-  for (const p of room.players.values()) if (p.interior?.key === key &&
-    (!id || id === "worktop" && p.interior.i === 16)) return true;
+  for (const p of room.players.values()) {
+    const seat = p.interior, pending = p.interiorBusy;
+    if (seat?.key === key && seat.until > Date.now() && affected(id, seat.i)) return true;
+    if (pending?.key === key && pending.i >= 13 && affected(id, pending.i)) return true;
+  }
   return false;
+};
+// Stage 5 calls this inside the island, wrapping its owner-checked D1
+// operation. A separate availability RPC followed by a write would race.
+export const withLayoutEdit = async (room, key, id, write) => {
+  if (!roomKeys.includes(key) || room.interiorEdits?.has(key) || occupied(room, key, id)) return null;
+  room.interiorEdits ||= new Set();
+  room.interiorEdits.add(key);
+  try { return await write(); }
+  finally { room.interiorEdits.delete(key); }
 };
 const occupancy = (room, key, revision) => {
   const taken = [];
@@ -89,27 +110,34 @@ const occupancy = (room, key, revision) => {
 };
 const publish = (room, key, revision, changes) => {
   const frame = { t: "interior", key, revision, taken: occupancy(room, key, revision), ...changes };
-  for (const p of room.players.values()) if (nearby(p, key)) room.send(p.ws, frame);
+  for (const p of room.players.values()) if (nearby(p, key)) {
+    if (admitted(room, p, key)) room.send(p.ws, frame);
+    else if (changes?.bits !== undefined) room.send(p.ws, { ...frame, taken: [] });
+  }
 };
 export const leave = (room, p) => {
-  p.interiorBusy = null;
+  if (p.interiorBusy) p.interiorBusy = null;
   const seat = p.interior;
   if (!seat) return;
   p.interior = null;
-  if (seat.i >= 20) p.r = 0;
+  if (seat.i >= 20) {
+    p.r = 0;
+    room.dirty = true;
+    room.scheduleFlush();
+  }
   if (p.ws.readyState === 1) room.saveAttachment(p);
   publish(room, seat.key, seat.revision);
 };
 export const pose = (room, p) => {
   const seat = p.interior;
   if (!seat) return;
-  if (!nearby(p, seat.key) || Math.hypot(p.x - seat.x, p.z - seat.z) > (seat.i >= 20 ? 2.3 : 2.4))
+  if (!admitted(room, p, seat.key) || !nearby(p, seat.key) || Math.hypot(p.x - seat.x, p.z - seat.z) > (seat.i >= 20 ? 2.3 : 2.4))
     leave(room, p);
   else if (p.r && p.r[0] !== seat.rest) p.r = 0;
 };
 
 export const command = async (room, p, m) => {
-  if (!enabled(room.env)) return;
+  if (!enabled(room.env) || room.players.get(p.id) !== p) return;
   if (m.npc) {
     if (room.hostId !== p.id || !p.visible || !p.inHub || p.held) return;
     // Only the elected simulator can report the roster's occupied home beds.
@@ -124,7 +152,8 @@ export const command = async (room, p, m) => {
     return;
   }
   const live = () => room.players.get(p.id) === p && nearby(p, m.key) && p.interiorBusy === m;
-  if (p.interiorBusy || !nearby(p, m.key)) return;
+  if (p.interiorBusy || !nearby(p, m.key) || room.interiorEdits?.has(m.key) && m.i >= 0) return;
+  for (const peer of room.players.values()) if (peer.interior?.until <= Date.now()) leave(room, peer);
   const reply = fields => room.send(p.ws, { t: "interior", key: m.key, revision: m.revision, seq: m.seq, ...fields });
   p.interiorBusy = m;
   try {
@@ -132,12 +161,15 @@ export const command = async (room, p, m) => {
     const revision = row && await revisionOf({ ...row, subject: m.key, kind: "room" });
     if (!live()) return;
     const seat = p.interior;
-    if (seat?.key === m.key && (seat.revision !== revision || seat.slot !== row?.slot || !chair(seat.i) && !row?.operate)) leave(room, p);
+    if (seat?.key === m.key && (!admitted(room, p, m.key) || seat.revision !== revision || seat.slot !== row?.slot || !chair(seat.i) && !row?.operate)) leave(room, p);
     if (revision !== m.revision) return reply({ denied: true });
-    if (p.interior?.key === m.key) seat.until = Date.now() + 20000;
-    const layout = JSON.parse(row.layout), i = m.i;
-    const granted = i >= 0 && !p.interior && row.slot === m.slot && (row.operate || chair(i)) &&
-      reachable(p, m.key, layout, i);
+    if (p.interior?.key === m.key) {
+      seat.until = Date.now() + 20000;
+      room.saveAttachment(p);
+    }
+    const i = m.i;
+    const granted = i >= 0 && !room.interiorEdits?.has(m.key) && admitted(room, p, m.key) && !p.interior && row.slot === m.slot && (row.operate || chair(i)) &&
+      reachable(p, m.key, JSON.parse(row.layout), i);
     let ok = false;
     if (granted && i < 13) {
       const result = await write(room.env, p, m, row);
@@ -160,8 +192,11 @@ export const command = async (room, p, m) => {
         ok = true;
       }
     }
-    if (room.players.get(p.id) === p && nearby(p, m.key)) reply({ ok, operate: !!row.operate, bits: row.bits, version: row.version, slot: row.slot,
-      taken: occupancy(room, m.key, revision) });
+    if (room.players.get(p.id) === p && nearby(p, m.key)) {
+      const inside = admitted(room, p, m.key);
+      reply({ ok, operate: inside && !!row.operate, bits: row.bits, version: row.version, slot: row.slot,
+        taken: inside ? occupancy(room, m.key, revision) : [] });
+    }
   } catch {
     if (live()) reply({ denied: true });
   } finally { if (p.interiorBusy === m) p.interiorBusy = null; }

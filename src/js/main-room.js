@@ -548,6 +548,20 @@
         render();
       } catch { /* Preserve the last good view through a failed poll. */ }
     };
+    // Walking phase already arrives with the normal body pose. Only
+    // replay a plant inside a nearby bedroom and never after a teleport.
+    const footstep = (cave, rec) => {
+      const gait = rec.visualBody ? rec.visual?.[17] : 0;
+      const phase = gait >= 1 && gait <= 629 && !rec.rest ? (gait > 315 ? 2 : 1) : 0;
+      const previous = cave.bedroomFoot;
+      cave.bedroomFoot = phase;
+      if (!phase || !previous || previous === phase) return;
+      const p = cave.root.position;
+      for (let i = 0; i < visible.length; i++) {
+        const actions = visible[i].interiorActions;
+        if (actions?.inside(p, p.y - cave.baseY)) { actions.cue(p, "foot"); break; }
+      }
+    };
     const fireAt = focus => {
       for (let i = 0; i < visible.length; i++) {
         const props = visible[i].group?.interiors;
@@ -610,7 +624,7 @@
       for (const site of sites.values()) remove(site);
       sites.clear(); visible.length = 0;
     };
-    return { step, cut, dispose, refresh, sites, open, nearby, fireAt, get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
+    return { step, cut, dispose, refresh, sites, open, nearby, footstep, fireAt, get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };
   BL.mainRoom = { create, observed };
 })();

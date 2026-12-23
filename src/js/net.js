@@ -534,7 +534,7 @@
   };
   const setRoom = (room) => {
     if (room !== "live") outlook = null;
-    if (room !== "live" && state.interiors) { state.interiors = false; BL.bedroomSession.reset(); }
+    if (room !== "live" && state.interiors) { state.interiors = false; BL.bedroomUse.reset(); }
     const lost = state.room === "live" && room !== "live";
     state.room = room;
     if (room !== "paused") state.pauseReason = "";
@@ -908,7 +908,7 @@
       state.hostEpoch++;
       state.props = Array.isArray(msg.features) && msg.features.includes(PROP_FEATURE);
       state.selfId = msg.you.id;
-      state.interiors = msg.interiors === true && !!BL.bedroomSession;
+      state.interiors = msg.interiors === true && !!BL.bedroomUse;
       outlook = Array.isArray(msg.outlook) && msg.outlook.length === BL.outlookChairs.homes.length
         ? { seats: msg.outlook, refused: -1 } : null;
       state.connectionToken = typeof msg.connectionToken === "string" ? msg.connectionToken : "";
@@ -1080,7 +1080,7 @@
       state.hostEpoch++;
       emit();
     } else if (msg.t === "interior" && state.interiors) {
-      BL.bedroomSession.receive(msg);
+      BL.bedroomUse.receive(msg);
     } else if (msg.t === "outlook" && outlook) {
       if (msg.seat && outlook.seats[msg.seat.i]) outlook.seats[msg.seat.i] = msg.seat;
       else outlook.refused = msg.refused;

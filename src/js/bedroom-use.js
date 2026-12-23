@@ -30,7 +30,7 @@
   const create = ({ key, revision }, apply, revoke) => {
     const taken = new Float64Array(22);
     let ready = false, operate = false, version = 0, slot = 0, pending = null, held = -1;
-    let clock = 0, next = 0, until = 0;
+    let clock = 0, next = 0, until = 0, inside = false;
     const release = () => {
       if (held >= 0 || pending?.i >= 13) BL.net.interior({ t: "interior", i: -2, key });
       if (held >= 0) taken[held] = 0;
@@ -72,13 +72,17 @@
       const fresh = msg.version >= version;
       if (fresh) version = msg.version;
       apply(fresh ? msg.bits : null, msg.cue, taken);
-      if (reply?.i >= 13 && msg.ok) {
+      if (reply?.i >= 13 && msg.ok && taken[reply.i] === BL.net.state.selfId) {
         held = reply.i;
         if (!reply.grant()) release();
       }
     };
-    const step = (dt, near) => {
+    const step = (dt, near, within) => {
       clock += dt;
+      if (within !== inside) {
+        inside = within;
+        next = 0;
+      }
       if (!near || !BL.net.state.interiors || document.hidden) {
         if (ready || pending) clear();
         return;
@@ -95,5 +99,5 @@
     sessions.set(key, api);
     return api;
   };
-  BL.bedroomSession = { create, receive, reset, reportHomes };
+  BL.bedroomUse = { create, receive, reset, reportHomes };
 })();

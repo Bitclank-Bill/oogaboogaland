@@ -6,11 +6,15 @@
   const smoke = BL.models.cached(() => noShadow(box({ w: .13, h: .10, d: .13, color: "#b0a596" })));
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  // Two reusable voices, one for the coals and one for nearby mechanisms.
-  // The preview stops at the room walls. The doors stage owns transmission
-  // to listeners on the other side of an opening.
+  // A steady hearth and reusable transients. Evaluate transmission at
+  // playback and again during each tail so a closing gate cuts it short.
   const sound = camera => {
-    let ctx, channel, coals, mechanism, listener = null, gate;
+    let ctx, channel, coals, mechanism, foot, listener = null, gates = null;
+    const transmission = item => {
+      if (!listener) return 0;
+      if (!gates) return 1;
+      return BL.mainRoom.transmission ? BL.mainRoom.transmission(item, listener) : gates.transmission(item, listener);
+    };
     const voice = wood => {
       const source = ctx.createBufferSource(), gain = ctx.createGain(), pan = ctx.createStereoPanner();
       const buffer = ctx.createBuffer(1, 3 * ctx.sampleRate, ctx.sampleRate);
@@ -26,9 +30,10 @@
       source.buffer = buffer;
       source.loop = true;
       gain.gain.value = 0;
-      source.connect(gain).connect(pan).connect(gate);
+      const gate = ctx.createGain();
+      source.connect(gain).connect(pan).connect(gate).connect(channel.node(ctx));
       source.start();
-      return { gain: gain.gain, pan: pan.pan };
+      return { gain: gain.gain, pan: pan.pan, gate: gate.gain, x: 0, y: 0, z: 0, until: 0 };
     };
     const place = (output, item) => {
       const dx = item.x - listener.x, dz = item.z - listener.z;
@@ -41,31 +46,46 @@
       if (!ctx && listener && !BL.sound.muted && typeof AudioContext !== "undefined" && navigator.userActivation?.hasBeenActive) {
         ctx = new AudioContext();
         channel = BL.sound.channel("room");
-        gate = ctx.createGain();
-        gate.connect(channel.node(ctx));
         coals = voice(false);
         mechanism = voice(true);
+        foot = voice(false);
       }
     };
-    const update = (ear, fire) => {
-      listener = ear;
-      if (!ctx && fire.on) open();
-      if (!ctx) return;
-      gate.gain.value = ear ? 1 : 0;
-      coals.gain.value = ear && fire.on ? .25 * place(coals, fire) : 0;
+    const tail = output => {
+      if (!listener || output.until <= ctx.currentTime) { output.gate.value = 0; return; }
+      output.gate.value = transmission(output) * place(output, output);
     };
-    const cue = item => {
+    const update = (ear, fire, boundary) => {
+      listener = ear;
+      gates = boundary;
+      if (!ear) {
+        if (ctx) dispose();
+        return;
+      }
+      const share = fire.on ? transmission(fire) : 0;
+      if (!ctx && share) open();
+      if (!ctx) return;
+      coals.gain.value = share * .25 * place(coals, fire);
+      tail(mechanism);
+      tail(foot);
+    };
+    const cue = (item, kind) => {
+      if (!transmission(item)) return;
       if (!ctx) open();
-      if (!ctx || !listener) return;
-      const gain = mechanism.gain, time = ctx.currentTime;
+      if (!ctx) return;
+      const step = kind === "foot", output = step ? foot : mechanism;
+      const gain = output.gain, time = ctx.currentTime;
+      output.x = item.x; output.y = item.y; output.z = item.z;
+      output.until = time + (step ? .12 : kind === "switch" ? .06 : item.seat ? .19 : .4);
+      tail(output);
       gain.cancelScheduledValues(time);
-      gain.setValueAtTime(.34 * place(mechanism, item), time);
-      gain.exponentialRampToValueAtTime(.0001, time + (item.seat ? .19 : .4));
+      gain.setValueAtTime(step ? .18 : .34, time);
+      gain.exponentialRampToValueAtTime(.0001, output.until);
     };
     const dispose = () => {
       channel?.release();
       if (ctx) ctx.close().catch(() => {});
-      ctx = listener = channel = coals = mechanism = gate = null;
+      ctx = listener = gates = channel = coals = mechanism = foot = null;
     };
     return { update, cue, dispose };
   };
@@ -116,8 +136,8 @@
     add("candle", x - .28, 2.29, z + .88, .38, 1, true);
     add("torch", x, 1.88, -3.26, .89, 1, true);
     let time = 0;
-    const step = (dt, ear) => {
-      audio.update(ear, hearth);
+    const step = (dt, ear, gates) => {
+      audio.update(ear, hearth, gates);
       if (!ear) return;
       if (!reduced.matches) time += dt;
       for (let i = 0; i < fires.length; i++) {
@@ -167,7 +187,7 @@
         count--;
       }
     };
-    return { step, wanted, light, cue: audio.cue, dispose: audio.dispose };
+    return { step, wanted, light, level: () => hearth.on ? hearth.fire.strength : 0, cue: audio.cue, dispose: audio.dispose };
   };
   BL.bedroomFire = { create };
 })();
