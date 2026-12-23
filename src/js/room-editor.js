@@ -4,14 +4,8 @@
   "use strict";
   const BL = window.BL;
   const { createNode, createCamera, addChild } = BL.scene;
-  const { home, place, same, obstruction } = BL.roomPlacement;
+  const { home, position, same, obstruction } = BL.roomPlacement;
   const HISTORY = 21;
-  const position = (pieces, id, p) => {
-    const node = pieces?.[id];
-    if (!node) return;
-    if (id === "worktop" && pieces.interiors?.placeWorktop?.(p) === false) return;
-    place(node, p);
-  };
   const shell = (room, row, pieces, camera, size, opts) => {
     const local = { ...room, x: 0, floor: 0, z: 0, ceiling: room.height, angle: Math.PI };
     const design = row.layout?.architecture;
@@ -62,7 +56,7 @@
 
   // save resolves only after the authority accepts the change. An interrupted
   // drag, failed write or cancelled preview never enters session history.
-  const open = ({ room, row, label, save, occupied, closed, manage, resolve, rendererKind, world }) => {
+  const open = ({ room, row, label, save, occupied, closed, manage, resolve, rendererKind, world, moving }) => {
     const pieces = {}, ids = Object.keys(home).filter(key => BL.roomPlacement.present(row.layout, key));
     let root, usage;
     const unavailable = key => occupied?.(key) || world?.()?.interiors?.occupied?.(key);
@@ -175,7 +169,10 @@
         const p = { x: Math.round(draft.x * 100 + x * 25) / 100, z: Math.round(draft.z * 100 + z * 25) / 100,
           yaw: (draft.yaw + turn) % 360 };
         const blocked = obstruction(id, p, row.layout);
-        if (!blocked) draft = p;
+        if (!blocked) {
+          draft = p;
+          moving?.(id, p);
+        }
         refresh(blocked);
       };
       controls.append(button);
@@ -226,7 +223,7 @@
       busy = true; refresh();
       let message;
       try {
-        await save(key, target);
+        await save(key, target, precise);
         if (disposed) return;
         if (from) from.pop(); else redo.length = 0;
         if (to.length === HISTORY) to.shift();
@@ -308,11 +305,13 @@
     const show = (index, resolving = false) => {
       clear();
       const slot = resolving ? state.conflict : state.slots[index];
-      const save = async (item, position) => {
-        await change(resolving ? "resolve" : "place", index, { item, position });
+      const save = async (item, position, precision) => {
+        await change(resolving ? "resolve" : "place", index, { item, position, precision });
         if (resolving && !ended) menu();
       };
-      dismiss = open({ room, rendererKind, world, label: label + " · " + (resolving ? "Repository update" : slot.name),
+      dismiss = open({ room, rendererKind, world,
+        moving: (item, p) => BL.net.moveFurniture(state.room, item, p, state.version),
+        label: label + " · " + (resolving ? "Repository update" : slot.name),
         row: { owner, layout: slot.base, placements: slot.placements },
         save: resolving || !state.retained && index === state.active && (index || !state.conflict) ? save : null, resolve: resolving && slot.item, manage: menu, closed: end });
     };

@@ -49,3 +49,36 @@ test("contract: placements follow the account through moves and stale-key update
   DB.raw.exec("DELETE FROM players WHERE id = 1");
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_layouts").get().n, 0);
 });
+
+test("rule: only admitted occupants see physical motion and only affected occupants leave for precision placement", async () => {
+  const { motion, commit } = await import("../src/bedroom-moves.js");
+  const { parseClientMessage } = await import("../src/protocol.js");
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  DB.raw.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (1, 'Studio', 1, 1);
+    INSERT INTO character_repos(player_id, repo_id, checked_at) VALUES (1, 101, 1)`);
+  const room = "HQ-22", angle = 23.04 * Math.PI / 180;
+  const frame = { owner: 1, sin: Math.sin(angle), cos: Math.cos(angle), radius: 36.75 };
+  const player = (id, x, z) => [id, { id, ws: id, visible: true, inHub: true, body: "studio", zone: "hq", y: -7,
+    x: frame.sin * (frame.radius + z) - x * frame.cos, z: -frame.cos * (frame.radius + z) - x * frame.sin }];
+  const players = new Map([player(1, 0, 0), player(2, -2, 3.25), player(3, 0, -2)]);
+  const sent = [], moved = [];
+  const island = { players, env: { DB, BEDROOM_EDITOR: "1", SITE_ORIGIN: "http://localhost:8787" },
+    send: (ws, packet) => sent.push([ws, packet]), bedrooms: {
+      rooms: new Map([[room, frame]]), occupants: () => [1, 2], evacuate: (key, ids) => moved.push([key, ids]) } };
+  await DB.batch(publishRoom(DB, 1, 101, { format: 1, room, palette: "lagoon", furniture: "writing-desk", rug: "diamond" }));
+  const { version } = await ownerLayouts(DB, 1);
+  const item = "worktop", position = { x: -2, z: 3.25, yaw: 90 };
+  const msg = parseClientMessage(JSON.stringify({ t: "furniture", key: room, item, position, version, owner: 2 }));
+  await motion(island, players.get(2), msg);
+  assert.equal(sent.length, 0);
+  await motion(island, players.get(1), msg);
+  assert.deepEqual(sent, [[2, { t: "furniture", key: room, item, position }]]);
+  const edit = { action: "layout", operation: "place", index: 0, room, item, position, version };
+  assert.equal(await commit(island, 1, edit), null);
+  players.get(2).interiorBusy = { key: room, i: 16 };
+  assert.equal(await commit(island, 1, { ...edit, precision: true }), null);
+  players.get(2).interiorBusy = null;
+  assert.ok(await commit(island, 1, { ...edit, precision: true }));
+  assert.equal(await commit(island, 1, { ...edit, precision: true }), null);
+  assert.deepEqual(moved, [[room, [2]]]);
+});

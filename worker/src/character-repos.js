@@ -20,7 +20,7 @@
 
 import { visibleFile, visibleRevisions } from "./appearance-revisions.js";
 import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows, roomAccount, changeRoom } from "./main-room.js";
-import { editing, ownerLayouts, editLayout, publication } from "./bedroom-layouts.js";
+import { editing, ownerLayouts, publication } from "./bedroom-layouts.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
@@ -1032,10 +1032,11 @@ const handleRepo = async (request, env, url) => {
     if (!roomKeys.includes(key)) return json({ error: "Choose an open bedroom." }, 400);
     if (changing) {
       if (editing(env) && body.action === "layout") {
-        const library = await editLayout(env.DB, player.id, { ...body, action: body.operation });
+        const library = await env.ROOM.getByName("island").commitBedroom(player.id, body);
         return library ? json({ library }) : json({ error: "Room changed or placement unavailable." }, 409);
       }
-      if (!await changeRoom(env, player.id, body))
+      const transfer = editing(env) && (body.action === "move" || body.action === "accept");
+      if (!(transfer ? await env.ROOM.getByName("island").commitBedroom(player.id, body) : await changeRoom(env, player.id, body)))
         return json({ error: "Room or offer unavailable. Check both rooms and cooldowns, then try again." }, 409);
       return json({ changed: true });
     }

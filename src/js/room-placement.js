@@ -10,6 +10,12 @@
     node.position.z = p.z;
     node.rotation.y = p.yaw * Math.PI / 180;
   };
+  const position = (pieces, id, p) => {
+    const node = pieces?.[id];
+    if (!node) return;
+    if (id === "worktop" && pieces.interiors?.placeWorktop?.(p) === false) return;
+    place(node, p);
+  };
   const same = (a, b) => a.x === b.x && a.z === b.z && a.yaw === b.yaw;
   // A conservative footprint includes the desk's front trim. Flat rugs can
   // lie under furnishings. Keep the whole approach to the bed and exit free.
@@ -40,5 +46,5 @@
     if (Math.abs(p.x) < dx + 0.55) return "Keep a path to the window";
     return "";
   };
-  BL.roomPlacement = { home, present, place, same, obstruction };
+  BL.roomPlacement = { home, present, place, position, same, obstruction };
 })();

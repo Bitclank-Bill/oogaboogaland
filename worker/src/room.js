@@ -58,6 +58,7 @@ import { venueAudience, sendVenueAudience } from "./room-venue-voice.js";
 import * as transferVoice from "./voice-transfer.js";
 import * as voiceStage from "./voice-stage.js";
 import { readFeed } from "./feed-sources.js";
+import * as bedroomMoves from "./bedroom-moves.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
 const CLEANUP_JOBS_MAX = 64;
@@ -1170,6 +1171,12 @@ export class Room extends DurableObject {
     if (list.length) this.broadcast({ t: "characters", list });
   }
 
+  // Binding only. The account comes from the authenticated Worker route.
+  commitBedroom(id, body) {
+    if (this.ctx.id.name !== "island") return null;
+    return this.ctx.blockConcurrencyWhile(() => bedroomMoves.commit(this, id, body));
+  }
+
   // Binding-only account API. Saving in the hosted Studio never opens or replaces a room socket.
   equipmentFor(id, tokenHash, command = null) { return equipmentRoom.request(this, id, tokenHash, command); }
   equipmentCharacter(login, id) {
@@ -1550,6 +1557,7 @@ export class Room extends DurableObject {
       if (!p.backSaid) { p.backSaid = true; this.inspect.event("back", p, { why: msg.why, code: msg.code, clean: msg.clean, down: msg.down }); }
       return;
     }
+    if (msg.t === "furniture") return bedroomMoves.motion(this, p, msg);
     if (msg.t === "outlook") return outlook.command(this, p, msg);
     if (msg.t === "cabinet") { this.cabinetMessage(p, msg); return; }
     // While playing, the room owns the floor pose and body, regardless of game-scene reports.
