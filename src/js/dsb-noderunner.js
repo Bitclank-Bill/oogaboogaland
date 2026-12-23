@@ -33,6 +33,15 @@
       block(group,"#111728",x,floor+1.16,5.19,1.12,2.32,1.02);
       block(group,"#222844",x,floor+1.16,5.69,.98,2.19,.04);
     }
+    // Portable radio on the left speaker, facing the dance floor.
+    const radioY=floor+2.32;
+    block(group,"#b54931",-3.15,radioY+.34,5.19,1.26,.68,.42);
+    block(group,"#f5d8a0",-3.15,radioY+.34,5.41,1.14,.55,.04);
+    for(let i=0;i<6;i++)block(group,"#433d44",-3.63+i*.09,radioY+.34,5.44,.045,.4,.03);
+    block(group,"#284959",-2.89,radioY+.42,5.44,.45,.16,.03);
+    block(group,"#74ffff",-2.92,radioY+.42,5.46,.04,.15,.02,.6);
+    for(const x of [-3,-2.77])block(group,"#ad6432",x,radioY+.2,5.45,.12,.12,.08);
+    block(group,"#abbac3",-3.49,radioY+1.01,5.14,.045,.85,.045).rotation.z=.38;
     // Slender outdoor pergola: road remains beyond the front posts.
     for(const x of [-4.6,4.6])for(const z of [4.45,6.45]){
       const y=ground(x,z);contacts.push({x,z,w:.18,d:.18,y});
@@ -55,6 +64,7 @@
     const band=BL.dsbPerformance.create({root:show,ground,floor,camera}),spots=[at(-2,6.9),at(2,6.9)];
     const source=at(0,5.84);source.y=floor+1.4;
     const interactionFloor=ground(0,7);
+    const dropOff=at(1.4,10.65);dropOff.y=ground(1.4,10.65);
     const review=at(0,9.5);review.y=land.heightAt(review.x,review.z);
     const solids=BL.solidProps.create();S.updateWorld(group);solids.add(group);solids.sync();
     let audio=null,distance=Infinity;
@@ -78,7 +88,7 @@
       }
       return n;
     };
-    return {group,building,source,review,contacts,solids,screen,screenFace,
+    return {group,building,source,review,dropOff,contacts,solids,screen,screenFace,
       onTrack:band.onTrack,releasePose:band.releasePose,lights:o=>band.lights(o,spots),near,
       createAudio:(context,master)=>audio=BL.dsbRadio.create(context,master),
       update:(dt,listener,state,lampFactor,avatar=null,move=0,remotes=null)=>{
