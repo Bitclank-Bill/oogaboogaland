@@ -6,7 +6,7 @@
   const record = (value, keys) => value && typeof value === "object" && !Array.isArray(value)
     && Object.keys(value).every(key => keys.includes(key));
   const color = value => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
-  // The nearest bedroom may spend three lamp slots, one sky slot and one spill slot,
+  // One bedroom may spend three lamp slots, one sky slot and one spill slot,
   // even on the six-light fallback. Anchor names stay valid through a move or swap.
   const MAX_LIGHTS = 3;
   const switches = ["window", "side", "entry", "near"];

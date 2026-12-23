@@ -145,6 +145,57 @@ const bedroomPage = () => {
 };
 const aperture = { x: 0, y: 2, z: -4, angle: 0, width: 3.5, height: 2, flare: { edge: 6 } };
 
+test("regression: stacked bedrooms keep the entry rocker, circuit and lights on the occupied floor", () => {
+  const { bedroomPower: power, bedroomArchitecture: architecture, scene } = bedroomPage();
+  const root = scene.createNode(), hq = { windows: [], solids: {} }, sent = [];
+  power.connect(data => sent.push(JSON.parse(data)));
+  const install = (key, floor, radius, degrees) => {
+    const angle = degrees * Math.PI / 180, s = Math.sin(angle), c = -Math.cos(angle);
+    const entry = floor < -13 ? 16.25 : 24.75;
+    const room = { index: key, floor, ceiling: floor + 4.25, height: 4.25, radius, angle, x: radius * s, z: radius * c,
+      width: 7.5, depth: 9, corridorWidth: 2.6, entrance: { x: entry * s, z: entry * c } };
+    hq.windows.push({ ...aperture, kind: "room", roomIndex: key, angle, y: floor + 2,
+      x: (radius + 4.3) * s, z: (radius + 4.3) * c, flare: { edge: radius + 6 } });
+    return architecture.fromLayout(root, hq, { key, revision: key, room, layout: { architecture: {
+      master: "near", lights: [{ kind: "wall", at: "entry", switch: "entry", color: "#ffb75f", brightness: 1 }]
+    } } });
+  };
+  const lower = install("HQ-14", -12.5, 33, 24.81), upper = install("HQ-22", -7, 36.75, 23.04);
+  const balcony = install("B1-3", -18, 28, 10.25), basement = install("B1-10", -23.5, 21, 14.25);
+  const rocker = (site, x, z) => {
+    const y = site.room.floor;
+    assert.equal(architecture.nearest(hq, x, y + 1.1, z).power.row.key, site.power.row.key);
+    power.step(hq, { x, y, z }, 0.1);
+    const request = sent.pop();
+    assert.equal(request.key, site.power.row.key);
+    power.receive({ watch: request.watch, bits: 15, version: 0, master: true, operate: true });
+    assert.equal(site.circuit.nearby(x, y + 1.1, z, 1.45)?.label, "LIGHT OFF");
+  };
+  // Each entry sample is 2.8 m left and 4 m toward the hall in its room's frame.
+  rocker(upper, 15.39414, -29.04175);
+  rocker(lower, 14.71028, -25.14851);
+  rocker(balcony, 7.02596, -23.11873);
+  rocker(basement, 6.89845, -15.78770);
+  // Six metres toward the hall, the narrow corridor owns only its own width.
+  for (const [site, below] of [[upper, lower], [balcony, basement]]) {
+    const { floor, radius, angle } = site.room;
+    const s = Math.sin(angle), c = Math.cos(angle), x = (radius - 6) * s, z = -(radius - 6) * c;
+    assert.equal(architecture.nearest(hq, x, floor, z), site);
+    assert.equal(architecture.nearest(hq, x + 2 * c, floor, z + 2 * s), below);
+  }
+  // Looking up near the rear wall puts the other floor's centre closer.
+  for (const [site, above, x, z] of [[lower, upper, 12.98402, -34.75997], [basement, balcony, 3.43999, -24.92000]]) {
+    assert.equal(architecture.nearest(hq, x, site.room.ceiling - 0.15, z), site);
+    assert.equal(architecture.nearest(hq, x, site.room.ceiling, z), above);
+  }
+  // Outside the window the nearest room can still spend a slot on spill.
+  const eye = { x: 5.9, y: -23.2, z: -23.4 };
+  const exterior = architecture.nearest(hq, eye.x, eye.y, eye.z);
+  assert.equal(exterior, basement);
+  assert.equal(exterior.wanted(eye, 3), 3);
+  assert.equal(exterior.wanted(eye, 2), 2);
+});
+
 test("regression: partition controls stay reachable above the seats and cannot be used through the wall", () => {
   const { bedroomLights, scene } = bedroomPage();
   const design = { partition: { material: "stone" }, master: "near", lights: [

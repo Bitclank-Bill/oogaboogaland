@@ -176,14 +176,23 @@
         removeChild(root, group);
       } };
   };
-  // One site per installed room. Only the nearest can reserve the island's light budget.
+  // Stacked rooms overlap in plan. Prefer the occupied room or its corridor,
+  // retaining the nearest centre outside so a window can still spill light.
   const nearest = (hq, x, y, z) => {
     const sites = hq?.bedroomSites;
     if (!sites) return null;
     let best = Infinity, found = null;
     for (let i = 0; i < sites.length; i++) {
       const room = sites[i].room;
-      const d = (x - room.x) ** 2 + (y - room.floor - room.height / 2) ** 2 + (z - room.z) ** 2;
+      const dx = x - room.x, dz = z - room.z;
+      if (y >= room.floor && y < room.ceiling) {
+        const s = Math.sin(room.angle), c = Math.cos(room.angle);
+        const along = dx * s - dz * c, across = Math.abs(dx * c + dz * s);
+        if (Math.abs(along) <= room.depth / 2 && across <= room.width / 2) return sites[i];
+        if (along < -room.depth / 2 && across <= room.corridorWidth / 2 &&
+            along + room.radius >= Math.hypot(room.entrance.x, room.entrance.z) + 0.37) return sites[i];
+      }
+      const d = dx * dx + (y - room.floor - room.height / 2) ** 2 + dz * dz;
       if (d < best) { best = d; found = sites[i]; }
     }
     return found;

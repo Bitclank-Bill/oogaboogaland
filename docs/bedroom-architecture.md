@@ -36,8 +36,11 @@ that member is absent. The installed site is also available on
 `row.architecture` for interior cover motion and firelight. Keep one site
 per installed room. The controller calls
 `site.dispose()` when the claim changes or the visit ends. This releases the
-walls, lighting and visual nodes. Only the site nearest the eye can reserve
-light slots. Switch interaction uses the player's position.
+walls, lighting and visual nodes. Only one site can reserve light slots.
+Use the eye for lighting and the player for switches and circuit updates.
+Each lookup first checks the floor, ceiling and rotated footprint of the room
+and its narrower corridor. Outside installed rooms, use the nearest centre
+so a nearby window can still cast light outside.
 
 For the private cutaway call
 `BL.bedroomArchitecture.create(root, room, aperture, design, controls)`

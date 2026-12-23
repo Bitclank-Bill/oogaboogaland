@@ -1,4 +1,4 @@
-// The nearest installed circuit has one subscription on the island socket.
+// Follow one installed circuit on the island socket, preferring the player's room.
 // Switches only move on an authoritative reply. A reconnect never retries a tap.
 (() => {
   "use strict";
