@@ -25672,14 +25672,6 @@ const blockRoofs = { name: "block roof presentation", why: "regression: a loose 
         const block = scene.root.children.find(n => n.geometry === BL.blockModels.block(1));
         const landed = f.state === "dropped" && f.y === top && !body.carrying;
         const drawn = block.visible && Math.abs(block.world[13] - top - .5) < .07;
-        let gap = null;
-        if (surface === "cave") {
-          const ceiling = S.ceilingAt(x, z, 0);
-          Object.assign(body, { y: ceiling - S.CONFIG.HEIGHT, grounded: false, jetting: true });
-          update(0, 0); BL.scene.updateWorld(scene.root);
-          gap = ceiling - (${drawnCrown})(BL, D.actors[0].cave);
-          body.jetting = false;
-        }
         // Land the actual chosen model beside the block, then measure both soles in world space.
         Object.assign(body, { x: x + (surface === "head" || surface === "floor" ? 2 : 0), z: z + (surface === "head" || surface === "floor" ? 0 : 2), y: top + 2, grounded: false, vy: 0 }); D.simulate(1.5); update(0, 0); BL.scene.updateWorld(scene.root);
         const cave = D.actors[0].cave, feet = [];
@@ -25693,6 +25685,16 @@ const blockRoofs = { name: "block roof presentation", why: "regression: a loose 
         const bot = sim.actors[1]; Object.assign(bot, { x: surface === "cave" ? x - Math.sign(x) * 9 : surface === "head" ? x : x + 6, z: z + (surface === "head" ? 3 : 0), y: 0, bot: true, role: "attack", fuel: S.CONFIG.JET_FUEL });
         let seconds = 0, flame = false;
         while (seconds < 30 && f.state !== "carried") { D.simulate(.1); update(0, 0); flame ||= D.actors[bot.id].jetFlame.visible; seconds += .1; }
+        // Pose the flyer last. A camera backed against the roof hides its
+        // driver on the next frame and would leave stale landing matrices.
+        let gap = null;
+        if (surface === "cave") {
+          const ceiling = S.ceilingAt(x, z, 0);
+          Object.assign(body, { x, z, y: ceiling - S.CONFIG.HEIGHT, grounded: false, jetting: true });
+          update(0, 0); BL.scene.updateWorld(scene.root);
+          gap = ceiling - (${drawnCrown})(BL, D.actors[0].cave);
+          body.jetting = false;
+        }
         rows.push({ name, map, surface, landed, drawn, stood, feet, gap, flame, seconds, fetched: f.state === "carried" && f.carrier === bot.id });
       }
     } finally { scene.update = update; D.showBoard(); }
@@ -58340,17 +58342,17 @@ const standInChecks = (BL) => {
         && runs.every(r => r.collected && r.moved && r.peak > 0 && r.peak < 0.5 && r.trace === runs[0].trace),
       JSON.stringify(runs.map(r => [r.visual, r.peak, r.moved, r.collected, r.trace === runs[0].trace])));
     // Regression: the same cylinder left short flyers in mid-air and put long legs through the roof.
-    const flights = [sizes[0], sizes[sizes.length >> 1], sizes.at(-1), apple].map(model => {
+    const flights = [...new Set([sizes[0], sizes[sizes.length >> 1], sizes.at(-1), apple])].map(model => {
       const { crew } = make(false, model.traits.name, 4), actor = crew.list[0];
       crew.control(actor);
       crew.relocatePlayer({ x: 0, y: 0, z: 3 }, 0);
       crew.wearJetpack(actor, BL.hubModels.jetpack(), BL.hubModels.jetFlame());
       crew.thrust(true);
       const gaps = [], feet = [];
-      for (let i = 0; i < 150; i++) {
-        if (model === apple && (i === 40 || i === 95)) crew.signature();
+      for (let i = 0; i < 180; i++) {
+        if (model === apple && (i === 65 || i === 120)) crew.signature();
         crew.update(1 / 60, i / 60);
-        if (i < 36) continue;
+        if (i < 60) continue; // Give thrust a second to reach the roof before measuring contact.
         crew.look(0, Math.sin(i * .1), 1);
         S.updateWorld(actor.root);
         gaps.push(4 - drawnCrown(BL, actor));
