@@ -70171,6 +70171,9 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
       lounge:clear([0,8.5],[13.5,8.5])&&clear([13.5,8.5],[12.5,6.8]),stairs:clear([-21.25,11.5],[-21.25,-11]),
       seats:R.seats.every(s=>clear([s.walkAt.x,s.walkAt.z],[s.walkAt.x,s.walkAt.z]))};})()`);
   record("Studio: layered headroom, decorative jukebox, open landing, corridor, lounge and loft approaches stay clear",Object.values(routes).every(Boolean),JSON.stringify(routes));
+  const motion=value=>b.send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value}]});
+  const originalMotion=await b.evaluate('matchMedia("(prefers-reduced-motion: reduce)").matches');
+  await motion("no-preference");
   const air=await b.evaluate(`(()=>{
     const B=__ooga,D=B.dsb,A=D.avatar,R=D.interiors.active.room,N=BL.net;
     const stage=()=>B.pilot.navigate({position:{x:0,y:.6,z:-9.7},yaw:0,pitch:.22,dist:4});
@@ -70179,13 +70182,17 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
     try{
       stage();tick(3);
       const owner=A.root.position.z<-9.4;
-      BL.net.state.studio.stageOwner=false;tick(90);
+      BL.net.state.studio.stageOwner=false;tick(34);
+      const eye=B.camera.position,body=A.root.position;
+      const tracked=body.y>5&&eye.z-body.z>3&&eye.z-body.z<6&&Math.abs(eye.x-body.x)<.1;
+      tick(56);
       const p=A.root.position,returned=p.z>=16&&p.z<=20&&Math.abs(p.y-A.baseY-1.4)<.01;
       const clear=Array.from({length:14},(_,i)=>BL.studioStage.landing(i,N.remotes)).every(t=>R.walkable(t.x,t.z,t.x,t.z,t.y,A.bodyHeight,A));
       BL.net.state.studio.onAir=false;stage();tick(3);
-      return {owner,returned,clear,reopened:p.z<-9.4};
+      return {owner,tracked,returned,clear,reopened:p.z<-9.4};
     }finally{BL.net=N;}
   })()`);
+  await motion(originalMotion?"reduce":"no-preference");
   record("Studio ON AIR: Yellow stays, the steward returns visitors to a clear landing and the deck reopens",Object.values(air).every(Boolean),JSON.stringify(air));
   // Capture what a real sit sends, including the fitted body. Check the same envelopes
   // with the production Room policy, then play the assigned poses on the other page.
