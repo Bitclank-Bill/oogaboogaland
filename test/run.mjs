@@ -69846,6 +69846,32 @@ scene("dsb",{label:"rescue care",query:"&view=rescue-door&weather=clear&time=120
   const returned=await b.evaluate(`({dog:__ooga.dsb.rescue.dogs.dog(),saved:${RESCUE_SAVED}.dogs,hidden:document.getElementById("rescue-hud").hidden,level:__ooga.level})`);
   record("Rescue button: holding returns the dog, removes its saved adoption and button, and does not feed it",!returned.dog&&!Object.keys(returned.saved).length&&returned.hidden&&returned.level===badgeFed.level,JSON.stringify(returned));
 }}]});
+// A step up under the waterfall overhang could force the whole body into the roof.
+// In the chapel the same flight has a much longer climb before the head reaches stone.
+for (const id of ["dsb", "poker"]) scene(id, {
+  label: "flight roofs", query: "character=w-s-bitcoin&jetpack=1" + (id === "poker" ? "&room=lounge" : ""),
+  steps: [{ name: id + " flight roofs", why: "regression: ledges and high vaults must leave room for both leg forms in flight", run: async b => {
+    const rows = await b.evaluate(`(() => {
+      const B = __ooga, D = BL.scenes["${id}"].debug, crew = D.crew, c = crew.player;
+      const position = D.dsb ? { x: -32, y: D.dsb.land.groundAt(-32, -17), z: -17 } : { x: BL.pokerCrossing.FRONT_Z - 5, y: 0, z: 0 };
+      B.pilot.navigate({ position, yaw: 0, pitch: .2, dist: 4 });
+      B.advance(.35, 1 / 30);
+      if (!c.jet) crew.wearJetpack(c, BL.hubModels.jetpack(), BL.hubModels.jetFlame());
+      const rows = [];
+      crew.thrust(true);
+      let frame = 0;
+      for (let i = 0; i < 3; i++) {
+        if (i) crew.signature();
+        for (let j = 0; j < (i ? 30 : 150); j++) crew.update(1 / 30, frame++ / 30);
+        BL.scene.updateWorld(c.root);
+        rows.push({ held: c.jet?.thrust, long: !!c.legForm, gap: c.flightCeiling - (${drawnCrown})(BL, c) });
+      }
+      crew.thrust(false);
+      return rows;
+    })()`);
+    record(id + " fitted flight", rows.every((r, i) => r.held && r.long === (i === 1) && r.gap >= 0 && r.gap < .015), JSON.stringify(rows));
+  }}]
+});
 // The strays and a flight with the debug dog: a stray's tap opens adoption without signing in,
 // then over a house and the harbour; a session of its own, so each stays inside its two minutes.
 scene("dsb",{label:"rescue flight",query:"&view=rescue-door&weather=clear&time=1200",opts:{w:640,h:400},steps:[{name:"dsb rescue flight",why:"playthrough: a debug visitor adopts without signing in, saved separately from signed-in dogs. A dog followed its flying Ooga onto roofs and the seabed, through walls, and pooped in the air; now it flies along on a jetpack over a house and the harbour and lands beside its Ooga on dry ground",run:async b=>{
