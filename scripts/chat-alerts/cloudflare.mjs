@@ -1,0 +1,58 @@
+// Read the two checked-in island configurations. Never log provider errors, scripts,
+// account details or policy responses. D1 returns just the singleton timestamp.
+import { readFileSync } from "node:fs";
+import { audit, deployment, environments, fresh, requireCheck } from "./monitors.mjs";
+
+function island(env) {
+  const source = readFileSync(new URL(`../../wrangler.${env}.jsonc`, import.meta.url), "utf8");
+  const account = /"account_id":\s*"([a-f0-9]{32})"/.exec(source)?.[1];
+  const database = /"binding":\s*"DB",\s*"database_name":\s*"([^"]+)",\s*"database_id":\s*"([a-f0-9-]+)"/.exec(source);
+  requireCheck(account && database?.[1] === "oogaboogaland-" + env, "island binding changed");
+  return { account, name: database[1], database: database[2] };
+}
+
+export async function request(url, options = {}) {
+  const response = await fetch(url, { ...options, signal: AbortSignal.timeout(15000), redirect: "error" });
+  requireCheck(response.ok, "provider request failed");
+  return response;
+}
+
+export function cloudflare(config) {
+  const islands = Object.fromEntries(environments.map(env => [env, island(env)]));
+  const account = islands.staging.account;
+  requireCheck(account === islands.production.account && config.CF_VERIFY_READ && config.ALERT_RECIPIENT,
+    "missing verification settings");
+  async function api(path, method = "GET", data, raw = false) {
+    const token = path.startsWith("alerting/") && method !== "GET" ? config.CF_VERIFY_WRITE : config.CF_VERIFY_READ;
+    requireCheck(token, "missing API token");
+    const response = await request(`https://api.cloudflare.com/client/v4/accounts/${account}/${path}`, {
+      method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: data && JSON.stringify(data)
+    });
+    if (raw) return response.text();
+    const json = await response.json();
+    requireCheck(json.success === true, "Cloudflare request failed");
+    return json.result;
+  }
+  async function timestamps() {
+    return Promise.all(environments.map(async env => {
+      const [row] = await api(`d1/database/${islands[env].database}/query`, "POST", {
+        sql: "SELECT checked_at FROM chat_host_roster WHERE singleton = 1"
+      });
+      const stamp = row?.results?.[0]?.checked_at;
+      requireCheck(fresh(stamp, Date.now()), env + " roster stale or unavailable");
+      return stamp;
+    }));
+  }
+  async function inspect() {
+    const policies = await api("alerting/v3/policies");
+    const rules = audit(policies, account, config.ALERT_RECIPIENT);
+    for (const { name } of Object.values(islands)) {
+      const base = "workers/scripts/" + name;
+      const { schedules } = await api(base + "/schedules");
+      deployment(schedules, await api(base + "/content/v2", "GET", undefined, true));
+    }
+    return rules;
+  }
+  return { inspect, timestamps };
+}
