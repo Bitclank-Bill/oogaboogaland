@@ -12,6 +12,13 @@
 .room-editor small { display: block; color: #f2b767; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .room-editor article { background: #12171a; gap: 0; }
 .room-editor figure { margin: 0; flex: 1; min-width: 0; text-align: center; }
+.room-editor .room-view { position: relative; overflow: hidden; }
+.room-editor .room-corners { position: absolute; inset: 0; pointer-events: none; }
+.room-editor .room-corners i {
+  position: absolute; top: -6px; left: -6px; width: 12px; height: 12px; box-sizing: border-box;
+  border: 2px solid #fff6d4; border-radius: 50%; background: #ffae39; box-shadow: 0 0 0 1.5px #382311, 0 2px 5px #0009;
+}
+.room-editor .room-corners.blocked i { background: #e53d26; }
 .room-editor canvas { width: 100%; height: min(68dvh, 590px); display: block; }
 .room-editor canvas.editable { cursor: grab; touch-action: none; }
 .room-editor canvas.editable:active { cursor: grabbing; }
