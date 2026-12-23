@@ -75,6 +75,7 @@
   };
   const create = (root, room, aperture, design, controls) => {
     if (!BL.bedroomDesign.valid(design)) throw new Error("Invalid bedroom architecture");
+    const partition = design.partition && BL.bedroomPartition.create(root, room, design.partition);
     const circuit = design.lights && BL.bedroomLights.create(root, room, design, controls);
     const style = design.window || { material: "clear" }, wall = style.material === "wall";
     const { x, y, z, width, height, angle } = aperture;
@@ -85,10 +86,12 @@
     const covers = covering(group, width, height, style.cover, style.trim || "#e7a24d");
     const tint = wall ? 0 : parseInt((style.tint || glass[style.material][1]).slice(1), 16);
     const diffuse = style.material === "frosted";
-    let transfer = 0, open = 0;
+    let transfer = 0, open = 0, coverage = 0;
     const pose = (slide, drawn) => {
       if (wall) return;
       open = slide;
+      coverage = covers ? drawn : 0;
+      leaves[0].visible = leaves[1].visible = slide < 1;
       leaves[0].position.x = -width * (0.25 + slide / 2);
       leaves[1].position.x = -leaves[0].position.x;
       if (covers) {
@@ -100,7 +103,7 @@
           covers[i].position.x = (i ? 1 : -1) * (width / 4 + (1 - drawn) * (width / 4 + 0.3));
         }
       }
-      transfer = (covers ? 1 - drawn : 1) * (1 - (1 - slide) * glass[style.material][0] * 0.75);
+      transfer = (1 - coverage) * (1 - (1 - slide) * glass[style.material][0] * 0.75);
     };
     pose(0, 0);
     addChild(root, group);
@@ -144,9 +147,12 @@
       }
       lights[at + 7] = 1;
     };
-    return { room, operable: !wall, leaves, pose, wanted, light, circuit,
+    const doorFace = design.door ? (w, h) => BL.bedroomPartition.face(design.door, w, h) : null;
+    return { room, doorFace, partition, operable: !wall, leaves, pose, wanted, light, circuit,
+      get drawn() { return coverage; },
+      cover: amount => pose(open, amount),
       firelight: level => { fire = level; },
-      dispose() { circuit?.dispose(); removeChild(root, group); } };
+      dispose() { partition?.dispose(); circuit?.dispose(); removeChild(root, group); } };
   };
   // The fixture is an offline visit. Re-entering a new game resets the switch positions.
   const preview = (root, hq, pilot, preset) => {
@@ -157,6 +163,9 @@
       { kind: "ceiling", at: "centre", switch: "near", color: "#ffdc9e", brightness: 0.8 },
       { kind: "strip", at: "entry", switch: "entry", color: "#55cccc", brightness: 0.6 }
     ] };
+    const entrance = preset === "partition";
+    if (entrance) design.partition = { material: "timber", airlock: true,
+      door: { material: "bronze", pattern: "steps", studs: true } };
     const controls = {
       bits: BL.bedroomDesign.mask(design.lights.length),
       can: index => BL.bedroomDesign.permitted(index, design.lights.length, true, false),
@@ -166,6 +175,16 @@
       }
     };
     const site = create(root, room, aperture, design, controls);
+    if (entrance) {
+      // Static sample of the inner face, with a fictional identity and no live gate.
+      const panel = site.partition.panel;
+      panel.geometry.roomLifehashSign = { stone: { x: 0, y: room.height / 2, z: 0, radius: 0.43, halfDepth: 0.17, relief: 0.17 } };
+      BL.headquartersModels.roomStone(panel, BL.lifehash.make("obl/stone/v1/character:github:oogaguest"));
+      const view = room.radius + 2.75;
+      pilot.navigate({ position: { x: view * Math.sin(room.angle), y: room.floor, z: -view * Math.cos(room.angle) },
+        yaw: Math.PI - room.angle, pitch: -0.12, dist: 1.4, framed: true });
+      return site;
+    }
     const near = preset === "switch", a = room.angle, x = near ? -2.45 : -0.5, z = near ? 1.36 : -1.15;
     pilot.navigate({ position: { x: room.x - x * Math.cos(a) + z * Math.sin(a), y: room.floor,
       z: room.z - x * Math.sin(a) - z * Math.cos(a) }, yaw: -a - (near ? 0.75 : 0.12), pitch: 0.03, dist: 3.1, framed: true });

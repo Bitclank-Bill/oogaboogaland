@@ -10,8 +10,20 @@
   // even on the six-light fallback. Anchor names stay valid through a move or swap.
   const MAX_LIGHTS = 3;
   const switches = ["window", "side", "entry", "near"];
+  const door = d => record(d, ["material", "color", "trim", "pattern", "studs"])
+    && ["timber", "stone", "bronze"].includes(d.material)
+    && (d.color === undefined || color(d.color)) && (d.trim === undefined || color(d.trim))
+    && (d.pattern === undefined || ["plain", "bands", "steps"].includes(d.pattern))
+    && (d.studs === undefined || typeof d.studs === "boolean");
   const valid = design => {
-    if (!record(design, ["window", "lights", "master"])) return false;
+    if (!record(design, ["window", "lights", "master", "door", "partition"])) return false;
+    if (design.door !== undefined && !door(design.door)) return false;
+    if (design.partition !== undefined) {
+      const p = design.partition;
+      if (!record(p, ["material", "door", "airlock"]) || !["timber", "stone", "bronze"].includes(p.material)
+        || p.door !== undefined && !door(p.door)
+        || p.airlock !== undefined && (typeof p.airlock !== "boolean" || !p.door)) return false;
+    }
     if (design.lights !== undefined) {
       if (!Array.isArray(design.lights) || !design.lights.length || design.lights.length > MAX_LIGHTS
         || !switches.includes(design.master)) return false;
@@ -38,5 +50,17 @@
   const mask = count => (2 << count) - 1;
   const permitted = (index, count, owner, guest) => Number.isInteger(index) && index >= 0 && index <= count
     && (owner || index > 0 && guest);
-  BL.bedroomDesign = { valid, mask, permitted, MAX_LIGHTS };
+  // Constraints on the controller's already authorized requests. Never decide admission or motion here.
+  // OUTER leads to the hall. A retreat from the vestibule wins over an arriving player.
+  // A blocked threshold must remain clear, even if someone is also in the other threshold.
+  const OUTER = 1, INNER = 2;
+  const targets = (paired, heldOpen, requested, movingOrOpen, occupied, retreat) => {
+    if (heldOpen) return OUTER | INNER;
+    if (retreat) requested = OUTER;
+    if (!paired) return requested | occupied;
+    if (occupied) return occupied;
+    if (requested === (OUTER | INNER)) requested = movingOrOpen === INNER ? INNER : OUTER;
+    return movingOrOpen & ~requested ? 0 : requested;
+  };
+  BL.bedroomDesign = { valid, mask, permitted, MAX_LIGHTS, OUTER, INNER, targets };
 })();

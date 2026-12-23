@@ -1,6 +1,6 @@
 # Debug
 
-On localhost, `?debug=1&net=0&view=hq&pos=0&bedroom=1&hour=7` starts inside HQ-30 with a sample stained window. The offline fixture makes no room claim. Change `hour` to see the island sun move. Use `bedroom=switch&hour=22` for the master breaker. Space or the contextual action changes the nearest switch until the visit ends.
+On localhost, `?debug=1&net=0&view=hq&pos=0&bedroom=1&hour=7` starts inside HQ-30 with a sample stained window. The offline fixture makes no room claim. Change `hour` to see the island sun move. Use `bedroom=switch&hour=22` for the master breaker. Space or the contextual action changes the nearest switch until the visit ends. `bedroom=partition&mode=first-person` faces the static sample of an inner airlock door. It has a fictional LifeHash and no controller or collision in this preview.
 
 On localhost, `?debug=1&net=0&pos=0&slot=obituary#/emberden-aquarium` approaches Bitcoin Is Dead Again. Use a cabinet id from `poker-slot-rules.js` for another seat. Use `slot=bar#/emberden` to watch the four-drink pickup or `slot=lifts#/emberden-aquarium` for the B2 landing. With `slot=shaft` the observer stands between the lift doors, keeping both approaches busy to see the east shaft fallback. The existing `liftChips=0` and `liftChips=100000` fixtures isolate practice chip changes from the browser's poker total.
 
