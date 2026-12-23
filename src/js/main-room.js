@@ -6,6 +6,8 @@
   const BL = window.BL;
   const { createNode, addChild, removeChild } = BL.scene;
   const { box, merge, noShadow } = BL.models;
+  const params = new URLSearchParams(location.search);
+  const previewDoors = params.has("debug") && params.get("bedrooms") === "1";
   const palettes = {
     cedar: ["#4a251c", "#ad5b37", "#b34934", "#fac478"],
     lagoon: ["#192c33", "#975633", "#137877", "#f3b463"],
@@ -460,6 +462,7 @@
       if (site.group.visible) site.animate(now, camera.position);
     };
     const remove = site => {
+      site.gates?.dispose();
       if (site.ready) site.ready.reset();
       if (site.bed) { site.bed.dressed = null; showBed(site.bed); }
       if (site.group) removeChild(root, site.group);
@@ -542,7 +545,7 @@
         render();
       } catch { /* Preserve the last good view through a failed poll. */ }
     };
-    const step = (now, p, feet) => {
+    const step = (now, p, feet, dt = 0, actors) => {
       const underground = feet < -4 && BL.net.state.characterRepos;
       if (login && login !== BL.net.state.me?.login) {
         login = claimOf = claim = own = backup = selected = review = null;
@@ -567,6 +570,14 @@
       }
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];
+        if (previewDoors && !site.expiresAt && !site.daysAway && site.layout) {
+          // The hearth owns its door and its first-draw fence. HQ 33 has a painted window.
+          const hearth = renderer.kind === "webgl2" && site.layout.room === "HQ-21" && !site.layout.palette;
+          if (!hearth) {
+            site.gates ||= BL.bedroomGates.create(root, hq, site);
+            site.gates.step(dt, p, feet, camera.position, actors);
+          }
+        }
         if (site.interior) stepInterior(site, now, p, feet);
         else if (site.group) site.group.visible = viewed(site.room);
       }
