@@ -146,8 +146,9 @@ Use `check --all` for the whole custom cast, or list several handles after
 `check`. The survey skips identity-only entries and existing offline
 bakes. A difference exits nonzero and names what needs review. The check
 loads a fresh bake through the game's publication reader and compares
-portrait, standing, walking and seated images and poses, wardrobe support, shared
-hat eligibility and voice with the reviewed cast. A head must take a
+portrait, standing, walking, running and seated images and poses, each
+current shared hat and its fit, axe swings, rifle aim, reloads and swaps,
+wardrobe support and voice with the reviewed cast. A head must take a
 shared hat unless the reviewed original and its copy both keep a one-piece
 gas mask with no removable hat and both refuse shared hats. The ordinary
 character baker still requires a compatible head for new designs.
