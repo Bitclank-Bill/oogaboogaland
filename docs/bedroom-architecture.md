@@ -1,0 +1,83 @@
+# Personal bedroom architecture
+
+This draft runs only in the [local HQ preview](debug.md). It does not change
+the public room file format. The editor owns the complete layout and its byte
+limit. Before accepting the architecture member, run
+`BL.bedroomDesign.valid(architecture)` on both the Worker and the page.
+Reject the entire update on failure and retain the last authorized layout.
+Never accept a URL, geometry, numeric opening size or permission in this member.
+
+A sample architecture member for the editor is
+
+```json
+{
+  "window": { "material": "stained", "cover": "curtains", "trim": "#e7a24d" },
+  "door": { "material": "timber", "pattern": "bands" },
+  "partition": {
+    "material": "stone",
+    "door": { "material": "bronze", "pattern": "steps", "studs": true },
+    "airlock": true
+  },
+  "master": "side",
+  "lights": [
+    { "kind": "wall", "at": "window", "switch": "window", "color": "#ffb752", "brightness": 1 }
+  ]
+}
+```
+
+## Entrances
+
+The island owns the corridor and window dimensions. Use the current room's
+carved opening for `BL.bedroomArchitecture.create(root, room, aperture, design, controls)`.
+Keep the returned site on the matching room for the lifetime of the design.
+Only the local preview puts a single site on headquarters. Remove a site with
+`dispose()` on replacement. Build only the nearest active interior in this draft.
+
+The entrance controller keeps the usual LifeHash panel when there is no
+`doorFace`. Otherwise it supplies the dimensions to that builder and keeps its
+own core, mount and blocker. For an operable window the controller supplies
+eased motion to `pose(slide, drawn)` instead of mounting a second window.
+`cover(amount)` changes the cover even when the leaves are stationary. Both
+values run from zero to one. Keep a wall permanently solid and exclude it
+from the window controls and acoustic openings.
+
+The partition leaves a corridor-width centre. Its depth runs from the room
+centre toward the hall. The controller must register the two fixed side walls
+and, if present, the inner panel, feeding its normalized slide to
+`partition.pose`. Both entrances inherit the room's permissions. Closed panels
+and walls must obstruct the camera and sound. Never grant passage on the
+strength of a visual slide.
+
+For a pair, feed authorized requests, moving or open thresholds and occupied
+thresholds as OUTER and INNER bit masks to `BL.bedroomDesign.targets`.
+An empty mask asks both to close. The requested side waits for the other to
+close. Leave Door Open overrides pairing. The controller must detect a
+retreat to the hall, keep the exit available after a revocation or disconnect,
+and never close across a body. Integration and multiplayer acceptance are
+pending. A static inner panel in the preview has no access effect.
+
+## Lighting
+
+The hub reserves only the current site's requested slots from the renderer's
+existing tier. The spill samples the window mouth and can take an independent
+fire contribution from the interiors controller through `firelight(level)`.
+The sunlight and spill are local point-light approximations. They do not trace
+individual shadows. Validate the provisional lamp budget on both device sizes
+before enabling multiple rooms.
+
+Supply initial `bits`, a local permission check `can(index)` and a setter
+`set(index, on)`. The offline sample applies a change in memory. Online,
+keep switches disabled until authoritative room state arrives. On the server
+load lighting by owner and zero-based saved slot. Check admission, current
+design, rate and reach against the live body before calling `writeLighting`.
+Supply the actor ID and verified guest flag from the server session and
+access decision. Only the requested index, on/off and expected version come
+from the player.
+The write also checks the current Stage 1 owner and grant tables. Bit zero
+is owner-only power. The following bits correspond to lights in layout order.
+
+Broadcast the committed bits and version to subscribed views. Apply newer
+states to `site.circuit.apply(bits)` within the same design. On a failed write
+refresh the authoritative snapshot. Clear the subscription at a slot change
+or move. The store has no public endpoint and needs the access migration and
+the live room controller before use. Test on staging before enabling it.
