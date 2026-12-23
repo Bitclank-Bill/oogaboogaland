@@ -6,7 +6,7 @@
   const BL = window.BL;
   const { createNode, addChild, removeChild } = BL.scene;
   const { box, merge, noShadow } = BL.models;
-  const interiors = BL.bedroomInteriors?.preview;
+  const preview = BL.bedroomInteriors?.preview;
   const palettes = {
     cedar: ["#4a251c", "#ad5b37", "#b34934", "#fac478"],
     lagoon: ["#192c33", "#975633", "#137877", "#f3b463"],
@@ -34,7 +34,7 @@
       faces: [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.36 }],
       imageSurface: { canvas, version: 1, rect: [-x, -y, w, h], background: null, tessellated: false, smooth: true } };
   };
-  const dress = (room, row, camera, size) => {
+  const dress = (room, row, camera, size, interiors) => {
     const l = row.layout, [dark, wood, cloth, trim] = palettes[l.palette];
     const light = l.lighting === "ice" ? "#8fe7ff" : l.lighting === "amber" ? "#ffbe53" : dark;
     const glow = l.lighting === "off" ? 0 : 0.95, back = room.depth / 2 - 0.25, side = room.width / 2 - 0.25;
@@ -503,7 +503,7 @@
         const shared = !fresh && await BL.roomFeeds?.read("rooms", 15000);
         // The room can take seconds to answer: ask the Worker only for a visitor still here.
         if (stale()) return;
-        const feed = interiors ? BL.bedroomInteriors.fixture() : shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
+        const feed = preview ? BL.bedroomInteriors.fixture() : shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
         // `now` is the server's clock when the list was read, which for a shared one was a while ago.
         const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant]);
         let account = user === claimOf ? claim : null;
@@ -518,9 +518,11 @@
         for (const row of rooms) {
           const door = doors.get(row.key), room = door?.room;
           if (!room) continue;
-          const signature = JSON.stringify(row), old = sites.get(room);
+          const interiors = preview || !!(BL.net.state.interiors && row.revision && !row.expiresAt && !row.revoked);
+          const signature = JSON.stringify(row) + (interiors ? ":interactive" : ""), old = sites.get(room);
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
-            group: row.layout?.palette ? dress(room, row, camera, renderer.size) : null, interior: renderer.kind === "webgl2" ? interiorOf(row) : null };
+            group: row.layout?.palette ? dress(room, row, camera, renderer.size, interiors) : null, interior: renderer.kind === "webgl2" ? interiorOf(row) : null };
+          if (site.group?.interiors) site.interiorActions = site.group.interiors;
           if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
           if (row.expiresAt) timed = true;
           seen.set(room, site);
@@ -561,7 +563,7 @@
       return null;
     };
     const step = (now, p, feet, dt) => {
-      if (interiors && !request) refresh();
+      if (preview && !request) refresh();
       const underground = feet < -4 && BL.net.state.characterRepos;
       if (login && login !== BL.net.state.me?.login) {
         login = claimOf = claim = own = backup = selected = review = null;
@@ -589,7 +591,7 @@
         if (site.interior) stepInterior(site, now, p, feet);
         else if (site.group) {
           site.group.visible = viewed(site.room);
-          site.group.interiors?.step(dt, p, feet);
+          site.group.interiors?.step(dt, p, feet, site);
         }
       }
     };

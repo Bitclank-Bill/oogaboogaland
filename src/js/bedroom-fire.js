@@ -106,7 +106,7 @@
         puff.visible = false;
         wisps.push(puff);
       }
-      const item = register(x, y + .2 * scale, z, name, "Light", "Extinguish", null);
+      const item = register(10 + fires.length, x, y + .2 * scale, z, name, "Light", "Extinguish", null);
       item.on = on;
       item.fire = { flames, wisps, scale, age: 2, burning: on, strength: 1, y: room.floor + y };
       fires.push(item);

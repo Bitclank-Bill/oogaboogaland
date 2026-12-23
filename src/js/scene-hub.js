@@ -1127,7 +1127,7 @@
     const tierLimit = webgl ? BL.glRenderer.QUALITY[renderer.quality].lights : 6;
     // Moving pickup lights are rewritten after the cached mainland selection.
     const pickupReserved = Math.min(cloudHopper?.pickupLightsWanted() || 0, 2, tierLimit);
-    const roomFire = BL.bedroomInteriors.preview && headquarters?.mainRooms?.fireAt(camera.target);
+    const roomFire = (BL.bedroomInteriors.preview || BL.net.state.interiors) && headquarters?.mainRooms?.fireAt(camera.target);
     const fireReserved = roomFire ? Math.min(roomFire.wanted(), Math.max(0, tierLimit - pickupReserved - 1)) : 0;
     const limit = tierLimit - pickupReserved - fireReserved;
     const phaseNow = daylight.phaseAt(skyHour);
@@ -2590,6 +2590,7 @@
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
     headquarters.mainRooms.step(now, p, p.y - feet, dt);
+    if (BL.net.state.interiors) BL.bedroomSession.reportHomes(now, headquarters.mattresses);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
     for (const site of headquarters.denSites) {
       const room = site.room;
@@ -7105,7 +7106,7 @@
       }
     }
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {
-      if (BL.bedroomInteriors.preview) {
+      if (BL.bedroomInteriors.preview || BL.net.state.interiors) {
         const furnishing = headquarters.mainRooms.nearby(x, y - 1.1, z, reach);
         if (furnishing) return furnishing;
       }
@@ -7145,6 +7146,7 @@
     else if (action.kind === "bench" || action.kind === "hollow") crew.sitPlayer(action);
     else if (action === HAMMOCK_FULL) hud.toast("The hammock is occupied: one Ooga at a time");
     else if (action.kind === "hammock") restInHammock(action);
+    else if (action.sleep && action.interior) action.interior.sleep(action, crew);
     else if (action.sleep) crew.sleepPlayer(action);
     else if (action === DEEP_DIVE) diveIntoDeep();
     else if (action === timechainIsland.gate.action) timechainIsland.gate.engage();
@@ -7904,7 +7906,7 @@
     if (action === matrixControl.promptAction && player === matrixControl.promptPlayer && equipped === matrixControl.promptJet && recovering === matrixControl.promptRecovering) return;
     const hadPlayerPrompt = matrixControl.promptAction && matrixControl.promptPlayer;
     const previous = matrixControl.promptAction;
-    if (!action && (previous === STAND_ACTION || previous?.hearthChair || previous?.kind === "bedroom" || previous?.kind === "hq-terminal")) hud.hideHint();
+    if (!action && (previous === STAND_ACTION || previous?.personalBunk || previous?.hearthChair || previous?.kind === "bedroom" || previous?.kind === "hq-terminal")) hud.hideHint();
     matrixControl.promptAction = action;
     matrixControl.promptPlayer = player;
     matrixControl.promptJet = equipped;
@@ -13229,11 +13231,12 @@
         const p = cave.root.position, height = (cave.visualHeight ?? cave.bodyHeight) || 1.4;
         floatPose(cave, feet, height, 0, now);
         const bed = rec.rest && rec.rest[0] > 0 ? headquarters.bedsById[rec.rest[0]] : null;
-        if (!bed || bed.privateRoom) crew.wakeSleeper(cave);
+        const resting = bed && (!bed.privateRoom || bed.interior?.occupies(bed, rec.id) && bed.sleeper?.homeBed !== bed);
+        if (!resting) crew.wakeSleeper(cave);
         const h = hammockAt(rec.x, rec.z);
         if (cave.restBed && cave.restBed !== h) cave.restBed.upright(cave);
         if (h) h.poseRemote(cave, feet, rec, remoteShown(rec) && cave.root.visible);
-        if (bed && !bed.privateRoom) poseRemoteBed(cave, rec, bed, dt);
+        if (resting) poseRemoteBed(cave, rec, bed, dt);
         if (poolEffectsActive) mempoolIsland.wake(cave.root, p.x, feet, p.z, height, 0.35);
       }
     });

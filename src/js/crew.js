@@ -4375,6 +4375,8 @@
           break;
         }
       }
+      if (cave.homeBed?.personalBunk && cave.homeBed.sleeper?.restEquipment === SLEEPER_GEAR)
+        wakeSleeper(cave.homeBed.sleeper);
       if (cave.homeBed && (!cave.homeBed.sleeper || cave.homeBed.sleeper === cave)) {
         releaseBedroll(cave);
         cave.bedroll = cave.homeBed;
@@ -4412,7 +4414,7 @@
       cave.bedroll = null;
     };
     // A visitor drives a separate body. Its roster Ooga keeps the assignment.
-    const mayUseBed = (bed, cave) => !bed.privateRoom || bed.personalBunk && cave === player || bed.hearth && bed === (cave.npc || cave).homeBed;
+    const mayUseBed = (bed, cave) => !bed.privateRoom || bed.personalBunk && cave === player && bed.interior.canSleep(bed) || bed.hearth && bed === (cave.npc || cave).homeBed;
     // Install every room change before assigning any vacated beds. This
     // also handles two owners asleep in one another's rooms. A puppet's
     // host moves it. The present player's separate body never owns a home.
@@ -4422,7 +4424,8 @@
         const site = sites.get(bed.room);
         // Keep the two stock anchors private even when the ladder is
         // unfolded. Only the lower one is ever in the NPC home map.
-        const personalBunk = !!site?.group?.interiors?.bunk;
+        bed.interior = site?.group?.interiors;
+        const personalBunk = !!bed.interior?.bunk;
         if (!!bed.privateRoom !== !!site || !!bed.personalBunk !== personalBunk) {
           bed.personalBunk = personalBunk;
           bed.privateRoom = !!site;
