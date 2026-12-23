@@ -139,8 +139,7 @@ the reviewed island code in local Chrome. Neither loads personal scripts.
 npm run build
 npm run build:worker-data
 node scripts/personal-ooga.mjs check "$handle"
-npm run character:bake -- "$handle"
-node scripts/personal-ooga.mjs export "$login" "$handle" "untracked/character-bake/$handle.json" "untracked/$handle"
+node scripts/personal-ooga.mjs export "$login" "$handle" --fresh "untracked/$handle"
 ```
 
 Use `check --all` for the whole custom cast, or list several handles after
@@ -149,12 +148,16 @@ bakes. A difference exits nonzero and names what needs review. The check
 loads a fresh bake through the game's publication reader and compares
 portrait, standing, walking and seated images, wardrobe support, shared
 hat eligibility and voice with the reviewed cast. A head must take a
-shared hat. A match covers these samples only. Check other poses, actions
+shared hat unless the reviewed original and its copy both keep a one-piece
+gas mask with no removable hat and both refuse shared hats. The ordinary
+character baker still requires a compatible head for new designs.
+A match covers these samples only. Check other poses, actions
 and worn items with the owner and compare any existing personal revision
 separately before adopting the copy.
 
-Both `export` and `add` repeat the comparison and require the validated
-input to match the compared data exactly before writing anything.
+Both `export` and `add` repeat the comparison. Use `--fresh` to stage
+the exact data just compared. A bake file supplied in its place must
+match the checked data exactly before the tool writes anything.
 The output directory must be new. It contains a standard 2 manifest, the
 Worker-validated body and the personal builder in `character/<handle>/src/`.
 The tool rejects a mismatched owner, stale source stamp or equipped bake.
@@ -165,7 +168,7 @@ Publishing is a separate owner decision.
 For an existing standard 2 checkout, use this in place of the export command.
 
 ```sh
-node scripts/personal-ooga.mjs add "$login" "$handle" "untracked/character-bake/$handle.json" "$checkout" "untracked/$handle"
+node scripts/personal-ooga.mjs add "$login" "$handle" --fresh "$checkout" "untracked/$handle"
 ```
 
 Review the proposed manifest and new character together. Keep every other

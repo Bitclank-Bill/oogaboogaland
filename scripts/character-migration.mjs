@@ -71,11 +71,11 @@ export const compareCast = async (rows, report) => {
         report(handle, null);
         continue;
       }
-      const { text, hats } = JSON.parse(await page.evaluate(`(${bakeIn})(${name})`));
+      const { text, hats, fixedMask } = JSON.parse(await page.evaluate(`(${bakeIn})(${name})`));
       const checked = checkCharacter(text, handle, login || handle);
       if (JSON.parse(checked.text).made?.source !== source)
         throw new Error(handle + " has changed. Run npm run build before comparing");
-      if (!hats) {
+      if (!hats && !fixedMask) {
         report(handle, ["no shared hat fits"]);
         continue;
       }

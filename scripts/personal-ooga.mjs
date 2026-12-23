@@ -82,7 +82,7 @@ export const exportCast = (login, handle, bake, out, repo, compared) => {
   if (!LOGIN.test(login) || !LOGIN.test(handle)) throw new Error("Expected a GitHub login and cast handle");
   castRow(handle);
   const source = castSource(handle);
-  const text = read(bake, globalThis.BL.characterBaked.LIMITS.bytes);
+  const text = bake === "--fresh" ? compared : read(bake, globalThis.BL.characterBaked.LIMITS.bytes);
   const checked = checkCharacter(text, handle, login);
   const { made } = JSON.parse(checked.text);
   if (!made || made.source !== sourceOf(source) || Object.keys(made.worn).length)
@@ -132,5 +132,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
       exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text);
     });
-  } else throw new Error("Expected check <handle ... | --all>, export <login> <handle> <bake.json> <new-dir>, add <login> <handle> <bake.json> <checkout> <new-dir> or room <checkout> <layout.json> <new-dir>");
+  } else throw new Error("Expected check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir> or room <checkout> <layout.json> <new-dir>");
 }
