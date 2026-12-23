@@ -119,7 +119,11 @@
     if(driven){
       const p=driven.root.position,offset=studioRoom()&&driven.camp.seat?.roomOffset;
       if(toss)BL.net.sendPose(toss.to.x,toss.to.y,toss.to.z,Math.PI);
-      else BL.net.sendPose(p.x+(offset?.x??0),p.y-driven.baseY+(offset?.y??0),p.z+(offset?.z??0),driven.root.rotation.y,null,BL.crew.jetFlags(driven),BL.crew.weaponFlags(driven),BL.crew.visualState(driven),0,danceMove());
+      else{
+        const visual=BL.crew.visualState(driven);
+        if(slide?.active&&visual)slide.share(visual);
+        BL.net.sendPose(p.x+(offset?.x??0),p.y-driven.baseY+(offset?.y??0),p.z+(offset?.z??0),driven.root.rotation.y,null,BL.crew.jetFlags(driven),BL.crew.weaponFlags(driven),visual,0,danceMove());
+      }
       BL.net.setHealth(driven.health.value,driven.health.stunned);
     }
   };
@@ -915,7 +919,9 @@
     if(!interiors.active&&renderOpts.lightCount<BL.glRenderer.POINT_LIGHT_CAPACITY&&wallets.flashing){renderOpts.lights.copyWithin(renderOpts.lightCount*8,0,8);wallets.flashLight(renderOpts.lights,0);renderOpts.lightCount++;}
     const store=walletsRoom();if(store){const watched=crew.player||avatar;store.flicker(time,watched.root.position,watched.bodyHeight*.75-watched.baseY,interiors.transitioning?null:watched);store.lighting.lightCount=store.lamps+(wallets.flashLight(store.lighting.lights,store.lamps)?1:0);}
     // Pose the Oogas first so adopted dogs draw this frame's jetpack gauges.
+    slide.releaseGuests();
     remotes.update(dt);
+    slide.showGuests(!interiors.active&&!interiors.transitioning?remotes:null,dt);
     if(studio&&!interiors.transitioning)studio.security(dt,time,stageLive(),toss||guestToss);
     guestToss=null;
     rescue.update(dt,time,renderOpts.day);
