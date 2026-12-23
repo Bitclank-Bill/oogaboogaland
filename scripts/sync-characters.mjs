@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { characterSource, generatedDefault } from "./character-default.mjs";
+import { characterSource, generatedRow } from "./character-default.mjs";
 export { characterSource };
 import { readCharacters } from "./characters.mjs";
 import { MAX_CHARACTERS, contributorRows, readContributorSnapshot } from "../worker/src/contributor-policy.js";
@@ -62,7 +62,8 @@ const fingerprint = source => createHash("sha256").update(source).digest("hex");
 export const defaultAdditions = (hashes, eligible) => {
   if (!Array.isArray(hashes) || hashes.length > MAX_CHARACTERS || new Set(hashes).size !== hashes.length)
     throw new Error("Invalid character additions");
-  const allowed = new Map(eligible.map(row => [fingerprint(characterSource(row)), row]));
+  // Activity can advance while the writer waits. Use its fresh dates.
+  const allowed = new Map(eligible.map(row => [fingerprint(row.handle), row]));
   return hashes.map(hash => {
     if (!allowed.has(hash)) throw new Error("Contributor snapshot or reserved identities changed, rebuild the page");
     return allowed.get(hash);
@@ -91,7 +92,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     // Read declarations as text. Only the checked-out generator writes JS.
     const identities = readdirSync(join(root, "src", "characters")).filter(name => name.endsWith(".js")).map(name => {
       const source = sourceFor(name), identity = declaredIdentity(source);
-      return generatedDefault(source, identity.handle) ? parseSafeCharacter(source) : identity;
+      return generatedRow(source, identity.handle) || identity;
     });
     const pending = await readQueued(), queued = queuedDefaults(pending, sourceFor);
     const allowed = [...retiredCharacters(identities, sourceFor), ...queued];
@@ -138,7 +139,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "manifest.json"), JSON.stringify({
     mappings: changed.map(name => fingerprint(sourceFor(name))),
-    defaults: missing.map(row => fingerprint(characterSource(row))),
+    defaults: missing.map(row => fingerprint(row.handle)),
     retired: retired.map(row => fingerprint(row.source))
   }) + "\n");
   console.log(`characters: added ${missing.length}, retired ${retired.length} untouched aliases or queued defaults, preserved custom profiles`);

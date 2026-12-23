@@ -2228,11 +2228,15 @@ test("rock's merge queue gets a PR's character statuses only for the commit GitH
 
 test("contract: a character artifact can request only defaults reproduced from eligible contributors", async () => {
   const { createHash } = await import("node:crypto");
-  const row = { handle: "ooga", joined: 1, lastCommit: 2 };
+  const { generatedRow } = await import("../../scripts/character-default.mjs");
+  const row = { handle: "exfiltrator", joined: 1, lastCommit: 2 };
   const source = characterSource(row);
+  assert.deepEqual(generatedRow(source, row.handle), row);
+  assert.equal(generatedRow(source + "extra", row.handle), null);
   const hash = text => createHash("sha256").update(text).digest("hex");
-  assert.deepEqual(defaultAdditions([hash(source)], [row]), [row]);
-  for (const request of [[source], [hash(source + "extra")], [hash(source), hash(source)]])
+  const key = hash(row.handle), newer = { ...row, lastCommit: 3 };
+  assert.deepEqual(defaultAdditions([key], [newer]), [newer]);
+  for (const request of [[source], [hash(source)], [key, key]])
     assert.throws(() => defaultAdditions(request, [row]));
-  assert.throws(() => defaultAdditions([hash(source)], []));
+  assert.throws(() => defaultAdditions([key], []));
 });

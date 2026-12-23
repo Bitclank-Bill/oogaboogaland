@@ -51,8 +51,8 @@ The deploy job remains read-only with checkout credentials disabled. It builds
 with the new files and uploads the page separately from reconciliation data.
 Only fingerprints cross the character handoff. The writer in `site-artifact.yml`
 rechecks merged identity mappings and queued reservations, reproduces new
-defaults from eligible Oogatron rows, and matches retirements against untouched
-local defaults. If the inputs no longer match, rebuild from the newer state.
+defaults by handle using current Oogatron dates, and matches retirements
+against exact local generator output. New activity while queued is safe. If the inputs no longer match, rebuild from the newer state.
 A read-only job tests the generated commit before the writer publishes the page. Its bot commit does not recursively reconcile.
 A concurrent branch change can make that push fail safely; rerun the failed
 workflow after reviewing the newer branch, rather than force-pushing an artifact.
