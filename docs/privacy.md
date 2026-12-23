@@ -70,7 +70,7 @@ After **Copy message for my clanker**, this browser keeps the time it was copied
 
 A Go Live chat named in Ooga Chat keeps that name in the island tab's sessionStorage (`ooga-go-live-title`) until Start a chat opens with it, then removes it. It arrives in the address's fragment, which no server receives.
 
-A poker seat held while its player is away from the Ember Den is kept in this browser under the account's id (localStorage `oogaboogaland.held-seat.<id>`: the table's name, when the hold ends and how long it was), only to show its card again after a reload. It is removed when the hold ends, is given up or the player is back in the den, and ignored once its time has passed. It is never sent.
+A poker seat held while its player is away from the Ember Den is kept in this browser under the account's id (localStorage `oogaboogaland.held-seat.<id>`: the table's name, when the hold ends and how long it was), only to show its card again after a reload. It is removed when the hold ends, is given up or the player is back in the den, and ignored once its time has passed. It is never sent. A poker or blackjack table keeps the chair of a signed-in player whose page went for ten minutes, showing the others their name, ghost and the time left, as when they walk off from it; until then their own `/api/me` names that table and the time left (`seat`), so the page can load them back into it. Nothing more is stored for it than the table's own game record (`docs/game-host.md`).
 
 ## Aquarium Lounge slots
 

@@ -379,11 +379,20 @@ total are not carried over. The row also counts every free chip a player is give
 paying back as many as they hold, so their total and `free` fall together. The chips button in the banner opens everyone
 who has played, highest first, their totals less that count (`/api/poker-chips`, `poker-chips.js`). Each table says what
 its seats hold (`hold`) once a hand's result has been seen, so the board follows play without showing it early. A page shows
-a result just seen at its own seat at once (its chips less the free ones, `you.given`), marked as saving until the board has it, 30 s at most. A reload keeps the seat (the newer socket replaces the older); a player whose page
-has been gone 30 s stands at the next hand's start, their stack kept, and an NPC with the table's starting stack takes the chair,
-counting among a host's NPCs (one who asks to stand leaves it empty; the last person gone leaves the table to its
-own NPCs). DELETE /api/me drops the account's seat and record at every table, an NPC
-taking that chair too. A seated page that signs out plays on at a practice table built from the live one, every other
+a result just seen at its own seat at once (its chips less the free ones, `you.given`), marked as saving until the board has it, 30 s at most. A reload keeps the seat (the newer socket replaces the older). A player whose page
+has been gone 30 s (`AWAY_MS`) sits out once no hand has them in it, the chair held as if they had walked off (`dropped`,
+`heldUntil`) until ten minutes after their page went (`SIT_OUT_MS`), when they stand and are paid; a table nobody follows
+wakes once for that. Their page back before then, they are dealt in again from the next hand (`join`). One with no chips on
+the table, or alone in a private room, stands as before. A chair left stays open: no NPC takes it. DELETE /api/me drops the
+account's seat and record at every table.
+
+**Finding the chair again.** `GET /api/me` carries `seat { kind, venue, left }` (`left` in ms) while a poker or blackjack
+table keeps the account's chair with its page gone. The Worker (`game-summaries.js` `keptSeat`) reads the account's
+`poker_chips.play` and asks only the tables named there (`GameHost.seatKept`), so nobody else's sign-in wakes one, and a
+table out of reach, or slower than `KEPT_MS` (1.5 s), leaves `seat` out. A page that has pinged in the last 25 s (`SILENT_MS`) is still at the table and is not
+pulled to another tab; a chair its player walked off from by choice is left out too (their page kept its card). The page goes
+to the den for it (`held-seat.js`, `director.js`) and follows that table.
+ A seated page that signs out plays on at a practice table built from the live one, every other
 player an NPC holding their chips (scene-poker.js `toPractice`).
 
 **Recovery and settlement.** While a person is seated the table keeps a game record (`save`): the rules' whole state
@@ -481,6 +490,11 @@ bet and no chips drawn until they have. A host who keeps someone waiting a minut
 has sat longest; with nobody left it goes back to its defaults. Rules changed later start with the next hand. A round is
 dealt once everyone who can bet has, or when the time between hands is up. Someone who stands up mid-round and sits back
 down keeps their seat.
+
+A player whose page goes keeps the chair ten minutes, as at poker (above, Finding the chair again). Their bets and hand
+play out on the usual clocks; after 30 s (`AWAY_MS`) the seat is marked `held` with the time it is let go, which the page
+draws as their ghost with the time over it, and no round waits for its bet. Their page back, they sit there again. A chair
+with no chips or bets on it, or whose host never chose the rules, is let go at 30 s as before.
 
 Cards come from a shoe of six decks that carries over from hand to hand, its first card burned. Once the cut card (1.25 to
 1.75 decks from the back) is out, the hand is finished and a new shoe shuffled; betting stays open meanwhile, but nothing is

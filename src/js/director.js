@@ -1324,6 +1324,11 @@
     await accountReady;
     if (destroyed) { models.release(first.id, []); return; }
     if (!DEBUG) world.pilot = net.prepareLocalCharacter().handle;
+    // A casino chair kept since the visitor's last page went brings them back to it, unless they asked for another place.
+    if (!DEBUG && !window.BL.visitSpot.fromChat && !params.has("view") && (first === scenes.hub && !place || first === scenes.poker) && window.BL.heldSeat.back()) {
+      if (!KEEP_HUB) models.release("hub", ["poker"]);
+      first = scenes.poker; place = null;
+    }
     if (first === scenes.hub && !place && !params.has("view") && !params.has("signin")) ctx.arrival = arrival;
     else arrival.stop();
     if (first.prepare) {

@@ -55234,6 +55234,48 @@ const voiceReturnChecks = async () => {
 // #380: a visitor's hearing range only changes how loud this page plays the voices it receives. voice.js runs with remotes placed
 // round the visitor, a fake Worker, peer connection and AudioContext, and its own 150 ms meter read (captured from setInterval)
 // stepped by hand on desktop and iOS. Both use Web Audio gains so a saved boost can exceed an element's 0..1 volume.
+// The held seat's card (held-seat.js) against a fake page, room and table link: a chair the server keeps since the player's
+// last page went (/api/me's `seat`), and one its player walked away from (this browser's own record).
+const heldSeatChecks = () => {
+  const visit = ({ seat = null, stored = null, login = 5, goes = true } = {}) => {
+    const el = () => { const kids = {}, on = {}; return { hidden: true, disabled: false, textContent: "", style: { setProperty() {} }, addEventListener: (k, fn) => { on[k] = fn; }, click: () => on.click(), querySelector: (s) => kids[s] ||= el() }; };
+    const card = el(), links = [], went = [], toasts = [], store = new Map(stored ? [["oogaboogaland.held-seat.5", JSON.stringify(stored)]] : []), sent = [];
+    const window = { BL: { net: { state: { me: login ? { id: login } : null, seat } }, hud: { toast: (t) => toasts.push(t) }, pokerRules: { TABLES: 8 }, blackjackRules: { TABLES: 4 },
+      gameNet: { open: (kind, venue, { state }) => { const link = { kind, venue, state, closed: false, close() { this.closed = true; }, send: (m) => { sent.push(m); return true; } }; links.push(link); return link; } } } };
+    runInNewContext(readFileSync(join(root, "src/js/held-seat.js"), "utf8"), { window, document: { getElementById: () => card, body: { dataset: {} } }, Date, Math, JSON, Number, Object,
+      localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) }, setInterval: () => 1, clearInterval() {}, setTimeout: () => 1, clearTimeout() {} });
+    const held = window.BL.heldSeat.create({ go: (id) => { went.push(id); return goes; } });
+    held.restore();
+    return { held, card, links, went, toasts, store, sent, title: () => card.querySelector("strong").textContent, back: card.querySelector('[data-held="back"]'), giveUp: card.querySelector('[data-held="give-up"]') };
+  };
+  const until = Date.now() + 9 * 60000, kept = (kind, venue, at = until) => visit({ seat: { kind, venue, until: at } });
+  const chairs = [["poker", "table-3"], ["poker", "hr-p2"], ["blackjack", "blackjack-1"], ["blackjack", "hr-b2"]].map(([kind, venue]) => {
+    const v = kept(kind, venue), title = v.title(), goes = v.held.back(), home = v.held.home();
+    return [title, goes, home.chair.kind, home.chair.table, home.chair.upstairs, home.table, v.card.hidden, v.held.home()];
+  });
+  record("held seat: rule: a page loading for a player whose chair is kept goes to its table, poker or blackjack, once", JSON.stringify(chairs) === JSON.stringify([
+    ["Seat held \u00b7 Table 3", true, "poker", 2, false, -1, true, null], ["Seat held \u00b7 High Rollers Table 2", true, "poker", 9, true, -1, true, null],
+    ["Seat held \u00b7 Blackjack 1", true, "blackjack", 0, false, -1, true, null], ["Seat held \u00b7 High Rollers Blackjack 2", true, "blackjack", 5, true, -1, true, null]]), JSON.stringify(chairs));
+  const none = [visit(), kept("poker", "suite-p1"), kept("slots", "table-1"), kept("blackjack", "table-1"), kept("constructor", "table-1"), kept("poker", "table-1", Date.now() - 1), kept("poker", "table-1", Date.now() + 3e6),
+    visit({ seat: { kind: "poker", venue: "table-1", until }, login: 0 })].map((v) => [v.held.back(), v.card.hidden, v.held.home()]);
+  record("held seat: rule: no chair, a run-out one or a table the den does not have sends nobody anywhere", none.every(([go, hidden, home]) => !go && hidden && home === null), JSON.stringify(none));
+  // Another place opened by its address: the card there, whose buttons work for blackjack too, and nothing kept in this browser.
+  const v = kept("blackjack", "blackjack-2"), shown = !v.card.hidden && !v.store.size;
+  v.giveUp.click();
+  v.links[0].state({ s: { seat: 4, leaving: false } }); v.links[0].state({ s: { seat: 4, leaving: true } });
+  const asked = JSON.stringify([v.links[0].kind, v.links[0].venue, v.sent]);
+  v.links[0].state({ s: { seat: -1 } });
+  const p = kept("poker", "table-4");
+  p.back.click();
+  const sat = p.went.join() === "poker" && p.held.home().chair.table === 3;
+  record("held seat: rule: elsewhere the card offers the kept chair, and giving up a blackjack chair stands its player up", shown && asked === JSON.stringify(["blackjack", "blackjack-2", [{ t: "leave" }]]) && v.links[0].closed && v.card.hidden && !v.held.back() && sat,
+    JSON.stringify({ shown, asked, closed: v.links[0].closed, hidden: v.card.hidden, sat }));
+  // A seat its player walked away from is still followed, not sat down in, and a kept chair elsewhere does not lose it.
+  const walked = { table: 1, venue: "table-2", until, full: 600, place: "Seat held \u00b7 Table 2" }, w = visit({ stored: walked }), both = visit({ stored: walked, seat: { kind: "blackjack", venue: "blackjack-3", until } });
+  const alone = [w.title(), w.held.back(), w.held.home()], two = [both.title(), both.held.back(), both.held.home(), both.held.home()];
+  record("held seat: rule: a seat walked away from is followed and never sat down in by itself", JSON.stringify([alone, two]) === JSON.stringify([[walked.place, false, { table: 1, sitBack: false, chair: null }],
+    [walked.place, true, { table: 1, sitBack: true, chair: { kind: "blackjack", table: 2, upstairs: false } }, null]]), JSON.stringify([alone, two]));
+};
 // The island's voice switch prompt (voice-handoff.js, voice-switch.js) against a fake room, voice and page.
 const voiceHandoffChecks = () => {
   const el = () => ({ children: [], hidden: false, attrs: {}, handlers: {}, className: "", textContent: "", removed: false,
@@ -67715,6 +67757,7 @@ const unitChecks = async () => {
   waterNightlifePackingChecks(BL);
   dsbNightlifeSelectionChecks(BL);
   await cabinetNetworkChecks(BL);
+  heldSeatChecks();
   await roomSocketChecks(BL);
   await chatNetChecks(BL);
   await chatClientChecks();

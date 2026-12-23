@@ -808,7 +808,8 @@
   // The time left on a held seat, under its Your seat button, written as the second changes (-2 not told yet).
   // (its bar as a share of the longest time left seen in this hold, so the length of a hold stays the server's)
   // (`sitBackWanted`: Sit back pressed on the held seat's card in another place, held-seat.js: arriving, they sit down)
-  let heldShown = -1, heldFull = 0, sitBackWanted = false;
+  // (`backTo`: the blackjack table keeping the visitor's chair since their last page went, tried for `backFor` more seconds)
+  let heldShown = -1, heldFull = 0, sitBackWanted = false, backTo = -1, backFor = 0;
   const heldClock = () => {
     const live = session.live, on = holding() && !!live;
     const left = !on ? -1 : live.releaseAt > 0 ? Math.max(0, Math.ceil(live.releaseAt - live.now())) : -2;
@@ -3551,6 +3552,17 @@
   // signed in to see (the visitor's own too, so it reads where the seat is, not over the Ooga walking off). The text is
   // written again only as the second changes.
   const heldText = [], heldLeft = [];
+  const heldNote = (c, project, k, x, y, z, left) => {
+    const at = project(x, y, z);
+    if (!at) return;
+    if (left !== heldLeft[k]) { heldLeft[k] = left; heldText[k] = `Seat held ${(left / 60) | 0}:${String(left % 60).padStart(2, "0")}`; }
+    c.save();
+    c.font = STARTING_FONT; c.textAlign = "center"; c.textBaseline = "middle";
+    const w = c.measureText(heldText[k]).width + 16, cx = Math.round(at.x), cy = Math.round(at.y);
+    c.fillStyle = "rgba(20,40,32,0.86)"; c.fillRect(cx - w / 2, cy - 12, w, 24);
+    c.fillStyle = "#f4dda2"; c.fillText(heldText[k], cx, cy);
+    c.restore();
+  };
   const drawHeld = (c, project) => {
     if (salon >= 0 && !roofLevel() || !session.live || !session.live.serverDeals) return;
     const now = session.live.now();
@@ -3559,23 +3571,27 @@
       if (!p || p.bot || !(p.heldUntil > 0) || !onGamingFloor(i)) continue;
       const a = gameTables[i].actors[j];
       if (!a || !a.ghost) continue;
-      const T = pokerPlaces[i], at = project(T.x + a.root.position.x, (T.y || 0) + NOTE_Y, T.z + a.root.position.z);
-      if (!at) continue;
-      const left = Math.max(0, Math.ceil(p.heldUntil / 1000 - now));
-      if (left !== heldLeft[k]) { heldLeft[k] = left; heldText[k] = `Seat held ${(left / 60) | 0}:${String(left % 60).padStart(2, "0")}`; }
-      c.save();
-      c.font = STARTING_FONT; c.textAlign = "center"; c.textBaseline = "middle";
-      const w = c.measureText(heldText[k]).width + 16, cx = Math.round(at.x), cy = Math.round(at.y);
-      c.fillStyle = "rgba(20,40,32,0.86)"; c.fillRect(cx - w / 2, cy - 12, w, 24);
-      c.fillStyle = "#f4dda2"; c.fillText(heldText[k], cx, cy);
-      c.restore();
+      const T = pokerPlaces[i];
+      heldNote(c, project, k, T.x + a.root.position.x, (T.y || 0) + NOTE_Y, T.z + a.root.position.z, Math.max(0, Math.ceil(p.heldUntil / 1000 - now)));
+    }
+    const spots = BL.blackjackFloor.hallSeats;
+    for (let i = 0; i < blackjackPlaces.length; i++) {
+      const T = blackjackPlaces[i];
+      if (T.y ? !roofLevel() || !rollerState?.admitted : salon >= 0 || upperView()) continue;
+      for (let j = 0; j < spots.length; j++) {
+        const until = blackjack.heldUntil(i, j);
+        if (until > 0) heldNote(c, project, CHAIRS + i * spots.length + j, T.x + spots[j].x, (T.y || 0) + NOTE_Y, T.z + spots[j].z, Math.max(0, Math.ceil(until / 1000 - now)));
+      }
     }
   };
   // A held seat's ghost: its figure redrawn in the replay ghosts' look (ghost-style.js), one twin a source mesh for the visit.
   let ghostTwins = new WeakMap();
-  const ghostly = node => {
-    if (node.geometry && !node.instanceData) { let g = ghostTwins.get(node.geometry); if (!g) ghostTwins.set(node.geometry, g = BL.ghostStyle(node.geometry)); node.geometry = g; }
-    for (const c of node.children) ghostly(c);
+  // The blackjack tables' too (`blackjack-floor.js`), for a player whose page went: their own Ooga, its pet and gear away.
+  const ghostOf = login => {
+    const actor = BL.models.caveman(traitsOf(login)); BL.crew.preparePresentation(actor);
+    for (const part of ["club", "gun", "snack", "jetpack", "jetFlame"]) if (actor.parts[part]) actor.parts[part].visible = false;
+    if (actor.parts.dog) S.removeChild(actor.parts.dog.parent, actor.parts.dog);
+    BL.ghostStyle.figure(actor.root, ghostTwins); return actor;
   };
   const seatFigures = (i, snap = false) => {
     const s = snapshots[i], view = gameTables[i];
@@ -3622,7 +3638,7 @@
         if (held) {
           const pet = actor.parts.dog;
           if (pet) S.removeChild(pet.parent, pet);
-          ghostly(actor.root);
+          BL.ghostStyle.figure(actor.root, ghostTwins);
         }
         view.actors[j] = actor; S.addChild(view.root, actor.root);
       }
@@ -4745,7 +4761,9 @@
     compactFloor = matchMedia("(max-width: 720px), (pointer: coarse)"); coarsePointer = matchMedia("(pointer: coarse)");
     for (let j = 0; j < 9; j++) for (let s = 0; s < 9; s++) { const a = Math.atan2(chairs[s].x - chairs[j].x, chairs[s].z - chairs[j].z) - chairs[j].yaw; LOOK_YAW[j * 9 + s] = Math.atan2(Math.sin(a), Math.cos(a)); }
     // A seat held while away (held-seat.js): the table to follow, and Sit back's wish to sit down in it.
-    const heldBack = BL.heldSeat.home(); sitBackWanted = !!heldBack?.sitBack;
+    // A chair the server kept since their last page went (`chair`) is sat back down in as the scene opens.
+    const heldBack = BL.heldSeat.home(), chair = heldBack?.chair, pokerChair = chair?.kind === "poker" ? chair.table : -1;
+    sitBackWanted = !!heldBack?.sitBack || pokerChair >= 0; backTo = chair?.kind === "blackjack" ? chair.table : -1; backFor = 20;
     game = ctx.game; world = ctx.world; go = ctx.go; renderer = ctx.renderer; crowdTimer = 0; leaving = false; timer = 0; HERO = "local-player"; connecting = false;
     // The secret way's tube comes up in Cold Storage only while its lock is open; otherwise the visitor walks in as ever.
     const tubeStart = ctx.place === "cold-storage" && game.coldStorageOpen();
@@ -4790,7 +4808,8 @@
     selected = session.selected === suiteIndex ? 0 : session.selected; pendingStand = session.pendingStand;
     seatTable = session.tables.findIndex(t => t.snapshot().seats.some(s => s?.id === HERO));
     if (seatTable >= 0) selected = seatTable;
-    else if (heldBack && heldBack.table < TABLE_N && heldBack.table !== suiteIndex) selected = heldBack.table;
+    else if (pokerChair >= 0) selected = pokerChair;
+    else if (heldBack && heldBack.table >= 0 && heldBack.table < TABLE_N && heldBack.table !== suiteIndex) selected = heldBack.table;
     // A seat kept at a table wins over the tube, as the arrival below has it: only an Ooga coming up the tube skips both.
     const tubeArrival = tubeStart && seatTable < 0;
     if (!tubeArrival && (ctx.from === "bifrost" || !game.state.emberDen.visits)) game.recordDen("visit");
@@ -5109,6 +5128,11 @@
     const suiteStart = suiteVisit.arrival, aquariumStart = ctx.place === "galleries" || !!suiteStart;
     let stood = ctx.from === null ? BL.visitSpot.take("poker") : null;
     if (suiteStart || aquariumStart && stood?.place !== "galleries") stood = null;
+    // (a chair kept for them: beside its table, in the hall or on the High Rollers' deck, wherever they last walked)
+    if (chair && !suiteStart) {
+      const T = chair.kind === "poker" ? pokerPlaces[chair.table] : blackjackPlaces[chair.table], at = seatSpot(T, T.x, T.z + 3.4, { x: 0, z: 0 });
+      stood = { place: chair.upstairs ? "high-rollers" : "", x: at.x, y: T.y || 0, z: at.z, yaw: Math.PI };
+    }
     if(stood?.place==="galleries")stood.place="";
     else if(stood && !stood.place && stood.z>=-34 && stood.z<=34 && stood.x>=-35.8 && stood.x<=23.8 &&
       (Math.abs(stood.y+7.8)<.005 || Math.abs(stood.y+14.4)<.005))
@@ -5313,7 +5337,7 @@
     den = BL.pokerDen.create({ action, hud, room: presented, available: i => i===suiteIndex ? false : i<hallCount ? !roofLevel() : roofLevel() && rollerState?.admitted, resize: k => seatedUi.size(k), view: seatedView, recolor: geometry => renderer.releaseGeometry(geometry) });
     if (suiteStart && seatTable < 0) BL.sheet.closePanel("poker");
     den.seated(seatedUi.shown);
-    blackjack = BL.blackjackTable.create({ seatTab: on => den?.seated(on), takeInvite: ctx.takeChairInvite, dealerStep, tableAudio:panel, models: blackjackModels, places: blackjackPlaces, avatar, pilot, hud, camera, saved: savedChips, save: setChips,
+    blackjack = BL.blackjackTable.create({ ghostOf, seatTab: on => den?.seated(on), takeInvite: ctx.takeChairInvite, dealerStep, tableAudio:panel, models: blackjackModels, places: blackjackPlaces, avatar, pilot, hud, camera, saved: savedChips, save: setChips,
       won: (i, name, amount, own) => {
         if (amount < 100) return;
         game.recordDenWin(own ? avatar.traits.display || name : name, amount, i, "blackjack");
@@ -5792,6 +5816,7 @@
     stepSeated(dt, elapsed);
     blackjack.step(dt, !onTrain() && (seatTable < 0 || holding()) && claim < 0 && !pendingStand && pilot.player === avatar && (salon < 0 || roofLevel() && rollerState?.admitted) && !promenade &&
       !panel.focused && !watching && !leaving && carry.phase === IDLE && !liftRide && !photo.active && !telescope.active && Math.abs(avatar.root.position.y - avatar.baseY - (roofLevel()?BL.rollerMotion.height:0)) < .18, elapsed, compactFloor.matches);
+    if (backTo >= 0 && ((backFor -= dt) <= 0 || blackjack.active || blackjack.back(backTo))) backTo = -1;
     if (blackjack.active) blackjack.view(dt);
     slotGuests.update(dt,liftNow,calm,avatar.camp.seat?.place);
     slots.update(camera,calm,elapsed,liftNow);

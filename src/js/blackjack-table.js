@@ -14,7 +14,7 @@
     }
     return found;
   };
-  const create = ({ takeInvite, dealerStep, tableAudio, models, places = BL.pokerModels.BLACKJACK, avatar, pilot, hud, camera, allowed, saved, save, sound, balanceChanged, cashReturned, won, calm, seatTab = () => {} }) => {
+  const create = ({ ghostOf, takeInvite, dealerStep, tableAudio, models, places = BL.pokerModels.BLACKJACK, avatar, pilot, hud, camera, allowed, saved, save, sound, balanceChanged, cashReturned, won, calm, seatTab = () => {} }) => {
     const PM = BL.pokerModels, rules = places.map(p => R.create(!!p.y));
     const views = [], summaries = [], lobby = [], masks = new Uint8Array(places.length), revisions = new Int32Array(places.length).fill(-1);
     const panel = document.getElementById("blackjack-panel"), prompt = document.getElementById("blackjack-approach"), list = document.getElementById("blackjack-list");
@@ -432,7 +432,7 @@
         const net = R.paid(seat) - R.staked(seat), bet = R.staked(seat) - [...seat.hands, ...seat.extras || []].reduce((n, h) => n + (h.settled ? h.bet : 0), 0);
         text(row.name, own ? "You" : seat.name);
         // (each hand's cards, total and outcome are on its own line under the row)
-        text(row.note, !own && active && s.phase === "players" ? "Thinking…" : "");
+        text(row.note, seat.held ? "Seat held" : !own && active && s.phase === "players" ? "Thinking…" : "");
         text(row.stack, short(seat.stack));
         const pill = over && net > 0 ? "+" + short(net) : bet ? short(bet) : "";
         text(row.bet, pill); row.bet.hidden = !pill;
@@ -705,7 +705,8 @@
       if (i === table && !link && !checkpoint) changes(i, views[i], before);
       if (i === table) { if (mine >= 0 && !link) save(practiceRest + views[i].seats[mine].stack); paint(); }
     };
-    const open = (i, chair=-1, check=null) => {
+    // (`back`: to the chair the table kept for the visitor since their last page went, or not at all)
+    const open = (i, chair=-1, check=null, back=false) => {
       if (table >= 0) { if (i !== table) hud.toast("Leave your blackjack table first."); return false; }
       if (!places[i] || !allowed(false,i)) return false;
       if (!BL.net.state.me && !secure && !(offered() && chair < 0)) { hud.toast("Secure shuffling is unavailable in this browser."); return false; }
@@ -725,7 +726,9 @@
             else if (m.s.seat >= 0 && !m.s.leaving) old.send({ t: "leave" });
             return;
           }
-          const previous = live; live = m.s; busy = false; mine = live.seat; pose();
+          const previous = live; live = m.s; busy = false; mine = live.seat;
+          if (back && mine < 0) { close(); hud.toast("Your held seat was let go. Your chips are back with you."); return; }
+          back = false; pose();
           models[i].sync(live.game, document.hidden || !previous || previous.game.version > live.game.version || (calm() ? "calm" : false));
           directoryAt(i);
           if (checkingSeat) {
@@ -1005,7 +1008,7 @@
     let galleryStart = false;
     const figures = (below = false, ascending = false) => {
       build.left = !galleryStart ? 1 : !below ? Infinity : ascending ? 1 : 0;
-      for (let i=0;i<places.length;i++) models[i].figures(table === i ? mine : -1, masks[i], build);
+      for (let i=0;i<places.length;i++) models[i].figures(table === i ? mine : -1, masks[i], build, ghostOf);
       if (galleryStart && (!below || build.left > 0)) galleryStart = false;
       for (let k=0;k<remoteLift.length;k++) {
         const b = models[(k / R.SEATS) | 0].chairs[k % R.SEATS].booster;
@@ -1025,6 +1028,9 @@
       if (railAt >= 0 && railView) models[railAt].sync(railView, true);
     };
     return { floor(high) { if(roofDirectory!==high){roofDirectory=high; lastPoll=0; directory.floor(high);} }, open, close, observe, step, skipped, pose, remotePose, figures, startBelow() { galleryStart = true; }, view, approach, inPlay, key,
+      back: i => allowed(true, i) && open(i, -1, null, true),
+      /** Until when (ms on the server's clock) the chair `j` at table `i` is held for a player whose page went, 0 for none. */
+      heldUntil: (i, j) => (i === table && link ? live?.game : i === railAt && railView || summaries[i])?.seats[j]?.held || 0,
       get rest() { return link ? live?.rest ?? -1 : practiceRest; }, get afar() { return live?.afar || 0; }, get given() { return live?.given ?? -1; }, get active() { return table >= 0; }, get table() { return table; }, get seat() { return mine; }, people, get nearby() { return nearby; },
       accountChanged() { if (directoryAccount !== presence()) waitingInvite = null; if (table >= 0 && account !== presence()) close(); if (directoryAccount !== presence()) {
         stopRail(); directoryAccount = presence(); lobby.length = 0; summaries.length = 0; lastPoll = 0;
