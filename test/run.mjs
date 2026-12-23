@@ -50297,6 +50297,16 @@ const dsbSoak = async (b, { factory = false } = {}) => {
     return { pools, used: (await b.send("Runtime.getHeapUsage")).result.usedSize, objects: total - compiled, code: compiled, nodes: dom.nodes, listeners: dom.jsEventListeners };
   };
   const snapshot = async () => {
+    // Factory tips leave timed rows on the shared HUD. Exercise the whole ten-line pool,
+    // then retire those rows through the HUD before counting. This also includes the
+    // detached pool in both heap audits, regardless of which messages expired in flight.
+    const empty = await b.evaluate(`(() => {
+      for (let i = 0; i < 10; i++) BL.hud.chat("audit", String(i));
+      BL.hud.clearChat();
+      return !document.querySelector("#message-log .message-line");
+    })()`);
+    if (!empty) throw Error("The HUD retained live messages before the return audit");
+    await rendered(2);
     // Freeze only for the two measurements that span separate stats, DOM and heap reads.
     await b.focus(false);
     try {
@@ -50336,7 +50346,10 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   // As in the Factory soak, finish the hub's idle work before the warm-up trip.
   // Otherwise the Clankers' torso welds and outfits grow during the measured visits.
   await b.evaluate("BL.clankerBody.prepareNow()");
-  await travel("dsb"); await travel("hub"); await rendered(2);
+  await travel("dsb"); await travel("hub");
+  // The hub keeps building between visits. Its initial backing-store growth also occurs
+  // without travelling. Give it three seconds of rendered frames at 60 Hz before baseline.
+  if (await rendered(180, 15000) < 180) throw new Error("The hub did not complete its warm-up");
   if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
   // Tess may be flying at one snapshot and scanning at the other. Prepare her
   // fixed beam, glint, trail and three sparks at both ends, like the window batches.
@@ -50352,6 +50365,8 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   // Charge all six trips, including fades, settling and driver calls, to one clock.
   // The session timer and watchdog still cover warmup and both full heap audits.
   const baselineStart = performance.now(), before = await snapshot(), travelStart = performance.now();
+  // As in the Factory, let the frozen hub resume rendering before asking for a fade.
+  if (await rendered(3) < 3) throw new Error("The hub did not resume after the heap snapshot");
   await b.evaluate("void (window.__dsbVisits = [])");
   for (let i = 0; i < 6; i++) {
     await travel("dsb");
