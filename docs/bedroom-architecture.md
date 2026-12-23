@@ -42,8 +42,13 @@ values run from zero to one. Keep a wall permanently solid and exclude it
 from the window controls and acoustic openings.
 
 The partition leaves a corridor-width centre. Its depth runs from the room
-centre toward the hall. Pass the island prop registry as `controls.solids`.
+centre toward the hall. Use `BL.bedroomDesign.partitionDepth(room)` to
+reserve standing room between the panels in short basement passages.
+Keep this space clear in the editor. Pass the island prop registry as
+`controls.solids`.
 The partition registers its two fixed walls there and removes them on disposal.
+Pass the camera sweep in the gate controller's radial frame to
+`partition.wallClear`, including when the centre is open.
 When there is a panel, the controller registers a separate threshold and
 feeds its normalized slide to `partition.pose`. Both entrances inherit the room's permissions. Closed panels
 and walls must obstruct the camera and sound. Never grant passage on the

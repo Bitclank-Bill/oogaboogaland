@@ -37,13 +37,21 @@
     return noShadow(merge(...parts));
   };
   const create = (root, room, partition, solids) => {
-    const depth = room.depth / 2 - 0.48, half = room.corridorWidth / 2, height = room.height;
+    const depth = BL.bedroomDesign.partitionDepth(room), half = room.corridorWidth / 2, height = room.height;
     const yaw = -room.angle, x = room.x + Math.sin(yaw) * depth, z = room.z + Math.cos(yaw) * depth;
     const group = createNode({ position: { x, y: room.floor, z }, rotation: { x: 0, y: yaw, z: 0 } });
     const parts = [], sides = [], span = room.width / 2 - half + 0.18, base = colors[partition.material];
+    const at = room.radius - depth, thickness = 0.975, front = at - thickness / 2, back = at + thickness / 2;
+    const wallClear = (across, y, along, dx, dy, dz, radius) => {
+      const clear = BL.terrain.segmentBoxClear;
+      return clear(across, y - radius, along, dx, dy, dz, radius, 2 * radius,
+        -half - span, room.floor, front, -half, room.ceiling, back)
+        && clear(across, y - radius, along, dx, dy, dz, radius, 2 * radius,
+          half, room.floor, front, half + span, room.ceiling, back);
+    };
     for (const s of [-1, 1]) {
       const centre = s * (half + span / 2);
-      sides.push(piece(centre, height / 2, 0, span, height, 0.975, base));
+      sides.push(piece(centre, height / 2, 0, span, height, thickness, base));
       // Leave a hollow pocket between the two skins for the moving panel.
       for (const t of [-1, 1]) {
         parts.push(piece(centre, height / 2, t * 0.32, span, height, 0.12, base),
@@ -63,13 +71,18 @@
       const width = room.corridorWidth + 0.19;
       const geometry = face(partition.door, width, height);
       panel = createNode({ geometry: noShadow(piece(0, height / 2, 0, width, height, 0.12, dark)) });
+      // The sliding panel is wider than the pocket in a standard room.
+      const edge = half + 0.01;
+      geometry.clipSlab = panel.geometry.clipSlab = new Float32Array([
+        Math.cos(room.angle) / edge, 0, Math.sin(room.angle) / edge, 0
+      ]);
       for (const s of [-1, 1]) addChild(panel, createNode({ geometry, position: { x: 0, y: 0, z: s * 0.065 },
         rotation: { x: 0, y: s < 0 ? Math.PI : 0, z: 0 } }));
       addChild(group, panel);
     }
     addChild(root, group);
     solids.add(walls);
-    return { group, panel, depth, half, airlock: !!partition.airlock,
+    return { group, panel, depth, half, wallClear, airlock: !!partition.airlock,
       pose(slide) {
         panel.position.x = -(room.corridorWidth + 0.19) * slide;
         panel.visible = slide < 1;

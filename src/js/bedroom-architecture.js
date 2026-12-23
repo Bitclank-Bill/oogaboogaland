@@ -15,7 +15,7 @@
   const glass = {
     clear: [0.09, "#d4f8ff"], tinted: [0.38, "#69c5dc"], stained: [0.52, "#87d7d0"], frosted: [0.84, "#d7e8ef"]
   };
-  const frame = (parent, w, h, style) => {
+  const frame = (parent, w, h, style, sx, sz) => {
     const wood = style.frame || "#633722", trim = style.trim || "#e7a24d", parts = [];
     const half = w / 2, top = h / 2;
     for (const s of [-1, 1]) {
@@ -45,6 +45,9 @@
     }
     panes.push(slab(0, 0, 0, half, h - (stained ? 0.48 : 0), 0.025, tint, 0.24));
     const pane = noShadow(merge(...panes)), rail = merge(...bars);
+    // Both leaves share one pair of meshes clipped to the island's jambs.
+    const edge = half + 0.01, { x, z } = parent.position;
+    pane.clipSlab = rail.clipSlab = new Float32Array([-sz / edge, 0, sx / edge, (sz * x - sx * z) / edge]);
     pane.glassOpacity = opacity;
     pane.glassGrazing = 0.26;
     const leaves = [];
@@ -82,7 +85,7 @@
     const sx = Math.sin(angle), sz = -Math.cos(angle);
     const group = createNode({ position: { x, y, z }, rotation: { x: 0, y: Math.PI - angle, z: 0 } });
     if (wall) mesh(group, slab(0, 0, 0, width + 0.4, height + 0.4, 0.35, "#675449"));
-    const leaves = wall ? null : frame(group, width, height, style);
+    const leaves = wall ? null : frame(group, width, height, style, sx, sz);
     const covers = covering(group, width, height, style.cover, style.trim || "#e7a24d");
     const tint = wall ? 0 : parseInt((style.tint || glass[style.material][1]).slice(1), 16);
     const diffuse = style.material === "frosted";
@@ -92,7 +95,7 @@
       open = slide;
       coverage = covers ? drawn : 0;
       leaves[0].visible = leaves[1].visible = slide < 1;
-      leaves[0].position.x = -width * (0.25 + slide / 2);
+      leaves[0].position.x = -width / 4 - (width / 2 + 0.065) * slide;
       leaves[1].position.x = -leaves[0].position.x;
       if (covers) {
         if (covers.length === 1) {
@@ -163,15 +166,17 @@
   };
   // The fixture is an offline visit. Re-entering a new game resets the switch positions.
   const preview = (root, hq, pilot, preset) => {
-    const room = hq.rooms.find(r => r.roomKey === "HQ-30");
-    const aperture = hq.windows.find(w => w.kind === "room" && !w.basement && w.roomIndex === room.index);
+    const arrival = preset === "arrival-b1", basement = arrival || preset === "airlock-b1";
+    const room = basement ? hq.basement.rooms.find(r => r.roomKey === "B1-10") : hq.rooms.find(r => r.roomKey === "HQ-30");
+    const aperture = hq.windows.find(w => w.kind === "room" && w.basement === basement && w.roomIndex === room.index);
     const design = { window: { material: "stained", cover: "curtains" }, master: "side", lights: [
       { kind: "wall", at: "window", switch: "window", color: "#ffb752", brightness: 1 },
       { kind: "ceiling", at: "centre", switch: "near", color: "#ffdc9e", brightness: 0.8 },
       { kind: "strip", at: "entry", switch: "entry", color: "#55cccc", brightness: 0.6 }
     ] };
-    const live = BL.bedroomGates && !BL.mainRoom.cameraClear && ["secondary", "airlock", "held"].includes(preset);
+    const live = BL.bedroomGates && !BL.mainRoom.cameraClear && (basement || ["secondary", "airlock", "held"].includes(preset));
     const entrance = preset === "partition" || live;
+    if (basement) design.door = { material: "stone", color: "#653c49", trim: "#ffb25c", pattern: "bands", studs: true };
     if (entrance) design.partition = { material: "timber", airlock: preset !== "secondary",
       door: { material: "bronze", pattern: "steps", studs: true } };
     const controls = {
@@ -195,9 +200,10 @@
         BL.mainRoom.cameraClear = site.gates.cameraClear;
         BL.mainRoom.transmission = site.gates.transmission;
       }
-      const view = room.radius + (live ? 0.8 : 2.75);
+      const view = arrival ? Math.hypot(room.entrance.x, room.entrance.z) - 4.8
+        : room.radius - site.partition.depth + (live ? 4.82 : 6.77);
       pilot.navigate({ position: { x: view * Math.sin(room.angle), y: room.floor, z: -view * Math.cos(room.angle) },
-        yaw: Math.PI - room.angle, pitch: -0.12, dist: 1.4, framed: true });
+        yaw: (arrival ? 0 : Math.PI) - room.angle, pitch: -0.12, dist: 1.4, framed: true });
       return;
     }
     const near = preset === "switch", a = room.angle, x = near ? -2.45 : -0.5, z = near ? 1.36 : -1.15;

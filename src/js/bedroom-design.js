@@ -50,6 +50,10 @@
   const mask = count => (2 << count) - 1;
   const permitted = (index, count, owner, guest) => Number.isInteger(index) && index >= 0 && index <= count
     && (owner || index > 0 && guest);
+  // Short B1 corridors end almost at the outer door. Reserve standing room
+  // between the two thresholds even there, using the island's panel inset.
+  const partitionDepth = room => Math.min(room.depth / 2 - 0.48,
+    room.radius - Math.hypot(room.entrance.x, room.entrance.z) - 0.37 - 2.8);
   // Constraints on the controller's already authorized requests. Never decide admission or motion here.
   // OUTER leads to the hall. A retreat from the vestibule wins over an arriving player.
   // A blocked threshold must remain clear, even if someone is also in the other threshold.
@@ -62,5 +66,5 @@
     if (requested === (OUTER | INNER)) requested = movingOrOpen === INNER ? INNER : OUTER;
     return movingOrOpen & ~requested ? 0 : requested;
   };
-  BL.bedroomDesign = { valid, mask, permitted, MAX_LIGHTS, OUTER, INNER, targets };
+  BL.bedroomDesign = { valid, mask, permitted, partitionDepth, MAX_LIGHTS, OUTER, INNER, targets };
 })();
