@@ -24,11 +24,11 @@
 // `sendNpc`, and every other page reads the latest one from `npcFrame` (with `state.npcVersion` counting).
 // `state.followers` is how many pages follow the host's props, `state.crewFollowers` how many follow its crew as well;
 // with none, the host sends nothing.
-// A tab hidden for HIDDEN_PAUSE_MS leaves the room (`paused`, voice stopped) and comes back when it is
-// looked at again, so a forgotten tab does not hold the room, the host role or voice. A shown tab with no key,
-// pointer, wheel or pad input for IDLE_PAUSE_MS does the same (`idle`, heard by `subscribeIdle`, which game-net.js
-// follows), unless it is in voice, and rejoins at its next input: every minute the room and the games it wakes stay
-// awake is billed, so a tab left open on a screen must not hold them all day.
+// A tab nobody has touched for IDLE_PAUSE_MS, shown or hidden, leaves the room (`paused`) and rejoins at its next input
+// or when it is looked at again (`idle`, heard by `subscribeIdle`, which game-net.js follows): every minute the room
+// and the games it wakes stay awake is billed, so a tab left open must not hold them all day. In voice it is asked
+// first (still-there.js), once nobody has touched it or spoken for VOICE_ASK_MS, and leaves VOICE_ANSWER_MS later
+// unless somebody does either: a visitor quietly listening looks the same as one who has gone.
 // The room's clock: `serverNow()` estimates it from the timestamps on `welcome` and `state`, keeping the
 // sample that arrived fastest (the least delayed), and `state.loopEpoch` is when the pile's shared
 // sound loop started, so every page can play the same moment of it.
@@ -136,11 +136,12 @@
   const PING_MS = 10000, PING_MISSES = 3;
   // A network change (below, `probe`): how long a pong may take, and how long a socket may sit opening on a dead network.
   const PROBE_MS = 3000, OPENING_MS = 4000;
-  const HIDDEN_PAUSE_MS = 5 * 60000;
-  // How long before leaving a hidden tab still in voice hears each warning.
-  const HIDDEN_WARN_BEFORE_MS = [30000, 15000];
-  // A shown tab nobody has touched this long leaves the room too (`idle`), checked every IDLE_CHECK_MS.
-  const IDLE_PAUSE_MS = 10 * 60000, IDLE_CHECK_MS = 30000, HERE_MS = 4 * 60000;
+  // How long before an unanswered visitor in voice leaves they hear each warning.
+  const LEAVE_WARN_BEFORE_MS = [30000, 15000];
+  // A tab nobody has touched this long leaves the room (`idle`), checked every IDLE_CHECK_MS, and every ASKED_CHECK_MS
+  // while the visitor is being asked.
+  const IDLE_PAUSE_MS = 10 * 60000, VOICE_ASK_MS = 20 * 60000, VOICE_ANSWER_MS = 10 * 60000;
+  const IDLE_CHECK_MS = 30000, ASKED_CHECK_MS = 1000, HERE_MS = 4 * 60000;
   const BACKOFF_MS = 500, BACKOFF_MAX_MS = 15000;
   // How often a page turned away by a full island asks again (±25%), well under the Worker's reconnect limit.
   const FULL_MS = 20000;
@@ -362,7 +363,7 @@
     peers.sort((a, b) => a - b);
     return { ...msg, peers, gens: peers.map(id => more.get(id) ?? commonVoice.get(id)) };
   };
-  let ws = null, retry = 0, retryTimer = 0, pingTimer = 0, unanswered = 0, hiddenTimer = 0, stopped = false;
+  let ws = null, retry = 0, retryTimer = 0, pingTimer = 0, unanswered = 0, stopped = false;
   let probeTimer = 0, heardCount = 0, openingAt = 0;
   // The Durable Object inspector (worker/src/inspect-report.js), only while the room's welcome names its feature: why
   // this page's last socket ended (`ended`: why, the browser's close code, clean, when), said on the close frame and,
@@ -1308,8 +1309,6 @@
     observedMessage = observedPong = -1;
     if (diagnostic) diagnostic.lastMessage = diagnostic.lastPong = -1;
     traceConnection("connect");
-    // A tab opened in the background has no visibility change to arm this.
-    if (document.hidden && !hiddenTimer) armHidden();
     openingAt = performance.now();
     const aquarium = aquariumZone(zone);
     const path = aquarium ? "/room?zone=emberden-aquarium" : "/room";
@@ -1605,69 +1604,38 @@
     traceConnection("visibility");
     sendHub();
     sendVisible();
-    window.clearTimeout(hiddenTimer);
-    hiddenTimer = 0;
-    if (document.hidden) {
-      if (state.me && !stopped) armHidden();
-    } else if (state.room === "paused") {
-      inputAt = Date.now();
-      setIdle(false);
-      rejoin();
-    } else { inputAt = Date.now(); setIdle(false); probe(); }
-  };
-  // Someone in voice hears it coming: two warnings, then a hang-up that plays out before voice stops with the room.
-  let hiddenStage = 0;
-  const armHidden = () => {
-    hiddenStage = 0;
-    hiddenTimer = window.setTimeout(hiddenTick, HIDDEN_PAUSE_MS - HIDDEN_WARN_BEFORE_MS[0]);
-  };
-  const hiddenTick = () => {
-    hiddenTimer = 0;
-    if (!document.hidden || stopped || !state.me) return;
-    if (hiddenStage < HIDDEN_WARN_BEFORE_MS.length) {
-      BL.voice.warnLeaving(hiddenStage);
-      const left = HIDDEN_WARN_BEFORE_MS[hiddenStage++];
-      hiddenTimer = window.setTimeout(hiddenTick, left - (HIDDEN_WARN_BEFORE_MS[hiddenStage] || 0));
-      return;
-    }
-    const playing = BL.voice.hangUp();
-    if (playing) hiddenTimer = window.setTimeout(pause, playing);
-    else pause();
-  };
-  const pause = () => {
-    hiddenTimer = 0;
-    if (!document.hidden || stopped || !state.me) return;
-    stopped = true;
-    state.pauseReason = "hidden";
-    window.clearTimeout(retryTimer);
-    close("paused", "paused");
+    if (document.hidden) return;
+    touched();
+    setIdle(false);
+    if (state.room === "paused") rejoin();
+    else probe();
   };
   document.addEventListener("visibilitychange", onVisibility);
 
   // Idle (see the top): the last input, kept by listeners that only stamp a time, and a check every IDLE_CHECK_MS.
   let inputAt = Date.now(), idle = false, idleTimer = 0, hereAt = 0;
+  // The visitor in voice being asked whether they are there, and how many warnings they have heard.
+  let asked = false, warned = 0;
   const idleSubscribers = new Set();
   const setIdle = (on) => {
     if (idle === on) return;
     idle = on;
     for (const fn of idleSubscribers) fn(on);
   };
+  const unask = () => {
+    if (!asked) return;
+    asked = false;
+    warned = 0;
+    if (BL.stillThere) BL.stillThere.hide();
+  };
+  const touched = () => { inputAt = Date.now(); unask(); };
   const noteInput = () => {
-    inputAt = Date.now();
+    touched();
     if (!idle) return;
     setIdle(false);
     if (state.room === "paused" && !document.hidden) rejoin();
   };
-  const idleCheck = () => {
-    idleTimer = window.setTimeout(idleCheck, IDLE_CHECK_MS);
-    // The room puts out a page it hears nothing from (protocol.js IDLE_MS): while this one stays, it says so.
-    if (!idle && state.room === "live" && Date.now() - hereAt >= HERE_MS) { hereAt = Date.now(); send('{"t":"here"}'); }
-    const pad = BL.gamepad && BL.gamepad.state;
-    if (pad && pad.activeAt > inputAt) inputAt = pad.activeAt;
-    if (idle || document.hidden || Date.now() - inputAt < IDLE_PAUSE_MS) return;
-    const voice = BL.voice && BL.voice.stats;
-    if (voice && (voice.enabled || voice.joining)) return;
-    if (new URLSearchParams(location.search).get("scene") === "studio") return;
+  const leaveIdle = () => {
     setIdle(true);
     // Waiting for a place on a full island counts as being in it: nobody here, so it stops asking.
     const waiting = state.room === "full";
@@ -1678,6 +1646,36 @@
     close("paused", "paused");
     if (BL.hud && BL.hud.toast) BL.hud.toast(waiting ? "Away for a while, so you've stopped waiting for a place on the island. Move or click to ask again."
       : "Away for a while, so you've stepped out of the island's room. Move or click to come back.", "idle");
+  };
+  // A silent visitor in voice sees the time left, hears two warnings near its end, then a hang-up that plays out before
+  // voice stops with the room. A tab the browser slows down can pass both warnings at once, and hears the later.
+  const ask = (left) => {
+    asked = true;
+    const before = warned;
+    while (warned < LEAVE_WARN_BEFORE_MS.length && left <= LEAVE_WARN_BEFORE_MS[warned]) warned++;
+    if (left > 0) {
+      if (warned > before) BL.voice.warnLeaving(warned - 1);
+      if (BL.stillThere) BL.stillThere.show(left);
+      return;
+    }
+    unask();
+    const last = inputAt, playing = BL.voice.hangUp();
+    if (playing) window.setTimeout(() => { if (inputAt === last) leaveIdle(); }, playing);
+    else leaveIdle();
+  };
+  const idleCheck = () => {
+    // The room puts out a page it hears nothing from (protocol.js IDLE_MS): while this one stays, it says so.
+    if (!idle && state.room === "live" && Date.now() - hereAt >= HERE_MS) { hereAt = Date.now(); send('{"t":"here"}'); }
+    const pad = BL.gamepad && BL.gamepad.state, voice = BL.voice && BL.voice.stats;
+    if (pad && pad.activeAt > inputAt || voice && voice.spokeAt > inputAt) touched();
+    const quiet = Date.now() - inputAt;
+    if (!idle && new URLSearchParams(location.search).get("scene") !== "studio") {
+      if (!voice || !voice.enabled && !voice.joining) {
+        unask();
+        if (quiet >= IDLE_PAUSE_MS) leaveIdle();
+      } else if (quiet >= VOICE_ASK_MS) ask(VOICE_ASK_MS + VOICE_ANSWER_MS - quiet);
+    }
+    idleTimer = window.setTimeout(idleCheck, asked ? ASKED_CHECK_MS : IDLE_CHECK_MS);
   };
   const IDLE_EVENTS = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"];
   const IDLE_OPTIONS = { capture: true, passive: true };
@@ -2215,11 +2213,11 @@
     window.removeEventListener("online", probe);
     for (const type of IDLE_EVENTS) window.removeEventListener(type, noteInput, IDLE_OPTIONS);
     window.clearTimeout(idleTimer);
+    unask();
     idleSubscribers.clear();
     if (radio) radio.removeEventListener("change", onRadio);
     stopped = true;
     window.clearTimeout(retryTimer);
-    window.clearTimeout(hiddenTimer);
     subscribers.clear();
     highscoreSubscribers.clear();
     reviewSubscribers.clear();

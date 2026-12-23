@@ -27,6 +27,8 @@ import { equipmentHatArchive, equipmentHats } from "../src/equipment-hats.js";
 import { equipmentWardrobe } from "../src/equipment-wardrobe.js";
 import { revokeChats } from "../src/chat-revoke.js";
 import { announceRename } from "../src/renames.js";
+import { syncChatHosts } from "../src/chat-host-roster.js";
+import { syncRevisionModerators } from "../src/revision-moderators.js";
 import { teamMember } from "../src/poker-hosting.js";
 
 const load = (name, dependencies, exports) => {
@@ -72,6 +74,9 @@ anthropic = class { constructor() { throw new Error("Unexpected Claude call"); }
   const worldReport = load("world-report", {}, ["WORLD_NAME", "worldReporter"]);
   const world = load("world", { ...http, ...inspectReport, ...cpuModel, ...worldReport }, ["handleWorld", "createWorldHandler", "handleWorldLive", "createWorldLiveHandler",
     "answerFor", "REFRESH_MS", "LIVE_MS", "EMPTY_MS", "RETRY_S"]);
-  const main = load("index", { ...http, ...db, ...auth, ...api, ...repos, ...moderation, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...reviewNotices, ...inspect, ...world, ...summaries, inspectEdge: inspectReport.inspectEdge, gameName, GAME_KINDS }, ["worker"]);
+  const main = load("index", {
+    syncChatHosts: env => syncChatHosts(env, fetcher),
+    syncRevisionModerators: (env, at) => syncRevisionModerators(env, at, fetcher),
+    ...http, ...db, ...auth, ...api, ...repos, ...moderation, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...reviewNotices, ...inspect, ...world, ...summaries, inspectEdge: inspectReport.inspectEdge, gameName, GAME_KINDS }, ["worker"]);
   return { ...http, ...summaries, ...auth, ...api, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...reviewNotices, ...inspect, ...worldReport, ...world, ...main };
 };
