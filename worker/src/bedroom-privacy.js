@@ -83,6 +83,28 @@ export class BedroomPrivacy {
     return null;
   }
 
+  // Binding callers receive account IDs, never the socket or the grant list.
+  occupants(key) {
+    const r = this.rooms.get(key), ids = [];
+    if (r) for (const p of this.island.players.values())
+      if (p.bedroom === r && !p.held && p.body && p.zone === r.zone && stays(r, p)) ids.push(p.id);
+    return ids;
+  }
+
+  evacuate(key, ids) {
+    const r = this.rooms.get(key);
+    if (!r) return 0;
+    let moved = 0;
+    for (const p of this.island.players.values()) if ((p.bedroom === r || contains(r, p)) && (!ids || ids.includes(p.id))) {
+      this.depart(p, false);
+      this.relocate(p, r);
+      this.updateApproach(p);
+      moved++;
+    }
+    if (moved) this.sync();
+    return moved;
+  }
+
   relocate(p, r) {
     // Use the common walkway on this floor. Try the normal approach, then
     // alternate sides along the same ring. Equipment and pet trips stay put.
@@ -97,6 +119,7 @@ export class BedroomPrivacy {
       if (clear) break;
     }
     p.y = r.floor;
+    p.returnKey = r.key;
     p.bedroom = null;
     p.outsidePose = false;
     p.r = p.pet = p.d = undefined;
@@ -113,6 +136,8 @@ export class BedroomPrivacy {
   // Check coordinates before committing any pose, even with a false zone.
   admit(p, msg) {
     const r = this.at(msg);
+    if (r && p.returnKey === r.key) return false;
+    if (!r) p.returnKey = null;
     if (r && !(p.body && (admits(r, p) || p.bedroom === r && stays(r, p) || throughWindow(r, p, msg)))) {
       if (p.bedroom) this.leave(p, false);
       this.relocate(p, r);

@@ -49,7 +49,7 @@ test("rule: an automatic opening never admits the next account, including a fals
   assert.equal(await set(other, "held", true), undefined);
   assert.equal(move(other, 26), false);
   await set(owner, "held", true);
-  assert.ok(move(other, 37));
+  assert.ok(move(other, 22) && move(other, 37));
   assert.ok(move(owner, 22));
   assert.equal(other.bedroom, null);
   assert.ok(other.z < 25);
@@ -57,16 +57,18 @@ test("rule: an automatic opening never admits the next account, including a fals
 });
 
 test("rule: only a crossing through a deliberate opening admits a window visitor and DND restores the previous setting", async () => {
-  const { move, set, owner, guest, other } = await setup();
+  const { DB, move, set, owner, guest, other } = await setup();
   await set(owner, "pane", true);
   assert.equal(move(other, 37), false);
   assert.ok(move(other, 42, -5.7) && move(other, 40, -5.7));
   await set(owner, "dnd", true);
+  assert.equal(DB.raw.prepare("SELECT dnd FROM bedroom_settings WHERE player_id = 1").get().dnd, 1);
   assert.equal(other.bedroom, null);
   assert.ok(move(guest, 37));
   await set(owner, "suspend", true);
   assert.equal(guest.bedroom, null);
   await set(owner, "dnd", false);
+  assert.equal(DB.raw.prepare("SELECT dnd FROM bedroom_settings WHERE player_id = 1").get().dnd, 0);
   assert.ok(move(other, 42, -5.7) && move(other, 40, -5.7));
   await set(owner, "locked", true);
   assert.equal(other.bedroom, null);
@@ -99,4 +101,16 @@ test("rule: secured text and ordinary voice exclude outsiders and revoked guests
   assert.equal(move(guest, 37), false);
   DB.raw.exec("DELETE FROM main_room_claims");
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_privacy").get().n, 0);
+});
+
+test("rule: an editor evacuation only affects selected occupants and stale poses cannot put them back", async () => {
+  const { privacy, move, owner, guest } = await setup();
+  move(owner, 37); move(guest, 38);
+  assert.deepEqual(privacy.occupants(key), [1, 2]);
+  assert.equal(privacy.evacuate(key, [2]), 1);
+  assert.deepEqual(privacy.occupants(key), [1]);
+  assert.equal(move(guest, 38), false);
+  assert.ok(move(guest, 23) && move(guest, 38));
+  assert.equal(privacy.evacuate(key), 2);
+  assert.deepEqual(privacy.occupants(key), []);
 });

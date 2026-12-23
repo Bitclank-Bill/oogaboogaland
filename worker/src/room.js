@@ -1167,6 +1167,10 @@ export class Room extends DurableObject {
 
   // Binding-only notification from character-repos.js: characters published (a digest) or withdrawn (null) from a
   // contributor's repository. Every live page fetches the file once and swaps that Ooga in place (character-live.js).
+  // The editor and furniture hosts use these on the island binding only.
+  bedroomRecipients(key) { return this.bedrooms?.occupants(key) || []; }
+  relocateBedroom(key, ids = null) { return this.bedrooms?.evacuate(key, ids) || 0; }
+
   // Binding only. A roster writer must await this before acknowledging a change.
   refreshBedrooms() {
     if (this.bedrooms) return this.ctx.blockConcurrencyWhile(() => this.bedrooms.refresh());

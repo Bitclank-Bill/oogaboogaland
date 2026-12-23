@@ -21,6 +21,7 @@
     for (const [key, mask, enter, pane, held] of msg.gates)
       gates.set(key, { mask, enter, pane, held, inside: msg.inside === key });
     panel?.render();
+    window.dispatchEvent(new Event("bedroom-privacy"));
   };
   const disconnect = solo => {
     if (solo) { gates.clear(); offlineExit = null; }
@@ -35,10 +36,11 @@
     state = correction = null;
     panel?.clear();
     panel?.render();
+    window.dispatchEvent(new Event("bedroom-privacy"));
   };
   const mount = () => {
     const root = document.createElement("details");
-    root.className = "bedroom-panel";
+    root.className = "bedroom-preview";
     root.innerHTML = '<summary></summary><div class="bedroom-body"><section><h3>Access</h3></section>' +
       '<form><h3></h3><div role="log"></div><label>Message room<input maxlength="160" autocomplete="off"></label>' +
       '<button type="submit">Send</button></form></div>';
@@ -100,6 +102,7 @@
   };
   BL.bedroomSession = {
     receive, disconnect, mount, gates,
+    get own() { return state?.own || null; },
     get connected() { return !!state; },
     get correction() { return correction; },
     corrected() { correction = null; },

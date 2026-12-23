@@ -193,8 +193,12 @@ it reads the private `bedroom_owners` and `bedroom_guests` relations. On
 its own it reads permanent mainland claims and admits no named guests.
 Wake, reconnect, publication and preference writes refresh this snapshot.
 A guest or assignment writer must await the island binding's
-`refreshBedrooms()` before acknowledging a change. Stage 1 knock delivery
-must check Do Not Disturb. Keep this preview local pending those integrations.
+`refreshBedrooms()` before acknowledging a change. Migration 0049 mirrors Do Not Disturb to the Stage 1 knock settings in
+the same transaction. The binding’s `bedroomRecipients(key)` returns
+current occupant IDs, `relocateBedroom(key, ids)` moves affected occupants
+out before structural changes and omitting the IDs clears the room.
+After a transfer, await `refreshBedrooms()` before sending the new layout.
+Keep this preview local pending integration.
 
 Use `?debug=1&bedrooms=1` with the local Worker to see the controls.
 Only the local Worker supplies owner settings and a secured channel.
