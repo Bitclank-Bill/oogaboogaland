@@ -5684,16 +5684,20 @@
       const body = makeEntry(npc.owner, list.length);
       body.npc = npc;
       const from = npc.root.position, heading = npc.heading;
+      // Match the walking rig before asking for clearance. The constructor height selects a broad cylinder
+      // that catches neighbouring treads even when the gorilla fits on this one.
+      body.heading = heading; body.height = WALK_HEIGHT;
       let placed = false;
       for (let r = 0; r < BODY_RING.length && !placed; r++) for (let k = 0; k < (r ? 8 : 1) && !placed; k++) {
         const a = heading + k * Math.PI / 4, x = from.x + Math.sin(a) * BODY_RING[r], z = from.z + Math.cos(a) * BODY_RING[r];
-        const y = support(body, x, z, from.y + STEP, STEP, heading);
-        if (!Number.isFinite(y) || ctx.clear && !ctx.clear(x, y, z, x, y, z, WALK_RADIUS, WALK_HEIGHT, body)) continue;
+        const y = support(body, x, z, from.y + STEP, STEP);
+        if (!Number.isFinite(y) || clear && !staticClear(body, x, y, z)) continue;
+        // Outside the lab a stationary walk checks only the centre, so also fit the resting torso at spawn.
+        if (!insideLab(x, y, z) && ctx.restPoseClear && !ctx.restPoseClear(body, 2, "", true, x, y, z, heading)) continue;
         Object.assign(body.root.position, { x, y, z }); placed = true;
       }
       if (!placed) { body.npc = null; body.gorilla.dispose(); return null; }
       npc.localBody = body;
-      body.heading = heading;
       activate(body, true);
       if (ctx.onBody) ctx.onBody(body, true);
       return body;
