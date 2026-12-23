@@ -78,7 +78,7 @@
     clear();
     if (!net.state.me || !net.state.bedroomAccess) return;
     const account = active = net.state.me.id, epoch = generation;
-    const current = () => generation === epoch;
+    const current = () => generation === epoch && net.state.me?.id === account;
     const lookup = self ? {} : { login: BL.characters.ownerOf(name) };
     const status = make("span", "profile-saved");
     status.setAttribute("role", "status");
@@ -103,17 +103,7 @@
     });
     go.className = "panel-primary";
     let quiet = false;
-    const knocks = button("", async () => {
-      if (busy || !current()) return;
-      const enabled = knocks.getAttribute("aria-pressed") !== "true";
-      busy = knocks.disabled = true;
-      try {
-        await request(account, "knocks", { enabled });
-        setKnocks(enabled);
-        status.textContent = enabled ? "Visitors can knock." : "Knocks are off.";
-      } catch { status.textContent = "Couldn't update knocking."; }
-      busy = false; knocks.disabled = quiet;
-    });
+    const knocks = button("", () => change(null));
     const setKnocks = enabled => {
       knocks.setAttribute("aria-pressed", String(enabled));
       knocks.textContent = "Allow knocks · " + (enabled ? "On" : "Off");
@@ -128,22 +118,43 @@
     let serial = 0, busy = false, room = null;
     const change = async row => {
       if (!current() || busy) return;
-      busy = search.disabled = true;
-      clearTimeout(timer); ++serial;
+      const enabled = row ? !row.granted : knocks.getAttribute("aria-pressed") !== "true";
+      const action = row ? enabled ? "grant" : "remove" : "knocks";
+      busy = search.disabled = knocks.disabled = true;
       status.textContent = "Saving…";
+      let failure = "";
       try {
-        await request(account, row.granted ? "remove" : "grant", { guest: row.id });
-        if (!current()) return;
-        status.textContent = "@" + row.login + (row.granted ? " removed." : " added to your guests.");
-        search.value = "";
+        await request(account, action, row ? { guest: row.id } : { enabled });
       } catch (code) {
-        status.textContent = code === 409 ? "Check your list. It may be full or have changed." :
+        failure = code === 409 ? "Check your list. It may be full or have changed." :
           code === 429 ? "Wait a minute and try again." : "Couldn't confirm the change.";
       }
       if (!current()) return;
-      await load();
+      // A lost reply can follow a committed write. Read the full roster once,
+      // even from a filtered search. Never repeat the mutation.
+      if (row || failure || !list.firstChild) {
+        clearTimeout(timer);
+        search.value = "";
+        status.textContent = "Checking room access…";
+        const data = await load();
+        if (!current()) return;
+        if (!data) {
+          // A second failure leaves no confirmed roster or switch to display.
+          controls?.dispose(); controls = null;
+          panel.replaceChildren(status);
+          return;
+        }
+        if (!data.room) { busy = false; return; }
+        if (!self && data.target.id !== row.id) return clear();
+        const saved = !row ? data.knocks : self ? data.guests.some(g => g.id === row.id) : !!data.target.granted;
+        if (saved === enabled) failure = "";
+        else if (!failure) failure = "Room access changed. Check the current settings.";
+      } else setKnocks(enabled);
+      status.textContent = failure || (row ? "@" + row.login + (enabled ? " added to your guests." : " removed.") :
+        enabled ? "Visitors can knock." : "Knocks are off.");
       busy = search.disabled = false;
-      if (current()) (self ? search : list.firstElementChild)?.focus({ preventScroll: true });
+      knocks.disabled = quiet;
+      if (row) (self ? search : list.firstElementChild)?.focus({ preventScroll: true });
     };
     const load = async () => {
       const ask = ++serial, term = search.value.trim();
@@ -158,9 +169,10 @@
         room = data.room;
         go.textContent = room ? "Go to My Room" : "Go to Banana Pile";
         if (!room) {
+          status.textContent = "";
           panel.replaceChildren(go, status);
           panel.hidden = false;
-          return;
+          return data;
         }
         place.textContent = label(data.room);
         list.replaceChildren();
@@ -196,6 +208,7 @@
           } else panel.replaceChildren(head, list, status);
           panel.hidden = false;
         }
+        return data;
       } catch {
         if (!current() || ask !== serial) return;
         list.replaceChildren();
