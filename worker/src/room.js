@@ -48,7 +48,7 @@ import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
-import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
+import { STUDIO_TRANSPORT, STUDIO_ZONE, STUDIO_OWNER, studioStage, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
 import { sweepRepositories } from "./character-repos.js";
 import { forgetRoomVoice, roomVoice } from "./room-voice.js";
@@ -280,6 +280,14 @@ export class Room extends DurableObject {
         }, () => { this[key] = key === "loopEpoch" ? Date.now() : Date.now() + SWEEP_MS; });
       }
       await this.restoring(null, () => {
+        if (this.studio.onAir) {
+          const owner = this.players.get(STUDIO_OWNER);
+          if (owner?.zone !== STUDIO_ZONE || !owner.body || owner.held) {
+            this.studio.onAir = false;
+            this.studio.revision++;
+            this.persistStudio();
+          } else this.clearStudioStage();
+        }
         if (this.studio.hostId && (!this.players.has(this.studio.hostId) || this.players.get(this.studio.hostId).zone !== STUDIO_ZONE || !studioHostAllowed(env, this.studio.hostId))) this.suspendStudio();
       });
       if (multiplayerRuntime(env) && env.VOICE_TRANSFER) await transferVoice.recoverTransfers(this);
@@ -1582,6 +1590,7 @@ export class Room extends DurableObject {
     } else if (msg.t === "pose") {
       if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)) return;
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
+      if (p.zone === STUDIO_ZONE && this.studio.onAir) this.returnFromStage(p);
       if(this.aquarium && !this.slotTimer && pokerSlotFloor.downstairs(p.y))this.scheduleSlotPull();
       if(p.exhibit && !this.exhibitInReach(p,p.exhibit.index)) this.finishExhibit(p);
       if (msg.g && p.body && p.body.startsWith("gorilla:")) { p.g = msg.g; p.gx = msg.gx || null; }
@@ -1664,6 +1673,7 @@ export class Room extends DurableObject {
       p.bedroomPose = false;
       p.camera = null;
       p.zone = msg.name;
+      if (p.zone === STUDIO_ZONE && this.studio.onAir) this.returnFromStage(p);
       this.showExhibits(p);
       this.showSuites(p);this.showRollers(p);
       duel.check(this, p);
@@ -3079,10 +3089,30 @@ export class Room extends DurableObject {
     }
   }
 
+  returnFromStage(p) {
+    if (p.id === STUDIO_OWNER || !studioStage.restricted(p.x, p.y, p.z)) return false;
+    Object.assign(p, studioStage.landing(p.id, this.players));
+    p.yaw = Math.PI;
+    return true;
+  }
+
+  clearStudioStage() {
+    let moved = false;
+    for (const p of this.players.values()) {
+      if (p.zone !== STUDIO_ZONE || p.id === STUDIO_OWNER) continue;
+      const seated = p.studioSeat >= 36;
+      if (!this.returnFromStage(p) && !seated) continue;
+      if (Number.isInteger(p.studioSeat)) { delete p.studioSeat; this.removeStudioSpeaker(p.id); }
+      p.ws.serializeAttachment(this.attachment(p));
+      moved = true;
+    }
+    if (moved) { this.dirty = true; this.scheduleFlush(); }
+  }
+
   sendStudio(p) {
     if (!this.studio) return;
     const seats = [...this.players.values()].filter(q => q.zone === STUDIO_ZONE && Number.isInteger(q.studioSeat)).map(q => ({ id: q.id, seat: q.studioSeat }));
-    this.send(p.ws, { t: "studio-state", state: { ...this.studio, duration: (studioSource(this.studio.source) || {}).duration || 0, cleanupPending: !!(this.cleanupJobs && this.cleanupJobs.length), seats, allowedHost: studioHostAllowed(this.env, p.id), canSpeak: studioCanSpeak(this.studio, p) } });
+    this.send(p.ws, { t: "studio-state", state: { ...this.studio, stageOwner: p.id === STUDIO_OWNER, duration: (studioSource(this.studio.source) || {}).duration || 0, cleanupPending: !!(this.cleanupJobs && this.cleanupJobs.length), seats, allowedHost: studioHostAllowed(this.env, p.id), canSpeak: studioCanSpeak(this.studio, p) } });
   }
 
   // The chalkboard (chalk-board.js, CHALK_HZ in protocol.js): why this player may not write on it now, or null.
@@ -3242,7 +3272,9 @@ export class Room extends DurableObject {
   }
 
   leaveStudio(p) {
-    if (!this.studio || (!Number.isInteger(p.studioSeat) && !p.studioRevoked && this.studio.hostId !== p.id && !(this.studio.hands || []).includes(p.id) && !(this.studio.invited || []).includes(p.id))) return;
+    const ending = this.studio?.onAir && p.id === STUDIO_OWNER;
+    if (ending) this.studio.onAir = false;
+    if (!this.studio || (!ending && !Number.isInteger(p.studioSeat) && !p.studioRevoked && this.studio.hostId !== p.id && !(this.studio.hands || []).includes(p.id) && !(this.studio.invited || []).includes(p.id))) return;
     delete p.studioSeat; p.studioRevoked = false; this.removeStudioSpeaker(p.id);
     if (this.studio.hostId === p.id) this.suspendStudio();
     else { this.studio.revision++; this.persistStudio(); this.enforceStudio(); }
@@ -3276,7 +3308,13 @@ export class Room extends DurableObject {
     if (transport && msg.playback !== undefined && msg.playback !== (s.playbackRevision || 0)) return reply("The program changed; try again");
     const host = p.id === s.hostId;
     if (host && !studioHostAllowed(this.env, p.id)) { this.suspendStudio(); return reply("Studio hosting is disabled for this account"); }
-    if (msg.action === "seat") {
+    if (msg.action === "air") {
+      if (p.id !== STUDIO_OWNER || p.held || !p.body || typeof msg.on !== "boolean") return reply("Only Yellow can switch ON AIR from inside the Studio");
+      if (s.onAir === msg.on) return reply();
+      s.onAir = msg.on;
+      if (s.onAir) this.clearStudioStage();
+    } else if (msg.action === "seat") {
+      if (s.onAir && p.id !== STUDIO_OWNER && msg.seat >= 36) return reply("ON AIR · Stage reserved for Yellow");
       if (!studioSeatAllowed(p, msg.seat, this.players.values())) return reply("Seat unavailable or too far away");
       p.studioSeat = msg.seat;
     } else if (msg.action === "stand") { delete p.studioSeat; this.removeStudioSpeaker(p.id); }

@@ -63646,6 +63646,17 @@ const studioSessionProof = async () => {
   const session=ctx.window.BL.studioSession.create({onSeatRejected:()=>calls.rejected++}),room={screen:{geometry:{}}};session.enter(room);
   const panel=body.children[0],video=panel.querySelector("video"),snapshot={epoch:1,revision:2,source:"sample",hands:[],invited:[],seats:[],hostId:1,mode:"presentation",allowedHost:true,canSpeak:false,position:1,playing:true,at:4000,volume:.7};
   accept({t:"studio",state:snapshot});await Promise.resolve();await Promise.resolve();
+  const airButton=panel.querySelector("[data-air]");
+  airButton.fire("click");
+  const hidden=airButton.hidden&&!calls.commands.length;
+  accept({t:"studio-state",state:{...snapshot,stageOwner:true,allowedHost:false}});
+  airButton.fire("click");
+  const requested=!airButton.hidden&&calls.commands.at(-1)?.action==="air"&&calls.commands.at(-1).on===true&&airButton["aria-pressed"]==="false";
+  accept({t:"studio-state",state:{...snapshot,stageOwner:true,onAir:true}});
+  airButton.fire("click");
+  const released=airButton["aria-pressed"]==="true"&&calls.commands.at(-1).on===false;
+  accept({t:"studio-state",state:snapshot});
+  record("Studio ON AIR: only the stage owner gets the control and state follows server acknowledgements",hidden&&requested&&released&&airButton.hidden);
   const initial=video.muted&&video.currentTime===2&&calls.listen===0&&calls.enable===0&&room.screen.geometry.imageSurface.asset.load()===video;
   panel.querySelector("[data-sound]").fire("click");
   const connecting=session.stats.soundState==="connecting"&&video.muted&&!session.stats.soundEnabled;resolveSound();for(let i=0;i<8;i++)await Promise.resolve();
@@ -70160,6 +70171,22 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
       lounge:clear([0,8.5],[13.5,8.5])&&clear([13.5,8.5],[12.5,6.8]),stairs:clear([-21.25,11.5],[-21.25,-11]),
       seats:R.seats.every(s=>clear([s.walkAt.x,s.walkAt.z],[s.walkAt.x,s.walkAt.z]))};})()`);
   record("Studio: layered headroom, decorative jukebox, open landing, corridor, lounge and loft approaches stay clear",Object.values(routes).every(Boolean),JSON.stringify(routes));
+  const air=await b.evaluate(`(()=>{
+    const B=__ooga,D=B.dsb,A=D.avatar,R=D.interiors.active.room,N=BL.net;
+    const stage=()=>B.pilot.navigate({position:{x:0,y:.6,z:-9.7},yaw:0,pitch:.22,dist:4});
+    const tick=n=>{for(let i=0;i<n;i++)BL.scenes.dsb.update(1/60,i/60);};
+    BL.net={...N,state:{...N.state,room:"live",selfId:102,studio:{onAir:true,seats:[],stageOwner:true}},sendPose:()=>{}};
+    try{
+      stage();tick(3);
+      const owner=A.root.position.z<-9.4;
+      BL.net.state.studio.stageOwner=false;tick(90);
+      const p=A.root.position,returned=p.z>=16&&p.z<=20&&Math.abs(p.y-A.baseY-1.4)<.01;
+      const clear=Array.from({length:14},(_,i)=>BL.studioStage.landing(i,N.remotes)).every(t=>R.walkable(t.x,t.z,t.x,t.z,t.y,A.bodyHeight,A));
+      BL.net.state.studio.onAir=false;stage();tick(3);
+      return {owner,returned,clear,reopened:p.z<-9.4};
+    }finally{BL.net=N;}
+  })()`);
+  record("Studio ON AIR: Yellow stays, the steward returns visitors to a clear landing and the deck reopens",Object.values(air).every(Boolean),JSON.stringify(air));
   // Capture what a real sit sends, including the fitted body. Check the same envelopes
   // with the production Room policy, then play the assigned poses on the other page.
   const trips=await b.evaluate(`(()=>{
