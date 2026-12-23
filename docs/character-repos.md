@@ -754,8 +754,12 @@ highlighted item or **Reset item** to try its starting position at this
 door. Confirming a repair keeps the copy private until you choose **Use
 layout**. This also works for designs kept after losing a claim.
 
-The repository key starts a claim. Subsequent updates on the same verified link
-follow the current assignment, even when the file still names an old door.
+The repository key starts a claim. Updates follow the current assignment,
+even when the file still names an old door. Linking a replacement repository
+keeps existing designs private until you select one. If your backup wins
+an expired hold, the next sync imports its variations even without a new commit.
+An owner cannot edit a quarantined design in the game. A corrected repository
+revision can replace it.
 
 Migration `0053` records existing built-in interiors once. The fireside room
 follows the permanent holder of HQ 21 with a plain layout at migration time.

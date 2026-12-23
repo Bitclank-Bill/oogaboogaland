@@ -207,6 +207,54 @@ test("rule: only confirmed changes refresh admitted occupants and only affected 
   assert.deepEqual(sent[0][1], { t: "bedroom-changed", key: room });
 });
 
+test("regression: an unchanged backup imports variations on settlement and a relink keeps the old library private", async () => {
+  const { parseDesigns, provision } = await import("../src/bedroom-layouts.js");
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  DB.raw.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (1, 'Studio', 1, 1), (2, 'Holder', 1, 1);
+    INSERT INTO character_repos(player_id, repo_id, checked_at, sync_id, head) VALUES (1, 101, 1, 'sync', 'same');
+    INSERT INTO main_room_holds(room_key, player_id, expires_at) VALUES ('HQ-22', 2, unixepoch() + 300)`);
+  const room = "HQ-22";
+  const { primary, alternatives } = parseDesigns(JSON.stringify({ format: 1, room, palette: "lagoon", lighting: "amber",
+    furniture: "writing-desk", art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Study",
+    layouts: [{ name: "Library", palette: "midnight" }] }));
+  await DB.batch([...publishRoom(DB, 1, 101, primary, null, "sync"), provision(DB, 1, 101, primary, alternatives, "sync")]);
+  assert.equal(await ownerLayouts(DB, 1), null);
+  const head = () => DB.raw.prepare("SELECT head FROM character_repos WHERE player_id = 1").get().head;
+  assert.equal(head(), "same");
+  DB.raw.exec("DELETE FROM main_room_holds WHERE player_id = 2");
+  assert.equal(head(), null);
+  await DB.batch(await publication(DB, 1, 101, room, primary, "sync", alternatives));
+  const original = await ownerLayouts(DB, 1);
+  assert.equal(original.slots[1].name, "Library");
+  DB.raw.exec("UPDATE character_repos SET repo_id = 202 WHERE player_id = 1");
+  const replacement = { ...primary, palette: "cedar" };
+  await DB.batch(publishRoom(DB, 1, 202, replacement));
+  const retained = await ownerLayouts(DB, 1);
+  assert.ok(retained.retained);
+  assert.notEqual(retained.version, original.version);
+  assert.deepEqual(retained.slots, original.slots);
+  assert.equal(await editLayout(DB, 1, { room, version: retained.version, action: "rename", index: 0, name: "Old" }), null);
+  assert.deepEqual(JSON.parse(DB.raw.prepare("SELECT layout FROM main_room_claims").get().layout), replacement);
+});
+
+test("regression: a corrected publication replaces a quarantined room while edits and repeat publications stay blocked", async () => {
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  DB.raw.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (1, 'Studio', 1, 1);
+    INSERT INTO character_repos(player_id, repo_id, checked_at) VALUES (1, 101, 1)`);
+  const room = "HQ-22", base = { format: 1, room, palette: "lagoon", furniture: "writing-desk", rug: "diamond" };
+  await DB.batch(publishRoom(DB, 1, 101, base));
+  const { version } = await ownerLayouts(DB, 1);
+  DB.raw.prepare("INSERT INTO appearance_quarantine(revision,player_id,kind,subject,created_at) VALUES (?,1,'room',?,unixepoch())")
+    .run(version, room);
+  assert.equal(await ownerLayouts(DB, 1), null);
+  assert.equal(await editLayout(DB, 1, { room, version, index: 0, action: "place", item: "worktop",
+    position: { x: -2, z: 3.25, yaw: 90 } }), null);
+  const publish = async layout => (await DB.batch(await publication(DB, 1, 101, room, layout, null)))[0].meta.changes;
+  assert.equal(await publish(base), 0);
+  assert.equal(await publish({ ...base, palette: "cedar" }), 1);
+  assert.equal((await ownerLayouts(DB, 1)).slots[0].base.palette, "cedar");
+});
+
 test("contract: repository alternatives stay private and preserve per-slot settings through rename, deletion and duplication", async () => {
   const { parseDesigns, provision } = await import("../src/bedroom-layouts.js");
   const { commit } = await import("../src/bedroom-moves.js");
