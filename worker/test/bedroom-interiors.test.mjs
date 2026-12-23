@@ -153,17 +153,35 @@ test("contract: moved assemblies grant use at the new handles and lock only thei
 });
 
 test("rule: shared furniture honors the privacy controller and guest suspension", async t => {
-  const { room, sql, act, owner, guest } = await fixture(t);
+  const { room, sql, act, owner, guest, move } = await fixture(t);
   Object.assign(room.env, { ENVIRONMENT: "local", BEDROOM_PRIVACY: "1" });
   await interiors.command(room, owner, { npc: [34] });
   assert.equal(guest.ws.frames.length, 0);
   assert.equal((await act(guest, -1)).home, false);
   await interiors.command(room, owner, { npc: [] });
   assert.equal((await act(guest, 20)).ok, false);
-  guest.bedroom = { key, owner: 1 };
+  guest.bedroom = { key, owner: 1, guests: new Set([guest.id]) };
   room.bedrooms = { rooms: new Map([[key, guest.bedroom]]) };
   assert.equal((await act(guest, 20)).ok, true);
+  interiors.refreshAccess(room);
+  assert.equal(guest.saved.rest, 34);
   sql.exec("INSERT INTO bedroom_privacy VALUES (1,1,1)");
-  assert.equal((await act(guest, -1)).operate, false);
+  Object.assign(guest.bedroom, { dnd: true, suspend: true });
+  interiors.refreshAccess(room);
   assert.equal(guest.saved, null);
+  assert.equal((await act(guest, -1)).operate, false);
+  sql.exec("DELETE FROM bedroom_privacy");
+  guest.bedroom.dnd = false;
+  move(guest, -2.7, -1.55);
+  assert.equal((await act(guest, 14)).ok, true);
+  sql.exec("DELETE FROM bedroom_guests");
+  guest.bedroom.guests.clear();
+  interiors.refreshAccess(room);
+  assert.equal(guest.saved, null);
+  assert.equal(interiors.occupied(room, key, "cabinet"), false);
+  assert.deepEqual(guest.ws.frames.at(-1), { t: "interior", key, refresh: true });
+  move(guest, -2.4, -3);
+  assert.equal((await act(guest, 17)).ok, true);
+  interiors.refreshAccess(room);
+  assert.equal(guest.saved.i, 17);
 });

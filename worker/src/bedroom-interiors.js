@@ -143,6 +143,19 @@ export const leave = (room, p) => {
   if (p.ws.readyState === 1) room.saveAttachment(p);
   publish(room, seat.key, seat.revision);
 };
+// Admission can survive a grant change at a public door. Release a book
+// or bunk at the roster refresh, before the next renewal or layout edit.
+export const refreshAccess = room => {
+  if (!enabled(room.env)) return;
+  for (const p of room.players.values()) {
+    const use = p.interior || p.interiorBusy;
+    if (!use || use.i < 13 || chair(use.i)) continue;
+    const r = room.bedrooms.rooms.get(use.key);
+    if (r && p.bedroom === r && (r.owner === p.id || !(r.dnd && r.suspend) && r.guests.has(p.id))) continue;
+    leave(room, p);
+    if (nearby(p, use.key)) room.send(p.ws, { t: "interior", key: use.key, refresh: true });
+  }
+};
 // Stage 5 calls after commit, including after evacuation. Deleting a slot
 // below the active one renumbers the same furniture under its occupants.
 export const refreshLayout = (room, key, activeSlot) => {

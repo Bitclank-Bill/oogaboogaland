@@ -201,6 +201,9 @@ After a layout change, an `interior` frame with `refresh: true` and the
 room key tells nearby players to discard pending commands and read again.
 Restoring defaults can restart the version at zero without changing the
 public room revision. Renumbering the same layout preserves seated players.
+After an admission refresh, losing permission releases a book or bunk
+immediately even if the player can stay in the room. Public seating stays
+available to admitted visitors.
 
 The elected simulator reports the occupied home beds. Admitted players nearby
 receive the lower bunk's `home` flag on reads and when it changes. An NPC owner
