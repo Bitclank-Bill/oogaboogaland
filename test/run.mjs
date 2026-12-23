@@ -24676,11 +24676,19 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
         if (seat.kind !== "hollow" || !seat.ground || support >= seat.floor || crowded || Math.abs(support - seat.y) > 0.001) failed.push({ support, crowded, x: seat.x, z: seat.z });
       }
       const p = { x: seat.walkAt.x, y: seat.floor, z: seat.walkAt.z };
-      B.pilot.navigate({ position: p, yaw: seat.ry + Math.PI, pitch: 0.25, dist: 4 });
+      const outlook = seat.kind === "chair";
+      B.pilot.navigate({ position: p, yaw: seat.ry + Math.PI, pitch: outlook ? 0.42 : 0.25, dist: outlook ? 9 : 4 });
       B.advance(0.1);
       const sat = B.crew.sitPlayer(seat), player = B.crew.player;
       B.advance(0.1);
-      const target = seat.kind === "chair" ? Math.atan2(seat.x, seat.z) : Math.atan2(-seat.x, -seat.z);
+      if (outlook) {
+        // The ordinary follow view used to put the eye behind the southwest wall or inside the roof.
+        const { position: eye, target: at } = B.camera;
+        if (B.pilot.view !== "orbit" || B.pilot.orbit.tDist !== 9 || Math.hypot(eye.x - at.x, eye.y - at.y, eye.z - at.z) < 1 ||
+            !B.island.voxelSegmentClearAt(at.x, at.y - 0.2, at.z, eye.x, eye.y - 0.2, eye.z, 0.2, 0.4))
+          failed.push({ chair: seat.i, eye: { ...eye }, at: { ...at } });
+      }
+      const target = outlook ? Math.atan2(seat.x, seat.z) : Math.atan2(-seat.x, -seat.z);
       const facing = Math.cos(player.root.rotation.y - target);
       const held = sat && seat.sitter === player && player.camp.seat === seat && facing > 0.99 && !player.camp.burning;
       const up = B.crew.standPlayer(), at = player.root.position;
@@ -24786,7 +24794,7 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
   record("HQ travel: Map reaches both tiers of each hall and Disc, then returns to the meadow",
     result.trips.every(([place, arrived, feet, deck, support], i) => arrived === true && Math.abs(feet - [-12.5, -7, -23.5, -18, support, 0][i]) < 0.01
       && (place !== "disc" || Math.abs(deck + 37.5) <= 1.05 && Math.abs(support - deck) < 0.15)), JSON.stringify(result.trips));
-  record("HQ logs and Disc hollows face in, outlook chairs face out and all have a clear exit",
+  record("HQ logs and Disc hollows face in, outlook chairs face out with a clear orbit and all have a clear exit",
     result.hq === 12 && result.disc === 24 && result.chairs === 10 && !result.failed.length, JSON.stringify(result));
 } };
 scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice, hubHearth, hubBunkLadders] });
