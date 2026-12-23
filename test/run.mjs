@@ -69729,6 +69729,95 @@ scene("dsb",{label:"shoreline checkpoint reentry",query:"&view=water-dry&weather
   await shorelineFinish(b,"reentry",{before,visits});
 }}]});
 
+scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:640,h:400},steps:[{
+  name:"dsb shoreline Bellyflop Classic",why:"playthrough: a turbo dive scores completed tricks for ten seconds and returns the same player by ambulance to the radio",run:async b=>{
+    const ride=await b.evaluate(`(()=>{
+      const B=__ooga,D=B.dsb,A=D.avatar,S=D.slide,P=__shoreline,p=A.root.position,jet=!!A.jet;
+      const button=document.querySelector('[data-action="dsb-slide"]'),panel=document.getElementById("dsb-dive");
+      const key=(key,on)=>window.dispatchEvent(new KeyboardEvent(on?"keydown":"keyup",{key}));
+      const eye=B.camera.position,head=A.parts.head;
+      const distance=()=>Math.hypot(eye.x-p.x,eye.y-p.y,eye.z-p.z);
+      const sprayCount=side=>S.spray.visible?S.spray.children.filter(n=>n.visible&&n.position.x*side>0&&n.position.y>0&&n.scale.y>0).length:0;
+      BL.crew.poseGait(A,BL.crew.GAIT.walk,1.2);
+      button.click();P.advance(1.5);
+      const riding=A.gait===BL.crew.GAIT.stand&&S.state.phase==="slide"&&head.cameraHidden&&distance()<A.bodyHeight;
+      const slow=[sprayCount(-1),sprayCount(1)];
+      key("Escape",true);key("Escape",false);
+      const dryExit=!S.spray.visible;
+      const restored=!S.active&&!head.cameraHidden&&B.pilot.player===A;
+      button.click();const coast=P.until(()=>S.state.phase==="splash",30);
+      let obstruction=null;
+      const checkHull=()=>{
+        if(!S.boat.visible||obstruction)return;
+        const {x,z}=S.boat.position,c=Math.cos(S.boat.rotation.y),s=Math.sin(S.boat.rotation.y);
+        for(const a of [-1.56,0,1.56])for(const b of [-4,0,4]){
+          const hx=x+a*c+b*s,hz=z-a*s+b*c;
+          if(D.land.groundAt(hx,hz)>=BL.dsbCoast.LEVEL)obstruction={hx,hz,range:S.state.range};
+        }
+      };
+      const idle={...S.state};P.advance(9.5,checkHull);key("Escape",true);key("Escape",false);
+      const stopped=!S.active&&panel.hidden&&!S.boat.visible&&B.pilot.player===A;
+      const q=S.track.start;
+      B.pilot.navigate({position:q,yaw:Math.PI,pitch:.3,dist:5});
+      key(" ",true);key(" ",false);key("w",true);
+      let lastSlide=false,firstAir=null,rideFrames=0,steepFrames=0;
+      const watch=()=>{
+        if(S.state.phase==="slide"){
+          const t=B.camera.target;
+          rideFrames++;
+          lastSlide=head.cameraHidden&&distance()<A.bodyHeight;
+          // Count time actually looking down more than 60 degrees in first person.
+          if(lastSlide&&eye.y-t.y>Math.sqrt(3)*Math.hypot(t.x-eye.x,t.z-eye.z))steepFrames++;
+        }
+        if(S.state.phase==="air"&&firstAir===null)firstAir=!head.cameraHidden&&distance()>A.bodyHeight*2;
+      };
+      P.advance(10,watch);
+      const fast=[sprayCount(-1),sprayCount(1)];
+      for(let n=0;n<20&&firstAir===null;n++)P.advance(.2,watch);
+      const dryLaunch=!S.spray.visible;
+      const launched=S.state.phase==="air"&&!panel.hidden&&!A.jet;
+      key("w",false);
+      for(const keys of ["wd","a","sd","wa","d","sa","s","wd","wa","sd"]){
+        for(const k of keys)key(k,true);
+        P.advance(.96);
+        for(const k of keys)key(k,false);
+      }
+      const flying={...S.state,plume:S.plume.visible};
+      P.advance(.6);
+      const impact={...S.state,shown:panel.querySelector("output").textContent,boat:S.boat.visible,depth:D.water.depthAt(p.x,p.z)};
+      let crest=0,wide=0,approach=0,skip=0,lifted=false,peak=0,sand=false;
+      P.advance(4,()=>{
+        checkHull();
+        if(S.state.phase!=="splash")return;
+        approach=Math.max(approach,Math.hypot(S.boat.position.x-p.x,S.boat.position.z-p.z));
+        skip=Math.max(skip,S.boat.position.y);
+        if(S.pad.position.x>2&&S.pad.position.y>1.4&&p.y>1)lifted=true;
+        if(!S.plume.visible)return;
+        for(const n of S.plume.children)if(n.visible&&n.position.y>crest){crest=n.position.y;wide=distance();}
+      });
+      impact.crest=crest;impact.wide=wide;impact.settled=!S.plume.visible&&!S.spray.visible;
+      const aboard=S.state.phase==="rescue"&&S.boat.visible&&Math.hypot(p.x-S.boat.position.x,p.z-S.boat.position.z)<3&&p.y>0;
+      P.advance(8,()=>{
+        checkHull();
+        if(S.state.phase!=="shore")return;
+        peak=Math.max(peak,p.y);
+        if(Math.hypot(p.x-S.bank.x,p.z-S.bank.z)<1&&Math.abs(p.y-S.bank.y)<1.5)sand=true;
+      });
+      const returned=!S.active&&panel.hidden&&!S.boat.visible&&!A.root.quaternion&&B.pilot.player===A&&jet===!!A.jet&&D.noderunner.near(p)&&Math.abs(p.y-A.baseY-D.land.groundAt(p.x,p.z))<.05;
+      return {approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
+    })()`);
+    const {idle,stopped,launched,flying,impact,aboard,returned,obstruction}=ride;
+    record("DSB slide: ride at eye level through the ramp and reveal the rider on launch or early exit",ride.riding&&ride.restored&&ride.lastSlide&&ride.firstAir,JSON.stringify(ride));
+    record("DSB slide: turbo still gives a sustained first-person plunge and ten seconds on the chute",ride.rideFrames>=600&&ride.steepFrames>=90&&ride.coast>ride.rideFrames/60+10,JSON.stringify(ride));
+    record("DSB slide: both sides throw more spray at speed and clear on launch or exit",ride.slow.every((n,i)=>n>0&&ride.fast[i]>n)&&ride.dryExit&&ride.dryLaunch,JSON.stringify(ride));
+    record("DSB slide: a hands-off dive scores one, cancellation restores control and the waterfall relaunches faster with turbo",idle.score===1&&!idle.moves&&stopped&&launched&&impact.range>idle.range&&impact.range>=200,JSON.stringify(ride));
+    record("DSB slide: varied tricks score in the air, lock at ten seconds and trigger a deep water rescue",flying.phase==="air"&&flying.moves>=8&&impact.phase==="splash"&&impact.airTicks===1200&&impact.score===10&&impact.shown.includes("10/10")&&impact.boat&&impact.depth>4,JSON.stringify(ride));
+    record("DSB slide: camera pulls back on a thirty-metre splash that clears before the ambulance leaves",!flying.plume&&impact.crest>=30&&impact.wide>35&&impact.settled,JSON.stringify(impact));
+    record("DSB slide: the boat jumps its wake, scoops the swimmer and catapults them onto sand",ride.approach>55&&ride.skip>1&&ride.lifted&&ride.peak>10&&ride.sand,JSON.stringify(ride));
+    record("DSB slide: the ambulance carries the rider back and releases them on dry ground at Noderunner",!obstruction&&aboard&&returned,JSON.stringify(ride));
+  }
+}]});
+
 scene("dsb",{label:"shoreline checkpoint piers",query:"&view=water-pier-west&weather=clear&time=1200",opts:{w:480,h:320},steps:[{name:"dsb shoreline pier access",why:"regression: visible harbor decks must support real keyboard walking without changing the seabed or permitting ocean-floor access",run:async b=>{
   const visits=[];
   for(const x of [-43,-34]){
