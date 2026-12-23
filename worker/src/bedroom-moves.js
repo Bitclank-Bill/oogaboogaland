@@ -50,6 +50,7 @@ export const commit = async (room, id, body) => {
     clear(room, source);
     clear(room, key);
     await gates?.refresh();
+    room.refreshBedroomLighting?.();
     changed(room, source);
     changed(room, key);
     return true;
@@ -68,10 +69,14 @@ export const commit = async (room, id, body) => {
   const write = () => editLayout(room.env.DB, id, { ...body, action: operation });
   const state = placing && interiors ? await interiors.withLayoutEdit(room, key, item, write) : await write();
   if (!state) return null;
-  if (operation === "select" || operation === "restore") {
+  const replacing = operation === "select" || operation === "restore" || operation === "resolve" && state.active === body.index;
+  if (replacing) {
     clear(room, key);
     await gates?.refresh();
   } else if (affected?.length && state.active === body.index) clear(room, key, affected);
-  if (placing || operation === "select" || operation === "restore") changed(room, key);
+  // The circuit subscription is tied to the library version, even if only
+  // an inactive slot was deleted and the visible design stayed the same.
+  room.refreshBedroomLighting?.();
+  if (replacing || placing && state.active === body.index) changed(room, key);
   return state;
 };

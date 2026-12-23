@@ -95,7 +95,9 @@ test("rule: only confirmed changes refresh admitted occupants and only affected 
     x: frame.sin * (frame.radius + z) - x * frame.cos, z: -frame.cos * (frame.radius + z) - x * frame.sin }];
   const players = new Map([player(1, 0, 0), player(2, -2, 3.25), player(3, 0, -2)]);
   const sent = [], moved = [];
+  let lightingRefreshes = 0;
   const island = { players, env: { DB, BEDROOM_EDITOR: "1", SITE_ORIGIN: "http://localhost:8787" },
+    refreshBedroomLighting() { lightingRefreshes++; },
     send: (ws, packet) => sent.push([ws, packet]), bedrooms: {
       rooms: new Map([[room, frame]]), occupants: () => [1, 2], evacuate: (key, ids) => moved.push([key, ids]) } };
   await DB.batch(publishRoom(DB, 1, 101, { format: 1, room, palette: "lagoon", furniture: "writing-desk", rug: "diamond" }));
@@ -106,11 +108,13 @@ test("rule: only confirmed changes refresh admitted occupants and only affected 
   players.get(2).interiorBusy = { key: room, i: 16 };
   assert.equal(await commit(island, 1, edit), null);
   assert.equal(sent.length, 0);
+  assert.equal(lightingRefreshes, 0);
   players.get(2).interiorBusy = null;
   assert.ok(await commit(island, 1, edit));
   assert.equal(await commit(island, 1, edit), null);
   assert.deepEqual(moved, [[room, [2]]]);
   assert.deepEqual(sent.map(([id]) => id), [1, 2]);
+  assert.equal(lightingRefreshes, 1);
   assert.deepEqual(sent[0][1], { t: "bedroom-changed", key: room });
 });
 
