@@ -312,7 +312,19 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   // undefined keeps the previous snapshot, null withdraws it.
   let outfits, decoration;
   const changes = await moveToCast(env, player, current("?3", "?4", "?5"), [grant, sync]), notices = [];
-  const forget = async () => { changes.push(...await withdrawAll(env, playerId, current("?1", "?2", "?3"), [grant, sync])); repoId = repo = head = outfits = null; verified = 0; };
+  // Record every committed step, even if a later step for this handle
+  // never runs. A replacement or removal updates the one pending hint.
+  const changed = (handle, digest) => {
+    const pending = changes.find(row => row.handle === handle);
+    if (pending) pending.digest = digest;
+    else changes.push({ handle, digest });
+  };
+  const forget = async () => {
+    const gone = await withdrawAll(env, playerId, current("?1", "?2", "?3"), [grant, sync]);
+    for (const row of gone) changed(row.handle, null);
+    repoId = repo = head = outfits = null;
+    verified = 0;
+  };
   try {
     let sha = null, missing = false, settled = false;
     if (repoId && !force && !selected && now - verified < (link.room_key ? ROOM_CHECK_S : VERIFY_EVERY_S)) {
@@ -362,7 +374,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
               movements = CASE WHEN ?2 THEN movements END, pets = CASE WHEN ?3 THEN pets END
               WHERE player_id = ?1 AND ${current("?1", "?4", "?5")} AND ((NOT ?2 AND movements IS NOT NULL) OR (NOT ?3 AND pets IS NOT NULL))
               RETURNING handle, digest`).bind(playerId, movements ? 1 : 0, pets ? 1 : 0, grant, sync).all();
-            for (const row of cleared.results) if (handles.some(name => castName(name, info.owner.login) === row.handle)) changes.push(row);
+            for (const row of cleared.results) changed(row.handle, row.digest);
           }
           if (pets && handles.length && !held) {
             try { collection = await readPets(info.full_name, sha); }
@@ -402,7 +414,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
                     publish_day = ?2 WHERE player_id = ?1 AND changes() > 0`).bind(playerId, today()),
                 ]);
                 if (!written.meta.changes) held = await heldBack(env, playerId) || "Repository changed during publication";
-                if (written.meta.changes && !changes.some(row => row.handle === handle)) changes.push({ handle, digest });
+                else changed(handle, digest);
                 continue;
               }
               // Record a receipt in the same transaction as the actual publication, not for a webhook or an
@@ -447,10 +459,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
                 throw e;
               });
               if (result[1].meta.changes) {
-                // A withdrawal and a replacement body in one push need one notice.
-                const pending = changes.find(row => row.handle === handle);
-                if (pending) pending.digest = digest;
-                else changes.push({ handle, digest });
+                changed(handle, digest);
                 if (old) await dropUnnamed(env, old.digest);
               } else {
                 await dropUnnamed(env, digest);
@@ -475,8 +484,8 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
             const removed = await env.DB.prepare(`DELETE FROM character_published WHERE handle = ?1 AND player_id = ?2
               AND digest = ?3 AND ${current("?2", "?4", "?5")}`).bind(handle, playerId, digest, grant, sync).run();
             if (!removed.meta.changes) continue;
+            changed(handle, null);
             await dropUnnamed(env, digest);
-            changes.push({ handle, digest: null });
           }
           if (layout && !held && !problems.length) decoration = layout;
           if (presets && !held && !problems.length) outfits = JSON.stringify(presets);

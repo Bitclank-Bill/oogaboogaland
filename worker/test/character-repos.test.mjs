@@ -1364,3 +1364,36 @@ test("regression: a reset to the previous head restores a withdrawn body or pet 
     assert.equal(told.at(-1).changes[0].digest, DIGEST);
   }
 });
+
+test("regression: an opt-out reaches both rooms even if the following body withdrawal loses its turn", async t => {
+  const { DB, env, gh, me, told } = setup(t);
+  const manifest = { standard: 2, characters: [me.login] };
+  const original = JSON.stringify({ ...manifest, pets: true });
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: original,
+    pets: JSON.stringify({ format: 1, active: "crocodile", sizes: { crocodile: 100 } }) });
+  assert.equal((await syncRepository(env, me)).error, null);
+  told.length = 0;
+  gh.head = SHA(2); gh.manifest = JSON.stringify({ standard: 2, characters: [] });
+  const prepare = DB.prepare;
+  DB.prepare = sql => {
+    const statement = prepare(sql);
+    if (!sql.startsWith("DELETE FROM character_published WHERE handle")) return statement;
+    DB.prepare = prepare;
+    return { bind: (...args) => ({ run: async () => {
+      gh.head = SHA(3); gh.files[gh.head] = CANONICAL;
+      gh.manifest = JSON.stringify(manifest);
+      const newer = await syncRepository(env, me);
+      assert.deepEqual(newer.changes, []);
+      return statement.bind(...args).run();
+    } }) };
+  };
+  await syncRepository(env, me);
+  assert.equal(DB.raw.prepare("SELECT pets FROM character_published").get().pets, null);
+  assert.deepEqual(told, bothRooms(DIGEST));
+  gh.manifest = original;
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  told.length = 0;
+  gh.manifest = JSON.stringify({ standard: 2, characters: [] });
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  assert.deepEqual(told, bothRooms(null));
+});
