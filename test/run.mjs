@@ -50295,6 +50295,16 @@ const dsbSoak = async (b, { factory = false } = {}) => {
     return { pools, used: (await b.send("Runtime.getHeapUsage")).result.usedSize, objects: total - compiled, code: compiled, nodes: dom.nodes, listeners: dom.jsEventListeners };
   };
   const snapshot = async () => {
+    // Factory tips leave timed rows on the shared HUD. Exercise the whole ten-line pool,
+    // then retire those rows through the HUD before counting. This also includes the
+    // detached pool in both heap audits, regardless of which messages expired in flight.
+    const empty = await b.evaluate(`(() => {
+      for (let i = 0; i < 10; i++) BL.hud.chat("audit", String(i));
+      BL.hud.clearChat();
+      return !document.querySelector("#message-log .message-line");
+    })()`);
+    if (!empty) throw Error("The HUD retained live messages before the return audit");
+    await rendered(2);
     // Freeze only for the two measurements that span separate stats, DOM and heap reads.
     await b.focus(false);
     try {
@@ -50350,6 +50360,8 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   // Charge all six trips, including fades, settling and driver calls, to one clock.
   // The session timer and watchdog still cover warmup and both full heap audits.
   const baselineStart = performance.now(), before = await snapshot(), travelStart = performance.now();
+  // As in the Factory, let the frozen hub resume rendering before asking for a fade.
+  if (await rendered(3) < 3) throw new Error("The hub did not resume after the heap snapshot");
   await b.evaluate("void (window.__dsbVisits = [])");
   for (let i = 0; i < 6; i++) {
     await travel("dsb");
