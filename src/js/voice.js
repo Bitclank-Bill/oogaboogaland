@@ -129,7 +129,7 @@
   const subs = new Map();
   // Each wanted voice's publication count from the room: a new count is a microphone published again.
   const wantedGen = new Map();
-  const stats = { enabled: false, rail: true, passive: false, muted: false, alone: false, micWanted: false, returning: false, speaking: false, joining: false, peers: 0, hearing: 0, error: "", micError: "", publishing: false, blocked: false, ready: false, preflight: false, preflightPending: false, permission: "unknown", deviceId: "", receiveLevel: 1, playersLevel: 1, micLevel: 0, receiveState: "off", radius: 0, held: false, reconnecting: false, yielded: 0, keyFilter: false, keyFilterOffered: !!KEY_FILTER_URL };
+  const stats = { enabled: false, rail: true, passive: false, muted: false, alone: false, micWanted: false, returning: false, speaking: false, spokeAt: 0, joining: false, peers: 0, hearing: 0, error: "", micError: "", publishing: false, blocked: false, ready: false, preflight: false, preflightPending: false, permission: "unknown", deviceId: "", receiveLevel: 1, playersLevel: 1, micLevel: 0, receiveState: "off", radius: 0, held: false, reconnecting: false, yielded: 0, keyFilter: false, keyFilterOffered: !!KEY_FILTER_URL };
   const samples = new Float32Array(SAMPLES);
   const preferences = new Map();
   const duels = BL.duelListening.create();
@@ -514,6 +514,8 @@
     subs.forEach(listenSub);
     subs.forEach(nearSub);
     const self = stats.publishing && !!(micMeter && micMeter.speaking) && !stats.muted && !outdoorHeld;
+    // net.js takes the visitor's own voice for a sign that they are there.
+    if (self) stats.spokeAt = Date.now();
     if (self !== stats.speaking) {
       stats.speaking = self;
       changed = true;
@@ -777,7 +779,7 @@
     window.addEventListener("keydown", wake, true);
   }
 
-  // What a visitor in voice hears as a hidden tab nears leaving the room (net.js), and the hang-up as it does: on this
+  // What a silent visitor in voice hears as their tab nears leaving the room (net.js), and the hang-up as it does: on this
   // page alone, straight to the context's output as the voices go, so the environment mute does not silence them. One
   // oscillator and gain for the context's life; a cue only schedules automation on them. Each note is [Hz, seconds].
   const CUE_LEVEL = 0.22, CUE_EDGE = 0.012, CUE_GAP = 0.05, CUE_START = 0.02;

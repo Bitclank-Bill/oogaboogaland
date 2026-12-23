@@ -3048,6 +3048,15 @@
     <!-- The banner bell's list (notification-bell.js): the island's notices, then reviews on the visitor's pull requests. -->
     <!-- New notifications as cards under the rail, on a desktop in the new layout (notification-bell.js `pop`). -->
     <ol class="notification-pops" id="notification-pops" aria-label="New notifications"></ol>
+    <!-- Asked of a visitor in voice nobody has seen or heard for a while (net.js, still-there.js). -->
+    <section class="still-there" id="still-there" role="alertdialog" aria-labelledby="still-there-title" aria-describedby="still-there-text" hidden>
+      <h2 id="still-there-title">Are you still there?</h2>
+      <div class="slab">
+        <p id="still-there-text">You'll leave voice and the island soon. Move or talk to stay.</p>
+        <span class="still-there-time" role="timer" aria-label="Time left"></span>
+      </div>
+      <button type="button">I'm here</button>
+    </section>
     <section class="notifications" id="notifications" role="dialog" aria-labelledby="notifications-title" tabindex="-1" hidden>
       <div class="notifications-head">
         <h2 id="notifications-title">Notifications</h2>
@@ -3266,6 +3275,7 @@
   <script src="js/arcade-popular.js"></script>
   <script src="js/duel-rules.js"></script>
   <script src="js/duel-listening.js"></script>
+  <script src="js/still-there.js"></script>
   <script src="js/net.js"></script>
   <script src="js/room-feeds.js"></script>
   <script src="js/equipment.js"></script>
