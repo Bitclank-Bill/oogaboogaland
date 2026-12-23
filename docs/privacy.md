@@ -50,6 +50,16 @@ flag clears decor or a backup.
 A lost repository clears its ID and decor. The player keeps the claim,
 which follows their next verified link. Revoking the assignment or deleting
 the account removes the claim and its data.
+In the local bedroom preview, D1 stores lock, Do Not Disturb, guest
+suspension, visits while away and window preferences against the owner's
+numeric account. They follow a move. Giving up an ordinary claim, replacement
+or account deletion clears them. The island holds automatic openings,
+a door held open, departure grace and current channel membership in memory.
+It sends each player their own passage decisions and the physical openings.
+Only the owner receives the preferences. Secured room text goes directly
+to the current occupants. The Worker records no bedroom text or visitor
+history. Ordinary movement is still sent to draw other players.
+
 Only when all claimable bedrooms are claimed does the room service compare
 existing sign-in and session activity with Oogatron's team activity. An
 available inactive room shows whole days away after 30 days. Neither the

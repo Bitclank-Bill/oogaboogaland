@@ -1,0 +1,281 @@
+// One island authority. No D1 reads on movement. Private decisions never
+// come from a character, a displayed login, or a door's animation.
+import { bedroomBoundary } from "./main-room.js";
+
+const along = (room, p) => p.x * room.sin - p.z * room.cos;
+const across = (room, p) => p.x * room.cos + p.z * room.sin;
+const contains = (room, p) => {
+  if (p.y < room.floor - 0.01 || p.y >= room.floor + 4.25) return false;
+  const distance = along(room, p);
+  return distance >= room.door && distance <= room.back &&
+    Math.abs(across(room, p)) <= (distance < room.radius - 4.5 ? 1.3 : 3.75);
+};
+const publicDoor = r => !r.dnd && (!r.locked || r.held);
+const publicPane = r => !r.dnd && r.pane && r.window;
+const secured = r => !publicDoor(r) && !publicPane(r);
+const guest = (r, p) => !(r.dnd && r.suspend) && r.guests.has(p.id);
+const admits = (r, p) => publicDoor(r) || r.owner === p.id || guest(r, p) && (r.away || r.present);
+const stays = (r, p) => admits(r, p) || publicPane(r) || guest(r, p) && p.grace > Date.now();
+
+// A deliberate public window grants a crossing of the aperture from
+// outside, never a teleport anywhere in the room or a pass at the door.
+const throughWindow = (r, p, next) => {
+  if (!publicPane(r) || !p.outsidePose || !p.body) return false;
+  const start = along(r, p), end = along(r, next);
+  if (start <= r.back || end > r.back || Math.hypot(next.x - p.x, next.y - p.y, next.z - p.z) > 3) return false;
+  const fraction = (start - r.back) / (start - end);
+  const y = p.y + (next.y - p.y) * fraction - r.floor;
+  return y >= 1 && y < 3 && Math.abs(across(r, p) * (1 - fraction) + across(r, next) * fraction) < 1.75;
+};
+
+const claims = "(SELECT player_id, room_key FROM main_room_claims WHERE room_key NOT IN (SELECT room_key FROM main_room_holds))";
+export class BedroomPrivacy {
+  constructor(island) {
+    this.island = island;
+    this.rooms = new Map();
+    this.owners = island.env.BEDROOM_ACCESS === "1" ? "bedroom_owners" : claims;
+  }
+
+  // Called under the island input gate on wake, roster changes and writes.
+  async refresh() {
+    const db = this.island.env.DB;
+    const grants = this.owners === claims ? "NULL AS guest" : "g.guest";
+    const join = this.owners === claims ? "" : "LEFT JOIN bedroom_guests g ON g.owner = b.player_id";
+    const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login,
+      v.locked, v.dnd, v.suspend, coalesce(v.away, 1) AS away, v.pane, ${grants}
+      FROM ${this.owners} b JOIN players p ON p.id = b.player_id
+      LEFT JOIN bedroom_privacy v ON v.player_id = b.player_id ${join}`).all();
+    const rooms = new Map();
+    for (const row of results) {
+      const key = row.room_key, frame = bedroomBoundary(key);
+      if (!frame) continue;
+      if (!rooms.has(key)) {
+        const old = this.rooms.get(key);
+        const r = old?.owner === row.owner ? old : { ...frame, key, owner: row.owner, held: false, present: false,
+          door: frame.zone === "hq" ? 25.12 : 16.62, back: frame.radius + 4.3, window: key !== "HQ-33", mask: 0 };
+        Object.assign(r, { login: row.login, locked: !!row.locked, dnd: !!row.dnd, suspend: !!row.suspend,
+          away: !!row.away, pane: !!row.pane, guests: new Set() });
+        if (r.dnd) r.held = false;
+        rooms.set(key, r);
+      }
+      if (row.guest) rooms.get(key).guests.add(row.guest);
+    }
+    this.rooms = rooms;
+    for (const r of rooms.values()) {
+      const p = this.island.players.get(r.owner);
+      r.present = !!p && !!p.body && !p.held && p.zone === r.zone && contains(r, p);
+      if (!r.present) r.held = false;
+    }
+    for (const p of this.island.players.values()) {
+      const r = this.at(p);
+      if (p.held) { p.gate = null; p.bedroom = null; continue; }
+      if (p.bedroom !== r || r && (r.present || r.away || !guest(r, p))) this.cancelGrace(p);
+      p.bedroom = r;
+      if (r && (!p.body || p.zone !== r.zone || !stays(r, p))) this.relocate(p, r);
+      this.updateApproach(p);
+    }
+    this.sync();
+  }
+
+  at(p) {
+    if (p.y > -2.75 || p.y < -23.51) return null;
+    for (const r of this.rooms.values()) if (contains(r, p)) return r;
+    return null;
+  }
+
+  relocate(p, r) {
+    // Use the common walkway on this floor. Try the normal approach, then
+    // alternate sides along the same ring. Equipment and pet trips stay put.
+    const radius = r.door - 1.87;
+    for (let i = 0; i < 13; i++) {
+      const a = Math.atan2(r.sin, r.cos) + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 1.1 / radius;
+      const x = Math.sin(a) * radius, z = -Math.cos(a) * radius;
+      let clear = true;
+      for (const q of this.island.players.values()) if (q !== p && q.body && Math.abs(q.y - r.floor) < 2 &&
+        (q.x - x) ** 2 + (q.z - z) ** 2 < 1) { clear = false; break; }
+      p.x = x; p.z = z;
+      if (clear) break;
+    }
+    p.y = r.floor;
+    p.bedroom = null;
+    p.outsidePose = false;
+    p.r = p.pet = p.d = undefined;
+    p.camera = null;
+    this.cancelGrace(p);
+    if (!p.held) {
+      this.island.send(p.ws, { t: "bedroom-return", x: p.x, y: p.y, z: p.z, key: r.key });
+      this.island.saveAttachment(p);
+    }
+    this.island.dirty = true;
+    this.island.scheduleFlush();
+  }
+
+  // Check coordinates before committing any pose, even with a false zone.
+  admit(p, msg) {
+    const r = this.at(msg);
+    if (r && !(p.body && (admits(r, p) || p.bedroom === r && stays(r, p) || throughWindow(r, p, msg)))) {
+      if (p.bedroom) this.leave(p, false);
+      this.relocate(p, r);
+      this.updateApproach(p);
+      this.sync();
+      return false;
+    }
+    p.windowEntry = !!r && !admits(r, p) && p.bedroom !== r;
+    if (msg.pet) {
+      const pet = this.at({ x: msg.pet[0], y: msg.pet[1], z: msg.pet[2] });
+      if (pet && pet !== r && !admits(pet, p)) msg.pet = undefined;
+    }
+    return true;
+  }
+
+  pose(p) {
+    const r = this.at(p);
+    if (r && (!p.body || !admits(r, p) && !(p.bedroom === r && stays(r, p)) && !p.windowEntry)) {
+      this.relocate(p, r);
+      this.updateApproach(p);
+      this.sync();
+      return;
+    }
+    p.windowEntry = false;
+    p.outsidePose = !r;
+    let changed = p.bedroom !== r || p.bedroomZone !== p.zone;
+    if (changed) {
+      if (p.bedroom !== r) this.depart(p, false);
+      p.bedroom = r;
+      p.bedroomZone = p.zone;
+      if (r && p.id === r.owner && p.zone === r.zone) r.present = true;
+    }
+    if (this.updateApproach(p) || changed) this.sync();
+  }
+
+  updateApproach(p) {
+    let room = null, mask = 0;
+    if (!p.held && p.body && p.y < -2 && p.y > -25) for (const r of this.rooms.values()) {
+      if (p.y < r.floor - 0.5 || p.y >= r.floor + 4.25 || !admits(r, p) && p.bedroom !== r) continue;
+      const x = Math.abs(across(r, p)), z = along(r, p);
+      if (x < 1.6 && Math.abs(z - r.door) < 2.46) mask = 1;
+      if (r.window && x < 2.05 && Math.abs(z - r.back) < 2.46) mask = 2;
+      if (mask) { room = r; break; }
+    }
+    if (room === p.gate && mask === p.gateMask) return false;
+    p.gate = room; p.gateMask = mask;
+    return true;
+  }
+
+  cancelGrace(p) {
+    clearTimeout(p.graceTimer);
+    p.graceTimer = null;
+    p.grace = 0;
+  }
+
+  depart(p, lost) {
+    const r = p.bedroom;
+    this.cancelGrace(p);
+    p.bedroom = null;
+    if (!r || p.id !== r.owner || !r.present) return;
+    r.present = r.held = false;
+    if (r.away || publicDoor(r) || publicPane(r)) return;
+    for (const q of this.island.players.values()) if (q.bedroom === r && guest(r, q)) {
+      this.cancelGrace(q);
+      const seconds = lost ? 300 : 60;
+      q.grace = Date.now() + seconds * 1000;
+      this.island.send(q.ws, { t: "bedroom-away", seconds });
+      q.graceTimer = setTimeout(() => {
+        this.cancelGrace(q);
+        if (this.island.players.get(q.id) === q && q.bedroom === r) this.sync();
+      }, seconds * 1000);
+    }
+  }
+
+  leave(p, lost) {
+    p.privateRoom = p.privateToken = null;
+    this.depart(p, lost);
+    p.gate = null; p.gateMask = 0; p.outsidePose = p.windowEntry = false;
+    this.sync();
+  }
+
+  sync() {
+    const island = this.island;
+    for (const r of this.rooms.values()) r.next = (r.held ? 1 : 0) | (publicPane(r) ? 2 : 0);
+    for (const p of island.players.values()) {
+      const r = p.bedroom;
+      if (r && !stays(r, p)) { this.relocate(p, r); this.updateApproach(p); }
+      if (p.gate) p.gate.next |= p.gateMask;
+    }
+    for (const r of this.rooms.values()) r.mask = r.next;
+    for (const p of island.players.values()) if (!p.held) this.send(p);
+    island.enforceStudio();
+  }
+
+  send(p) {
+    const gates = [];
+    let own;
+    for (const r of this.rooms.values()) {
+      // No public lock indicator, guest identities or owner presence.
+      gates.push([r.key, r.mask, !!admits(r, p), !!publicPane(r), r.held]);
+      if (p.id === r.owner) own = { key: r.key, locked: r.locked, dnd: r.dnd, suspend: r.suspend,
+        away: r.away, pane: r.pane, held: r.held, window: r.window, inside: r.present };
+    }
+    const r = p.bedroom;
+    const channel = r && secured(r) && p.body && p.zone === r.zone ? r : null;
+    if (p.privateRoom !== channel) {
+      p.privateRoom = channel;
+      p.privateToken = channel ? crypto.randomUUID() : null;
+    }
+    const packet = JSON.stringify({ t: "bedrooms", gates, own, token: p.privateToken,
+      name: channel?.login, inside: r?.key });
+    if (p.bedroomSent !== packet) { p.bedroomSent = packet; this.island.send(p.ws, packet); }
+  }
+
+  command(p, msg) {
+    const island = this.island;
+    if (p.held || island.players.get(p.id) !== p) return;
+    if (msg.op === "say") {
+      const r = p.privateRoom;
+      if (!r || msg.token !== p.privateToken || !secured(r) || !stays(r, p)) return;
+      const line = island.newLine(p, msg.text);
+      if (line) for (const q of island.players.values()) if (!q.held && q.privateRoom === r && stays(r, q))
+        island.send(q.ws, { t: "bedroom-line", token: q.privateToken, line });
+      return;
+    }
+    const r = this.rooms.get(msg.key);
+    if (!r || r.owner !== p.id || p.nextBedroom > Date.now()) return;
+    p.nextBedroom = Date.now() + 400;
+    if (msg.op === "held") {
+      if (msg.on && (r.dnd || !r.present || p.bedroom !== r)) return;
+      r.held = msg.on;
+      this.sync();
+      return;
+    }
+    if (r.dnd && (msg.op === "locked" || msg.op === "pane") || msg.op === "pane" && !r.window) return;
+    const field = msg.op;
+    if (!["locked", "dnd", "suspend", "away", "pane"].includes(field)) return;
+    const lock = field === "locked" && msg.on;
+    return island.ctx.blockConcurrencyWhile(async () => {
+      const result = await island.env.DB.prepare(`INSERT INTO bedroom_privacy(player_id, ${field})
+        SELECT player_id, ?1 FROM ${this.owners} WHERE player_id = ?2 AND room_key = ?3
+        ON CONFLICT(player_id) DO UPDATE SET ${field} = excluded.${field}${lock ? ", pane = 0" : ""}`)
+        .bind(+msg.on, p.id, r.key).run();
+      if (result.meta.changes && (lock || field === "dnd" && msg.on)) r.held = false;
+      await this.refresh();
+    });
+  }
+
+  // Applied after the ordinary voice plan, including pull and answer
+  // rechecks. Mutual links are independently authorized by the island.
+  filter(plan, linked) {
+    for (const [id, peers] of plan) {
+      const listener = this.island.players.get(id);
+      plan.set(id, peers.filter(source => {
+        const speaker = this.island.players.get(source);
+        if (!listener || !speaker || listener.bedroom === speaker.bedroom || linked(this.island.links, id, source)) return true;
+        const room = listener.bedroom || speaker.bedroom;
+        const other = listener.bedroom ? speaker : listener;
+        if (other.bedroom || other.y < room.floor || other.y >= room.floor + 4.25) return false;
+        const z = along(room, other);
+        return z >= room.back ? room.mask & 2 : z <= room.door && room.mask & 1;
+      }));
+    }
+    return plan;
+  }
+}

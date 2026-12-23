@@ -1,0 +1,102 @@
+// A real in-memory migration and the island's decisions. The two Stage 1
+// relations are stood in only on branches without that migration.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { memoryD1 } from "./cloudflare-host.mjs";
+import { BedroomPrivacy } from "../src/bedroom-privacy.js";
+
+const key = "HQ-34";
+const setup = async () => {
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  DB.raw.exec(`
+    INSERT INTO players(id,login,created_at,last_login_at) VALUES (1,'home',0,1),(2,'guest',0,1),(3,'other',0,1);
+    INSERT INTO character_repos(player_id) VALUES(1);
+    INSERT INTO main_room_claims(room_key,player_id) VALUES('HQ-34',1);
+    CREATE VIEW IF NOT EXISTS bedroom_owners AS SELECT player_id,room_key FROM main_room_claims;
+    CREATE TABLE IF NOT EXISTS bedroom_guests(owner INTEGER,guest INTEGER);
+    INSERT INTO bedroom_guests(owner,guest) VALUES(1,2);
+    INSERT INTO bedroom_privacy(player_id,locked) VALUES(1,1);`);
+  const players = new Map();
+  for (const id of [1, 2, 3]) players.set(id, { id, zone: "hq", ws: [], body: "ooga", x: 0, y: -7, z: 22 });
+  const privacy = new BedroomPrivacy({
+    players, env: { DB, BEDROOM_ACCESS: "1" }, ctx: { blockConcurrencyWhile: fn => fn() },
+    saveAttachment() {}, scheduleFlush() {}, enforceStudio() {}, newLine: (p, text) => ({ text }),
+    send: (ws, msg) => ws.push(typeof msg === "string" ? JSON.parse(msg) : msg)
+  });
+  await privacy.refresh();
+  const move = (p, z, y = -7) => {
+    const next = { x: 0, y, z };
+    if (!privacy.admit(p, next)) return false;
+    Object.assign(p, next);
+    privacy.pose(p);
+    return true;
+  };
+  const set = (p, op, on) => {
+    p.nextBedroom = 0;
+    return privacy.command(p, { key, op, on });
+  };
+  return { privacy, DB, move, set, owner: players.get(1), guest: players.get(2), other: players.get(3) };
+};
+
+test("rule: an automatic opening never admits the next account, including a false zone or controlled gorilla", async () => {
+  const { privacy, move, owner, guest, other, set } = await setup();
+  assert.ok(move(owner, 37) && move(guest, 26));
+  assert.equal(privacy.rooms.get(key).mask, 1);
+  other.zone = "outside"; other.body = "gorilla:1";
+  assert.equal(move(other, 26), false);
+  assert.equal(move(other, 37), false);
+  assert.equal(other.bedroom, null);
+  assert.equal(await set(other, "held", true), undefined);
+  assert.equal(move(other, 26), false);
+  await set(owner, "held", true);
+  assert.ok(move(other, 37));
+  assert.ok(move(owner, 22));
+  assert.equal(other.bedroom, null);
+  assert.ok(other.z < 25);
+  assert.ok(move(guest, 22));
+});
+
+test("rule: only a crossing through a deliberate opening admits a window visitor and DND restores the previous setting", async () => {
+  const { move, set, owner, guest, other } = await setup();
+  await set(owner, "pane", true);
+  assert.equal(move(other, 37), false);
+  assert.ok(move(other, 42, -5.7) && move(other, 40, -5.7));
+  await set(owner, "dnd", true);
+  assert.equal(other.bedroom, null);
+  assert.ok(move(guest, 37));
+  await set(owner, "suspend", true);
+  assert.equal(guest.bedroom, null);
+  await set(owner, "dnd", false);
+  assert.ok(move(other, 42, -5.7) && move(other, 40, -5.7));
+  await set(owner, "locked", true);
+  assert.equal(other.bedroom, null);
+});
+
+test("rule: secured text and ordinary voice exclude outsiders and revoked guests, even with an old token", async () => {
+  const { privacy, DB, move, owner, guest, other, set } = await setup();
+  move(owner, 37); move(guest, 38);
+  const token = guest.privateToken;
+  assert.ok(token);
+  const say = () => privacy.command(guest, { op: "say", token, text: "private" });
+  const count = p => p.ws.filter(m => m.t === "bedroom-line").length;
+  say();
+  assert.equal(count(owner), 1);
+  assert.equal(count(other), 0);
+  const hear = linked => privacy.filter(new Map([[3, [1, 2]], [1, [2, 3]]]), () => linked);
+  assert.deepEqual(hear(false).get(1), [2]);
+  assert.deepEqual(hear(false).get(3), []);
+  assert.deepEqual(hear(true).get(3), [1, 2]);
+  await set(owner, "held", true);
+  assert.equal(guest.privateToken, null);
+  await set(owner, "held", false);
+  assert.notEqual(guest.privateToken, token);
+  say();
+  assert.equal(count(owner), 1);
+  DB.raw.exec("DELETE FROM bedroom_guests WHERE owner=1");
+  await privacy.refresh();
+  assert.equal(guest.bedroom, null);
+  assert.equal(guest.privateToken, null);
+  assert.equal(move(guest, 37), false);
+  DB.raw.exec("DELETE FROM main_room_claims");
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_privacy").get().n, 0);
+});

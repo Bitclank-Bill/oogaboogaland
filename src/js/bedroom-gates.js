@@ -166,6 +166,7 @@
       const clear = BL.terrain.segmentBoxClear;
       if (door.blocked && !clear(across, y - radius, along, dx, ty - y, dz, radius, 2 * radius,
         -1.59, room.floor, doorAt - 0.145, 1.59, room.ceiling, doorAt + 0.315)) return false;
+      if (partition?.wallClear && !partition.wallClear(across, y, along, dx, ty - y, dz, radius)) return false;
       if (inner?.blocked && !clear(across, y - radius, along, dx, ty - y, dz, radius, 2 * radius,
         -partition.half, room.floor, innerAt - 0.21, partition.half, room.ceiling, innerAt + 0.21)) return false;
       return !pane || !pane.blocked || clear(across, y - radius, along, dx, ty - y, dz, radius, 2 * radius,

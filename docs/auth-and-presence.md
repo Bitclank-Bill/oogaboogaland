@@ -185,6 +185,32 @@ The extension adds at most 88 JSON characters for `v` at its declared bounds (th
 
 Old open pages still understand Ooga poses but interpret `gorilla:<handle>` as an unknown Ooga handle. They can show a hashed Ooga alongside their still-active local gorilla, rather than the remote companion. Refresh all participating pages together for multiplayer companion play; the room does not negotiate client versions. The extension carries locomotion, not attacks, captive Oogas, throws or authoritative combat damage.
 
+### Bedroom admission
+
+The preview runs only on the local island with `ENVIRONMENT=local`,
+`BEDROOM_PRIVACY=1` and migration 0049. With Stage 1 and `BEDROOM_ACCESS=1`
+it reads the private `bedroom_owners` and `bedroom_guests` relations. On
+its own it reads permanent mainland claims and admits no named guests.
+Wake, reconnect, publication and preference writes refresh this snapshot.
+A guest or assignment writer must await the island binding's
+`refreshBedrooms()` before acknowledging a change. Stage 1 knock delivery
+must check Do Not Disturb. Keep this preview local pending those integrations.
+
+The island checks the coordinates before accepting a body pose, including
+a gorilla, and checks a separate pet position before relaying it. A public
+window requires a crossing of the aperture. The island sends the physical
+openings separately from personal admission and returns a refused body to
+the common walk. An owner can hold the door only while inside. The previous
+lock survives. Do Not Disturb suppresses public openings and incoming swap
+offers. Guests who require an owner present have one minute to leave after
+an ordinary departure and five after a dropped socket.
+
+A private channel exists only during a secured visit. The socket must
+present its current membership token to speak. Opening a public entrance,
+unlocking, losing access or leaving invalidates the token. There is no
+replay. The voice plan filters ordinary pulls in both directions and
+rechecks active subscriptions on changes. Mutual links remain independent.
+
 ### Zones
 
 Where a signed-in player is decides whom they hear and see. A zone is `<group>` or `<group>.<place>`: voice is shared within a group, and players are shown only to others in the same zone, since a hall has coordinates of its own.

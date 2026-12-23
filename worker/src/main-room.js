@@ -58,6 +58,17 @@ tier("hq-basement", -23.5, 21, [
 ]);
 tier("hq-basement", -18, 28, [["B1-16", 169.95], ["B1-17", -169.95]]);
 export const roomKeys = [...bedrooms.keys()];
+// The three reserved interiors have physical boundaries but can never be
+// offered through roomKeys. Keep their old terrain keys out of claim parsing.
+const boundaries = new Map(bedrooms);
+for (const [key, bearing, radius, floor] of [
+  ["0,-7,23.25", 180, 33, -12.5], ["10.065472,-12.5,14.922676", 165.75, 21, -23.5],
+  ["-3.434562,-12.5,17.669289", -165.75, 21, -23.5]
+]) {
+  const a = bearing * Math.PI / 180;
+  boundaries.set(key, { zone: radius === 33 ? "hq" : "hq-basement", floor, radius, sin: Math.sin(a), cos: Math.cos(a) });
+}
+export const bedroomBoundary = key => boundaries.get(key);
 // A bed reservation or the corridor outside the door grants no room presence.
 export const insideBedroom = (key, p) => {
   const room = bedrooms.get(key);
@@ -243,8 +254,10 @@ export const changeRoom = async (env, id, body) => {
       AND NOT EXISTS (SELECT 1 FROM island_pauses WHERE name = 'publishing')
       AND NOT EXISTS (SELECT 1 FROM main_room_limits WHERE player_id IN (?3, ?5) AND move_after > unixepoch())`;
   const args = [source, room, a.player_id, a.layout, b?.player_id ?? null, b?.layout ?? null, a.revision, b?.revision ?? null];
+  const quiet = env.BEDROOM_PRIVACY === "1" && env.ENVIRONMENT === "local"
+    ? " AND NOT EXISTS (SELECT 1 FROM bedroom_privacy WHERE player_id = ?5 AND dnd)" : "";
   if (offer) return write(db.prepare(`INSERT INTO main_room_offers(sender, recipient, source, target)
-    SELECT ?3, ?5, ?1, ?2 ${check}
+    SELECT ?3, ?5, ?1, ?2 ${check}${quiet}
       AND NOT EXISTS (SELECT 1 FROM main_room_limits WHERE player_id = ?3 AND offer_after > unixepoch())
       AND NOT EXISTS (SELECT 1 FROM main_room_offers WHERE sender = ?3 OR (sender = ?5 AND recipient = ?3))`).bind(...args));
   return write(db.prepare(`INSERT INTO main_room_transfers(source, target, player_id, repo_id, layout)
