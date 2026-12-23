@@ -132,25 +132,58 @@ terms and conditions that have yet to be written. This option is unavailable tod
 
 Start with the owner’s approval and the current reviewed cast file. Use the
 exact cast spelling for `$handle` and the owner’s GitHub login for `$login`.
-Run these in a clean island checkout. The baker runs the reviewed cast in
-Chrome. The export step reads files only.
+Run these in a clean island checkout. The baker and the comparison run
+the reviewed island code in local Chrome. Neither loads personal scripts.
 
 ```sh
 npm run build
 npm run build:worker-data
+node scripts/personal-ooga.mjs check "$handle"
 npm run character:bake -- "$handle"
 node scripts/personal-ooga.mjs export "$login" "$handle" "untracked/character-bake/$handle.json" "untracked/$handle"
 ```
 
+Use `check --all` for the whole custom cast, or list several handles after
+`check`. The survey skips identity-only entries and existing offline
+bakes. A difference exits nonzero and names what needs review. The check
+loads a fresh bake through the game's publication reader and compares
+portrait, standing, walking and seated images, wardrobe support, shared
+hat eligibility and voice with the reviewed cast. A head must take a
+shared hat. A match covers these samples only. Check other poses, actions
+and worn items with the owner and compare any existing personal revision
+separately before adopting the copy.
+
+Both `export` and `add` repeat the comparison and require the validated
+input to match the compared data exactly before writing anything.
 The output directory must be new. It contains a standard 2 manifest, the
 Worker-validated body and the personal builder in `character/<handle>/src/`.
 The tool rejects a mismatched owner, stale source stamp or equipped bake.
 Shared models, animation, collision, item rules and validation stay in OBL.
-Compare the preview, hats and poses before adopting the copy. A reviewed
-offline fallback remains in place until a separate review. If the owner
-already has a personal repository, merge the new entry with its manifest
-and preserve its other characters and optional settings. Publishing is a
-separate owner decision.
+The reviewed offline fallback stays in place until a separate review.
+Publishing is a separate owner decision.
+
+For an existing standard 2 checkout, use this in place of the export command.
+
+```sh
+node scripts/personal-ooga.mjs add "$login" "$handle" "untracked/character-bake/$handle.json" "$checkout" "untracked/$handle"
+```
+
+Review the proposed manifest and new character together. Keep every other
+file in the checkout. The new directory must be outside it. The tool
+preserves the other entries and flags. If movements are enabled, prepare
+the new handle's valid movement file in the checkout first. An existing
+entry or character folder under the current or former name stops the
+addition. Compare the owner's version separately and keep their changes.
+Identity-only roster entries have no appearance to export.
+
+Where reviewed builders share identical routines, the export can leave a
+`// OBL helper` line in their place. Keep these lines in the personal source.
+The [local author command](#local-authoring-with-a-reviewed-fallback) expands
+each name and hash from that handle's reviewed island file before baking.
+The unchanged source must round-trip exactly to preserve equipment fits.
+If a helper changes, use the matching OBL revision and review the upgrade.
+Keep the reviewed fallback available until those references have been
+migrated. The live reader still takes only validated data.
 
 ### Preparing a room change
 
