@@ -2,6 +2,12 @@
 
 These are the only hosts outside the page's own origin that a visitor's browser contacts. Each one is a deliberate, read-mostly exception to the rule of no external requests (AGENTS.md, Privacy). The list was written for #261, where Noderunners Radio's two hosts were approved on 2026-11-29. Adding a host, or sending one something new, needs a maintainer's yes and a line here in the same PR. That is not blanket permission for other services.
 
+For [DSB timing](dsb-noderunner-milestone.md#live-timing), the Worker also opens
+one independent connection to the same fixed Noderunners stream on demand.
+It sends no visitor parameters, credentials or playback data. It returns only
+timing estimates to browsers and neither saves nor rebroadcasts audio.
+[Approval on #261](https://github.com/OogaBoogaX/oogaboogaland/issues/261#issuecomment-7981466577).
+
 ## What every request carries
 
 - The visitor's IP address, user agent and request time, as any browser request does. No host here gets cookies or credentials from us: no call sends credentials to another origin, and many set `credentials: "omit"` explicitly.
