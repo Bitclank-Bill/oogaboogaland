@@ -295,7 +295,7 @@ On the beach in the Chora's lower row, **Free Hardware Wallets** (VAC 2) gives a
 
 ### Olympus Bellyflop Classic
 
-Follow the river up Olympus to the spring. Tap the water at its source and choose **Ride Slide**, or press **Space** beside the spring to dive straight in. The full slide appears while someone rides. Watch friends race down the chute, launch over the harbour and land in the sea. The ambulance brings them back to the DJ booth.
+Follow the river up Olympus to the spring. Tap the water at its source and choose **Ride Slide**, or press **Space** beside the spring to dive straight in. You can see the whole slide from the island even between rides. Watch friends race down the chute, launch over the harbour and land in the sea. The ambulance brings them back to the DJ booth.
 
 For a lift to the top, look for the turquoise **Olympus Slide** sign on the waterfront path east of the harbour. Tap the sign and confirm **Ride Slide**. On foot, press **Space** or tap **Ride Slide** near the platform or the second waterfall. Tap **Skip lift** or press **Enter** to go straight to the plunge. Reduced motion skips the lift automatically.
 

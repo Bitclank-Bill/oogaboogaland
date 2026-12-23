@@ -208,6 +208,43 @@ The hammock moves the actual primary, rifle and owned jetpack model to a fixed g
 
 **Beds.** The same `r` identifies a headquarters bed by its permanent `restId`, from 1 through `BEDS_MAX`. The hub looks up the door and bunk in `headquarters.bedsById`. Retired IDs stay unused so a page reconnecting across a release cannot put a sleeper in a different bed. The upper seat of a reserved or claimed bedroom stays numbered but unavailable, and the lower bed is for the owner's sleeping roster Ooga. Its phase is lying down (1) or at rest (2), its third number the side lain on (0 left, 1 stomach, 2 back, 3 right: crew.js `SLEEP_POSES`), and the last three are 0. Other pages fit the body to that bed with `crew.poseSleeper`. While lying down the yaw gives the starting heading. The visual gait (`BED_GAIT` plus the starting side) and its mix carry progress through lying down or rolling over. A viewer arriving mid-motion sees the turn in progress. Between samples the animation continues locally, and a settled sleeper sends no extra poses. With an older sender the viewer still knows the target side and animates the change locally. Its weapons and jetpack stand at the bed, its eyes are shut, and the bed is taken on every page that shows it; when two lie down in one at once, the lower id keeps it. An older page ignores a bed's `r` and shows the body standing there, as before.
 
+**Interactive bedroom preview.** With the local Worker feature enabled, the
+two private mattress IDs remain available for authorized players. The
+ordinary pose above only animates a private bed when its occupant matches
+the island Room's grant. The elected crew host announces lower beds needed
+by owner NPCs. Each one displaces its player and never takes an upper bunk.
+
+The welcome flag `interiors` enables `interior` frames. A nearby client reads
+its own access and the latest state on approach and periodically while near.
+Every operation checks the authenticated account, zone, body, physical reach
+and current moderated claim. A claim without a preset has no interactive
+furnishings or reservations. The island resolves reach from the saved
+placement or the room’s default, including the rotated ladder approach.
+An occupied seat, book or bunk blocks moving its parent assembly. The
+lower bed also stays fixed for a sleeping NPC. A public seat needs no guest grant. Reading,
+sleeping or changing a furnishing needs the owner or a Stage 1 guest.
+A mechanism command supplies its desired position and expected version.
+The write rechecks the publication, slot, grant and version. Nearby clients
+get committed positions, a cue and occupancy even if the requester leaves
+during the write, provided the same publication and state are still current.
+Only the live requester gets an acknowledgement. Hiding the tab releases
+local use immediately, as does a failed read, timeout or lost connection.
+Returning to the tab or reconnecting requires a fresh snapshot. No movement
+frame reads D1.
+
+After a layout change, an `interior` frame with `refresh: true` and the
+room key tells nearby players to discard pending commands and read again.
+Restoring defaults can restart the version at zero without changing the
+public room revision. Renumbering the same layout preserves seated players.
+After an admission refresh, losing permission releases a book or bunk
+immediately even if the player can stay in the room. Public seating stays
+available to admitted visitors.
+
+The elected simulator reports the occupied home beds. Admitted players nearby
+receive the lower bunk's `home` flag on reads and when it changes. An NPC owner
+returning to sleep releases the player's lower bunk claim and leaves the
+upper bunk alone. The Sleep action returns when the owner gets up.
+
 **Live-player presentation (#464).** Optional `pose.v` adds 17 bounded integers to the existing pose, never another socket or message type: head pitch, weapon aim pitch/yaw (centiradians), flags, recoil remaining, reload cycle, handoff remaining, magazine-swap remaining, melee remaining, held wind-up elapsed, charge (0–100), ready-hold remaining, axe idle time, bash remaining and twirl remaining (durations in milliseconds), then two spare-magazine counts (0 absent, otherwise rounds + 1). Flags are primary/AK/jetpack ownership (1/2/4), reloading (8), spare loading (16), held wind-up (32), the Ember Den's card peek (64) and chip shuffle (128), handoff (bits 8–9: none/back-to-rifle/to-spare/between-spares) and twirl hand (1024), the loading magazine index (2048), the swapping magazine index (4096) and riding a skateboard (8192: other pages put the board under the feet through `crew.rideBoard`, an ollie while the gait is in the air). Ownership describes presentation only; it never changes inventory or ammunition. A page that poses the body itself adds six more: its gait (0 standing, a walk's step phase in centiradians plus 1, 1000 flying, 1001 falling from the island, 2000 plus a ladder's phase), the peek's lean (centiradians), a close walk's step sideways (−100 to 100) and back (0 or 1), the shoulder's turn round an obstacle (centiradians) and how far onto a ladder (0–100). Other pages pose the body from these through the crew's own `poseGait`, `poseCloseWalk` and lean, so it stands, walks, peeks and climbs as it does on its own page; an older page's 17 still ride, and that body walks at its own step. The room stamps receipt as `va`, carries `v/va` in welcome/join and socket attachments, and snapshots carry `[id, va, ...v]` rows in `vs`. Missing presentation clears prior state; only an owned Ooga retains it, and body/cabinet release clears it.
 
 A changed look or action sample earns a normal pose at the existing 10 Hz limit; an unchanged idle look adds no messages. Held wind-ups and reloads have a 300 ms pose heartbeat. Remote timers advance from the room sample's age; a reload or held action without a fresh sample ends visually after 500 ms, never completing ammunition or damage. Reconnect restores cached ownership/look with transient actions cleared and spare counts retained, then reconciles the next current sample. Existing shot/swing events remain the sole effect events; a new presentation sample supplies swing phase rather than replaying the event. Scene callbacks still park weapons where disallowed, including the poker and Timechain rooms.

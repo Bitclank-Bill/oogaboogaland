@@ -69,6 +69,7 @@ for (const [key, bearing, radius, floor] of [
   boundaries.set(key, { zone: radius === 33 ? "hq" : "hq-basement", floor, radius, sin: Math.sin(a), cos: Math.cos(a) });
 }
 export const bedroomBoundary = key => boundaries.get(key);
+export const bedroomFrame = key => bedrooms.get(key);
 // A bed reservation or the corridor outside the door grants no room presence.
 export const insideBedroom = (key, p) => {
   const room = bedroomBoundary(key);
