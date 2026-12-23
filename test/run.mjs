@@ -69842,6 +69842,18 @@ const dsbRadioTvCorrection = { name:"dsb radio TV correction", why:"regression: 
   record("DSB dance: a visitor can join at the booth",await b.evaluate('document.getElementById("dsb-dance").textContent==="Stop dancing"'));
   await click("dsb-dance");await step();
   record("DSB dance: stopping restores the invitation and a queued track alone never starts a circle",await b.evaluate('document.getElementById("dsb-dance").textContent==="Join the Dance"&&!__ooga.dsb.tv.requested'));
+  await click("dsb-dance");await step();
+  await click("dsb-context");await step();
+  record("DSB dance: Open DSB TV still works while dancing",await b.evaluate('__ooga.dsb.tv.isOpen&&document.getElementById("dsb-dance").classList.contains("dancing")'));
+  await b.key("Escape");await step();
+  if(await b.evaluate('matchMedia("(pointer: coarse)").matches')){
+    // Jump acts on pointerdown and consumes the click that dsbClick expects.
+    const point=await b.evaluate('(()=>{const r=document.getElementById("act").getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;if(document.elementFromPoint(x,y)?.id!=="act")throw Error("Blocked Jump button");return {x,y};})()');
+    await b.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point]});
+    await b.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  }else await b.key(" ");
+  record("DSB dance: jumping leaves the dance without opening the TV",await untilPage(b,'B.dsb.avatar.hop>0&&!B.dsb.tv.isOpen&&!document.getElementById("dsb-dance").classList.contains("dancing")'));
+  await step();
   await click("dsb-context");await step();
   record("DSB TV correction: physical nearby touch action opens five-channel menu",await b.evaluate('document.getElementById("dsb-tv").open&&document.querySelectorAll("#dsb-tv-menu button").length===5&&document.querySelectorAll("#dsb-tv-menu button:disabled").length===4'));
   await click("dsb-tv-channel");
