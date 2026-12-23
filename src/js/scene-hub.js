@@ -84,7 +84,7 @@
   const DAY_STASH = { directStrength: 0, ambientFloor: 0, diffuseFloor: 0, torch: 0, lampFactor: 0, clear: new Float32Array(3), horizon: new Float32Array(3), zenith: new Float32Array(3), sky: new Float32Array(3), ground: new Float32Array(3), direct: new Float32Array(3) };
   const RENDER_OPTS = {
     iceAt: (eye, near) => repoIsland?.iceAt(eye, near),
-    canvasCullAt: eye => headquarters?.mainRooms?.canvasCullAt(eye),
+    canvasCullAt: eye => headquarters?.mainRooms?.canvasCullAt(eye, island.cutawaySource),
     singlePassLighting: true,
     crowdBatches: true,
     tightStaticBounds: true, trimPassInstances: true,
@@ -2769,7 +2769,7 @@
     placed.push(disc);
     solids.add(disc);
     const dress = geometry => {
-      const node = createNode({ geometry, sightHidden: true });
+      const node = createNode({ geometry, sightHidden: true, canvasCells: true });
       addChild(root, node);
       placed.push(node);
     };

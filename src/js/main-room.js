@@ -562,11 +562,10 @@
         if (actions?.inside(p, p.y - cave.baseY)) { actions.cue(p, "foot"); break; }
       }
     };
-    const canvasCullAt = eye => {
+    const canvasCullAt = (eye, terrain) => {
+      // Facing the hall hides the decor before the eye leaves its tunnel.
       for (let i = 0; i < visible.length; i++) {
-        const group = visible[i].group;
-        if (!group?.visible) continue;
-        const cull = group.interiors?.canvasCullAt(eye);
+        const cull = visible[i].interiorActions?.canvasCullAt(eye, terrain);
         if (cull) return cull;
       }
       return null;

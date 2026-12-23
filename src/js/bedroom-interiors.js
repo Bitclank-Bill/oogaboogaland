@@ -258,7 +258,33 @@
     const half = room.width / 2, depth = room.depth / 2;
     const mouth = Math.hypot(room.entrance.x - room.x, room.entrance.z - room.z);
     const opening = room.corridorWidth / 2 + .5;
-    let ex, ey, ez;
+    let ex, ey, ez, eyeX, eyeZ, grid, gx, gy, gz;
+    // A slice of the sight cone at fraction t is the target box scaled by t
+    // about the eye. Reject it only if rock fills every voxel in that slice.
+    // Sampling fewer slices can miss an obstruction but cannot invent one.
+    const blocked = (dx, dy, dz, rx, ry, rz) => {
+      const { data, sx, sy, sz, unit } = grid;
+      const span = Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz));
+      if (span < 4 || Math.max(rx, ry, rz) > 4) return false;
+      const step = Math.max(1.5 / span, 1 / 48);
+      for (let t = step; t < 1; t += step) {
+        const k = t / unit, x = gx + dx * k, y = gy + dy * k, z = gz + dz * k;
+        if (x < 0 || x >= sx || y < 0 || y >= sy || z < 0 || z >= sz) break;
+        if (!data[((x | 0) * sy + (y | 0)) * sz + (z | 0)]) continue;
+        // Pad the box in grid units so a boundary face cannot hide itself.
+        const a = rx * k + .05, b = ry * k + .05, c = rz * k + .05;
+        if (x < a || x + a >= sx || y < b || y + b >= sy || z < c || z + c >= sz) continue;
+        if (filled(data, sy, sz, x - a, x + a, y - b, y + b, z - c, z + c)) return true;
+      }
+      return false;
+    };
+    const filled = (data, sy, sz, x0, x1, y0, y1, z0, z1) => {
+      for (let x = x0 | 0; x <= x1; x++) for (let y = y0 | 0; y <= y1; y++) {
+        const start = (x * sy + y) * sz;
+        for (let z = z0 | 0; z <= z1; z++) if (!data[start + z]) return false;
+      }
+      return true;
+    };
     const through = (x, y, distance, r, h, q, span, width, bottom, top) => {
       if (distance + q < span) return false;
       // Project the centre onto the opening without dividing by distance.
@@ -283,15 +309,25 @@
       if (Math.abs(x) <= half + r + .5 && Math.abs(z) <= depth + q + .5 && y + h >= -.5 && y - h <= room.height + .5) return false;
       if (through(x, y, z - ez, r, h, q, depth - ez, 2.25, .5, 3.5)) return false;
       // Beyond the tunnel a visible ray must pass both ends of it.
-      if (!through(x, y, ez - z, r, h, q, depth + ez, opening, -.5, room.height + .5)) return true;
-      return -z - q > mouth + .5 && !through(x, y, ez - z, r, h, q, mouth + ez, opening, -.5, room.height + .5);
+      if (ez > -depth + .5 && !through(x, y, ez - z, r, h, q, depth + ez, opening, -.5, room.height + .5)) return true;
+      if (-z - q > mouth + .5 && !through(x, y, ez - z, r, h, q, mouth + ez, opening, -.5, room.height + .5)) return true;
+      return blocked(dx - eyeX, y - ey, dz - eyeZ,
+        Math.abs(w[0]) * i + Math.abs(w[4]) * j + Math.abs(w[8]) * k, h,
+        Math.abs(w[2]) * i + Math.abs(w[6]) * j + Math.abs(w[10]) * k);
     };
-    const canvasCullAt = eye => {
-      const dx = eye.x - room.x, dz = eye.z - room.z;
-      ex = dx * c - dz * s;
-      ez = dx * s + dz * c;
+    const canvasCullAt = (eye, terrain) => {
+      eyeX = eye.x - room.x;
+      eyeZ = eye.z - room.z;
+      ex = eyeX * c - eyeZ * s;
+      ez = eyeX * s + eyeZ * c;
       ey = eye.y - room.floor;
-      return Math.abs(ex) < half - .5 && Math.abs(ez) < depth - .5 && ey > .25 && ey < room.height - .25 ? cull : null;
+      if (ey <= .25 || ey >= room.height - .25 || ez >= depth - .5 || ez <= -mouth + .5 ||
+        Math.abs(ex) >= (ez <= -depth + .5 ? room.corridorWidth / 2 - .25 : half - .5)) return null;
+      grid = terrain;
+      gx = (eye.x - grid.origin.x) / grid.unit;
+      gy = (eye.y - grid.origin.y) / grid.unit;
+      gz = (eye.z - grid.origin.z) / grid.unit;
+      return cull;
     };
     // Keep the upper sleeper's orbit inside the furnished room. Leave space
     // for the shelves, window dressing and the lens above the guard posts.

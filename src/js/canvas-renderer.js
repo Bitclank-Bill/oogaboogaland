@@ -691,20 +691,20 @@
       blockBounds.set(packed, blocks);
       return blocks;
     };
-    // The island's immutable voxel faces span many rooms. Index by
+    // The immutable island and hall meshes span many rooms. Index by
     // first vertex, but include every corner in the cell bound. Keep their
     // original paint order and retain the index only as long as the mesh.
-    const voxelCells = new WeakMap();
+    const meshCells = new WeakMap();
     const visibleCells = (geometry, w) => {
       const { verts, faces } = geometry;
-      let cells = voxelCells.get(faces);
+      let cells = meshCells.get(faces);
       if (!cells) {
         cells = new Array(faces.length);
         const bins = new Map(), list = [];
         for (let i = 0; i < faces.length; i++) {
           const indices = faces[i].i, first = indices[0] * 3;
-          const key = Math.floor(verts[first] / 2) + 1024 * Math.floor(verts[first + 1] / 2) +
-            1048576 * Math.floor(verts[first + 2] / 2);
+          const key = Math.floor(verts[first]) + 1024 * Math.floor(verts[first + 1]) +
+            1048576 * Math.floor(verts[first + 2]);
           let cell = bins.get(key);
           if (!cell) {
             cell = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity], hidden: false };
@@ -721,7 +721,7 @@
           }
         }
         cells.list = list;
-        voxelCells.set(faces, cells);
+        meshCells.set(faces, cells);
       }
       for (let i = 0; i < cells.list.length; i++) {
         const cell = cells.list[i];
@@ -786,7 +786,7 @@
       if (faces) {
         const cursor = faceCursor(node.geometry);
         const packed = cursor && node.geometry.compactGeometry;
-        const cells = cullBox && !packed && node.geometry.voxel && faces.length >= 1024 && canCullBox(node) ?
+        const cells = cullBox && !packed && (node.geometry.voxel || node.canvasCells) && faces.length >= 1024 && canCullBox(node) ?
           visibleCells(node.geometry, w) : null;
         const blocks = packed && packed.count >= 256 && canCullBox(node) ? boundsForBlocks(packed) : null;
         for (let index = 0, total = faces.length; index < total; index++) {
