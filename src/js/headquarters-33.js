@@ -1,5 +1,5 @@
 // HQ room 33 (rules-without-rulers), dressed in the room's own frame: +z to the window, +x to the bunk. Black dressed
-// stone lines the room and its hallway, six torches light the way in, and the owner's own pictures cover the floor
+// stone lines the room and its hallway, six torches light the way in, a chandelier of five candles hangs in the middle, and the owner's own pictures cover the floor
 // and hang on three walls. The back wall's glass is cut out of its picture, so the three layers of night behind it
 // slide past the bars as the eye moves. Its deferred group is `hq-stone`; main-room.js decides when the room is dressed,
 // and draws and moves it only in view. Set dressing alone: no collider, seat, light or bed.
@@ -7,7 +7,7 @@
   "use strict";
   const BL = window.BL;
   if (BL.headquarters33) return;
-  const { bevelBox, box, merge, noShadow, moved, turnedX } = BL.models, { createNode, addChild } = BL.scene;
+  const { bevelBox, box, merge, noShadow, moved, turnedX, turnedY, turn, shaded, torus, tube } = BL.models, { createNode, addChild } = BL.scene;
   // The carved rock keeps steps up to 0.18 m inside the room's edges, so the lining stands proud of it.
   const IN = 0.18, STONE = ["#0c0c0e", "#111114", "#0e0e11", "#151518", "#0a0a0c", "#121215"], EMBER = [150, 66, 18], IRON = "#1b1b1f";
   // One stone wall, y up from the floor and facing +z, a slice at a time. `hole` is an opening [x0, y0, x1, y1], `posts`
@@ -73,6 +73,30 @@
       bevelBox({ w: 0.18, h: 0.13, d: 0.18, color: IRON, offset: { y: 0.27 } }),
       box({ w: 0.12, h: 0.02, d: 0.12, color: "#ffb13b", emissive: 1, offset: { y: 0.34 } })
     ), 0.25), 0, 0.06, 0.24)));
+  // The chandelier, y down from the ceiling: an iron hoop on a stem, with five arms out to a cup and candle each.
+  const CANDLES = 5, REACH = 0.62, WICK = -0.63, WARM = "#5a4a3c"; // iron in the candles' light
+  const chandelierModel = () => {
+    const round = [
+      turn([[0, -0.1], [0.07, -0.08], [0.16, -0.03], [0.17, 0], [0, 0]], 14, WARM, 0.16),
+      turn([[0.018, -0.86], [0.018, -0.06]], 8, WARM, 0.16),
+      turn([[0, -1.04], [0.03, -1.01], [0.02, -0.97], [0.09, -0.9], [0.1, -0.85], [0.03, -0.77], [0.045, -0.72], [0.018, -0.66]], 12, WARM, 0.16),
+      moved(torus(REACH - 0.06, 0.014, WARM, 0.16, 40, 6), 0, -0.9, 0)
+    ];
+    for (let k = 0; k < CANDLES; k++) round.push(turnedY(merge(
+      // Down from the stem, under the hoop and up into its cup.
+      tube({ path: (t) => ({ x: 0.04 + (REACH - 0.04) * t, y: -0.84 - Math.sin(t * Math.PI) * 0.1, z: 0 }), radius: () => 0.013, rings: 10, segments: 6, colorFn: () => WARM, emissive: 0.16 }),
+      moved(turn([[0, -0.03], [0.03, -0.02], [0.09, 0.015], [0.095, 0.03], [0, 0.02]], 12, WARM, 0.16), REACH, -0.84, 0),
+      moved(turn([[0.034, 0], [0.034, 0.1]], 10, "#d9c39a", 0.12), REACH, -0.82, 0),
+      // Wax lit through by its flame.
+      moved(turn([[0.034, 0], [0.033, 0.07], [0.024, 0.08], [0, 0.076]], 10, "#ffd394", 0.5), REACH, -0.72, 0)
+    ), k / CANDLES * 2 * Math.PI));
+    return noShadow(shaded(round));
+  };
+  const candleFlame = () => {
+    const flame = shaded([turn([[0, 0], [0.018, 0.02], [0.024, 0.045], [0.016, 0.085], [0.006, 0.12], [0, 0.14]], 8, (t) => (t < 0.6 ? "#fff0b0" : "#ffb545"), 0.95)]);
+    flame.sway = 0.02;
+    return noShadow(flame);
+  };
   // The night outside, far to near: how far beyond the wall each layer seems to stand, and its edges [x0, y0, x1, y1]
   // on the wall as seen from HOME metres in at HIGH metres up, where the view matches the owner's picture.
   const HOME = 6, HIGH = 2.3;
@@ -120,7 +144,15 @@
     const edge = (way) => along.flatMap((k) => [[-door, long / 2 + way * k], [door, long / 2 + way * k]]);
     hang(yield* wall(slice, 2 * door, long, { fires: edge(-1), depth: 0.014, heat: 0.3 }), 0, 0.004, -z, 0, -Math.PI / 2);
     hang(yield* wall(slice, 2 * door, long, { fires: edge(1), depth: 0.03, heat: 0.55 }), 0, tall - 0.004, mouth, 0, Math.PI / 2);
-    hang(yield* wall(slice, 2 * x, 2 * z, { depth: 0.03 }), 0, tall - 0.004, -z, 0, Math.PI / 2);
+    hang(yield* wall(slice, 2 * x, 2 * z, { fires: [[0, z]], depth: 0.03, heat: 0.6 }), 0, tall - 0.004, -z, 0, Math.PI / 2);
+    yield* pause(slice);
+    // The chandelier, high enough to walk under, its glow on the ceiling's stones.
+    hang(chandelierModel(), 0, tall - 0.03, 0, 0);
+    const wick = candleFlame(), candles = [];
+    for (let k = 0; k < CANDLES; k++) {
+      const a = k / CANDLES * 2 * Math.PI;
+      candles.push(hang(wick, Math.cos(a) * REACH, tall - 0.03 + WICK, -Math.sin(a) * REACH, 0));
+    }
     yield* pause(slice);
     const torch = torchModel(), flame = BL.blaze.smooth();
     const light = (px, py, pz, turn, out, spin) => {
@@ -149,7 +181,15 @@
     });
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)"), c = Math.cos(yaw), s = Math.sin(yaw), limit = x - 0.1;
     const animate = (now, eye) => {
-      if (!calm.matches) glyph.rotation.z = -now * TURN % (2 * Math.PI);
+      if (!calm.matches) {
+        glyph.rotation.z = -now * TURN % (2 * Math.PI);
+        // Each candle breathes slowly in its own time.
+        for (let k = 0; k < CANDLES; k++) {
+          const breath = Math.sin(now * 1.7 + k * 2.4) * 0.6 + Math.sin(now * 2.9 + k * 1.3) * 0.4;
+          candles[k].glow = 1 + breath * 0.15;
+          candles[k].scale.y = 1 + breath * 0.1;
+        }
+      }
       const dx = eye.x - room.x, dz = eye.z - room.z, away = z - dx * s - dz * c;
       const ex = Math.max(-limit, Math.min(limit, dz * s - dx * c)), ey = Math.max(0.4, Math.min(4.1, eye.y - room.floor));
       for (let i = 0; i < layers.length; i++) {
