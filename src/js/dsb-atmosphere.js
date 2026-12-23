@@ -24,7 +24,21 @@
     o.shadowStrength=Math.max(o.shadowStrength,low*.85);
     o.lampFactor=o.torch=Math.max(o.lampFactor,1-Math.max(0,Math.min(1,(alt-6)/8)));
     o.bloomStrength+=low*.2;
+    // The last apricot strip sits beneath a much cooler vault at blue hour.
+    const dusk=Math.max(0,1-Math.abs(alt+3)/8)*.56,h=o.horizon,z=o.zenith;
+    h[0]+=(.96-h[0])*dusk;h[1]+=(.55-h[1])*dusk;h[2]+=(.43-h[2])*dusk;
+    z[0]+=(.09-z[0])*dusk;z[1]+=(.16-z[1])*dusk;z[2]+=(.42-z[2])*dusk;
   };
+  // Glazed brass lantern on the existing post. Its centre remains the light origin.
+  const lantern=M.cached(()=>{
+    const bronze="#735037",parts=[
+      M.box({w:.27,h:.34,d:.27,color:"#ffcc80",emissive:1}),
+      M.lathe({profile:[[.26,.16],[.26,.21],[.09,.33],[.045,.33],[0,.4]],segments:8,color:"#41787a"}),
+      M.lathe({profile:[[.10,-.29],[.24,-.20],[.24,-.16],[0,-.16]],segments:8,color:bronze})
+    ];
+    for(const x of [-.14,.14])for(const z of [-.14,.14])parts.push(M.box({w:.032,h:.36,d:.032,color:bronze,offset:{x,y:0,z}}));
+    return M.merge(...parts);
+  });
   // The gate's dressed marble on the quarter-metre grid, so the block shader courses it. Same opening as before.
   const portara=M.cached(()=>{
     const b=(x0,y0,z0,x1,y1,z1,color)=>M.box({w:x1-x0,h:y1-y0,d:z1-z0,color,offset:{x:(x0+x1)/2,y:(y0+y1)/2,z:(z0+z1)/2}});
@@ -38,9 +52,9 @@
     // Geometry is shared, has no collision, and is dark during the day.
     const VENUES={"Meme Factory House":"pink","DSB Studio Stage":"cyan","Maxis Club Theater":"violet","Without Rulers Shop":"cyan","Big Bitcoin":"pink","Stackchain Magazine":"violet","Proof Of Ink":"pink","Harbor store":"cyan","Harbor office":"violet"};
     // Low-key trim on selected ordinary Chora houses, rather than turning every facade into a venue.
-    const ALLEYS={"VACANT 1":"violet","VACANT 2":"pink","VACANT 3":"cyan","VACANT 5":"violet","VACANT 11":"pink","VACANT 20":"pink","VACANT 21":"cyan"};
-    const TONES={pink:[1,.20,.58],cyan:[.12,.83,1],violet:[.67,.35,1]};
-    const GEOS={pink:M.box({color:"#ff4ba5",emissive:1}),cyan:M.box({color:"#31ddff",emissive:1}),violet:M.box({color:"#ad80fb",emissive:1})};
+    const ALLEYS=new Set(["VACANT 1","VACANT 2","VACANT 3","VACANT 5","VACANT 11","VACANT 20","VACANT 21"]);
+    const TONES={honey:[1,.65,.32],pink:[1,.20,.58],cyan:[.12,.83,1],violet:[.67,.35,1]};
+    const GEOS={honey:M.box({color:"#ffd298",emissive:1}),pink:M.box({color:"#ff4ba5",emissive:1}),cyan:M.box({color:"#31ddff",emissive:1}),violet:M.box({color:"#ad80fb",emissive:1})};
     const warm=[],accents=[],glows=[];
     let camera=null,dressed=false,sails=null,focusX=Infinity,focusZ=Infinity;
     const band=(parent,tone,x,y,z,w,h,d)=>{
@@ -51,16 +65,16 @@
     for(const b of land.buildings){
       const c=Math.cos(b.yaw),s=Math.sin(b.yaw),x=b.x+s*(b.d/2+1.3),y=b.floor+2.5,z=b.z+c*(b.d/2+1.3);
       warm.push({x,y,z});
-      const venue=VENUES[b.name],tone=venue||ALLEYS[b.name];if(!tone)continue;
+      const venue=VENUES[b.name],tone=venue||(ALLEYS.has(b.name)?"honey":null);if(!tone)continue;
       const facade=S.createNode({position:{x:b.x,y:b.floor,z:b.z},rotation:{x:0,y:b.yaw,z:0},sightHidden:true});
       S.addChild(group,facade);
       // Thin roof and venue-entry tubes, while the rest of the plaster stays white.
       const front=b.d/2,roof=b.h||4.5,harbor=b.name.startsWith("Harbor");
       if(!venue){
-        // A modest lintel and corner tube carry color along existing residential lanes.
-        band(facade,tone,0,roof-.40,front+.24,Math.min(b.w-1,2.5),.085,.09);
-        band(facade,tone,b.w/2-.25,2.4,front+.25,.075,.9,.075);
-        accent(x,y-.4,z,tone,9.5,2.3);
+        // Warm the existing pair of entrance lanterns instead of outlining homes.
+        const glass=b.name===BL.dsbVacancies.provisions.buildingId?1.62:2.6;
+        for(const side of [-1,1])band(facade,tone,side*(b.w/2-.4),glass+.364,front+.28,.17,.23,.17);
+        accent(x,y-.4,z,tone,8,1.6);
         continue;
       }
       band(facade,tone,0,roof-.42,front+.27,Math.min(b.w-.7,5.1),.11,.10);
@@ -175,7 +189,18 @@
     // After the weather has written its sky: a floor of fair-weather cloud, thicker and
     // with longer sight at golden hour. The darker Olympus rear remains untouched.
     const update=(time,o,outdoors)=>{
-      o.clouds=Math.max(o.clouds||0,.36+.2*golden);o.fogNear+=golden*170;o.fogFar+=golden*260;
+      const pulse=o.blockSky,power=pulse?.power||0;
+      // Only thin the fair-weather layer. Storm cover still comes from the chain.
+      o.clouds=Math.max(o.clouds||0,(.24+.24*golden)*(1-.72*power));
+      o.fogNear+=golden*170;o.fogFar+=golden*260;
+      if(outdoors&&power>0){
+        // Reflected skylight on the whitewash, strongest at night. Daylight
+        // resets the fill every frame, including the first frame after expiry.
+        const k=power*(1-.65*o.day)*(1-.55*o.clouds),gold=pulse.tier===3;
+        o.sky[0]+=k*(gold||pulse.adjustment>0?.13:.018);
+        o.sky[1]+=k*(pulse.adjustment>0?.02:.105);
+        o.sky[2]+=k*(gold||pulse.adjustment>0?.025:pulse.adjustment<0?.045:.14);
+      }
       if(sails&&outdoors)sails.update(time);
     };
     const dispose=()=>{
@@ -184,5 +209,5 @@
     };
     return {group,lights,dress,setCamera,update,dispose,get doors(){return warm.length;},get nightlifeAccents(){return accents.length;}};
   };
-  BL.dsbAtmosphere={OPTS,light,portara,portaraAperture,create};
+  BL.dsbAtmosphere={OPTS,light,lantern,portara,portaraAperture,create};
 })();

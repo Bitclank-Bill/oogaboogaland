@@ -37,6 +37,31 @@
         for(const x of [-.15,.15])for(const z of [-.15,.15])box(x,.52,z,.045,.42,.045,"#584530");
         beam([-.08,.84,0],[0,.96,0],.045,wood);beam([0,.96,0],[.08,.84,0],.045,wood);
       }
+    }else if(kind==="shop-door"||kind==="blue-door"||kind==="green-door"){
+      // The existing door is the backboard. A glazed transom and a brass pull
+      // distinguish an open business from the closed louvres on the houses.
+      const open=kind==="shop-door",green=kind==="green-door";
+      const paint=green?"#398079":open?"#2868a4":"#406fa0",dark=green?"#184741":"#143b61";
+      box(0,1.11,0,1.11,2.2,.03,dark);
+      for(const side of [-1,1]){
+        box(side*.487,1.12,.024,.123,2.15,.045,paint);
+        box(side*.218,.73,.024,.385,.54,.041,paint);
+      }
+      for(const y of [.36,1.09,2.135])box(0,y,.027,.86,.116,.045,paint);
+      if(open){
+        box(0,1.61,.02,.816,.9,.02,"#eebd77");
+        box(0,1.61,.046,.047,.94,.04,dark);
+        box(0,1.7,.046,.84,.045,.04,dark);
+        box(.38,1.07,.08,.058,.29,.06,"#9c6233");
+        box(.38,1.07,.12,.045,.22,.04,"#ffcd70");
+      }else{
+        for(let i=0;i<7;i++){
+          const slat=M.turnedX(M.box({w:.81,h:.105,d:.042,color:paint}),-.34);
+          parts.push(M.moved(slat,0,1.22+i*.13,.037));
+        }
+        for(const y of [.36,1.09])box(-.36,y,.062,.27,.046,.023,"#273c48");
+      }
+      for(let i=0;i<parts.length;i++)for(const f of parts[i].faces)f.layer=i;
     }else if(kind==="windowglow"){
       box(0,0,0,.76,.9,.035,"#eebd77");
       box(0,0,.024,.055,.94,.04,"#486877");box(0,0,.024,.8,.055,.04,"#486877");
@@ -47,6 +72,17 @@
       for(const z of [-1.65,1.65])box(0,3,z,4.6,.24,.2,wood);
       for(let i=0;i<9;i++)box((i-4)*.5,3.17,0,.16,.16,3.6,"#aa8960");
       for(const x of [-2,2])for(const z of [-1.5,1.5])beam([x,2.2,z],[x*.7,3,z],.12,wood);
+    }else if(kind==="linen"){
+      // Two lengths of sun-bleached cloth with woven borders over a cedar rail.
+      for(const side of [-1,1]){
+        const x=side*1.08,h=side===1?1.45:1.13,trim=side===1?blue:"#b45845";
+        for(let i=0;i<5;i++){
+          const u=x+(i-2)*.158,z=i%2?.042:0;
+          box(u,h*.5,z,.162,h,.048,i%2?"#eadcbe":"#fff6df");
+          for(const y of [h-.22,h-.115])box(u,y,z,.163,.052,.063,trim);
+        }
+        for(const dx of [-.29,.29])box(x+dx,0,-.04,.052,.17,.15,wood);
+      }
     }else if(kind==="shade"){
       for(let i=0;i<7;i++)box((i-3)*.52,3.22,0,.5,.045,2.8,i%2?"#e9dbb9":"#c4ae83");
     }else if(kind==="parasol"){
@@ -120,7 +156,27 @@
     }else if(kind==="fragment"){
       box(0,.2,0,1.05,.4,.65,"#d4c7a8");box(-.12,.48,.06,.6,.2,.45,"#eee0bf");
     }else if(kind==="paving"){
-      for(let x=0;x<2;x++)for(let z=0;z<2;z++)box((x-.5)*.43,.006,(z-.5)*.37,.4,.012,.34,(x+z)%2?"#cebea0":"#e5d4b3");
+      // Hand-cut flags with a lime outline. Each fan lies in the same plane
+      // as its joint so distant lanes never flicker between two surfaces.
+      const g=M.geometry(),lime=BL.math.hexToRgb("#fbf4dc");
+      const flag=(x,z,color,outline)=>{
+        const rim=[],core=[];
+        for(const [dx,dz] of outline){
+          rim.push(M.pushVert(g,x+dx,.007,z+dz));
+          core.push(M.pushVert(g,x+dx*.89,.007,z+dz*.89));
+        }
+        const center=M.pushVert(g,x,.007,z),stoneColor=BL.math.hexToRgb(color);
+        for(let i=0;i<rim.length;i++){
+          const j=(i+1)%rim.length;
+          M.face(g,[center,core[i],core[j]],stoneColor);
+          M.face(g,[rim[i],rim[j],core[j],core[i]],lime);
+        }
+      };
+      flag(-.29,-.22,"#b8b2a4",[[-.28,-.21],[-.26,.17],[.13,.22],[.27,.04],[.21,-.25],[-.13,-.27]]);
+      flag(.26,-.24,"#bfb8a6",[[-.29,-.23],[-.25,.06],[.03,.22],[.29,.15],[.26,-.2]]);
+      flag(-.31,.23,"#c9bdab",[[-.24,-.25],[-.27,.16],[-.09,.26],[.24,.19],[.19,-.2]]);
+      flag(.22,.17,"#aaaca4",[[-.2,-.30],[-.31,-.15],[-.24,.26],[.21,.32],[.36,.13],[.34,-.23],[.06,-.16]]);
+      parts.push(g);
     }else if(kind==="mosaic"){
       for(let x=-2;x<=2;x++)for(let z=-2;z<=2;z++)box(x*.2,.012,z*.2,.18,.024,.18,(x+z)%2?blue:stone);
     }else throw new Error(`Unknown coastal dressing: ${kind}`);

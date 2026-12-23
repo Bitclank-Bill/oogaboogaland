@@ -295,7 +295,7 @@ On the beach in the Chora's lower row, **Free Hardware Wallets** (VAC 2) gives a
 
 ### Olympus Bellyflop Classic
 
-Follow the river up Olympus to the spring. Tap the water at its source and choose **Ride Slide**, or press **Space** beside the spring to dive straight in. The full slide appears when you board and disappears when you leave the ride.
+Follow the river up Olympus to the spring. Tap the water at its source and choose **Ride Slide**, or press **Space** beside the spring to dive straight in. The full slide appears while someone rides. Watch friends race down the chute, launch over the harbour and land in the sea. The ambulance brings them back to the DJ booth.
 
 For a lift to the top, look for the turquoise **Olympus Slide** sign on the waterfront path east of the harbour. Tap the sign and confirm **Ride Slide**. On foot, press **Space** or tap **Ride Slide** near the platform or the second waterfall. Tap **Skip lift** or press **Enter** to go straight to the plunge. Reduced motion skips the lift automatically.
 
@@ -304,6 +304,8 @@ Hold **W**, **↑** or push the left stick forward for turbo. The 437-metre ride
 The camera pulls back at launch. You have ten seconds to do tricks. Hold forward or back to flip, left or right to twist, or a diagonal for a corkscrew. Every completed move earns points. Mix directions and combine axes for a 10/10.
 
 After the belly flop, the ambulance boat scoops you up and launches you onto the beach. You bounce off the sand and land in front of the Noderunner DJ booth with the radio on your left. Check your score, tricks and flight distance, then choose **Ride Again** or **Continue Exploring**. **Escape** or **Exit ride** returns you there early.
+
+Choose **Continue Exploring** and **Join the Dance** to dance with friends. The DJ, lights and dancers share a beat even if your radio is muted. Move or jump to leave the dance.
 
 ### Zuzu
 
