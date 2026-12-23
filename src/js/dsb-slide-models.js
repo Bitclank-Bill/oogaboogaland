@@ -371,13 +371,114 @@
     };
     return {root,update,burst};
   };
+  // Pressure dock on the seaward side of the promenade. Local +z faces uphill.
+  const copper="#bd6838",brass="#ffc969",teal="#086369",oak="#663820";
+  const drum=(r,lo,hi,color,emissive=0)=>M.lathe({segments:16,profile:[[0,lo],[r,lo],[r,hi],[0,hi]],color,emissive});
+  const dockMesh=M.cached(()=>{
+    const parts=[box(oak,0,-.26,0,4.9,.32,3.72),box(brass,0,-.16,1.87,4.92,.05,.04)];
+    for(let i=0;i<12;i++){
+      const z=(i-5.5)*.31;
+      parts.push(M.bevelBox({w:4.9,h:.13,d:.304,bevel:.018,color:["#ad683c","#98502c","#b47747","#935331"][i%4],offset:{x:0,y:-.065,z}}));
+      for(const x of [-2.24,2.24])parts.push(box(brass,x,0,z,.047,.01,.047));
+    }
+    for(const side of [-1,1]){
+      const x=side*1.92;
+      for(const z of [-1.46,1.44]){
+        parts.push(box(oak,x,-1.35,z,.36,2.52,.36),box(copper,x,-.55,z,.41,.18,.41));
+      }
+      parts.push(box(oak,x,1.92,-1.42,.37,3.84,.36),
+        M.beam(x,2.34,-1.42,x-side*.84,3.22,-1.42,.18,"#92552d"),
+        M.moved(drum(.17,0,2.94,copper),x,0,-1.08),
+        M.moved(drum(.29,0,1.45,teal),x,0,.11),
+        M.moved(drum(.19,1.48,1.82,aqua,1),x,0,.11),
+        M.moved(drum(.24,1.82,1.91,brass),x,0,.11));
+      for(const y of [.09,1.46])parts.push(M.moved(drum(.32,y-.06,y+.06,brass),x,0,.11));
+      for(const y of [.3,1.1,2.7])parts.push(M.moved(drum(.21,y-.075,y+.075,brass),x,0,-1.08));
+      for(const y of [2.95,3.86])parts.push(box(brass,side*2.29,y,-1.15,.084,.084,.08));
+      for(const d of [-1,1])for(const j of [1.48,1.78]){
+        for(const h of [-1,1])parts.push(M.beam(side*j,3.36,-1.42+d*.27,side*(j+.22),3.36+h*.24,-1.42+d*.27,.07,aqua,.68));
+      }
+      parts.push(box(teal,side*1.35,.008,1.22,.58,.015,1.16));
+      for(const z of [.98,1.36])for(const d of [-1,1]){
+        parts.push(M.beam(side*1.35,.029,z-.1,side*1.35+d*.19,.029,z+.08,.044,aqua,.9));
+      }
+    }
+    parts.push(box(brass,0,3.38,-1.42,5.04,1.35,.4),box(teal,0,3.38,-1.42,4.88,1.22,.49),
+      box(oak,0,4.11,-1.42,5.25,.15,.69),box(copper,0,4.21,-1.42,5.31,.07,.74),
+      drum(.99,0,.065,navy),drum(.95,.065,.11,brass));
+    return M.merge(...parts);
+  });
+  const valve=M.cached(()=>{
+    const parts=[M.turnedX(M.torus(.54,.062,copper,0,16,5),Math.PI/2),M.turnedX(drum(.16,-.1,.12,brass),Math.PI/2)];
+    for(let i=0;i<8;i++){
+      const a=i*TAU/8;
+      parts.push(M.beam(0,0,0,.53*Math.cos(a),.53*Math.sin(a),0,.065,brass),
+        M.turnedZ(box(teal,0,.57,0,.21,.19,.22),a));
+    }
+    return M.merge(...parts);
+  });
+  const piston=M.cached(()=>{
+    const parts=[drum(.83,-.17,0,teal),drum(.86,-.22,-.16,brass),drum(.68,-.35,-.22,copper),
+      drum(.51,-.42,-.35,aqua,1),drum(.75,0,.014,oak),M.moved(M.torus(.78,.031,aqua,.85,24,5),0,.018,0)];
+    for(const side of [-1,1]){
+      for(const z of [-.32,.32])parts.push(M.moved(drum(.05,0,.84,copper),side*.72,0,z));
+      parts.push(M.beam(side*.72,.84,-.41,side*.72,.84,.41,.11,brass));
+    }
+    return M.merge(...parts);
+  });
+  const station=(group,land,structures)=>{
+    // Keep both ends of the platform clear of the existing roaming dogs’ routes.
+    const x=-24.9,z=43.7,yaw=2.1,y=land.heightAt(x+1.86*Math.sin(yaw),z+1.86*Math.cos(yaw))+.12;
+    const dock=add(group,dockMesh(),x,y,z);dock.rotation.y=yaw;
+    for(const d of [-1,1]){
+      BL.dsbModels.sign(dock,"OLYMPUS",.04*d,3.54,-1.42+d*.29,.5,brass).rotation.y=d<0?Math.PI:0;
+      BL.dsbModels.sign(dock,"SLIDE",.055*d,2.91,-1.42+d*.29,.68,white).rotation.y=d<0?Math.PI:0;
+    }
+    const wheel=add(dock,valve(),1.92,2.12,-.79);
+    // A fixed walk surface keeps the moving piston out of collision updates.
+    const shell=S.createNode({position:{x,y,z},rotation:{x:0,y:yaw,z:0}});
+    add(shell,box(oak,0,-.22,0,4.9,.44,3.72));
+    add(shell,drum(.86,0,.25,teal));
+    add(shell,box(teal,0,3.47,-1.42,5.25,1.52,.72));
+    for(const side of [-1,1]){
+      add(shell,box(oak,side*1.92,1.54,-1.27,.45,3.08,.72));
+      add(shell,box(oak,side*1.92,.94,.11,.62,1.88,.62));
+      add(shell,box(oak,side*1.92,-1.44,-1.46,.38,2.4,.38));
+      add(shell,box(brass,side*.72,.45,0,.12,1.14,.85));
+    }
+    structures.push(shell);
+    const pod=add(group,piston());
+    const jet=add(pod,M.lathe({segments:10,profile:[[.02,-1],[.21,-.53],[.28,-.28],[.45,-.14],[.39,0]],
+      color:t=>t<.25?"#2dc5dc":t<.55?"#75f2ee":"#e6ffff",emissive:.66}),0,-.42,0);
+    jet.geometry.castShadow=false;
+    const jets=Array.from({length:32},()=>add(jet,bead()));
+    const exhaust=(t,power)=>{
+      if(!jet.visible)return;
+      for(let i=0;i<jets.length;i++){
+        const n=jets[i],u=(i*.317+t*(2.1+.23*(i%5)))%1,a=i*2.4;
+        const r=.34+u*u*(.6+.3*Math.sin(i*7)),size=power*(.06+.05*(i%3))*Math.sin(Math.PI*u);
+        n.position.x=r*Math.sin(a);n.position.z=r*Math.cos(a);n.position.y=-u*1.47;
+        n.scale.x=n.scale.z=size;n.scale.y=size*.74;
+      }
+    };
+    const reset=()=>{
+      const p=pod.position;p.x=x;p.y=y+.23;p.z=z;pod.rotation.y=yaw;jet.visible=false;
+    };
+    reset();
+    return {x,y:y+.23,z,yaw,dock,wheel,pod,jet,exhaust,reset,shell};
+  };
   const create=({root,land,sheet,structures})=>{
     const track=course(sheet),group=add(root,null),start=track.start;
-    add(group,spill(sheet));
-    add(group,spill({x:start.x,z:start.z,top:start.y+1.8,dx:Math.sin(start.yaw),dz:Math.cos(start.yaw),nx:-Math.cos(start.yaw),nz:Math.sin(start.yaw)}));
-    structures.push(add(group,tower(start,sheet)),add(group,channel(track)),add(group,trestles(track,land)));
-    const streaks=Array.from({length:84},()=>add(group,foam())),p={};
+    // Only the dock has an outdoor footprint. Show the course while someone is riding.
+    const lift=station(group,land,structures),ride=add(group,null);
+    ride.visible=false;
+    add(ride,spill(sheet));
+    add(ride,spill({x:start.x,z:start.z,top:start.y+1.8,dx:Math.sin(start.yaw),dz:Math.cos(start.yaw),nx:-Math.cos(start.yaw),nz:Math.sin(start.yaw)}));
+    add(ride,tower(start,sheet));add(ride,channel(track));add(ride,trestles(track,land));
+    const streaks=Array.from({length:84},()=>add(ride,foam())),p={};
     const flow=(time,low)=>{
+      lift.wheel.rotation.z=time*1.45;
+      if(!ride.visible)return;
       for(let i=0;i<streaks.length;i++){
         const n=streaks[i];n.visible=!low||i%3!==0;if(!n.visible)continue;
         const s=(time*(i%3+6)+i*track.length/streaks.length)%track.length;
@@ -387,7 +488,9 @@
         n.rotation.y=p.yaw;n.rotation.x=p.pitch;n.scale.x=.09+.04*(i%3);n.scale.z=Math.min(s,track.length-s,.5+(i%4)*.25);
       }
     };
-    return {track,ambulance:ambulance(group),flow,spray:createSpray(group),plume:createPlume(group),dispose:()=>S.removeChild(root,group)};
+    // Shared meshes, separate transforms. Allocate only for simultaneous visible guests.
+    const guestPod=()=>add(group,piston()),guestBoat=()=>ambulance(group),guestPlume=()=>createPlume(group);
+    return {track,lift,ride,guestPod,guestBoat,guestPlume,ambulance:ambulance(group),flow,spray:createSpray(group),plume:createPlume(group),dispose:()=>S.removeChild(root,group)};
   };
   BL.dsbSlideModels={create};
 })();

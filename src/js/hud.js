@@ -282,14 +282,24 @@
     renderer.render(root, camera);
     renderer.dispose();
   };
-  const copyPortraitNode = (source, portraitRoot, portraitGeometry, excluded = null) => {
+  // Frame only the root. Every visible part below it keeps the local pose
+  // used by scene.updateLocal, including the separate turns of hand and tool.
+  const copyPortraitNode = (source, excluded = null, framed = true) => {
     if (source.portraitHidden) return null;
-    const copy = createNode({ geometry: source === portraitRoot ? portraitGeometry : source.geometry });
-    Object.assign(copy.position, source.position);
-    Object.assign(copy.rotation, source.rotation);
+    const copy = createNode({ geometry: source.geometry });
+    if (!framed) {
+      Object.assign(copy.position, source.position);
+      Object.assign(copy.rotation, source.rotation);
+      if (source.quaternion) copy.quaternion = source.quaternion.slice();
+      if (source.poseOffset) copy.poseOffset = { ...source.poseOffset };
+      copy.poseYaw = source.poseYaw;
+      copy.poseLean = source.poseLean;
+      copy.poseLeanY = source.poseLeanY;
+      copy.poseTip = source.poseTip;
+    }
     Object.assign(copy.scale, source.scale);
     copy.visible = source.visible;
-    for (const child of source.children) if (child.visible && !child.portraitHidden && !excluded?.has(child)) addChild(copy, copyPortraitNode(child, portraitRoot, portraitGeometry, excluded));
+    for (const child of source.children) if (child.visible && !child.portraitHidden && !excluded?.has(child)) addChild(copy, copyPortraitNode(child, excluded, false));
     return copy;
   };
   // A shell's face is its body. Start with the standing template so a seat, a
@@ -363,14 +373,13 @@
     }
     const renderer = iconRendererMod.createRenderer(canvas, { width: px, height: px, transparent: true, unlit });
     const source = gorilla ? gorilla.visualHead || gorilla.parts.head : cave.parts.head, geometry = gorilla ? source.geometry : cave.portraitHead;
-    const root = createNode(), head = copyPortraitNode(source, source, geometry);
+    const root = createNode(), head = copyPortraitNode(source);
+    head.geometry = geometry;
     // A character can supply two opposite corners in head space. Fit the
     // button to those corners while still drawing the complete portrait.
     const box = frame?.verts.length === 6 ? boundsOf(frame) : null;
     const bounds = box && box.radius > 0 ? box : boundsOf(geometry);
     const fit = (!gorilla && cave.traits.gasMask ? 0.68 : 0.78) / Math.max(bounds.radius, 0.05);
-    head.position.x = head.position.y = head.position.z = 0;
-    head.rotation.x = head.rotation.y = head.rotation.z = 0;
     head.scale.x = head.scale.y = head.scale.z = fit;
     head.position.x = -bounds.center[0] * fit;
     head.position.y = -bounds.center[1] * fit;
@@ -385,23 +394,57 @@
     renderer.render(root, camera);
     renderer.dispose();
   };
+  // Height alone can crop a wide stance or a tool pointing at the viewer.
+  // Allow for depth on each side. Recenter a wide silhouette (a companion
+  // to one side, for example) before backing up, keeping the viewing angle.
+  const fitBody = (root, camera, aspect) => {
+    const { mat4 } = BL.math, view = mat4.create(), localView = mat4.create(), point = new Float32Array(3);
+    const slope = 0.96 * Math.tan(camera.fov / 2), widthSlope = aspect * slope;
+    mat4.lookAt(view, camera.position, camera.target, { x: 0, y: 1, z: 0 });
+    let back = 0, left = -Infinity, right = -Infinity;
+    BL.scene.updateWorld(root);
+    BL.scene.traverseVisible(root, node => {
+      if (!node.geometry) return;
+      const v = node.geometry.verts;
+      mat4.multiply(localView, view, node.world);
+      for (let i = 0; i < v.length; i += 3) {
+        mat4.transformPoint(point, localView, v[i], v[i + 1], v[i + 2]);
+        left = Math.max(left, point[2] * widthSlope - point[0]);
+        right = Math.max(right, point[2] * widthSlope + point[0]);
+        back = Math.max(back, point[2] + Math.max(camera.near, Math.abs(point[1]) / slope));
+      }
+    });
+    if (left > 0 || right > 0) {
+      camera.position.x = camera.target.x = (right - left) * 0.5;
+      back = Math.max(back, (right + left) * 0.5 / widthSlope);
+    }
+    camera.position.y += view[6] * back;
+    camera.position.z += view[10] * back;
+  };
+  const drawBody = (cave, camera, renderer, { excluded, aspect }) => {
+    // Sample personal movements through the game's reversible draw pass.
+    if (cave.root.drawPose) BL.scene.updateWorld(cave.root, cave.root.parent?.world);
+    const root = createNode(), body = copyPortraitNode(cave.root, excluded);
+    body.visible = true;
+    body.position.y = cave.baseY;
+    addChild(root, body);
+    fitBody(root, camera, aspect);
+    renderer.render(root, camera);
+  };
   // An Ooga standing square to the view, whole, as it stands posed now: its built parts copied (hidden ones left out)
   // and turned to face the camera, `w` by `h` pixels. A podium's portraits (HALLOWEEN: the arcade's ghost hunt's winners).
   const renderBodyIcon = (canvas, cave, w, h, weapons = true) => {
     const renderer = iconRendererMod.createRenderer(canvas, { width: w, height: h, transparent: true });
     const excluded = weapons ? null : new Set([cave.parts.club, cave.parts.gun]);
-    const root = createNode(), body = copyPortraitNode(cave.root, null, null, excluded), tall = (cave.visualHeight ?? cave.bodyHeight);
-    body.visible = true;
-    body.position.x = body.position.z = 0;
-    body.position.y = cave.baseY;
-    body.rotation.x = body.rotation.y = body.rotation.z = 0;
-    addChild(root, body);
+    const tall = cave.visualHeight ?? cave.bodyHeight;
     // Back far enough that the view's 28 degrees take in 1.2 of its height, for room over its head and under its feet.
     const camera = createCamera({ fov: 28, near: 0.1, far: 40 }), fit = tall * 0.6 / Math.tan(14 * Math.PI / 180);
     camera.position.x = 0; camera.position.y = tall * 0.55; camera.position.z = fit;
     camera.target.x = 0; camera.target.y = tall * 0.5; camera.target.z = 0;
-    renderer.render(root, camera);
-    renderer.dispose();
+    try {
+      const draw = cave.root.drawPose ? BL.scene.withDrawPoses(drawBody) : drawBody;
+      draw(cave, camera, renderer, { excluded, aspect: w / h });
+    } finally { renderer.dispose(); }
   };
   const create = ({ roster, healthEnabled = false, signal = null, escapeHeld = null }) => {
     const lifetime = signal ? null : new AbortController();
@@ -733,7 +776,7 @@
       // The visitor's own mark mutes and unmutes their microphone; anyone else's mutes them for this visitor.
       voice: (button) => {
         if (button.dataset.self === "true") BL.voice.toggle();
-        else BL.voice.muteLocal(button.dataset.login, button.getAttribute("aria-pressed") !== "true");
+        else BL.voice.muteLocal(Number(button.dataset.player), button.getAttribute("aria-pressed") !== "true");
       }
     });
     const rosterRows = rosterPanel.rows, setRosterRow = rosterPanel.setRow, showOnline = rosterPanel.showOnline;
@@ -2656,13 +2699,15 @@
     return canvas;
   };
   const paintMarks = (row) => {
-    const blocked = !!row.nextLogin && BL.voice.mutedLocally(row.nextLogin);
-    if (row.look !== row.nextLook || row.login !== row.nextLogin || row.blocked !== blocked || row.self !== row.nextSelf) {
+    const blocked = !!row.nextLogin && BL.voice.mutedLocally(row.voiceId);
+    if (row.look !== row.nextLook || row.login !== row.nextLogin || row.blocked !== blocked || row.self !== row.nextSelf || row.markId !== row.voiceId) {
       row.look = row.nextLook;
       row.login = row.nextLogin;
       row.blocked = blocked;
       row.self = row.nextSelf;
       const button = row.voice;
+      row.markId = row.voiceId;
+      button.dataset.player = String(row.voiceId);
       button.hidden = !row.look;
       BL.nativeIcons.setVoiceLook(button, row.look);
       button.dataset.login = row.login;
@@ -2696,6 +2741,17 @@
     liveSignedIn = signedIn;
     if (net.room === "live" && net.me) {
       markOnline(net.me.login, net.body);
+      if (net.siteRoster?.rows) for (const rec of net.siteRoster.rows.values()) {
+        if (!rec.profile) continue;
+        const character = BL.characters.get(rec.profile), row = character && liveRows.get(character.handle);
+        if (!row) continue;
+        row.nextOnline = true;
+        if (rec.audio & 2 && !BL.net.remotes.has(rec.id)) {
+          row.nextLook = rec.audio & 4 ? "muted" : BL.voice.speaking(rec.id) ? "speaking" : "on";
+          row.nextLogin = rec.profile;
+          row.voiceId = rec.id;
+        }
+      }
       for (const rec of BL.net.remotes.values()) markOnline(rec.login, rec.body);
       const self = voiceRowOf(net.me.login, net.body);
       if (self) {
