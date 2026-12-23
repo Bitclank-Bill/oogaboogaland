@@ -5,6 +5,7 @@ import { constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readdi
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sourceOf } from "./character-bake.mjs";
+import { expandHelpers, personalSource, sharedHelpers } from "./character-helpers.mjs";
 import { checkCharacter } from "../worker/src/character-repos.js";
 import { MANIFEST_BYTES, characterPath, parseManifest } from "../worker/src/ooga-manifest.js";
 import { MAIN_ROOM_BYTES, MAIN_ROOM_PATH, parseMainRoom } from "../worker/src/main-room.js";
@@ -22,6 +23,9 @@ const read = (path, limit) => {
     return readFileSync(fd, "utf8");
   } finally { closeSync(fd); }
 };
+
+const castSource = handle => read(join(cast, handle + ".js"), 1024 * 1024);
+const castHelpers = () => sharedHelpers(readdirSync(cast).filter(f => f.endsWith(".js")).map(f => castSource(f.slice(0, -3))));
 
 // Only fixed paths and handles checked against the cast can reach here.
 // Write the manifest last so a partial export is never a usable checkout.
@@ -70,7 +74,7 @@ export const exportCast = (login, handle, bake, out, repo) => {
   const row = rows.find(c => c.handle === handle);
   if (!row?.custom_character || !(row.has_look_code || Object.keys(row.look).length))
     throw new Error("No custom cast appearance to export for " + handle);
-  const source = read(join(cast, handle + ".js"), 1024 * 1024);
+  const source = castSource(handle);
   const text = read(bake, globalThis.BL.characterBaked.LIMITS.bytes);
   const checked = checkCharacter(text, handle, login);
   const { made } = JSON.parse(checked.text);
@@ -78,8 +82,10 @@ export const exportCast = (login, handle, bake, out, repo) => {
     throw new Error("Use a fresh, unequipped bake of this exact cast file");
   const path = characterPath(2, handle);
   const manifest = repo ? addition(repo, out, login, handle) : { standard: 2, characters: [handle] };
+  const builder = personalSource(source, castHelpers());
+  if (expandHelpers(builder, source) !== source) throw new Error("Shared helpers changed the reviewed source");
   stage(out, manifest, [
-    [path, checked.text], [join(dirname(path), "src", handle + ".js"), source]
+    [path, checked.text], [join(dirname(path), "src", handle + ".js"), builder]
   ]);
 };
 

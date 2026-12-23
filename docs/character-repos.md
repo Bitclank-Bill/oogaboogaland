@@ -164,6 +164,15 @@ entry or character folder under the current or former name stops the
 addition. Compare the owner's version separately and keep their changes.
 Identity-only roster entries have no appearance to export.
 
+Where reviewed builders share identical routines, the export can leave a
+`// OBL helper` line in their place. Keep these lines in the personal source.
+The [local author command](#local-authoring-with-a-reviewed-fallback) expands
+each name and hash from that handle's reviewed island file before baking.
+The unchanged source must round-trip exactly to preserve equipment fits.
+If a helper changes, use the matching OBL revision and review the upgrade.
+Keep the reviewed fallback available until those references have been
+migrated. The live reader still takes only validated data.
+
 ### Preparing a room change
 
 After choosing a door, use its exact key and the [room format](#main-room).

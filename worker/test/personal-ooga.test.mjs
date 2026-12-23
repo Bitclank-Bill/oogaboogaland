@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportCast, stageRoom } from "../../scripts/personal-ooga.mjs";
 import { sourceOf } from "../../scripts/character-bake.mjs";
+import { expandHelpers, personalSource, sharedHelpers } from "../../scripts/character-helpers.mjs";
 import { parseMainRoom } from "../src/main-room.js";
 
 const scratch = t => {
@@ -14,6 +15,18 @@ const scratch = t => {
   return root;
 };
 const text = path => readFileSync(path, "utf8");
+
+test("contract: shared helpers stay in OBL and restore the exact authoring source for wardrobe fits", () => {
+  const first = "  const arms = k => k.arms;\n  const legs = k => k.boots;\n";
+  const other = first.replace("k.boots", "k.feet");
+  const shared = sharedHelpers([first, other]);
+  const personal = personalSource(first, shared);
+  assert.ok(!personal.includes("k.arms") && personal.includes("k.boots"));
+  assert.equal(expandHelpers(personal, first), first);
+  assert.equal(expandHelpers(personal.replace("k.boots", "k.shoes"), first), first.replace("k.boots", "k.shoes"));
+  assert.throws(() => expandHelpers(personal, first.replace("k.arms", "k.paws")), /changed OBL helper/);
+  assert.throws(() => expandHelpers(personal + personal, first), /changed OBL helper/);
+});
 
 test("contract: a personal export requires a matching owner, source and empty destination", t => {
   const root = scratch(t), file = join(root, "bake.json"), out = join(root, "out");
