@@ -1,7 +1,8 @@
 # Milestone 7: outdoor Noderunner harbor
 
 The original implementation below is historical. The Radio/TV correction section
-supersedes its synthesized-only audio and absent TV behavior.
+supersedes its synthesized-only audio and absent TV behavior. The shared harbor
+dance section describes the current stage, lighting and playlist.
 
 Base: `2cf648e4fd6dcd350910597bf38468cb44b685ab` on `feature/dsb-land-master`.
 
@@ -108,14 +109,15 @@ than duplicating it; the old scene and entrance audio implementation are not res
   both sources cannot be audible together. Autoplay denial waits for Play rather
   than repeatedly retrying. Disposal invalidates handlers and timers, releases the
   stream and stops/disconnects the fallback before closing the shared context.
-- The physical screen is a pick target. Nearby Space or the touch action opens
-  the five-channel DSB TV menu. Channel 1 is Noderunners; 2–5 remain disabled.
-  TV freezes movement, supports Back/Close/Escape, and returns to walking on close.
+- Tap the booth screen or choose **Open DSB TV** nearby to open the five-channel
+  menu. Space also opens it when standing by the booth, except while dancing.
+  Channel 1 is Noderunners and 2–5 remain disabled.
+  TV freezes movement, supports Back/Close/Escape, and restores control on close.
   Closing TV stops neither the radio nor an outstanding song request: its
   invoice monitoring continues and reopening the TV returns to it (#261).
 - One uncached screen-text geometry updates only when displayed status or metadata
   changes and releases its predecessor. The approved frame, lettering depth bias,
-  facade, pergola, road and props remain. No new light or render target is added.
+  facade, pergola, road and props remain. The screen needs no extra render target.
 - Metadata refreshes every 15 seconds only while the screen is in view or the TV is
   open (#261), skips hidden pages, times out at 10 seconds
   and preserves last-good values. Now Playing, station note, eight queued tracks
@@ -161,3 +163,33 @@ Strict console assertions still flag only the known software-GPU ReadPixels
 warnings; no application exceptions appeared in the successful final runs.
 The unit suite reproduced the documented cave/mirror assertions and breakables
 fixture exception. No unrelated test or locked environment system was changed.
+
+## Shared harbor dance
+
+The board shows the current song and the next request. Open DSB TV and choose
+**Playlist** for the queue and recent tracks or **Jukebox** for song search.
+The DJ, decks, meters and six dancers live in `dsb-performance.js`. The local
+loop feeds the Web Audio analyser. The cross-origin station plays directly
+and the show uses a steady count with accents on track changes. Live spectrum
+analysis requires the stream to allow the game origin and the player to load
+the stream anonymously through Web Audio, or a same-origin audio source.
+
+Walk up to the booth and choose **Join the Dance**. When a listener request
+is playing or a nearby dancer is leading the circle, the button reads
+**Join the circle**. Use **Stop dancing**, move or jump to leave. Jump with
+Space, controller A or the touch jump button. To browse while dancing, choose
+**Open DSB TV** or tap the booth screen. The game also works without a room.
+The booth uses two nearby stage lights within the existing light budget.
+
+The existing room feature `dance-v1` carries the player's move in their ordinary
+pose. On the outdoor DSB dance floor, 0 means standing, 1 means dancing and 2
+means dancing to a confirmed listener request. The station's current play is
+the only source of the request cue. A queued song or an invoice cannot start
+it. A peer's cue can lead the group while another listener's radio is muted
+or their playlist is catching up. Each participant sends only their own move,
+so the cue cannot circulate after the last leader leaves.
+
+The room clock sets the players' steps at 120 BPM. Late arrivals see the current
+step. Audio playback and the DJ's local accents stay independent of network
+timing. The animation changes limb poses only, restores them before the next
+crew update and makes space around visitors without moving their characters.

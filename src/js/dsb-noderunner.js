@@ -2,13 +2,13 @@
 (() => {
   "use strict";
   const BL=window.BL,S=BL.scene,{block,sign}=BL.dsbModels;
-  const create=({root,land})=>{
+  const create=({root,land,camera})=>{
     const building=land.buildings.find(b=>b.name==="Noderunner waterfront");
     const group=S.createNode({position:{x:building.x,y:0,z:building.z},rotation:{x:0,y:building.yaw,z:0}});
     S.addChild(root,group);
     const c=Math.cos(building.yaw),s=Math.sin(building.yaw),glows=[],contacts=[];
     const at=(x,z)=>({x:building.x+c*x+s*z,z:building.z-s*x+c*z});
-    const ground=(x,z)=>{const p=at(x,z);return land.heightAt(p.x,p.z);};
+    const ground=(x,z)=>land.heightAt(building.x+c*x+s*z,building.z-s*x+c*z);
     const foot=(color,x,z,w,h,d)=>{
       // Seat every prop's bottom on the highest sampled footprint corner.
       const y=Math.max(ground(x-w/2,z-d/2),ground(x+w/2,z-d/2),ground(x-w/2,z+d/2),ground(x+w/2,z+d/2));
@@ -21,13 +21,17 @@
     // Keep the approved screen frame; one uncached live-text mesh sits on its face.
     block(group,"#78543b",0,building.floor+2.3,4.14,5.8,2.5,.22);
     const screenFace=block(group,"#142d35",0,building.floor+2.3,4.28,5.35,2.1,.12);
-    const screen=S.createNode({position:{x:0,y:building.floor+2.12,z:4.38},scale:{x:.9,y:.7,z:1}});screen.depthBias=-.6;S.addChild(group,screen);
-    const console=foot("#78543b",0,4.35,4.8,1.05,.55);
-    block(group,"#283d46",0,console.position.y+.6,4.35,5,.14,.7);
-    for(const x of [-1.4,1.4])block(group,"#25252d",x,console.position.y+.7,4.35,.8,.08,.45);
-    for(const x of [-3.7,3.7]){
-      const speaker=foot("#28313c",x,4.3,1.15,2.1,.42);
-      for(const dy of [-.5,.35])block(group,"#101d26",x,speaker.position.y+dy,4.55,.74,.66,.08);
+    const screen=S.createNode({position:{x:0,y:building.floor+2.245,z:4.38},scale:{x:.9,y:.7,z:1}});screen.depthBias=-.6;S.addChild(group,screen);
+    // The building foundation sits well above the promenade. Level a short
+    // stage against it, using solid cabinets and a continuous front lip.
+    const floor=ground(0,5.4)+.67;
+    block(group,"#48302c",0,floor-.51,5.28,7.54,1.02,2.1);
+    block(group,"#c17c47",0,floor-.059,5.28,7.56,.118,2.14);
+    block(group,"#563325",0,floor+.54,5.837,4.8,1.08,.84);
+    block(group,"#243145",0,floor+1.105,5.837,4.94,.108,.92);
+    for(const x of [-3.15,3.15]){
+      block(group,"#111728",x,floor+1.16,5.19,1.12,2.32,1.02);
+      block(group,"#222844",x,floor+1.16,5.69,.98,2.19,.04);
     }
     // Slender outdoor pergola: road remains beyond the front posts.
     for(const x of [-4.6,4.6])for(const z of [4.45,6.45]){
@@ -46,23 +50,64 @@
       const crate=foot("#8b7047",x,3.65,.75,.7,.65);
       block(group,"#c5ab79",x,crate.position.y+.2,3.65,.8,.12,.7);
     }
-    const source=at(0,4.8);source.y=ground(0,4.8)+1.4;
+    const show=S.createNode({position:{...group.position},rotation:{...group.rotation}});
+    S.addChild(root,show);
+    const band=BL.dsbPerformance.create({root:show,ground,floor,camera}),spots=[at(-2,6.9),at(2,6.9)];
+    const source=at(0,5.84);source.y=floor+1.4;
     const interactionFloor=ground(0,7);
     const review=at(0,9.5);review.y=land.heightAt(review.x,review.z);
     const solids=BL.solidProps.create();S.updateWorld(group);solids.add(group);solids.sync();
     let audio=null,distance=Infinity;
+    const near=p=>{const dx=p.x-building.x,dz=p.z-building.z,lx=c*dx-s*dz,lz=s*dx+c*dz;return Math.abs(lx)<4&&lz>4.6&&lz<11&&Math.abs(p.y-interactionFloor)<3;};
+    // Collect only bodies the existing remote pool actually drew on the floor.
+    // Reuse the slots and drop the references after posing this frame.
+    const visitors=[];
+    const gather=remotes=>{
+      const list=remotes.actors();
+      let n=0;
+      for(let i=0;i<list.length;i++){
+        const actor=list[i],rec=BL.net.remotes.get(actor.id);
+        if(!rec||rec.zone!=="dsb-outside"||rec.poseZone!==rec.zone||rec.bodyKind!=="ooga"||!near(actor))continue;
+        const cave=remotes.body(actor.id);
+        if(!cave?.root.visible)continue;
+        const slot=visitors[n]||(visitors[n]={});n++;
+        const dx=actor.x-building.x,dz=actor.z-building.z;
+        slot.x=c*dx-s*dz;slot.z=s*dx+c*dz;
+        slot.move=rec.dance===1||rec.dance===2?rec.dance:0;
+        slot.cave=slot.move?cave:null;
+      }
+      return n;
+    };
     return {group,building,source,review,contacts,solids,screen,screenFace,
-      near:p=>{const dx=p.x-building.x,dz=p.z-building.z,lx=c*dx-s*dz,lz=s*dx+c*dz;return Math.abs(lx)<4&&lz>4.6&&lz<11&&Math.abs(p.y-interactionFloor)<3;},
+      onTrack:band.onTrack,releasePose:band.releasePose,lights:o=>band.lights(o,spots),near,
       createAudio:(context,master)=>audio=BL.dsbRadio.create(context,master),
-      update:(dt,listener,state,lampFactor)=>{
+      update:(dt,listener,state,lampFactor,avatar=null,move=0,remotes=null)=>{
         distance=Math.hypot(listener.x-source.x,listener.y-source.y,listener.z-source.z);
         if(audio)audio.update(dt,distance,state.audioEnabled);
+        const dx=listener.x-building.x,dz=listener.z-building.z;
+        const eye=camera?.position||listener;
+        const visible=state.exterior!==false&&Math.hypot(eye.x-source.x,eye.z-source.z)<42;
+        const shared=visible&&remotes&&BL.net.state.room==="live"&&BL.net.state.dance;
+        const count=shared?gather(remotes):0;
+        let lead=move;
+        for(let i=0;i<count;i++)lead=Math.max(lead,visitors[i].move);
+        // A shared 120 bpm count keeps the steps together even with muted or
+        // differently buffered streams. The DJ still follows this page's audio.
+        const clock=shared?BL.net.serverNow()%32000/500:null;
+        band.update(dt,audio?.rhythm,visible,c*dx-s*dz,s*dx+c*dz,audio?.status.startsWith("LIVE"),clock,lead,visitors,count);
+        if(avatar&&move)band.dance(avatar);
+        for(let i=0;i<count;i++){
+          const v=visitors[i];
+          if(v.cave)band.dance(v.cave);
+          v.cave=null;
+        }
         for(let i=0;i<glows.length;i++)glows[i].glow=lampFactor*.65;
+        return lead===2;
       },
       clearSegment:(ax,az,bx,bz,y,h,actor)=>solids.segmentClear(ax,y,az,bx,land.heightAt(bx,bz),bz,actor?.bodyRadius||.4,h),
       get audio(){return audio;},
       get stats(){return {distance,target:audio?audio.stats.target:0,level:audio?audio.stats.level:0,sources:audio?audio.stats.sources:0};},
-      dispose:()=>{solids.remove(group);S.removeChild(root,group);}
+      dispose:()=>{band.releasePose();solids.remove(group);S.removeChild(root,show);S.removeChild(root,group);}
     };
   };
   BL.dsbNoderunner={create};
