@@ -1,5 +1,6 @@
 import { tessQueue } from "./tess-queue.js";
 export { tessQueue };
+export { multiplayerRuntime } from "./multiplayer-runtime.js";
 import * as outlook from "./outlook.js";
 export { outlook };
 import * as pokerSuites from "./poker-suites.js";
@@ -167,8 +168,9 @@ import "../../src/js/reaction-policy.js";
 //                 react { id, e }            player `id` reacted with emoji `e`, to the players in their zone
 //                 hand { id, on, tone, e }   player `id` toggled or changed their slot; welcome and join carry `hand`
 //                                            `handTone` and `handEmoji`. To the sender alone: a change it was refused
-//                 links { wants, linked, refused?, all?, n? }  this player's own asks and which of them are two-way links, after
-//                                            welcome and on every change to either; `refused: "full"` when an ask did not fit;
+//                 links { wants, linked, incoming?, refused?, all?, n? }  own asks, mutual links and (game only) unanswered
+//                                            asks from others, after welcome and on change. Missing incoming means none.
+//                                            `refused: "full"` when an ask did not fit;
 //                                            in answer to link-all, `all` ("linked", "unlinked" or "none") and how many it changed, `n`
 // Zones: `<group>` or `<group>.<place>`. Voice is shared within a group; who is shown is matched on the whole
 // name, since a place inside a group can have coordinates of its own. The exception is the main world, every zone the
@@ -197,11 +199,11 @@ import "../../src/js/reaction-policy.js";
 // policy-valid emoji, or "" for the original hand. Old pages omit it and still see the hand; old rooms never receive it.
 // Voice links: a room that keeps them lists LINK_FEATURE in welcome's `features`. Each player holds a set of asks by
 // account id. Mutual asks outlive a move between rooms. `voicePeers` can carry a link only within one presence
-// room, through the doors of the private suites in it too, locked or not. An ask is told only to the one who made it, so the player asked
-// sees nothing until they ask too; breaking a link takes back only the breaker's ask, so the other's still stands, and
-// they can cancel it. `link-all` answers every ask waiting on the sender from a player in the room or, with none
-// waiting, takes back all of the sender's asks. The asks go to the room's storage (`voiceLinks`, one value, LINK_WANTS an account and
-// LINK_ACCOUNTS accounts at most) on each change and last until taken back or the account is deleted
+// room, through the doors of the private suites in it too, locked or not. Only the two participants see a request.
+// Breaking a link withdraws the breaker's ask and leaves the other's visible as an incoming request.
+// The sender can cancel it. `link-all` answers every ask waiting on the sender from a player in the room or, with none
+// waiting, takes back all of the sender's asks. The asks go to the room's storage (`voiceLinks`, LINK_WANTS an account,
+// LINK_ACCOUNTS accounts by default, paged on partitioned staging) on each change and last until taken back or the account is deleted
 // (`forgetVoiceLinks`). A Studio audience member still loses their microphone there: a link carries voices, it grants
 // no microphone.
 // "ping" answers "pong" without waking the room (setWebSocketAutoResponse).
@@ -860,10 +862,10 @@ export const voiceLinked = (links, a, b) => !!links && !!links.get(a)?.has(b) &&
 export const inVoice = (p) => !!p.voice.track || !!p.voice.sub && p.muted === true;
 
 /** The asks as they load from storage, bounded and checked; anything malformed is dropped. */
-export const restoreLinks = (stored) => {
+export const restoreLinks = (stored, limit = LINK_ACCOUNTS) => {
   const links = new Map();
   if (!Array.isArray(stored)) return links;
-  for (const row of stored.slice(0, LINK_ACCOUNTS)) {
+  for (const row of stored.slice(0, limit)) {
     if (!Array.isArray(row) || !Number.isSafeInteger(row[0]) || row[0] <= 0 || !Array.isArray(row[1])) continue;
     const wants = new Set(row[1].filter((id) => Number.isSafeInteger(id) && id > 0 && id !== row[0]).slice(0, LINK_WANTS));
     if (wants.size) links.set(row[0], wants);
@@ -874,7 +876,7 @@ export const restoreLinks = (stored) => {
 /** The asks as they go to storage. */
 export const storedLinks = (links) => [...links].map(([id, wants]) => [id, [...wants]]);
 
-/** What player `id` is told: their own asks, and which of those are two-way. */
+/** The shared part of account `id`'s view. Room.sendLinks adds incoming requests for the game. */
 export const linkView = (links, id) => {
   const wants = [...(links.get(id) || [])];
   return { wants, linked: wants.filter((other) => voiceLinked(links, id, other)) };
@@ -883,9 +885,9 @@ export const linkView = (links, id) => {
 /** Map of player id → sorted ids that player should hear. A voice link needs only a receive session and a live microphone.
  *  A player overhearing (room-audience.js `overhearing`) hears no place: only what `addSources` lists, a linked partner, and
  *  in the Ember Den the table they sit at or stand by. */
-export const voicePeers = (players, studio = null, links = null) => {
+export const voicePeers = (players, studio = null, links = null, listener = null) => {
   const out = new Map();
-  for (const p of players) {
+  for (const p of listener ? [listener] : players) {
     const ids = [];
     if (p.voice && p.voice.sub) {
       const passive = overhearing(p), listens = voiceListener(p, studio) && !passive;
