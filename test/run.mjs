@@ -69633,6 +69633,37 @@ const shorelineFinish = async (b,label,state) => {
   const evidence=join(root,"untracked/water-review");mkdirSync(evidence,{recursive:true});
   writeFileSync(join(evidence,"webgl-"+label+".json"),JSON.stringify({...state,final,logs:b.logs},null,2));
 };
+scene("dsb",{label:"shoreline beach service",query:"&weather=clear&time=1200",opts:{w:640,h:400},steps:[{
+  name:"dsb shoreline beach service",why:"playthrough: sample both carts and bars, volley the ball, receive a tray delivery and cancel a second round",run:async b=>{
+    const visit=await b.evaluate(`(()=>{
+      const B=__ooga,D=B.dsb,C=D.beach,A=D.avatar,button=document.getElementById("dsb-context"),step=__shoreline.advance;
+      const approach=(x,z)=>{B.pilot.navigate({position:{x,y:D.land.heightAt(x,z),z},yaw:0,pitch:.18,dist:4});step(.25);};
+      const use=()=>{if(button.hidden)return false;button.click();return true;};
+      const samples=C.shops.map(q=>{
+        approach(q.x,q.z+1.55);
+        return use()&&q.wave>0&&C.hand.visible&&C.hand.geometry===BL.dressing.beach.treat(q.i);
+      });
+      approach(C.ball.x,C.ball.z+1.48);use();step(.3);use();
+      const early=C.ball.hits;
+      for(let i=0;i<12&&button.textContent!=="Hit now!";i++)step(.1);
+      const cue=button.textContent;use();step(2);
+      const free=C.beds.filter(b=>!b.guest),sit=b=>{approach(b.p.x-b.side*1.4,b.p.z);return use()&&C.order===b&&A.camp.seat===b.seat;};
+      const ordered=sit(free[0]);step(1.25);
+      const carrying=C.servers.some(s=>s.personal&&s.glass.visible&&s.bed===free[0]&&!s.back);
+      __shoreline.until(()=>!C.order,10);
+      const served=C.hand.visible&&C.hand.geometry===BL.dressing.beach.treat(0)&&!!A.camp.seat;
+      B.pilot.action();step(.25);
+      const stood=!!A.jet&&!A.camp.seat,second=sit(free[free.length-1]);step(.3);B.pilot.action();step(.3);
+      return {samples,early,cue,best:C.ball.best,chairs:free.length,guests:C.beds.length-free.length,ordered,carrying,served,stood,second,
+        canceled:!C.order&&!A.camp.seat&&!C.hand.visible&&!!A.jet};
+    })()`);
+    record("DSB beach: both carts and both bars put their order in the player's hand",visit.samples.length===4&&visit.samples.every(Boolean),JSON.stringify(visit));
+    record("DSB beach: a timed return counts and the sand ends the rally",visit.early===1&&visit.cue==="Hit now!"&&visit.best===2,JSON.stringify(visit));
+    record("DSB beach: a server brings the seated player a drink, standing cancels a pending order and restores flight",
+      visit.chairs===4&&visit.guests===4&&visit.ordered&&visit.carrying&&visit.served&&visit.stood&&visit.second&&visit.canceled,JSON.stringify(visit));
+    await shorelineFinish(b,"beach-service",visit);
+  }
+}]});
 scene("dsb",{label:"shoreline checkpoint wading",query:"&view=water-dry&weather=clear&time=1200",opts:{w:480,h:320},steps:[{name:"dsb shoreline checkpoint wading",why:"playthrough: actual input wades to the head-depth boundary and returns with bounded ripples",run:async b=>{
   const boot=await b.evaluate(`(${shorelineState.toString()})()`);
   await b.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
