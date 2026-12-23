@@ -21,31 +21,72 @@
     }
     return noShadow(merge(...parts));
   });
+  // The marker is inside the room. Span the offset to the back wall and
+  // a full voxel diagonal beyond it. The sill and lintel lap the jambs.
+  // Only the leaves slide, so the stone also seals the empty opening.
+  const surround = cached(() => {
+    const parts = [];
+    for (const side of [-1, 1]) {
+      parts.push(box({ w: 1.16, h: 0.127, d: 0.84, offset: { y: side * 0.562, z: -0.29 }, color: "#57473f" }),
+        box({ w: 0.078, h: 1.05, d: 0.82, offset: { x: side * 0.538, z: -0.29 }, color: "#504139" }));
+      for (let i = -3; i <= 3; i++) {
+        const color = i % 2 ? "#645147" : "#705c50";
+        parts.push(BL.models.bevelBox({ w: 0.165, h: 0.125, d: 0.09, bevel: 0.009,
+          offset: { x: i * 0.165, y: side * 0.563, z: 0.14 }, color }));
+      }
+      for (let i = -2; i <= 2; i++) {
+        parts.push(BL.models.bevelBox({ w: 0.077, h: 0.2, d: 0.085, bevel: 0.009,
+          offset: { x: side * 0.5385, y: i * 0.2, z: 0.13 }, color: i % 2 ? "#5f504b" : "#6b5a50" }));
+      }
+    }
+    return noShadow(merge(...parts));
+  });
   const windowBlock = cached(() => box({ w: 1, h: 1, d: 0.14, color: "#89d7ed" }));
-  const slidingWindow = (root, solids, bay) => {
+  const slidingWindow = (root, solids, bay, architecture) => {
     const { x, y, z, angle, width, height } = bay;
     const position = { x, y, z }, rotation = { x: 0, y: -angle, z: 0 };
-    const group = createNode({ position, rotation });
+    const group = createNode({ position, rotation, geometry: surround(), sightHidden: true,
+      scale: { x: width, y: height, z: 1 } });
     const block = createNode({ position, rotation, scale: { x: width, y: height, z: 1 }, geometry: windowBlock() });
-    for (const side of [-1, 1]) {
-      const leaf = createNode({ position: { x: side * width / 4, y: 0, z: 0 }, scale: { x: width / 2, y: height, z: 1 },
-        geometry: frame(), sightHidden: true });
-      addChild(leaf, createNode({ geometry: glass(), sightHidden: true }));
-      addChild(group, leaf);
+    // The wall steps back behind the stone. Clip moving leaves at the jambs
+    // so their outer edges never slide across the face of the rock.
+    let pocketFrame, pocketGlass;
+    const rail = frame(), sheet = glass();
+    if (!architecture) {
+      const half = width / 2 + 0.01, c = Math.cos(angle), s = Math.sin(angle);
+      const clipSlab = new Float32Array([c / half, 0, s / half, -(c * x + s * z) / half]);
+      pocketFrame = { ...rail, clipSlab };
+      pocketGlass = { ...sheet, clipSlab };
+      for (const side of [-1, 1]) {
+        const leaf = createNode({ position: { x: side / 4, y: 0, z: 0 }, scale: { x: 0.5, y: 1, z: 1 },
+          geometry: rail, sightHidden: true });
+        addChild(leaf, createNode({ geometry: sheet, sightHidden: true }));
+        addChild(group, leaf);
+      }
     }
     addChild(root, group);
     solids.add(block);
-    let progress = 0;
+    let progress = 0, slide = 0;
     return {
+      get slide() { return slide; },
       get open() { return progress > 0; },
       move(dt, open) {
+        if (architecture?.operable === false) return;
         const next = BL.math.clamp(progress + dt * (open ? 2.7 : -1.9), 0, 1);
         if (next === progress) return;
         progress = next;
-        const offset = width * (0.25 + 0.5 * progress * progress * (3 - 2 * progress));
-        group.children[0].position.x = -offset;
-        group.children[1].position.x = offset;
-        group.visible = progress < 1;
+        slide = progress * progress * (3 - 2 * progress);
+        if (architecture) architecture.pose(slide, architecture.drawn || 0);
+        else {
+          const offset = 0.25 + 0.5 * slide;
+          for (let i = 0; i < 2; i++) {
+            const leaf = group.children[i];
+            leaf.position.x = i ? offset : -offset;
+            leaf.visible = progress < 1;
+            leaf.geometry = progress ? pocketFrame : rail;
+            leaf.children[0].geometry = progress ? pocketGlass : sheet;
+          }
+        }
         block.visible = progress < 0.95;
       },
       dispose() { solids.remove(block); removeChild(root, group); }
@@ -55,7 +96,9 @@
     const { room } = site, solids = hq.solids.props;
     const door = BL.hq21Door(root, room, solids, true);
     const bay = !site.interior && hq.windows.find(w => w.kind === "room" && w.basement === room.basement && w.roomIndex === room.index);
-    const pane = bay ? slidingWindow(root, solids, bay) : null;
+    // The architecture owner retains its visual nodes, including any cover.
+    const architecture = hq.architecture?.room === room ? hq.architecture : null;
+    const pane = bay ? slidingWindow(root, solids, bay, architecture) : null;
     const s = Math.sin(room.angle), c = Math.cos(room.angle);
     const doorAt = room.radius - door.z, windowAt = bay && Math.hypot(bay.x, bay.z);
     let stone = null;
@@ -74,6 +117,8 @@
       return false;
     };
     return {
+      get windowSlide() { return pane ? pane.slide : 0; },
+      get doorSlide() { return -door.slide / 3.2; },
       step(dt, p, feet, eye, actors) {
         const d2 = (eye.x - room.entrance.x) ** 2 + (eye.y - room.floor - 2) ** 2 + (eye.z - room.entrance.z) ** 2;
         if (!stone && d2 < 18 * 18) {
