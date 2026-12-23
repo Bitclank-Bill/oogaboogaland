@@ -155,7 +155,9 @@
     };
     const begin=()=>{
       if(state.phase!=="idle"||pilot.player!==avatar)return false;
-      input.reset();pilot.setActive(false);pilot.setExternalControl(true);crew.prepareDragged(avatar);
+      input.reset();pilot.setActive(false);pilot.setExternalControl(true);
+      // Clear steering, jump state and articulated walking poses before crew updates pause.
+      crew.relocatePlayer(start,start.yaw);
       jet=crew.removeJetpack(avatar);
       parts.club.visible=parts.gun.visible=false;parts.armR.quaternion=parts.armL.quaternion=null;
       camera.up=null;camera.fov=1.08;

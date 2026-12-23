@@ -69738,8 +69738,9 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const eye=B.camera.position,head=A.parts.head;
       const distance=()=>Math.hypot(eye.x-p.x,eye.y-p.y,eye.z-p.z);
       const sprayCount=side=>S.spray.visible?S.spray.children.filter(n=>n.visible&&n.position.x*side>0&&n.position.y>0&&n.scale.y>0).length:0;
+      BL.crew.poseGait(A,BL.crew.GAIT.walk,1.2);
       button.click();P.advance(1.5);
-      const riding=S.state.phase==="slide"&&head.cameraHidden&&distance()<A.bodyHeight;
+      const riding=A.gait===BL.crew.GAIT.stand&&S.state.phase==="slide"&&head.cameraHidden&&distance()<A.bodyHeight;
       const slow=[sprayCount(-1),sprayCount(1)];
       key("Escape",true);key("Escape",false);
       const dryExit=!S.spray.visible;

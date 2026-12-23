@@ -326,6 +326,7 @@
     crew.player===avatar&&!pilot.looking&&!avatar.camp.seat&&wallets.held()<0&&!slide.active;
   const startSlide=()=>{
     if(!canSlide())return;
+    walletWalk.on=false;
     setDancing(false);noderunner.releasePose();slide.begin();
   };
   const act=(playerPress=false)=>{if(toss||menuOpen()||slide?.active)return true;if(canSlide()&&slide.near()){startSlide();return true;}if(!interiors?.transitioning&&studioAct())return true;if(atBeach()&&beach.act())return true;if(nearTv()){if(playerPress&&dancing)return false;tv.open();return true;}if(!held&&interiors?.request(avatar.root.position,avatar.root.rotation.y))return true;if(interiors?.active)return false;if(nearGate()&&!held){gate.open();return true;}return false;};

@@ -20469,6 +20469,13 @@ body[data-active-scene="deep"] .message-line { padding: 0 9px; border-radius: 8p
 
 /* Olympus Bellyflop Classic */
 .dsb-active #dsb-slide { top: calc(var(--safe-top) + 64px); left: auto; right: calc(var(--safe-right) + 12px); bottom: auto; transform: none; min-height: 44px; padding: 10px 16px; color: #abfff4; background: #103844; border-color: #52ebdc; }
+/* The touch radar and its zoom controls occupy the upper right. */
+@media (pointer: coarse) {
+  body[data-ui="next"].dsb-active #dsb-slide {
+    top: var(--banner-controls-bottom, calc(var(--safe-top) + 64px));
+    left: calc(var(--safe-left) + 12px); right: auto;
+  }
+}
 body.dsb-riding #scene { pointer-events: none; }
 body.dsb-active:has(#dsb-context.slide-preview) :is(#minimap,.equipment-hud,.bottom-hud,#weapon-reticle) { display: none; }
 body.dsb-active #dsb-context.slide-preview { bottom: calc(14px + var(--safe-bottom)); white-space: nowrap; }
