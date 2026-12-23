@@ -117,7 +117,9 @@ switch index, requested position and expected circuit version on a tap.
 The Worker checks the live player, admission, reach and rate. At commit D1
 rechecks the owner, active slot, library version, publication, moderation,
 guest grant and suspension. Bit zero is owner-only power. The other bits
-follow layout order. Approved guests can use those switches with Do Not
+follow layout order. In live rooms with a circuit the supply also controls
+the preset shelf strip and window lanterns. The desk monitor stays on.
+Approved guests can use those switches with Do Not
 Disturb on unless the owner also suspends them.
 
 Nearby subscribed players apply committed updates with
@@ -125,6 +127,9 @@ Nearby subscribed players apply committed updates with
 the interior's spatial sound path. Snapshots use `apply(bits)` and stay
 silent. A rejected command triggers a fresh read. Never replay a tap after
 a disconnect. Call `room.refreshBedroomLighting()` after a committed library
-edit or move, including deletion of an inactive slot. Two slots may share a
-public revision and still have different switch positions. Test on staging
-before any public activation.
+edit or transfer, including deletion of an inactive slot. Moves and swaps
+keep the owner's active slot, breaker and rocker positions. A lost claim
+reserves those values until the owner selects a saved design at the new
+door. Refresh watches after guest changes too. Two slots may share a public
+revision and still have different switch positions. Test on staging before
+any public activation.

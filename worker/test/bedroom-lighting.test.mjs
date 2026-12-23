@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import { command, readLighting, refresh, writeLighting } from "../src/bedroom-lighting.js";
 import { revisionOf } from "../src/appearance-revisions.js";
+import { changeRoom } from "../src/main-room.js";
 
 const fixture = async () => {
   const db = memoryD1(new URL("../migrations/", import.meta.url));
@@ -13,14 +14,14 @@ const fixture = async () => {
     CREATE TABLE IF NOT EXISTS bedroom_privacy(player_id INTEGER PRIMARY KEY, dnd INTEGER, suspend INTEGER);
     CREATE TABLE IF NOT EXISTS bedroom_layouts(player_id INTEGER PRIMARY KEY, version TEXT, designs TEXT);
     INSERT INTO players(id,login,created_at,last_login_at) VALUES(1,'home',0,1),(2,'guest',0,1);
-    INSERT INTO character_repos(player_id) VALUES(1);
-    INSERT INTO main_room_claims(room_key,player_id) VALUES('B1-10',1);
+    INSERT INTO character_repos(player_id,repo_id) VALUES(1,101);
+    INSERT INTO main_room_claims(room_key,player_id,repo_id) VALUES('B1-10',1,101);
     INSERT INTO bedroom_guests(owner,guest) VALUES(1,2);
     INSERT INTO bedroom_privacy(player_id,dnd,suspend) VALUES(1,0,1);`);
   const design = { master: "side", lights: [
     { kind: "wall", at: "window", switch: "window", color: "#ffb752", brightness: 1 }
   ] };
-  const layout = JSON.stringify({ architecture: design });
+  const layout = JSON.stringify({ room: "B1-10", architecture: design });
   db.raw.prepare("UPDATE main_room_claims SET layout=? WHERE player_id=1").run(layout);
   const { token } = db.raw.prepare("SELECT token FROM appearance_owners WHERE player_id=1").get();
   const revision = await revisionOf({ kind: "room", subject: "B1-10", token, layout });
@@ -52,9 +53,44 @@ test("regression: a guest switch request in flight cannot outlive suspension, re
   db.raw.exec("UPDATE bedroom_layouts SET designs=json_set(designs,'$.active',0), version='second'");
   assert.equal(await write(1, 1, false, 4), null);
   room.library = "second";
+  db.raw.exec("UPDATE bedroom_layouts SET designs=json_set(designs,'$.retained',1)");
+  assert.equal(await write(1, 1, false, 4), null);
+  db.raw.exec("UPDATE bedroom_layouts SET designs=json_remove(designs,'$.retained')");
   db.raw.exec("UPDATE main_room_claims SET layout='{}' WHERE player_id=1");
   assert.equal(await write(1, 1, false, 4), null);
   assert.deepEqual(await readLighting(db, 1, 0), { bits: 15, version: 4 });
+});
+
+test("contract: a move or accepted swap keeps the owner's switches and rejects taps from the former door", async () => {
+  for (const swap of [false, true]) {
+    const { db, room } = await fixture();
+    db.raw.exec(`INSERT INTO bedroom_layouts(player_id,version,designs)
+      VALUES(1,'current','{"active":1,"slots":[{},{}]}')`);
+    room.library = "current";
+    room.slot = 1;
+    const guest = { id: 2, guest: true };
+    const tap = (site, on, version) => writeLighting(db, site, guest, 1, { index: 1, on, version });
+    assert.deepEqual(await tap(room, false, 0), { bits: 13, version: 1 });
+    const target = { source: room.key, room: "HQ-12" };
+    if (swap) {
+      db.raw.exec(`
+        INSERT INTO players(id,login,created_at,last_login_at) VALUES(3,'neighbour',0,1);
+        INSERT INTO character_repos(player_id,repo_id) VALUES(3,103);
+        INSERT INTO main_room_claims(room_key,player_id,repo_id,layout) VALUES('HQ-12',3,103,'{"room":"HQ-12"}');
+        INSERT INTO bedroom_lighting VALUES(3,0,14,1);`);
+      assert(await changeRoom({ DB: db }, 1, { ...target, action: "offer", other: "neighbour" }));
+      const { token } = db.raw.prepare("SELECT token FROM main_room_offers WHERE recipient=3").get();
+      assert(await changeRoom({ DB: db }, 3, { ...target, action: "accept", other: "home", token }));
+      assert.deepEqual(await readLighting(db, 3, 0), { bits: 14, version: 1 });
+    } else assert(await changeRoom({ DB: db }, 1, { ...target, action: "move" }));
+    assert.equal(await tap(room, true, 1), null);
+    const { room_key: key, layout } = db.raw.prepare("SELECT room_key, layout FROM main_room_claims WHERE player_id=1").get();
+    assert.equal(key, target.room);
+    const revision = await revisionOf({ kind: "room", subject: key, token: room.token, layout });
+    assert.deepEqual(await readLighting(db, 1, 0), { bits: 15, version: 0 });
+    assert.deepEqual(await readLighting(db, 1, 1), { bits: 13, version: 1 });
+    assert.deepEqual(await tap({ ...room, key, layout, revision }, true, 1), { bits: 15, version: 2 });
+  }
 });
 
 test("contract: an admitted guest moves one reachable rocker for both sockets until the library changes", async () => {

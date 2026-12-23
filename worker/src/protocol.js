@@ -31,6 +31,7 @@ export { commonsRoom };
 export { chatMembersRoom } from "./room-chat-members.js";
 export { roomCatalog } from "./room-catalog.js";
 export { equipmentRoom } from "./equipment-room.js";
+export * as lighting from "./bedroom-lighting.js";
 import * as roomFeeds from "./room-feeds.js";
 export { roomFeeds };
 // The island's bridge switches, for the Room's `call-v1` (hosted chats, docs/ooga-chat-hosts.md).

@@ -6,6 +6,9 @@ import { revisionOf } from "./appearance-revisions.js";
 const rules = globalThis.BL.bedroomDesign;
 const all = rules.mask(rules.MAX_LIGHTS);
 const anchors = rules.anchors(7.5, 9);
+// A lost claim reserves the old slots until the owner selects a design at
+// the new door. An ordinary move or swap leaves the library active.
+const installed = "coalesce(json_extract(d.designs, '$.retained'), 0) = 0";
 export const enabled = env => env?.ENVIRONMENT === "local" && env.BEDROOM_LIGHTING === "1" &&
   env.BEDROOM_ACCESS === "1" && env.BEDROOM_PRIVACY === "1" && env.BEDROOM_EDITOR === "1" &&
   /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.SITE_ORIGIN);
@@ -35,7 +38,7 @@ export const writeLighting = async (db, room, actor, reachable, command) => {
     LEFT JOIN bedroom_layouts d ON d.player_id = b.player_id
     LEFT JOIN bedroom_lighting l ON l.owner = b.player_id AND l.slot = ?2
     WHERE b.player_id = ?1 AND b.room_key = ?8
-      AND d.version IS ?9 AND coalesce(json_extract(d.designs, '$.active'), 0) = ?2
+      AND d.version IS ?9 AND ${installed} AND coalesce(json_extract(d.designs, '$.active'), 0) = ?2
       AND m.layout = ?10 AND o.token = ?11
       AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision = ?12)
       AND COALESCE(l.version, 0) = ?6
@@ -64,7 +67,7 @@ const snapshot = async (db, key, revision, id) => {
     JOIN appearance_owners o USING(player_id)
     LEFT JOIN bedroom_layouts d ON d.player_id = b.player_id
     LEFT JOIN bedroom_lighting l ON l.owner = b.player_id AND l.slot = coalesce(json_extract(d.designs, '$.active'), 0)
-    WHERE b.room_key = ?3 AND m.layout IS NOT NULL
+    WHERE b.room_key = ?3 AND m.layout IS NOT NULL AND ${installed}
       AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id IN (?1, b.player_id))
       AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision = ?4)`)
     .bind(id, all, key, revision).first();
