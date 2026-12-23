@@ -74,7 +74,7 @@
   };
   // DSB Land's code is deferred on a hosted page and arrives before the visit is built, while the screen holds dark.
   const scene=BL.deferred.scene("dsb",{id:"dsb",renderOpts,prepare:()=>null},false,"dsb");
-  let slide=null,slideButton=null,beach=null,inCove=false,atmosphere=null,town=null,entrance=null,olympus=null,vacancies=null,collision=null;
+  let slide=null,beach=null,inCove=false,atmosphere=null,town=null,entrance=null,olympus=null,vacancies=null,collision=null;
   let root,camera,land,pilot,crew,avatar,hud,input,fx,gate,game,world,go,overlayCanvas,panel,context,danceButton,dancing=false,leaving=false,held=false;
   // `held`: the entrance holds the avatar until it arrives. Otherwise the visitor always drives it; a view of a place is
   // the pilot's look, which leaves it standing under the visitor's control.
@@ -387,7 +387,7 @@
       const start=press;press=null;
       if(e.type==="pointerup"&&e.button===0&&e.timeStamp-start.time<420&&canPickSlide()){
         const r=e.currentTarget.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
-        if(Math.hypot(x-start.x,y-start.y)<7&&slide.hitTest(x,y,collision.solids))slide.invite();
+        if(Math.hypot(x-start.x,y-start.y)<7)slide.invite(slide.hitTest(x,y,collision.solids));
       }
     }
     e.preventDefault();e.stopImmediatePropagation();
@@ -414,7 +414,7 @@
   const action=(name,value)=>{
     if(slide?.active){if(name==="dsb-stop-slide")slide.finish();else if(name==="dsb-skip-lift")slide.skipLift();else if(name==="dsb-mute")mute();return;}
     if(name==="dsb-dismiss"){slide.dismiss();return;}
-    if(name==="dsb-slide"||name==="dsb-board"&&slide.offered){startSlide();return;}
+    if(name==="dsb-board"&&slide.offered){startSlide();return;}
     if(name!=="dsb-mute")slide.dismiss();
     if(entrance?.action(name))return;if(menuOpen())return;if(modeAction(name))return;if(name==="dsb-mute")mute();else if(name==="jetpack-toggle")toggleJetpack();else if(interiors?.transitioning)return;else if(name==="mode-preset")return presetView(value);else if(name==="reset-view")pilot.resetCamera();else if(name==="dsb-dance"&&!danceButton.hidden){setDancing(!dancing);danceButton.blur();}else if(name==="dsb-context")act();else if(name==="act")pilot.action();else if(name==="leave")exitHint();};
   const shore={x:0,z:0,nx:0,nz:0};
@@ -469,7 +469,7 @@
     hud.el.modeDestination.title="DSB island · choose a viewpoint";
     hud.el.modeDestinationLabel.textContent="DSB island. Open Map to choose a viewpoint";
     // In shoulder view the pilot captures the first mouse press for aiming.
-    // Give a visible slide priority only under an unlocked, deliberate click.
+    // Give a visible boarding point priority only under an unlocked, deliberate click.
     ctx.canvas.addEventListener("pointerdown",boardPointer,true);
     ctx.canvas.addEventListener("pointerup",boardPointer,true);
     ctx.canvas.addEventListener("pointercancel",boardPointer,true);
@@ -571,10 +571,7 @@
       hud.toast("No room there. Tap open ground.");
     };
     const tap=hooks.onTap,double=hooks.onDoubleTap;
-    const pickSlide=(hit,p)=>{
-      if(hit||!canPickSlide()||!slide.hitTest(p.x,p.y,collision.solids))return false;
-      slide.invite();return true;
-    };
+    const pickSlide=(hit,p)=>!hit&&canPickSlide()&&slide.invite(slide.hitTest(p.x,p.y,collision.solids));
     hooks.onDoubleTap=(hit,p)=>{if(!slide.active&&!pickSlide(hit,p))double(hit,p);};
     hooks.onTap=(hit,p)=>{
       if(slide.active||pickSlide(hit,p))return;
@@ -610,7 +607,6 @@
     islandLife=BL.dsbIslandLife.create({root:exterior,land,structures,nature,enrichment,waterInteraction,hud,renderer:ctx.renderer});
     yield* BL.buildTasks.pause(slice);
     slide=BL.dsbSlide.create({models:slideModels,land,olympus,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer:ctx.renderer});
-    slideButton=document.getElementById("dsb-slide");
     collision=BL.dsbCollision.create({land,nature,detail,enrichment,town,olympus,noderunner,vacancies,structures});
     shared.shoulderObstacleActive=collision.solids.isActive;
     shared.shoulderObstacle=(cave,fx,fz,reach,out)=>{
@@ -945,10 +941,8 @@
     const studioLabel=crew.sleeping?"Wake up":avatar.camp.seat?"Stand up":snacks?.near()?(snacks.full?"Return popcorn":"Get popcorn"):nearbySeat?(nearbySeat===studioRoom()?.privateBed?"Rest on bed":nearbySeat.kind==="chair"&&studioRoom()?.privateSeats?.includes(nearbySeat)?"Sit at Yellow's desk":"Sit"):nearBlacklight()?(walletsRoom().blacklightMode?"Turn blacklights off":"Turn blacklights on"):!nearDoor&&zone?zone.label:outsideLabel;
     const available=canSlide(),atSlide=available&&nearSlide();
     if(!available&&slide.offered)slide.dismiss();
-    slideButton.hidden=!available||atSlide||slide.offered;
     context.classList.toggle("slide-board",atSlide);
     document.body.classList.toggle("dsb-boarding",available&&!pilot.looking&&slide.atDock(7));
-    context.classList.toggle("slide-preview",atSlide&&slide.preview());
     const label=atSlide?slide.label():studioLabel||(door&&door===farmer?.portal?door.label:door?.parent?"Return to shop":nearTv()?"Open DSB TV":door?`${interiors.active?"Exit":"Enter"} ${door.label||door.building.name}`:"Dial Portara → Bifrost");
     if(context.textContent!==label){
       context.textContent=label;
@@ -988,7 +982,7 @@
     canvas.removeEventListener("pointerup",boardPointer,true);
     canvas.removeEventListener("pointercancel",boardPointer,true);press=null;
     document.body.classList.remove("dsb-boarding");
-    slide.dispose();slide=null;slideButton.hidden=true;slideButton=null;context.classList.remove("slide-preview","slide-board");
+    slide.dispose();slide=null;context.classList.remove("slide-board");
     world.pilot=pilot.player?pilot.player.traits.name:null;
     BL.net.state.localOffset=null;
     unsubscribeAccount();unsubscribeAccount=null;BL.net.setBody(null);BL.net.setZone("scene-transition");

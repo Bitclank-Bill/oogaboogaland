@@ -10,6 +10,8 @@ Run `VERBOSE=1 ONLY="dsb lifecycle" npm test -- dsb` to check six DSB round trip
 
 After the warm-up trip the hub renders at least 180 frames, finishes the visit’s rock guides and waits for Merge Rock before taking the DSB baseline. The guides build in idle slices. Their buffers can appear hundreds of frames later even if the player never leaves the hub. The DSB and Factory audits fill and clear the local HUD message pool before each snapshot. Timed notices from Factory tips would otherwise change the number of live rows between counts. The pooled nodes still count toward memory use. Both audits prepare the shared gorilla body variants before the baseline and Tess’s six effects at each GPU count so a change of pose or patrol cannot look like a leak. All of these records count toward the same limits.
 
+The Studio and interior return checks prepare both detail levels of the same flowerboxes and vines before counting GPU records. This keeps an automatic quality change from adding a first upload during the measured visits. The rescue door check runs at the lowest tier throughout and verifies the complete stray population, the restocked yard and the adopted dog. Separate stray tests cover changes between tiers.
+
 The travel check reports the two heap audit times separately. The session's `TIME` line, `SLOW` warning and watchdog still cover the whole run, including startup, warmup and both audits. A travel budget miss fails the check even if memory stays bounded.
 
 | Files | Scene |
