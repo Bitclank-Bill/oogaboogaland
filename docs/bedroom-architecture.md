@@ -68,7 +68,9 @@ strength of a visual slide.
 For a pair, feed authorized requests, moving or open thresholds and occupied
 thresholds as OUTER and INNER bit masks to `BL.bedroomDesign.targets`.
 An empty mask asks both to close. The requested side waits for the other to
-close. Leave Door Open overrides pairing. The controller must detect a
+close. Occupancy holds a moving or open panel clear. Someone waiting at a
+closed panel cannot start it while the opposite panel is closing. Leave
+Door Open overrides pairing. The controller must detect a
 retreat to the hall, keep the exit available after a revocation or disconnect,
 and never close across a body.
 
@@ -95,8 +97,10 @@ design, rate and reach against the live body before calling `writeLighting`.
 Supply the actor ID and verified guest flag from the server session and
 access decision. Only the requested index, on/off and expected version come
 from the player.
-The write also checks the current Stage 1 owner and grant tables. Bit zero
-is owner-only power. The following bits correspond to lights in layout order.
+At commit the write rechecks the Stage 1 owner and grant tables and the
+Stage 2 guest suspension setting. Both migrations must be present. Do Not
+Disturb alone leaves approved guest switches available. Bit zero is
+owner-only power. The following bits correspond to lights in layout order.
 
 Broadcast the committed bits and version to subscribed views. Apply newer
 states to `site.circuit.apply(bits)` within the same design. On a failed write

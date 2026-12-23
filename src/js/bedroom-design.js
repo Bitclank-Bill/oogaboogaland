@@ -62,7 +62,11 @@
     if (heldOpen) return OUTER | INNER;
     if (!paired) return requested | occupied;
     if (retreat) requested = OUTER;
-    if (occupied) return occupied;
+    // The sensor reaches a little beyond a closed panel. Someone waiting
+    // there must not start it while the opposite panel is still closing.
+    // Keep an occupied moving panel clear, including on release from held open.
+    if (occupied & movingOrOpen) return occupied & movingOrOpen;
+    if (occupied) requested = occupied;
     if (requested === (OUTER | INNER)) requested = movingOrOpen === INNER ? INNER : OUTER;
     return movingOrOpen & ~requested ? 0 : requested;
   };

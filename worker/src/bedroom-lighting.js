@@ -32,9 +32,10 @@ export const writeLighting = async (db, room, actor, reachable, command) => {
       AND COALESCE(l.version, 0) = ?6
       AND p.last_login_at > 0 AND p.banned_at IS NULL AND a.last_login_at > 0 AND a.banned_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id IN (p.id, a.id))
-      AND (a.id = b.player_id OR (?4 > 1 AND EXISTS (
-        SELECT 1 FROM bedroom_guests WHERE owner = b.player_id AND guest = a.id
-      )))
+      AND (a.id = b.player_id OR (?4 > 1
+        AND EXISTS (SELECT 1 FROM bedroom_guests WHERE owner = b.player_id AND guest = a.id)
+        AND NOT EXISTS (SELECT 1 FROM bedroom_privacy
+          WHERE player_id = b.player_id AND dnd = 1 AND suspend = 1)))
     ON CONFLICT(owner, slot) DO UPDATE SET bits = excluded.bits, version = excluded.version
     RETURNING bits, version`);
   return statement.bind(owner, slot, all, bit, command.on ? bit : 0, command.version, id, key).first();
