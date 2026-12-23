@@ -32,6 +32,7 @@ import { pruneCloudHopperReplays } from "./cloud-hopper-replay-store.js";
 import { allowed, asPlayer, asWatcher, clientIp, fromSite, getSessionForRemoval, readBody, serviceSession, text } from "./http.js";
 import { handlePoker } from "./poker.js";
 import { handleTess, pruneTess } from "./tess.js";
+import { handleDsbTiming } from "./dsb-timing.js";
 import { handleWorld, handleWorldLive } from "./world.js";
 import { handleTotems } from "./totems.js";
 import { handleRepoTotems } from "./repo-totems.js";
@@ -160,6 +161,7 @@ export default {
     if (url.pathname.startsWith("/api/characters/portraits/")) return handleCharacterPortrait(request, env);
     if (url.pathname === "/api/characters/report" || url.pathname === "/api/characters/moderation") return handleCharacterModeration(request, env, url);
     if (url.pathname.startsWith("/api/characters/repo") || url.pathname.startsWith("/api/characters/published") || url.pathname === "/api/characters/push") return handleCharacterRepos(request, env, url, ctx);
+    if (url.pathname === "/api/dsb/timing") return handleDsbTiming(request, env);
     if (url.pathname === "/api/world") return handleWorld(request, env, ctx);
     if (url.pathname === "/api/world/live") return handleWorldLive(request, env);
     if (url.pathname === "/api/chats" || url.pathname.startsWith("/api/chats/")) return handleChats(request, env, url);
