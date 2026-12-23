@@ -82,7 +82,7 @@
     return {cue,rush,glide,arm,slap,siren,stop,dispose:()=>{stop();horn.stop();alarm.disconnect();hit.disconnect();noise.stop();tone.stop();wash.disconnect();wind.disconnect();note.disconnect();}};
   };
   const create=({models,land,olympus,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer})=>{
-    const sheet=olympus.sheets[1];
+    const sheet=olympus.sheets[1],source=olympus.stream[0];
     const {track,ambulance,spray,plume,lift}=models,{boat,pad}=ambulance,{start,end}=track,body=avatar.root,p=body.position,parts=avatar.parts;
     const west=land.harborDecks.find(d=>d.id==="west"),east=land.harborDecks.find(d=>d.id==="east");
     const quay=land.harborDecks.find(d=>d.id==="quay");
@@ -97,7 +97,8 @@
     const lip={},run={};
     track.sample(2.4,lip);track.sample(39,run);
     const heading=Math.atan2(run.x-lip.x,run.z-lip.z),hx=Math.sin(heading),hz=Math.cos(heading);
-    const topView={position:lip,yaw:heading+Math.PI,pitch:.76,dist:6};
+    const bankX=source.x+2.8,springReach=4;
+    const topView={position:{x:bankX,y:land.heightAt(bankX,source.z),z:source.z},yaw:1.25,pitch:.58,dist:5};
     const topX=lip.x-2.6*hx,topY=lip.y+13,topZ=lip.z-2.6*hz;
     const topCamera=mix=>{
       const tall=renderer.size.height>renderer.size.width;
@@ -105,15 +106,6 @@
       set(eye,lerp(eye.x,topX,mix),lerp(eye.y,topY,mix),lerp(eye.z,topZ,mix));
       set(target,lerp(target.x,topX+hx*6,mix),lerp(target.y,topY-12,mix),lerp(target.z,topZ+hz*6,mix));
       camera.fov=lerp(camera.fov,span,mix);
-    };
-    // Moving, zooming or turning away gives the camera back to the pilot.
-    const preview=()=>{
-      const o=pilot.orbit;
-      const left=Math.hypot(p.x-lip.x,p.z-lip.z)+Math.max(0,Math.abs(p.y-avatar.baseY-lip.y)-.45);
-      const turn=Math.abs(o.yaw-topView.yaw)+Math.abs(o.pitch-topView.pitch);
-      const mix=1-smooth(left+turn*3+Math.abs(o.dist-topView.dist));
-      if(mix>0)topCamera(mix);
-      return mix>0;
     };
     const returnView={position:noderunner.dropOff,yaw:noderunner.building.yaw+.41,pitch:-.2,dist:5};
     // Open sand between the last mooring and the coils and barrels uphill.
@@ -127,28 +119,35 @@
     const skip=panel.querySelector('[data-action="dsb-skip-lift"]'),ticket=document.getElementById("dsb-ticket");
     const headline=ticket.querySelector("strong"),description=ticket.querySelector("p"),board=ticket.querySelector("button");
     const reduced=matchMedia("(prefers-reduced-motion: reduce)");
-    let ticketTime=0,originX=0,originZ=0,flips=0,twists=0,corks=0;
-    const dismiss=()=>{ticket.hidden=true;ticketTime=0;};
+    let direct=false,ticketTime=0,originX=0,originY=0,originZ=0,flips=0,twists=0,corks=0;
+    const dismiss=()=>{ticket.hidden=true;ticketTime=0;direct=false;};
     const count=(n,name)=>n+" "+name+(n===1?"":"s");
-    const offer=completed=>{
-      originX=p.x;originZ=p.z;ticketTime=completed?15:12;
+    const offer=(completed,spring=false)=>{
+      direct=spring;originX=p.x;originY=p.y;originZ=p.z;ticketTime=completed?15:12;
       headline.textContent=completed?"Bellyflop Classic · "+state.score+"/10":"Olympus Bellyflop Classic";
       description.textContent=completed
         ?(state.moves?[flips&&count(flips,"flip"),twists&&count(twists,"twist"),corks&&count(corks,"corkscrew")].filter(Boolean).join(" · "):"A textbook belly flop!")+"\n"+state.range+" m through the air"
+        :spring?"The spring leads to the hidden slide.\nReady for a 94 m plunge?"
         :"Ready for a 94 m plunge?\nThe lift takes you straight to the top.";
       board.textContent=completed?"Ride Again":"Ride Slide";
       ticket.hidden=false;
     };
-    // Resolve only deliberate taps against the actual triangles. The channel's
-    // bounding sphere alone covers most of town. Keep it out of hover and combat.
-    const picker=BL.weaponTargets.create(models.targets.map(node=>({node,owner:models}))),ray={},hit={};
+    // Pick the actual spring and first stretch of river, never the concealed course.
+    const targets=[olympus.spring,olympus.river,lift.dock,lift.wheel,lift.pod];
+    const picker=BL.weaponTargets.create(targets.map(node=>({node,owner:models}))),ray={},hit={};
     const hitTest=(x,y,solids)=>{
       renderer.ray(x,y,camera,ray);
       const {ox,oy,oz,dx,dy,dz}=ray;
       if(!picker.ray(hit,ox,oy,oz,dx,dy,dz,camera.far))return false;
+      const spring=hit.node===olympus.spring||hit.node===olympus.river;
+      if(spring&&Math.hypot(hit.x-source.x,hit.z-source.z)>springReach)return false;
       for(let t=.5;t<hit.distance-.1;t+=.5)if(oy+t*dy<land.heightAt(ox+t*dx,oz+t*dz))return false;
-      const dock=hit.node===lift.dock||hit.node===lift.wheel||hit.node===lift.pod;
-      return solids.segmentClear(ox,oy,oz,hit.x,hit.y,hit.z,.01,.01,dock?lift.shell:models.group);
+      if(!solids.segmentClear(ox,oy,oz,hit.x,hit.y,hit.z,.01,.01,spring?null:lift.shell))return false;
+      return spring?"spring":"lift";
+    };
+    const invite=entrance=>{
+      if(!entrance)return false;
+      offer(false,entrance==="spring");return true;
     };
     const atDock=(radius=5)=>{
       const x=p.x-lift.x,z=p.z-lift.z;
@@ -169,17 +168,15 @@
       // The Slide click can itself be the gesture that opens the weather context.
       if(state.phase==="slide"||state.phase==="lift")startSound();
     };
-    // Keep the walk-up entrance at the original waterfall as well as the high start.
-    const near=()=>{
-      const feet=p.y-avatar.baseY;
-      return atDock()||(Math.abs(feet-start.y)<5||Math.abs(feet-(sheet.top-1.8))<5)&&Math.hypot(p.x-start.x,p.z-start.z)<6;
-    };
+    const atSpring=()=>Math.abs(p.y-avatar.baseY-source.ground)<3&&Math.hypot(p.x-source.x,p.z-source.z)<springReach;
+    const near=()=>atDock()||atSpring()||
+      Math.abs(p.y-avatar.baseY-(sheet.top-1.8))<5&&Math.hypot(p.x-sheet.x,p.z-sheet.z)<6;
     const phase=(name,label,hint)=>{
       tick=0;readout=-1;state.phase=name;title.textContent=label;help.textContent=hint;
     };
     const finish=(completed=false)=>{
       if(state.phase==="idle")return;
-      lift.reset();skip.hidden=true;
+      models.ride.visible=false;lift.reset();skip.hidden=true;
       audio?.stop();state.phase="idle";panel.hidden=true;document.body.classList.remove("dsb-riding");
       body.quaternion=null;BL.scene.hideFromCamera(parts.head,state,false);boat.visible=spray.root.visible=plume.root.visible=false;
       crew.recoverDragged(avatar);crew.poseWeapon(avatar);
@@ -219,8 +216,8 @@
     };
     const begin=()=>{
       if(state.phase!=="idle"||pilot.player!==avatar)return false;
-      dismiss();
-      const onTop=Math.abs(p.y-avatar.baseY-start.y)<5&&Math.hypot(p.x-start.x,p.z-start.z)<6;
+      const onTop=ticket.hidden?atSpring():direct;
+      dismiss();models.ride.visible=true;
       input.reset();pilot.setActive(false);pilot.setExternalControl(true);
       // Clear steering, jump state and articulated walking poses before crew updates pause.
       crew.relocatePlayer(start,start.yaw);
@@ -445,7 +442,7 @@
       models.flow(time,renderer.quality==="low");
       if(!ticket.hidden){
         if(!ticket.contains(document.activeElement))ticketTime-=dt;
-        if(ticketTime<=0||Math.hypot(p.x-originX,p.z-originZ)>2)dismiss();
+        if(ticketTime<=0||Math.hypot(p.x-originX,p.y-originY,p.z-originZ)>2)dismiss();
       }
       if(state.phase==="idle")return;
       const axes=pilot.controls.read();
@@ -472,7 +469,7 @@
         }
       }
     };
-    return {state,track,lift,boat,pad,bank,lights:ambulance.lights,spray:spray.root,plume:plume.root,topView,preview,near,atDock,label,hitTest,invite:()=>offer(false),dismiss,get offered(){return !ticket.hidden;},begin,skipLift,finish,connect,update,get active(){return state.phase!=="idle";},dispose:()=>{dismiss();finish();audio?.dispose();models.dispose();}};
+    return {state,track,lift,boat,pad,bank,lights:ambulance.lights,spray:spray.root,plume:plume.root,topView,rideRoot:models.ride,near,atDock,label,hitTest,invite,dismiss,get offered(){return !ticket.hidden;},begin,skipLift,finish,connect,update,get active(){return state.phase!=="idle";},dispose:()=>{dismiss();finish();audio?.dispose();models.dispose();}};
   };
   BL.dsbSlide={create};
 })();

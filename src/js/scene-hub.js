@@ -8699,7 +8699,7 @@
     const p = player.root.position, feet = p.y - player.baseY;
     return feet < island.surfaceAt(p.x, p.z) - STEP_MAX && !mempoolIsland.coveredAt(p.x, feet + 0.5, p.z);
   };
-  // On an outlook the ordinary orbit can put the eye in the roof or behind
+  // From an outlook chair the orbit can put the eye in the roof or behind
   // the rock at a bend. Shorten only the displayed boom, along the chosen ray.
   const clampOutlookOrbit = (p, player) => {
     const body = player.root.position, feet = body.y - player.baseY, hq = island.headquarters;
@@ -8742,7 +8742,7 @@
       CAMERA_TRAIL[0] = CAMERA_VOLUME_FROM.x; CAMERA_TRAIL[1] = CAMERA_VOLUME_FROM.y; CAMERA_TRAIL[2] = CAMERA_VOLUME_FROM.z;
       cameraTrailPlayer = player; cameraTrailCount = cameraTrailNext = 1; cameraTrailSleeping = crew.sleeping;
     }
-    if (player && closeMix === 0 && pilot.view === "orbit" && !pilot.birdsEyeMix) clampOutlookOrbit(p, player);
+    if (player && closeMix === 0 && pilot.view === "orbit" && !pilot.birdsEyeMix && cameraChair()) clampOutlookOrbit(p, player);
     // A close-view dolly starting in rock keeps its authored path to the final head position.
     if (combatClose || pilot?.birdsEyeMix > 0 || preserveExitAngle || closeMix === 0 || cameraReentering && closeMix < 1) {
       if (pilot?.birdsEyeMix > 0 || preserveExitAngle || closeMix === 0) { cameraUnrestricted = true; cameraReentering = false; }

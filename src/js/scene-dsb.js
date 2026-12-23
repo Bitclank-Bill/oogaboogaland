@@ -73,7 +73,7 @@
   };
   // DSB Land's code is deferred on a hosted page and arrives before the visit is built, while the screen holds dark.
   const scene=BL.deferred.scene("dsb",{id:"dsb",renderOpts,prepare:()=>null},false,"dsb");
-  let slide=null,slideButton=null,beach=null,inCove=false,atmosphere=null,town=null,entrance=null,olympus=null,vacancies=null,collision=null;
+  let slide=null,beach=null,inCove=false,atmosphere=null,town=null,entrance=null,olympus=null,vacancies=null,collision=null;
   let root,camera,land,pilot,crew,avatar,hud,input,fx,gate,game,world,go,overlayCanvas,panel,context,danceButton,dancing=false,leaving=false,held=false;
   // `held`: the entrance holds the avatar until it arrives. Otherwise the visitor always drives it; a view of a place is
   // the pilot's look, which leaves it standing under the visitor's control.
@@ -180,31 +180,64 @@
   // full angle about its line of sight, generous for a wide frame; the station is asked for news only then (dsb-tv.js).
   const TV_SEEN_M=60;
   const tvSeen=()=>{if(interiors.active)return false;const w=noderunner.screen.world,c=camera.position,t=camera.target,vx=w[12]-c.x,vy=w[13]-c.y,vz=w[14]-c.z,fx=t.x-c.x,fy=t.y-c.y,fz=t.z-c.z,d=Math.hypot(vx,vy,vz);return d<TV_SEEN_M&&vx*fx+vy*fy+vz*fz>d*Math.hypot(fx,fy,fz)*Math.cos(camera.fov);};
-  // The Room enforces the deck independently. Animate the return locally, while
-  // publishing only the safe landing, never a path through the audience.
-  let toss=null;
-  const stageClosed=()=>BL.net.state.room==="live"&&BL.net.state.studio?.onAir&&!BL.net.state.studio.stageOwner;
-  const updateStage=(room,dt,time)=>{
-    const live=BL.net.state.room==="live"&&BL.net.state.studio?.onAir;
+  // Only the landing travels over the wire. The visitor and spectators play
+  // the same scoop and flight, each with their own motion preference.
+  let toss=null,guestToss=null;
+  const stageLive=()=>BL.net.state.room==="live"&&BL.net.state.studio?.onAir;
+  const stageClosed=()=>stageLive()&&!BL.net.state.studio.stageOwner;
+  const launchX=x=>Math.max(-9.6,Math.min(9.6,x));
+  const poseToss=(body,flight,dt)=>{
+    const t=flight.t=Math.min(1,flight.t+dt/1.45);
+    if(t===1)return;
+    const lift=Math.min(1,t/.15),u=Math.max(0,(t-.15)/.85),v=1-u;
+    const p=body.root.position;
+    p.x=flight.x*v+flight.to.x*u;
+    p.z=-9.44*v+flight.to.z*u;
+    p.y=body.baseY+(.6+.85*lift*lift)*v+flight.to.y*u+20*u*v;
+    BL.crew.poseGait(body,BL.crew.GAIT.fall);
+    body.root.rotation.y=Math.PI+2*Math.PI*u;
+    const kick=.55*Math.sin(6*Math.PI*u);
+    body.parts.legL.rotation.x+=kick;
+    body.parts.legR.rotation.x-=kick;
+  };
+  // The last pose before a crossing can still be on the steps. Remember it
+  // even before ON AIR, so a visitor already seated gets a throw too.
+  // Override only the drawn body. The collision actor stays at the landing.
+  const poseStudioGuest=(body,feet,rec,dt)=>{
+    const room=studioRoom();
+    if(!room||interiors.transitioning||!body.root.visible||rec.poseZone!==room.id||room.reducedMotion){
+      if(body.stageX!=null||body.stageToss)body.stageX=body.stageToss=null;
+      return;
+    }
+    const stage=BL.studioStage;
+    if(stageLive()&&(body.stageX!=null||body.stageToss)&&stage.atLanding(rec.x,rec.y,rec.z)){
+      const flight=body.stageToss??={x:launchX(body.stageX),to:rec,t:0};
+      body.stageX=null;
+      poseToss(body,flight,dt);
+      if(flight.t===1)body.stageToss=null;
+      else if(!guestToss||flight.t<guestToss.t)guestToss=flight;
+    }else{
+      body.stageToss=null;
+      const near=stage.restricted(rec.x,rec.y,rec.z)||stage.restricted(rec.x,rec.y,rec.z-2);
+      body.stageX=near?rec.x:null;
+    }
+  };
+  const updateStage=(room,dt)=>{
     const p=avatar.root.position;
     if(!toss&&stageClosed()&&crew.player===avatar&&BL.studioStage.restricted(p.x,p.y-avatar.baseY,p.z)){
       const to=BL.studioStage.landing(BL.net.state.selfId,BL.net.remotes);
-      const x=Math.max(-9.6,Math.min(9.6,p.x));
+      const x=launchX(p.x);
       input.reset();pilot.controls.reset();pilot.exitClose();
       if(avatar.camp.seat)studioSession.seat(null);
-      const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const still=room.reducedMotion;
       pilot.navigate({position:still?to:{x,y:.6,z:-9.44},yaw:0,pitch:.22,dist:room.followDistance});
       BL.net.poseNow();
       hud.toast("ON AIR · Gorilla express to the back row!");
       if(!still)toss={x,to,t:0};
     }
-    room.security(dt,time,live,toss);
     if(!toss)return false;
-    const u=Math.min(1,toss.t+=dt/1.25),v=1-u;
-    p.x=toss.x*v+toss.to.x*u;
-    p.z=-9.44*v+toss.to.z*u;
-    p.y=avatar.baseY+.6*v+toss.to.y*u+21*u*v;
-    if(u===1||!live){
+    poseToss(avatar,toss,dt);
+    if(toss.t===1||!stageLive()||room.reducedMotion){
       pilot.navigate({position:toss.to,yaw:0,pitch:.22,dist:room.followDistance});
       toss=null;
     }else pilot.update(dt);
@@ -340,7 +373,7 @@
       const start=press;press=null;
       if(e.type==="pointerup"&&e.button===0&&e.timeStamp-start.time<420&&canPickSlide()){
         const r=e.currentTarget.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
-        if(Math.hypot(x-start.x,y-start.y)<7&&slide.hitTest(x,y,collision.solids))slide.invite();
+        if(Math.hypot(x-start.x,y-start.y)<7)slide.invite(slide.hitTest(x,y,collision.solids));
       }
     }
     e.preventDefault();e.stopImmediatePropagation();
@@ -367,7 +400,7 @@
   const action=(name,value)=>{
     if(slide?.active){if(name==="dsb-stop-slide")slide.finish();else if(name==="dsb-skip-lift")slide.skipLift();else if(name==="dsb-mute")mute();return;}
     if(name==="dsb-dismiss"){slide.dismiss();return;}
-    if(name==="dsb-slide"||name==="dsb-board"&&slide.offered){startSlide();return;}
+    if(name==="dsb-board"&&slide.offered){startSlide();return;}
     if(name!=="dsb-mute")slide.dismiss();
     if(entrance?.action(name))return;if(menuOpen())return;if(modeAction(name))return;if(name==="dsb-mute")mute();else if(name==="jetpack-toggle")toggleJetpack();else if(interiors?.transitioning)return;else if(name==="mode-preset")return presetView(value);else if(name==="reset-view")pilot.resetCamera();else if(name==="dsb-dance"&&!danceButton.hidden){setDancing(!dancing);danceButton.blur();}else if(name==="dsb-context")act();else if(name==="act")pilot.action();else if(name==="leave")exitHint();};
   const shore={x:0,z:0,nx:0,nz:0};
@@ -420,7 +453,7 @@
     hud.el.modeDestination.title="DSB island · choose a viewpoint";
     hud.el.modeDestinationLabel.textContent="DSB island. Open Map to choose a viewpoint";
     // In shoulder view the pilot captures the first mouse press for aiming.
-    // Give a visible slide priority only under an unlocked, deliberate click.
+    // Give a visible boarding point priority only under an unlocked, deliberate click.
     ctx.canvas.addEventListener("pointerdown",boardPointer,true);
     ctx.canvas.addEventListener("pointerup",boardPointer,true);
     ctx.canvas.addEventListener("pointercancel",boardPointer,true);
@@ -481,7 +514,7 @@
       return null;
     };
     BL.net.state.localOffset=localOffset;
-    remotes=BL.remotePlayers.create({root,crew,fx,unarmed:true,localOffset,visible:rec=>rec.zone===voiceZone()&&(!entrance||entrance.phase==="done")});
+    remotes=BL.remotePlayers.create({root,crew,fx,unarmed:true,localOffset,posed:poseStudioGuest,visible:rec=>rec.zone===voiceZone()&&(!entrance||entrance.phase==="done")});
     footsteps=BL.footsteps.create(null, footSurface);
     document.addEventListener("focusin",sheetFocus,{signal:ctx.signal});
     Object.assign(avatar.root.position,{x:-45,y:land.heightAt(-45,-43)+avatar.baseY,z:-43});avatar.root.rotation.y=0;
@@ -522,10 +555,7 @@
       hud.toast("No room there. Tap open ground.");
     };
     const tap=hooks.onTap,double=hooks.onDoubleTap;
-    const pickSlide=(hit,p)=>{
-      if(hit||!canPickSlide()||!slide.hitTest(p.x,p.y,collision.solids))return false;
-      slide.invite();return true;
-    };
+    const pickSlide=(hit,p)=>!hit&&canPickSlide()&&slide.invite(slide.hitTest(p.x,p.y,collision.solids));
     hooks.onDoubleTap=(hit,p)=>{if(!slide.active&&!pickSlide(hit,p))double(hit,p);};
     hooks.onTap=(hit,p)=>{
       if(slide.active||pickSlide(hit,p))return;
@@ -558,7 +588,6 @@
     atmosphere.dress(enrichment,beach.shops);
     yield* BL.buildTasks.pause(slice);
     slide=BL.dsbSlide.create({models:slideModels,land,olympus,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer:ctx.renderer});
-    slideButton=document.getElementById("dsb-slide");
     collision=BL.dsbCollision.create({land,nature,detail,enrichment,town,olympus,noderunner,vacancies,structures});
     shared.shoulderObstacleActive=collision.solids.isActive;
     shared.shoulderObstacle=(cave,fx,fz,reach,out)=>{
@@ -849,7 +878,7 @@
     studioSession.setMuted(weather.shared.state.muted);studioSession.update(dt);
     Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;
     noderunner.releasePose();snacks?.releasePose();wallets.releasePose();
-    const throwing=studioRoom()&&!interiors.transitioning&&updateStage(studioRoom(),dt,time);
+    const studio=studioRoom(),throwing=studio&&!interiors.transitioning&&updateStage(studio,dt);
     if(!interiors.active)slide.update(dt,time);
     if(!slide.active&&!throwing&&!gate.isOpen&&!menuOpen()&&!interiors.transitioning){if(!show?.ticket)pilot.readInput(dt);steerWallet(dt);if(crew.player===avatar&&!interiors.transitioning)crew.update(dt,time);if(!interiors.active&&deepWaterReturn()){Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;}pilot.update(dt);}
     wallets.update(dt,time,walletSpace);showWalletLine();
@@ -859,6 +888,8 @@
     const store=walletsRoom();if(store){const watched=crew.player||avatar;store.flicker(time,watched.root.position,watched.bodyHeight*.75-watched.baseY,interiors.transitioning?null:watched);store.lighting.lightCount=store.lamps+(wallets.flashLight(store.lighting.lights,store.lamps)?1:0);}
     // Pose the Oogas first so adopted dogs draw this frame's jetpack gauges.
     remotes.update(dt);
+    if(studio&&!interiors.transitioning)studio.security(dt,time,stageLive(),toss||guestToss);
+    guestToss=null;
     rescue.update(dt,time,renderOpts.day);
     if(bigMenuReview>0){bigMenuReview=Math.max(0,bigMenuReview-dt);if(bigMenuReview===0&&bigRoom())bigMenu.open();}
     if(inkMenuReview>0){inkMenuReview=Math.max(0,inkMenuReview-dt);if(inkMenuReview===0&&inkRoom())inkMenu.open();}
@@ -882,10 +913,8 @@
     const studioLabel=crew.sleeping?"Wake up":avatar.camp.seat?"Stand up":snacks?.near()?(snacks.full?"Return popcorn":"Get popcorn"):nearbySeat?(nearbySeat===studioRoom()?.privateBed?"Rest on bed":nearbySeat.kind==="chair"&&studioRoom()?.privateSeats?.includes(nearbySeat)?"Sit at Yellow's desk":"Sit"):nearBlacklight()?(walletsRoom().blacklightMode?"Turn blacklights off":"Turn blacklights on"):!nearDoor&&zone?zone.label:beachLabel;
     const available=canSlide(),atSlide=available&&nearSlide();
     if(!available&&slide.offered)slide.dismiss();
-    slideButton.hidden=!available||atSlide||slide.offered;
     context.classList.toggle("slide-board",atSlide);
     document.body.classList.toggle("dsb-boarding",available&&!pilot.looking&&slide.atDock(7));
-    context.classList.toggle("slide-preview",atSlide&&slide.preview());
     const label=atSlide?slide.label():studioLabel||(door&&door===farmer?.portal?door.label:door?.parent?"Return to shop":nearTv()?"Open DSB TV":door?`${interiors.active?"Exit":"Enter"} ${door.label||door.building.name}`:"Dial Portara → Bifrost");
     if(context.textContent!==label){
       context.textContent=label;
@@ -923,7 +952,7 @@
     canvas.removeEventListener("pointerup",boardPointer,true);
     canvas.removeEventListener("pointercancel",boardPointer,true);press=null;
     document.body.classList.remove("dsb-boarding");
-    slide.dispose();slide=null;slideButton.hidden=true;slideButton=null;context.classList.remove("slide-preview","slide-board");
+    slide.dispose();slide=null;context.classList.remove("slide-board");
     world.pilot=pilot.player?pilot.player.traits.name:null;
     BL.net.state.localOffset=null;
     unsubscribeAccount();unsubscribeAccount=null;BL.net.setBody(null);BL.net.setZone("scene-transition");
