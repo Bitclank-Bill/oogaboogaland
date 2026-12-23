@@ -143,7 +143,7 @@
     const menu=BL.rescueMenu.create({onAdopt:adopted,onOpen:on=>{pilot.setActive(!on&&!interiors.transitioning);pilot.controls.reset();input.reset();crew.setWeaponTrigger(false);}});
     const dogs=D.create({root,crew,fx,hud,pile:{eat:()=>{if(world.level<1)return false;world.level=Math.max(0,world.level-1);return true;}},yard:BL.rescueRoom.YARD,door:[rescueDoor.x,rescueDoor.z],
       ground:(x,z,feet)=>groundAt(x,z,feet,undefined,DOG),standable,flyClear,addTarget:(node,owner,opts)=>input.add(node,owner,opts),removeTarget:node=>input.remove(node),pickGeometry:BL.rescueRoom.PICK,
-      strays:{homes,renderer,clearSegment:clear},camera,store,onRelease,onHungry:e=>{if(ready&&!pending)sharedSend({kind:"release",dog:e.id});}});
+      strays:{homes,renderer,clearSegment:passage,patrolSegment:clear},camera,store,onRelease,onHungry:e=>{if(ready&&!pending)sharedSend({kind:"release",dog:e.id});}});
     const button=BL.rescueMenu.createButton({onFeed:()=>dogs.feedOwn(),onRelease:()=>client&&sharedOwn?sharedSend({kind:"release",dog:sharedOwn.id}):dogs.releaseOwn()});
     changes=dogs.changes;line();
     // The rescue's venue for the scene's menu zones and Space.

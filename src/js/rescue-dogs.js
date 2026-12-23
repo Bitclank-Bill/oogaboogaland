@@ -2,7 +2,7 @@
 // the Chora's lanes, and the signed-in visitor's own dog, one a login (`rescue-dsb.js` keeps the adoptions). The own
 // dog follows its Ooga a step behind, through every door and back out, on its own floor: the ground is looked up at the
 // dog's height plus a step, never its Ooga's, so it climbs no roof and wades onto no seabed, and every step it takes
-// is a clear one (`strays.clearSegment`, the strays' own check). A step it can not take leaves it waiting; it turns up
+// is a clear one (`strays.clearSegment`). A step it can not take leaves it waiting; it turns up
 // beside its Ooga only when that Ooga is out of reach behind a wall or was moved (a door, the deep-water return).
 // The dog wears a small jetpack whenever its Ooga wears one. When its Ooga flies, the pack lights and it flies next
 // to its Ooga, as fast and as steep as a jetpack goes (`BL.crew.JET_SPEED`, `JET_RISE`), climbing over whatever stands
@@ -18,7 +18,7 @@
 // Hundreds of strays roam all of DSB Land whoever has adopted what: dogs nobody has taken in yet, each round a home the
 // scene seeds across the island's walkable ground and its lanes (`homesAcross`, `strays.homes`), as many as the quality
 // tier allows (`STRAY_TIER`, up to `STRAY_CAP`). A stray wanders a few metres from home along clear straight lines
-// (`strays.clearSegment`), sniffs, sits, poops into the same ring of piles wherever it is, sleeps at home by night and
+// (`patrolSegment`), sniffs, sits, poops into the same ring of piles wherever it is, sleeps at home by night and
 // now and then trots beside the Ooga walking by if it has no adopted dog, every step a clear one; strays never fly. A tap on one
 // opens the adoption with that very dog chosen; adopted, it follows its Ooga, and a newcomer takes its home
 // `STRAY_RESPAWN` seconds later.
@@ -414,13 +414,15 @@
   // `feet`; `standable(x, y, z)` whether a dog may land or turn up there (dry open ground, no roof); `flyClear(ax, az,
   // bx, bz, y)` whether a dog flying at height y may cross that line. `strays` holds the strays' `homes` (x, y, z each,
   // in the order they are taken), the `renderer` whose tier sets how many roam and how far they are drawn, and
-  // `clearSegment(ax, az, bx, bz, y)`, whether a dog may walk that line; `camera` is the scene's, whose distance and
+  // `clearSegment(ax, az, bx, bz, y)`, whether a dog may walk that line. An optional `patrolSegment` further limits local
+  // strays without restricting followers or shared pose corrections. `camera` is the scene's, whose distance and
   // facing decide what is drawn and how often a stray thinks. `store` holds the piles (`poops`, x, y, z each, oldest
   // first) and the `scooped` count, and gets the piles back in `writeStore`; `onRelease(entry)` hears that the own dog
   // went back to the rescue. `pile.eat()` takes one banana.
   const create = ({ root, crew, pile, fx, hud, yard, door, ground, standable, flyClear, addTarget, removeTarget, pickGeometry, strays, camera, store, onRelease, onHungry }) => {
     const { createNode, addChild, removeChild, updateWorld } = BL.scene;
     const { JET_SPEED, JET_RISE, JET_SPARKS } = BL.crew;
+    const patrolSegment = strays.patrolSegment || strays.clearSegment;
     const batch = (geometry, cap) => createNode({ geometry, instanceData: new Float32Array(cap * 20), instanceCount: 0, instanceVersion: 0, visible: false, fixedInstanceCapacity: true });
     // Per breed, a batch of each part for the dogs that cast shadows, then one for those that do not: batch k of a set
     // is breed k % BREEDS.length, set k / BREEDS.length.
@@ -762,7 +764,8 @@
       if (d > 0.12) turn(i, Math.atan2(dx, dz), dt * FOLLOW_RULES.turn);
       if (speed[i] > 0.01) {
         const go = Math.min(speed[i] * dt, d), nx = px[i] + Math.sin(yaw[i]) * go, nz = pz[i] + Math.cos(yaw[i]) * go;
-        if (!strays.clearSegment(px[i], pz[i], nx, nz, py[i])) {
+        const clear = state[i] === STRAY ? patrolSegment : strays.clearSegment;
+        if (!clear(px[i], pz[i], nx, nz, py[i])) {
           speed[i] = 0;
           return BLOCKED;
         }
@@ -951,14 +954,14 @@
     const strayNext = (i) => {
       const h = homeOf[i], hy = homes[h * 3 + 1], a = Math.random() * 6.28, r = 1 + Math.random() * (STRAY_ROAM - 1);
       const gx = homes[h * 3] + Math.cos(a) * r, gz = homes[h * 3 + 2] + Math.sin(a) * r, gy = ground(gx, gz, hy);
-      if (Math.abs(gy - hy) < 0.8 && strays.clearSegment(px[i], pz[i], gx, gz, py[i])) { mood[i] = ROAM; goalX[i] = gx; goalZ[i] = gz; }
+      if (Math.abs(gy - hy) < 0.8 && patrolSegment(px[i], pz[i], gx, gz, py[i])) { mood[i] = ROAM; goalX[i] = gx; goalZ[i] = gz; }
       else { mood[i] = SNIFF; timer[i] = 1.5 + Math.random() * 2; }
     };
     // Back home from tagging along: along the line there when it is clear, else it is simply home again, popping in.
     const homeward = (i) => {
       const h = homeOf[i], hx = homes[h * 3], hz = homes[h * 3 + 2];
       tagged[i] = null; mood[i] = ROAM; goalX[i] = hx; goalZ[i] = hz;
-      if (strays.clearSegment(px[i], pz[i], hx, hz, py[i])) return;
+      if (patrolSegment(px[i], pz[i], hx, hz, py[i])) return;
       place(i, hx, hz, yaw[i], homes[h * 3 + 1]);
       grow[i] = 0;
     };

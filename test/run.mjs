@@ -69424,6 +69424,18 @@ scene("dsb",{label:"rescue flight",query:"&view=rescue-door&weather=clear&time=1
   const landed=await b.evaluate(`(()=>{${FLY}for(let i=0;i<100&&!(i>30&&D.rescue.dogs.dog().state==="follow");i++)tick("down");const p=A.root.position,d=D.rescue.dogs.dog();return {p:[p.x,p.y-A.baseY,p.z],dog:d,near:Math.hypot(d.x-p.x,d.z-p.z),dry:L.groundAt(d.x,d.z)>LEVEL,F:{...window.__flight,bad:window.__flight.bad.slice(0,3),count:window.__flight.bad.length}};})()`);
   record("Rescue browser: flying over the Meme Factory House and the harbour, the dog flies along behind its Ooga on a jetpack, never on a roof, under the water or through a wall, and both land, the dog beside its Ooga on dry ground",
     aloft.x<=-33&&aloft.roof>11.6&&aloft.over>3&&landed.F.count===0&&landed.F.states.fly>10&&landed.F.jet>10&&landed.dog.state==="follow"&&landed.dog.jet&&!landed.dog.flame&&landed.near<3&&landed.dry,JSON.stringify({aloft,landed}));
+  // Past the old pier end, a patrol restriction once blocked each step and the dog caught up by teleporting.
+  await b.evaluate(`(()=>{${FLY}__ooga.pilot.navigate({position:{x:-34,y:1.35,z:56},yaw:Math.PI,pitch:.16,dist:5});for(let i=0;i<30;i++)tick("pier");})()`);
+  // The Ooga walks faster than the dog runs. Keep measuring for two seconds after releasing W.
+  const followPier=walking=>b.evaluate(`(()=>{${FLY}let d=D.rescue.dogs.dog();
+    for(let i=0;i<${walking?"160&&A.root.position.z<90":"30"};i++){
+      const last=d;tick("pier");d=D.rescue.dogs.dog();F.longest=Math.max(F.longest??0,Math.hypot(d.x-last.x,d.z-last.z));
+    }
+    return {longest:F.longest,limit:BL.crew.COMPANION_FOLLOW.run/15+.001,z:d.z,y:d.y,state:d.state,bad:F.bad.length};})()`);
+  await key("keyDown","w","KeyW");await followPier(true);await key("keyUp","w","KeyW");
+  const pier=await followPier(false);
+  record("Rescue browser: the adopted dog runs the extended east pier without snapping or stepping into the sea",
+    pier.z>85&&pier.state==="follow"&&Math.abs(pier.y-1.35)<.001&&!pier.bad&&pier.longest<=pier.limit,JSON.stringify(pier));
 }}]});
 // On a phone: the adoption dialog with its six puppies, name and Adopt on screen and under a thumb.
 // Signed out in debug: a thumb on "Adopt a puppy" opens the same usable form.
