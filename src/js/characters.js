@@ -108,6 +108,63 @@
   };
   // The GitHub login an Ooga belongs to, in lower case: what code that singles out one Ooga compares.
   const ownerOf = (name) => { const c = get(name); return (c ? c.github || c.handle : String(name)).toLowerCase(); };
+  // A local choice belongs to the publisher, across display and login changes.
+  // Remember the last handle too, so even an offline or deferred first build
+  // can start with stock. A confirmed different publisher supersedes the hint.
+  const PREF = "ooga-local-looks", MAX_HIDDEN = 256, MAX_HELD = 512;
+  const hidden = new Map(), held = new Set(), publishers = new Map();
+  const login = /^[a-z0-9-]{1,39}$/, token = /^[a-f0-9]{32}$/;
+  try {
+    const data = JSON.parse(localStorage.getItem(PREF));
+    if (Array.isArray(data?.hidden)) for (const pair of data.hidden.slice(0, MAX_HIDDEN)) {
+      if (Array.isArray(pair) && typeof pair[0] === "string" && typeof pair[1] === "string" &&
+          (token.test(pair[0]) || pair[0] === "@" + pair[1]) && login.test(pair[1])) hidden.set(pair[0], pair[1]);
+    }
+    if (Array.isArray(data?.held)) for (const h of data.held.slice(0, MAX_HELD))
+      if (typeof h === "string" && login.test(h)) held.add(h);
+  } catch { /* Storage may be unavailable. */ }
+  const saveLooks = () => {
+    try { localStorage.setItem(PREF, JSON.stringify({ hidden: [...hidden], held: [...held] })); }
+    catch { /* The choice still lasts for this visit. */ }
+  };
+  const hiddenId = name => {
+    const h = ownerOf(name), id = publishers.get(h);
+    if (id) return hidden.has(id) ? id : null;
+    for (const [key, last] of hidden) if (last === h) return key;
+    return null;
+  };
+  const visibility = {
+    identify(name, id) {
+      if (typeof id !== "string" || !token.test(id)) return;
+      const h = ownerOf(name);
+      publishers.set(h, id);
+      if (hidden.delete("@" + h) || (hidden.has(id) && hidden.get(id) !== h)) {
+        hidden.set(id, h);
+        saveLooks();
+      }
+    },
+    forget(name) { publishers.delete(ownerOf(name)); },
+    hidden: name => !!hiddenId(name),
+    entries: () => [...hidden],
+    hide(name) {
+      const h = ownerOf(name);
+      if (!login.test(h) || hidden.size >= MAX_HIDDEN) return false;
+      hidden.set(publishers.get(h) || "@" + h, h);
+      saveLooks();
+      return true;
+    },
+    restore(name, id = hiddenId(name)) { if (hidden.delete(id)) saveLooks(); },
+    hold(key, on) {
+      if (held.has(key) === on) return;
+      if (on) {
+        if (held.size === MAX_HELD) held.delete(held.values().next().value);
+        held.add(key);
+      } else held.delete(key);
+      saveLooks();
+    },
+    held: key => held.has(key),
+    blocked: name => held.has(name.toLowerCase()) || !!hiddenId(name)
+  };
   // The name an Ooga's hashed looks come from: its first handle, so a renamed one looks as it did.
   const seedOf = (name) => BL.contributorIdentities.formerOf(ownerOf(name)) || name;
   // The one in-game name for a handle or login; unknown names pass through.
@@ -165,5 +222,5 @@
     if (look.height) traits.height = look.height;
     return traits;
   };
-  BL.characters = { add, replace, meet, unmeet, setSource, publish, get, ownedBy, all, displayOf, displayOfLogin, ownerOf, seedOf, applyCatalog, traitsFor };
+  BL.characters = { visibility, add, replace, meet, unmeet, setSource, publish, get, ownedBy, all, displayOf, displayOfLogin, ownerOf, seedOf, applyCatalog, traitsFor };
 })();

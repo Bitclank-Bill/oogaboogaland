@@ -154,5 +154,5 @@
 
   const forget = handle => { cancel(handle); views.delete(handle); release(handle); };
   const stats = () => ({ active, waiting: waiting.length, turns: turns.length, reads: READS, limits, ...totals() });
-  BL.characterLoads = { request, cancel, turn, forget, view, stats, measure, admit, release, rebuild, full };
+  BL.characterLoads = { isParked: handle => parked.has(handle), request, cancel, turn, forget, view, stats, measure, admit, release, rebuild, full };
 })();

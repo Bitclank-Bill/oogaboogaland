@@ -16,21 +16,31 @@
   // Keep motion independent of geometry. A loop belongs only to the exact
   // body that passed validation with it, including every copy of that body.
   const motions = new WeakMap(), pets = new WeakMap(), requested = new Map(), loading = new Map();
-  const applyRow = row => {
+  const visibility = BL.characters.visibility, displayed = new WeakMap(), checked = new WeakMap();
+  const RECHECK_MS = 30000;
+  const observedRevision = handle => displayed.get(BL.characters.get(handle));
+  const applyRow = (row, live = false) => {
     if (typeof row?.handle !== "string" || !BL.characters.get(row.handle) || !DIGEST.test(row.digest)) return;
-    requested.set(row.handle.toLowerCase(), row);
-    want(row.handle, row.digest);
+    const key = row.handle.toLowerCase(), prior = requested.get(key);
+    visibility?.identify(row.handle, row.ownerKey);
+    requested.set(key, row);
+    checked.set(row, Date.now());
+    want(row.handle, row.digest, live, 0, prior?.digest !== row.digest);
   };
   const bindExtras = (key, current) => {
     const row = requested.get(key);
     if (!current?.baked || !row || current.digest !== row.digest) return;
+    const verified = DIGEST.test(row.revision);
+    if (verified && displayed.get(current) === row.revision) return;
+    displayed.delete(current);
+    let complete = true;
     if (Object.hasOwn(row, "pets")) {
       if (row.pets === null) pets.delete(current.baked);
       else if (row.pets !== pets.get(current.baked)?.text) {
         try {
           const choice = BL.equipmentWardrobe.repositoryPet(JSON.parse(row.pets));
           pets.set(current.baked, { text: row.pets, choice });
-        } catch { /* Keep the last validated companion. */ }
+        } catch { complete = false; } // Keep the last validated companion without claiming the new revision.
       }
     }
     if (!Object.hasOwn(row, "movements")) return;
@@ -38,13 +48,15 @@
     else {
       let data;
       try { data = JSON.parse(row.movements); } catch { return; }
-      if (BL.characterMovements.valid(data)) motions.set(current.baked, data);
+      if (!BL.characterMovements.valid(data)) return;
+      motions.set(current.baked, data);
     }
+    if (verified && complete) displayed.set(current, row.revision);
   };
   const listeners = new Set();
   // A read that failed (a slow start, a limit, a dropped connection) is tried again after each of these, then left.
   const RETRY_MS = [3000, 15000, 60000];
-  let started = false;
+  let started = false, stamp = null;
 
   const fetchText = async (url, limit) => {
     const reply = await fetch(url, { credentials: "same-origin", headers: { accept: "application/json" }, signal: AbortSignal.timeout(15000) });
@@ -76,6 +88,7 @@
     if (!current || current === character) return;
     if (!original.has(handle.toLowerCase())) original.set(handle.toLowerCase(), current);
     BL.characters.replace(character);
+    if (current.filtered || character.filtered) BL.models.forgetCharacter(handle);
     BL.models.forgetBaked(character.handle);
     // Its build made now, before any swap, so a body renewed from it on the next one is a clone (models.js caches it).
     // A revision that cannot be built is never shown: whoever it belongs to keeps the Ooga they had.
@@ -97,11 +110,50 @@
         return;
       }
     } else loads.release(handle);
+    displayed.delete(current);
+    bindExtras(handle.toLowerCase(), character);
     for (const fn of listeners) fn(character.handle);
+  };
+  // Do not fall back to the bundled copy of a withdrawn or locally hidden
+  // character. Keep identity and roster position, discard all authored hooks.
+  const stock = key => {
+    const c = BL.characters.get(key);
+    if (!c) return;
+    loads.cancel(c.handle, null);
+    loading.delete(key);
+    // A local choice must never enroll an otherwise unknown handle in
+    // the network refresh set. The full cast response still identifies it.
+    if (wanted.has(key) || requested.has(key) || visibility?.held(key)) wanted.set(key, null);
+    if (c.filtered) return;
+    if (c.baked) { motions.delete(c.baked); pets.delete(c.baked); }
+    displayed.delete(c);
+    const { handle, github, display } = c;
+    show(handle, { handle, github, display, generated: true, filtered: true, look: { filtered: true } });
+  };
+  const setHidden = (handle, on, id) => {
+    // Include offline cast members and temporary players with the same
+    // owner, without disturbing another handle waiting for a decision.
+    const keys = new Set([handle.toLowerCase(), ...wanted.keys(), ...original.keys()]);
+    if (on) {
+      if (!visibility.hide(handle)) return false;
+      for (const key of keys) if (visibility.hidden(key)) stock(key);
+    } else {
+      for (const key of keys) if (!visibility.hidden(key)) keys.delete(key);
+      visibility.restore(handle, id);
+      for (const key of keys) if (!visibility.hidden(key)) {
+        const own = original.get(key), row = requested.get(key);
+        // Restoration never sends a targeted list request. Reuse a recent
+        // decision or wait for the normal refresh if authority has expired.
+        if (row?.digest && Date.now() - checked.get(row) < RECHECK_MS) want(key, row.digest);
+        else if (own && !row && !visibility.held(key)) show(own.handle, own);
+      }
+    }
+    return true;
   };
   // Losing a cache slot does not withdraw a publication. Keep its digest
   // wanted so a later encounter can request it again.
   const retire = handle => {
+    if (visibility?.blocked(handle)) return stock(handle.toLowerCase());
     const own = original.get(handle.toLowerCase()) || BL.characters.get(handle);
     const { github, display, joined, lastCommit } = own;
     const fallback = codeOf(own) || (!own.baked ? own : { handle, github, display, joined, lastCommit, generated: true });
@@ -143,12 +195,13 @@
     return true;
   };
   const revisit = handle => {
-    const key = handle.toLowerCase(), digest = wanted.get(key);
+    const key = handle.toLowerCase(), digest = wanted.get(key) || requested.get(key)?.digest;
+    if (visibility?.hidden(key)) return stock(key);
     if (digest) want(handle, digest);
     else if (started && digest === undefined) ask(handle);
   };
   const hosted = (live, data, digest) => {
-    if (failed.get(live.handle) === digest) return;
+    if (visibility?.blocked(live.handle) || failed.get(live.handle) === digest) return;
     show(live.handle, { ...live, baked: data, digest });
     bindExtras(live.handle.toLowerCase(), BL.characters.get(live.handle));
   };
@@ -176,9 +229,11 @@
     return a.length !== b.length || a.some((mesh, i) => PET_FIELDS.some((key) => mesh[key] !== b[i][key]));
   };
 
-  const want = async (handle, digest, live = false, tries = 0) => {
+  const want = async (handle, digest, live = false, tries = 0, changed = false) => {
     const key = String(handle).toLowerCase(), current = BL.characters.get(key);
     if (!current || (digest !== null && !DIGEST.test(digest))) return;
+    if (digest && requested.get(key)?.notice) return;
+    if (visibility?.hidden(key) || (visibility?.held(key) && (!digest || requested.get(key)?.digest !== digest))) return stock(key);
     BL.characterLoads.cancel(current.handle, digest);
     if (wanted.get(key) !== digest) loading.delete(key);
     wanted.set(key, digest);
@@ -187,10 +242,14 @@
       requested.delete(key);
       if (current.baked) { motions.delete(current.baked); pets.delete(current.baked); }
       const own = original.get(key) || current;
-      if (current.baked) show(current.handle, codeOf(own) || own);
+      displayed.delete(current);
+      if (current.baked || current.filtered) show(current.handle, codeOf(own) || own);
       return;
     }
     if (current.digest === digest) return bindExtras(key, current);
+    // Every path, including restoration and the shared stamp timer,
+    // remembers the desired digest but leaves a parked body for view().
+    if (!changed && loads.isParked?.(current.handle)) return;
     if (failed.get(current.handle) === digest) return;
     // The handle list can arrive before a room notice's larger body file.
     // Share the load, including with a Studio save awaiting the same body.
@@ -237,12 +296,35 @@
     } catch { /* Unknown authority. Keep the account choice. */ }
   };
 
+  // Only a fresh authoritative list can clear a hold. A rollback carries
+  // both a denial and the one replacement the server allows.
+  const decide = (key, row, revoked, live = false) => {
+    if (!BL.characters.get(key)) return;
+    if (visibility?.held(key) && !DIGEST.test(row?.revision)) {
+      requested.delete(key);
+      return stock(key);
+    }
+    if (revoked || row?.guardFallback) {
+      // A replacement can have failed to build, leaving an older body
+      // on screen. Only the currently approved revision may remain.
+      visibility?.hold(key, true);
+      if (!row || observedRevision(key) !== row.revision) stock(key);
+    } else if (DIGEST.test(row?.revision)) visibility?.hold(key, false);
+    if (row) applyRow(row, live);
+    else {
+      requested.delete(key);
+      want(key, null);
+    }
+  };
   const read = async (tries = 0) => {
     try {
-      const list = JSON.parse(await fetchText(LIST + "?movements=1", 640 * 1024));
+      const list = JSON.parse(await fetchText(LIST + "?movements=1&revisions=1", 640 * 1024));
+      if (list.stamp && !stamp) stamp = list.stamp;
       // A late, cached startup list must not supersede a room notice received while it was in flight.
-      if (list && Array.isArray(list.characters)) for (const row of list.characters.slice(0, 256)) {
-        if (row && typeof row.handle === "string" && !wanted.has(row.handle.toLowerCase())) applyRow(row);
+      const rows = new Map(list.characters.slice(0, 256).map(row => [row.handle.toLowerCase(), row]));
+      const denied = new Set(list.revoked?.map(row => row.handle.toLowerCase()));
+      for (const key of new Set([...rows.keys(), ...denied])) {
+        if (!wanted.has(key) && !asking.has(key) && !pending.has(key)) decide(key, rows.get(key), denied.has(key));
       }
     } catch {
       // The page keeps what it was built with meanwhile.
@@ -254,45 +336,67 @@
   // (remote-players.js), those of one moment in one request, and the room tells of changes after. Past MET_KEEP, the ones
   // no longer here are forgotten, with what they published.
   const ASK_MS = 50, ASK_MAX = 40, MET_KEEP = 96;
-  const met = new Set(), asking = new Set();
+  // The current request owns each handle until it settles or a later
+  // lookup supersedes it. The batch itself is the identity token.
+  const met = new Set(), asking = new Set(), told = new Set(), pending = new Map();
   const flush = async () => {
     const handles = [...asking].slice(0, ASK_MAX);
-    for (const h of handles) asking.delete(h);
+    for (const h of handles) { asking.delete(h); pending.set(h, handles); }
     if (asking.size) setTimeout(flush, ASK_MS);
     const before = handles.map(h => requested.get(h));
-    const prior = handles.map(h => wanted.get(h));
     try {
-      const list = JSON.parse(await fetchText(`${LIST}?handles=${handles.map(encodeURIComponent).join(",")}&movements=1`, 128 * 1024));
+      const list = JSON.parse(await fetchText(`${LIST}?handles=${handles.map(encodeURIComponent).join(",")}&movements=1&revisions=1`, 256 * 1024));
       const rows = new Map(list.characters.map((row) => [row.handle.toLowerCase(), row]));
-      // A room notice that came meanwhile is newer than this answer.
+      const denied = new Set(list.revoked?.map(row => row.handle.toLowerCase()));
       handles.forEach((h, i) => {
-        if (requested.get(h) !== before[i] || wanted.get(h) !== prior[i]) return;
-        const row = rows.get(h);
-        if (row) applyRow(row);
-        else want(h, null);
+        if (pending.get(h) !== handles) return;
+        decide(h, rows.get(h), denied.has(h), before[i]?.notice === true);
+        if (connected) told.add(h);
       });
-    } catch { /* Their default Ooga stands; asked again when next met. */ }
+    } catch {
+      // A temporary rollback cannot keep displaying on stale authority.
+      handles.forEach((h, i) => {
+        if (pending.get(h) !== handles) return;
+        stamp = null; // Retry this decision even if its stamp stays unchanged.
+        if (visibility?.held(h) && !before[i]?.guardFallback) {
+          requested.delete(h);
+          stock(h);
+        }
+      });
+    } finally {
+      for (const h of handles) if (pending.get(h) === handles) pending.delete(h);
+    }
   };
   const ask = (handle) => {
+    const key = handle.toLowerCase();
+    pending.delete(key);
     if (!asking.size) setTimeout(flush, ASK_MS);
-    asking.add(handle.toLowerCase());
+    asking.add(key);
   };
   const meet = (handle) => {
     if (!started) return;
     const key = String(handle).toLowerCase();
-    if (BL.characters.meet(handle)) met.add(key);
-    else if (!met.has(key)) return;
-    ask(key);
+    if (BL.characters.meet(handle)) {
+      met.add(key);
+      if (visibility?.blocked(key)) stock(key);
+      ask(key);
+    } else {
+      // A local visibility change also rebuilds the existing body. Never
+      // send another lookup on that path. A failed file may be retried.
+      if (met.has(key) && told.has(key) && wanted.get(key)) want(handle, wanted.get(key));
+      return;
+    }
     if (met.size <= MET_KEEP) return;
     const here = new Set([key]);
     for (const rec of BL.net.remotes.values()) if (rec.bodyName) here.add(rec.bodyName.toLowerCase());
     for (const gone of met) if (!here.has(gone)) {
       const name = BL.characters.get(gone).handle;
       loads.forget(name); failed.delete(name);
-      asking.delete(gone);
+      asking.delete(gone); pending.delete(gone);
       BL.models.forgetCharacter(name);
+      visibility?.forget(gone);
       BL.characters.unmeet(gone);
-      met.delete(gone); loading.delete(gone); requested.delete(gone); wanted.delete(gone); original.delete(gone);
+      met.delete(gone); told.delete(gone); loading.delete(gone); requested.delete(gone); wanted.delete(gone); original.delete(gone);
     }
   };
 
@@ -304,7 +408,8 @@
     // The hosted build can deliver a baked look before, or without, a live service.
     if (!name) return false;
     const character = BL.characters.get(name);
-    if (!character || (character.baked || null) === (traits.baked || null) || refused.get(cave) === character) return false;
+    if (!character || !!character.filtered !== !!traits.filtered || (character.baked || null) === (traits.baked || null)
+      || refused.get(cave) === character) return false;
     if (scheduled && !loads.rebuild()) return false;
     try { return rebuild(cave, traits, character); }
     catch (error) {
@@ -321,7 +426,7 @@
     if (BL.characters.get(name) !== character) return false;
     const base = bases.get(cave) || cave.template, hat = BL.characterEquipment?.detach(cave);
     const done = BL.characterWardrobe.rebuild(cave, base, target);
-    if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size);
+    if (hat && !character.filtered) BL.characterEquipment.apply(cave, hat.selection, hat.size);
     if (!done) { refused.set(cave, character); return true; }
     bases.set(cave, base);
     // At the height the revision was drawn at (a worn height), which the swap has already stood it on.
@@ -335,7 +440,9 @@
   // (remote-players.js `renew`, crew.js `renewBody`). False until `refresh` has tried it.
   const outdated = (cave) => {
     const name = cave && cave.traits && cave.traits.name, character = name && BL.characters.get(name);
-    return !!character && refused.get(cave) === character;
+    // Changing visibility needs a fresh rig even for two unbaked bodies.
+    // The holder releases active effects, speech and detached companions.
+    return !!character && (refused.get(cave) === character || !!character.filtered !== !!cave.traits.filtered);
   };
   // A brief rise of sparks over a body built anew in front of others, so the change reads as one; none under reduced
   // motion. `fx` is the scene's own particle pool, which caps it.
@@ -389,19 +496,57 @@
     } catch { /* Without reliable history keep the saved choice. Try again on refresh or reconnect. */ }
   };
 
+  const recheck = () => {
+    for (const key of wanted.keys()) ask(key);
+    // Include a first encounter whose initial request did not finish.
+    for (const key of met) if (!wanted.has(key)) ask(key);
+  };
+  // The room shares one opaque moderation stamp. Unchanged decisions
+  // leave ordinary connected players alone. Rollbacks still need their
+  // expiry checked and disconnected pages may have missed any notice.
+  const poll = async () => {
+    if (window.document?.hidden) return;
+    if (!connected) return recheck();
+    let current;
+    try {
+      current = await BL.roomFeeds?.read("decisions", 27000) ||
+        JSON.parse(await fetchText(LIST + "?decisions=1", 1024));
+    } catch { return recheck(); }
+    if (!current?.stamp || current.stamp !== stamp) {
+      stamp = current?.stamp || null;
+      return recheck();
+    }
+    for (const key of met) if (!told.has(key)) ask(key);
+    for (const key of wanted.keys()) if (visibility?.held(key) && !requested.has(key)) ask(key);
+    for (const [key, row] of requested) {
+      if (pending.has(key) || asking.has(key)) continue;
+      if (row.notice || (visibility?.held(key) && !row.guardFallback)) ask(key);
+      else if (row.digest && BL.characters.get(key)?.filtered && !visibility?.hidden(key)) want(key, row.digest);
+    }
+  };
   const start = () => {
     if (started) return;
     started = true;
     read();
+    // Recover missed notices even if the socket stays connected.
+    window.setInterval?.(poll, RECHECK_MS);
     const own = BL.net.ownCharacter();
     if (own && own.temporary) ask(own.handle);
+    for (const key of wanted.keys()) if (visibility?.held(key)) ask(key);
     BL.net.subscribeCharacters((list) => {
       for (const row of list.slice(0, 8)) if (row && typeof row.handle === "string") {
         if (row.handle === BL.net.ownCharacter()?.handle) check++;
         if (!BL.characters.get(row.handle)) continue;
-        requested.set(row.handle.toLowerCase(), row);
-        want(row.handle, row.digest, true);
-        if (row.digest) ask(row.handle);
+        const key = row.handle.toLowerCase();
+        // The socket is a hint. It cannot authorise a body or lift a hold.
+        requested.set(key, { notice: true });
+        if (!row.digest || visibility?.held(key)) stock(key);
+        else {
+          loads.cancel(BL.characters.get(key).handle, null);
+          loading.delete(key);
+          wanted.set(key, null);
+        }
+        ask(key);
       }
     });
     if (BL.equipment) {
@@ -411,10 +556,10 @@
   };
   BL.net?.subscribe((net) => {
     if (net.characterRepos) start();
-    if (connected && net.room !== "live") observed = null;
+    if (connected && net.room !== "live") { observed = null; told.clear(); }
     if (started && !connected && net.room === "live") {
       // A motion or companion edit can leave the character digest unchanged.
-      for (const [name, digest] of wanted) if (digest) ask(name);
+      recheck();
       // What a newcomer published while the room was out of reach was told to nobody.
       const own = BL.net.ownCharacter();
       if (own && own.temporary) ask(own.handle);
@@ -426,7 +571,7 @@
   // `forget` drops what `refresh` kept of a body its holder has built anew in place (crew.js `renewBody`).
   const accepts = (handle, digest) => {
     const key = String(handle).toLowerCase();
-    return !wanted.has(key) || wanted.get(key) === digest;
+    return !visibility?.blocked(key) && (!wanted.has(key) || wanted.get(key) === digest);
   };
   const retryDeferred = (handle, digest) => {
     const key = String(handle).toLowerCase();
@@ -434,5 +579,6 @@
     // No publication notice yet: check the list, don't let a stale build's digest outrank it.
     if (!wanted.has(key)) return read();
   };
-  BL.characterLive = { start, meet, hosted, retire, revisit, owner, failMesh, failBuild, pet: baked => pets.get(baked)?.choice, movements: baked => motions.get(baked), refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
+  if (visibility) for (const c of BL.characters.all()) if (visibility.blocked(c.handle)) stock(c.handle.toLowerCase());
+  BL.characterLive = { setHidden, observedRevision, start, meet, hosted, retire, revisit, owner, failMesh, failBuild, pet: baked => pets.get(baked)?.choice, movements: baked => motions.get(baked), refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
 })();

@@ -22820,21 +22820,21 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
       return Number.isFinite(angle) && Number.isFinite(frames[1][i][part]) && moved === (angle !== frames[1][i][part]);
     }));
     const datas = new Map(), published = new Map(), real = window.fetch;
-    let finish;
+    let finish, lastEdit;
     const refreshed = new Promise(resolve => { finish = resolve; });
     window.fetch = async (u, o) => {
       u = String(u);
       if (u.startsWith("/api/characters/published?")) {
         const handles = new URL(u, location.href).searchParams.get("handles");
         const characters = handles ? handles.split(",").map(h => published.get(h)).filter(Boolean) : [];
-        if (characters.some(row => row.digest === "f".repeat(64))) finish();
+        if (characters.some(row => row.digest === lastEdit)) finish();
         return Response.json({ characters });
       }
       const d = datas.get(u.slice(-64));
       return d ? Response.json(d) : real(u, o);
     };
     BL.characterLive.start();
-    const publish = async (handle, digest, editPet = false) => {
+    const publish = async (handle, editPet = false, last = false) => {
       const A = BL.characters.get(handle), data = BL.characterWardrobe.bake(donor, {});
       Object.assign(data.character, { handle: A.handle, github: A.github, display: A.display });
       if (editPet) {
@@ -22846,6 +22846,9 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
         data.nodes[pet.legs[0]].rotation[2] = 0.09;
         data.nodes[pet.tail].rotation[2] = -0.24;
       }
+      // Serve the same JSON and digest the real loader verifies.
+      const digest = await BL.characterCatalogSchema.sha256(JSON.stringify(data));
+      if (last) lastEdit = digest;
       published.set(A.handle.toLowerCase(), { handle: A.handle, digest, movements: null });
       datas.set(digest, data); await BL.characterLive.want(A.handle, digest);
     };
@@ -22858,7 +22861,7 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     });
     echo.trigger(); echo.update(1); echo.update(4);
     const oldEcho = hall.children[0];
-    await publish(me.traits.name, "b".repeat(64)); B.advance(0.5, 1 / 60);
+    await publish(me.traits.name); B.advance(0.5, 1 / 60);
     echo.update(0);
     const double = hall.children[0], meshes = new Set();
     echo.liveGeometry(meshes);
@@ -22871,21 +22874,21 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
       hits: me.hitNodes.length > 0 && !hits.some((n) => me.hitNodes.includes(n)) && me.modelNodes.every((n) => n.parent === root || n === me.parts.dog), stood: Math.hypot(me.root.position.x - x, me.root.position.z - z) < 1 };
     const sleeper = plain.find((c) => c !== npc && c !== plain[1] && c.parts.gun.parent === c.sleepWeapons), rest = sleeper && sleeper.sleepWeapons;
     const bedOld = sleeper && [sleeper.parts.club, sleeper.parts.gun], bedCount = rest && rest.children.length;
-    if (sleeper) { await publish(sleeper.traits.name, "d".repeat(64)); B.advance(0.2, 1 / 60); }
+    if (sleeper) { await publish(sleeper.traits.name); B.advance(0.2, 1 / 60); }
     const bed = sleeper ? { name: sleeper.traits.name, rebuilt: sleeper.parts.gun !== bedOld[1], atBed: sleeper.parts.gun.parent === rest && sleeper.parts.club.parent === rest, oldGone: bedOld.every((n) => n.parent !== rest), count: rest.children.length === bedCount } : null;
     const other = plain[1], p = other.root.position;
     const rec = { id: 9903, login: other.traits.name, display: "X", body: other.traits.name, zone: "outside", x: p.x + 2, y: p.y - other.baseY, z: p.z, yaw: 0, jet: 0, weapon: 0 };
     BL.net.remotes.set(rec.id, rec); B.advance(1, 1 / 60);
     const before = BL.remotePlayers.body(rec.id);
-    await publish(other.traits.name, "c".repeat(64)); B.advance(0.5, 1 / 60);
+    await publish(other.traits.name); B.advance(0.5, 1 / 60);
     const after = BL.remotePlayers.body(rec.id);
     const remote = { rebuilt: !!before && after !== before && !before.root.parent && !!after.root.parent, shown: shown(after), stood: Math.hypot(after.root.position.x - rec.x, after.root.position.z - rec.z) < 0.5 };
     const pets = [me, npc, after].map((c) => ({ c, pet: c.pet, parent: c.pet.node.parent, geometry: c.pet.node.geometry, pack: c.pet.pack,
       side: c.pet.side }));
     // Put each shown pet into a non-rest stride, so matching the whole rotation vector would miss authored axes.
     for (const { pet } of pets) BL.models.poseQuadruped(pet.node, -0.2, 0.2, 0.35, 0.13, -0.17);
-    await publish(me.traits.name, "e".repeat(64), true);
-    await publish(other.traits.name, "f".repeat(64), true);
+    await publish(me.traits.name, true);
+    await publish(other.traits.name, true, true);
     B.advance(0.5, 1 / 60);
     const edited = pets.map(({ c, pet, parent, geometry, pack, side }) => {
       const rendered = pet.node.geometry, mesh = rendered.restyled || rendered;
@@ -34506,6 +34509,17 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
       both.owner === "roster" && both.bottom.roster > both.bottom.players && tie.bottom.players === tie.bottom.roster && tie.owner === "roster"
       && moved.owner === "players" && moved.bottom.players > moved.bottom.roster && focused.focus === "account-voice" && closed.owner === "roster",
       JSON.stringify({ both, tie, moved, focused, closed }));
+  } else {
+    // A real touch can land on the disclosure even when elementFromPoint returns the ×.
+    const edge = await b.evaluate(`(() => {
+      const r = document.querySelector("#players-panel .people-close").getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.bottom - 1 };
+    })()`);
+    await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [edge] });
+    await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await b.sleep(350);
+    const closed = await b.evaluate('document.getElementById("sheet").dataset.open === "false" && !document.getElementById("players-settings").open');
+    record("shared footer: a tap on the lower edge of the phone × closes Online Oogas without opening Advanced settings", closed, JSON.stringify(edge));
   }
   await open("chat");
   const commons = await read("commons");
@@ -48627,7 +48641,7 @@ const hubPlayerPreferences = { name: "player preferences", why: "regression: hea
     };
     // A name opens that player's profile, which carries their volume and a mute (profile-island.js).
     const shut = () => b.evaluate(`BL.profileIsland.dialog.close()`);
-    const voiceOf = `(() => { const d = BL.profileIsland.dialog.node, v = d.querySelector('.profile-voice-range'), m = d.querySelector('.profile-voice-mute'); return { open: d.open, shown: !!v && v.isConnected && !d.querySelector('.profile-aside').hidden, label: v && v.getAttribute('aria-label'), min: v && v.min, max: v && v.max, valuetext: v && v.getAttribute('aria-valuetext'), pressed: m && m.getAttribute('aria-pressed'), enabled: !!v && !v.disabled && !m.disabled }; })()`;
+    const voiceOf = `(() => { const d = BL.profileIsland.dialog.node, v = d.querySelector('.profile-voice-range'), m = d.querySelector('.profile-voice-mute'); return { open: d.open, player: d.querySelector('.profile-name').textContent, viewer: !!d.querySelector('.profile-stage-wrap').getClientRects().length, shown: !!v && v.isConnected && !d.querySelector('.profile-aside').hidden, label: v && v.getAttribute('aria-label'), min: v && v.min, max: v && v.max, valuetext: v && v.getAttribute('aria-valuetext'), pressed: m && m.getAttribute('aria-pressed'), enabled: !!v && !v.disabled && !m.disabled }; })()`;
     const setLevel = (value) => b.evaluate(`(() => { const e = BL.profileIsland.dialog.node.querySelector('.profile-voice-range'); e.value = "${value}"; e.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await activate('#players-list li[data-id="2"] .players-name-toggle');
     const open = { ...await b.evaluate(voiceOf), mute: await b.evaluate(`document.querySelector('#players-list li[data-id="2"] .roster-voice').getAttribute('aria-pressed')`) };
@@ -48656,7 +48670,7 @@ const hubPlayerPreferences = { name: "player preferences", why: "regression: hea
     await shut();
     await b.evaluate(`__playerPrefs.welcome([__playerPrefs.peer(2,"outside"),__playerPrefs.peer(3,"factory.hall")])`);
     const back = await b.evaluate(`(() => { const W = __playerPrefs, r = document.querySelector('#players-list li[data-id="2"]'), panel = document.getElementById('players-panel'); return { first: BL.voice.volumeOf(2), second: BL.voice.volumeOf(3), mute: r.querySelector('.roster-voice').getAttribute('aria-pressed'), radius: BL.voice.stats.radius, captures: W.captures, calls: W.voiceCalls, turns: W.turns, joined: BL.voice.stats.enabled || BL.voice.stats.joining, fits: panel.scrollWidth <= panel.clientWidth + 1, saved: localStorage.getItem('oogaboogaland.voice-players.71'), mobile: W.mobile, activations: W.activations }; })()`);
-    record("player preferences: a name opens that player's profile from keyboard or touch, independently of mute and targeting; its volume and mute, one setting with the row's mark, stay adjustable across environments and reconnects before joining and grey out once the player leaves", open.open && open.shown && open.enabled && /Peer 2/.test(open.label) && open.min === "0" && open.max === "200" && open.pressed === "false" && open.mute === "false" && stepped === 1.05 && second.first === 1.5 && second.second === .5 && second.muted && second.unmuted && second.pressed === "false" && away.open && away.enabled && away.value === 1.75 && away.valuetext === "175%" && away.pressed === "true" && !unmuted.muted && unmuted.row === "false" && kept.open && kept.enabled && kept.pressed === "true" && left.open && !left.enabled && back.first === 1.75 && back.second === .5 && back.mute === "true" && back.radius === 2 && !back.captures && !back.calls && !back.turns && !back.joined && back.fits && !!back.saved, JSON.stringify({ open, stepped, second, away, unmuted, kept, left, back }));
+    record("player preferences: a name opens that player's profile from keyboard or touch, independently of mute and targeting; its volume and mute, one setting with the row's mark, stay adjustable across environments and reconnects before joining and grey out once the player leaves", open.open && open.shown && open.enabled && open.player === "@peer2" && !open.viewer && /Peer 2/.test(open.label) && open.min === "0" && open.max === "200" && open.pressed === "false" && open.mute === "false" && stepped === 1.05 && second.first === 1.5 && second.second === .5 && second.muted && second.unmuted && second.pressed === "false" && away.open && away.enabled && away.value === 1.75 && away.valuetext === "175%" && away.pressed === "true" && !unmuted.muted && unmuted.row === "false" && kept.open && kept.enabled && kept.pressed === "true" && left.open && !left.enabled && back.first === 1.75 && back.second === .5 && back.mute === "true" && back.radius === 2 && !back.captures && !back.calls && !back.turns && !back.joined && back.fits && !!back.saved && (!back.mobile || back.activations.every(a => a.hit)), JSON.stringify({ open, stepped, second, away, unmuted, kept, left, back }));
   } finally {
     await b.focus(false);
     await b.evaluate(`(async () => { const W = __playerPrefs; await BL.net.logout(); window.fetch = W.fetch; window.WebSocket = W.WebSocket; navigator.mediaDevices.getUserMedia = W.gum; BL.pilot.turnToward = W.aim; Object.assign(BL.net.state, { backend: false, started: false, resolved: true }); BL.hud.showAccount(BL.net.state); delete window.__playerPrefs; })()`);
@@ -50175,17 +50189,25 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   // Warm the new cached model builders before comparing retained memory.
   await travel("dsb"); await travel("hub"); await rendered(2);
   if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
-  const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), before = await snapshot();
+  const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches();
+  // Charge all six trips, including fades, settling and driver calls, to one clock.
+  // The session timer and watchdog still cover warmup and both full heap audits.
+  const baselineStart = performance.now(), before = await snapshot(), travelStart = performance.now();
   await b.evaluate("void (window.__dsbVisits = [])");
   for (let i = 0; i < 6; i++) {
     await travel("dsb");
     await b.evaluate("void __dsbVisits.push(new WeakRef(__ooga.dsb.avatar), new WeakRef(__ooga.dsb.interiors))");
     await travel("hub");
   }
-  const afterWindows = await warmWindowBatches(), after = await snapshot();
+  const travelMs = performance.now() - travelStart;
+  const afterWindows = await warmWindowBatches(), auditStart = performance.now(), after = await snapshot();
+  const auditMs = performance.now() - auditStart;
+  const { tracked, retained } = await b.evaluate("({ tracked: __dsbVisits.length, retained: __dsbVisits.filter(ref => ref.deref()).length })");
+  record("soak: dsb cycles: six faded round trips finish within the travel budget",
+    tracked === 12 && travelMs < SCENE_BUDGET_S * 1000,
+    `travel ${travelMs.toFixed(1)} ms (limit ${SCENE_BUDGET_S} s), tracked ${tracked}/12, heap audits ${(travelStart - baselineStart).toFixed(1)} and ${auditMs.toFixed(1)} ms`);
   const same = (key) => before.stats[key] === after.stats[key];
   record("soak: dsb cycles: six round trips retain node, target, tween and DOM counts", same("allNodes") && same("targets") && same("tweens") && same("dom") && after.stats.tweens === 0, JSON.stringify({ before: before.stats, after: after.stats }));
-  const retained = await b.evaluate("__dsbVisits.filter(ref => ref.deref()).length");
   const bounded = retained === 0 && hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
     && [beforeWindows, afterWindows].every(w => w.noRoof && w.batches === 9 && w.warmed && w.restored)
     && Math.abs(after.stats.gl.records - before.stats.gl.records) <= 3 && before.nodes === after.nodes && before.listeners === after.listeners && within(before, after, 0.1);
@@ -59646,6 +59668,24 @@ const cabinetNetworkChecks = async BL => {
   const revoked = !f.net.cabinet; f.net.leaveCabinet();
   const disconnected = f.net.takeCabinet("mine"); ws.onclose();
   const lost = await disconnected;
+  // A player who stops says so, and their axe coming to rest is not ten more messages: other pages run it on.
+  const quiet = netFixture(BL, () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ player: { id: 71, login: "YellowBrokeIt", display: "Yellow" } }) }), 0);
+  await quiet.net.start();
+  quiet.sockets[0].onmessage({ data: JSON.stringify({ t: "welcome", you: { id: 71 }, players: [], now: Date.now(), features: [] }) });
+  quiet.net.setBody("YellowBrokeIt"); quiet.net.setZone("outside");
+  const look = new Int16Array(23), poses = () => quiet.sent.filter(m => m.t === "pose");
+  const stand = ms => { look[12] = ms; quiet.advance(100); quiet.net.sendPose(5, 0, 5, 0, null, 0, 1, look); };
+  stand(0);
+  const stopped = poses().length;
+  for (let ms = 100; ms <= 1300; ms += 100) stand(ms);
+  for (let i = 0; i < 5; i++) stand(1300);
+  const rest = poses().slice(stopped).map(m => m.v[12]);
+  look[0] = 20; stand(1300);
+  const turned = poses().at(-1).v[0] === 20;
+  for (let i = 0; i < 3; i++) stand(0);
+  record("pose client: a carried axe coming to rest is sent as it begins and ends, not all the way, and a look round or a step still is at once",
+    stopped === 1 && rest.join() === "100,1300" && turned && poses().at(-1).v[12] === 0 && poses().length === 5, JSON.stringify({ stopped, rest, turned, sent: poses().length }));
+  quiet.net.dispose();
   record("cabinet client: waits for the room, pins presence, cancels late grants, fails closed on old servers and disconnect, and releases on return", !!old && waiting && granted === null && held && released && late && revoked && !!lost);
   f.net.dispose();
 };
@@ -63259,10 +63299,11 @@ const studioVideoSecurityProof = async () => {
   const source=await readFile(join(root,"src/js/gl-renderer.js"),"utf8"),start=source.indexOf("    const drawImageSurface ="),end=source.indexOf("    const drawGlass =",start);
   const partStart=source.indexOf("    const drawPart ="),partEnd=source.indexOf("    const indexArray =",partStart);
   if(start<0||end<0||partStart<0||partEnd<0)throw Error("image surface entry missing");
-  const calls={uploads:0,deletes:0,draws:0,mipmaps:0,ready:[],arrays:[],elements:[]};let failure="SecurityError",texture=0;
+  const calls={uploads:0,deletes:0,draws:0,mipmaps:0,ready:[],arrays:[],elements:[],storage:[]};let failure="SecurityError",texture=0;
   const noop=()=>{},gl={TRIANGLES:4,UNSIGNED_SHORT:5123,activeTexture:noop,bindTexture:noop,texParameteri:noop,useProgram:noop,uniformMatrix4fv:noop,uniform4fv:noop,uniform4f:noop,uniform1f:noop,bindVertexArray:noop,
     createTexture:()=>++texture,deleteTexture:()=>calls.deletes++,generateMipmap:()=>calls.mipmaps++,uniform1i:(key,value)=>{if(key==="ready")calls.ready.push(value);},
     drawArraysInstanced:(...args)=>{calls.draws++;calls.arrays.push(args);},drawElementsInstanced:(...args)=>{calls.draws++;calls.elements.push(args);},
+    texStorage2D:(_,levels,format,w,h)=>calls.storage.push([texture,levels,w,h,calls.uploads]),
     texImage2D:()=>{calls.uploads++;if(failure)throw Object.assign(Error("synthetic upload failure"),{name:failure});},texSubImage2D:()=>{calls.uploads++;if(failure)throw Object.assign(Error("synthetic update failure"),{name:failure});}};
   const context={gl,programs:{image:{prog:"image",u:{uReady:"ready"}},mesh:{prog:"mesh"}},res:{matrixTexture:"fallback"},eyeViewProj:[],mirrorEyeViewProj:[],pictureEye:null,mirrorEye:null,applyView:noop,applyCutaway:noop,cutawayMaxY:1e6};
   runInNewContext("let imageTextures=0,blendPass=false,pictureDim=1,pictureFog=false,fogVeil=0;const countDraw=()=>{};"+source.slice(partStart,partEnd)+source.slice(start,end)+";globalThis.draw=(rec,count,cameraPass)=>drawImageSurface(rec,count,cameraPass,programs.mesh);globalThis.partDraw=drawPart;globalThis.textures=()=>imageTextures;globalThis.resetTextureCount=()=>{imageTextures=0;};",context);
@@ -63273,6 +63314,9 @@ const studioVideoSecurityProof = async () => {
   const uploadsBeforeReplacement=calls.uploads;image={...image};context.draw(rec,1,true);const replacementIdentity=calls.uploads===uploadsBeforeReplacement+1;context.draw(rec,1,true);const replacementStable=calls.uploads===uploadsBeforeReplacement+1;
   image.currentTime=1;failure="SecurityError";context.draw(rec,1,true);const updateCleanup=context.textures()===0&&calls.deletes===2&&calls.ready.at(-1)===0;
   failure="";rec.imageTexture=null;rec.imageBlocked=null;context.resetTextureCount();const beforeRestore=calls.uploads;context.draw(rec,1,true);const restoredUpload=calls.uploads===beforeRestore+1&&calls.ready.at(-1)===1;
+  const allocatedFirst=calls.storage.length===3&&calls.storage[0].join()==="1,1,320,180,0"&&calls.storage[1].join()==="2,1,320,180,1";
+  image.videoWidth=640;image.videoHeight=360;context.draw(rec,1,true);
+  const resized=calls.storage.length===4&&calls.storage.at(-1).join()===[4,1,640,360,beforeRestore+1].join()&&calls.deletes===3&&context.textures()===1&&calls.uploads===beforeRestore+2;
   failure="TypeError";image.currentSrc="https://same-origin.invalid/media/other.mp4";let nonSecurity=false;try{context.draw(rec,1,true);}catch(error){nonSecurity=error.name==="TypeError";}
   const staticImage={complete:true,naturalWidth:320},staticRec={geometry:{imageSurface:{asset:{load:()=>staticImage},rect:[0,0,7,3.5]}},mesh:{vao:{},count:6}};
   failure="";context.draw(staticRec,1,true);const staticUnchanged=calls.mipmaps===1&&calls.ready.at(-1)===1;
@@ -63281,7 +63325,7 @@ const studioVideoSecurityProof = async () => {
   context.draw(indexedRec,3,true);const indexedImage=calls.elements.at(-1).join() === [gl.TRIANGLES,12,gl.UNSIGNED_SHORT,0,3].join();
   context.partDraw(indexedRec.mesh,3,6,2);const indexedRange=calls.elements.at(-1).join() === [gl.TRIANGLES,6,gl.UNSIGNED_SHORT,6,2].join();
   context.partDraw(rec.mesh,2,5,4);const arrayRange=calls.arrays.at(-1).join() === [gl.TRIANGLES,2,5,4].join();
-  return {fallback,suppressed,retry,replacementIdentity,replacementStable,updateCleanup,restoredUpload,nonSecurity,staticUnchanged,staticRejects,indexedImage,indexedRange,arrayRange};
+  return {fallback,suppressed,retry,replacementIdentity,replacementStable,updateCleanup,restoredUpload,allocatedFirst,resized,nonSecurity,staticUnchanged,staticRejects,indexedImage,indexedRange,arrayRange};
 };
 
 const studioCatalogueProof = async () => {

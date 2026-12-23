@@ -60,6 +60,7 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
 - **Shared controls.** Online Oogas, Contributing Oogas and Ooga Chat share one footer. It follows the lowest
   visible bottom edge among those windows, with the frontmost winning a tie. The smile opens reactions for the
   active voice session. The row reserves space for Mute/Unmute, the microphone picker and Join/Leave voice.
+  If a profile fails to load, the selected handle stays visible alongside the player's voice controls.
   Unavailable actions stay disabled, including when signed out on a hosted island. The Commons and Room chat
   keep their own composer buttons. In the classic layout, which has no menu, the footer also offers sign-in or sign-out.
 - **The panels' windows** have no tabs. A row of the list opens its panel, as its tab did, and clears its count: in the
@@ -74,6 +75,8 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   Only the × answers the pointer where a resize handle overlaps it. On a phone the panels share one bottom
   drawer, resized only from its top edge, which carries a small pull bar. A window or the drawer goes up no
   further than leaves the same gap under the buttons as above them, to the screen's top.
+  On phones the default Online Oogas drawer makes room for your row and the first other player's link above
+  the voice footer. On short screens the movement and action controls step aside while that drawer is open.
   The classic layout keeps its one drawer, with its tabs.
 - **The poker seat's panel** (the players, the board and, on the visitor's turn, the betting panel under them) is a
   window too wherever the two stand as one (wider than 560px and taller than 520px, outside the Table view): its

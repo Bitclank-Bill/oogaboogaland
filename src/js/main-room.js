@@ -171,11 +171,24 @@
     "Create main-room/room.json with exactly " + JSON.stringify({ format: 1, room: room.roomKey }) +
     ". Help me publish it on the default branch so OBL can check my claim. Leave the interior as is.";
 
+  // Only offer reports for a layout actually on display in this visit.
+  let displayed = null;
+  const observed = name => {
+    if (displayed) for (const site of displayed.values()) {
+      const handle = site.occupant || site.owner;
+      if (site.revision && site.layout && handle.toLowerCase() === name.toLowerCase())
+        return { handle, room: site.key, revision: site.revision };
+    }
+    return null;
+  };
   const create = (root, hq, viewed, holds, assignBeds) => {
     const doors = new Map(), sites = new Map(), visible = [], eligible = new Set();
+    displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
     let active = true, next = 0, request = 0, offset = 0, near = null, own = null;
     let revision = 0;
+    // The visitor's own claim: whose it is, the rooms it was read beside and when to read it again.
+    let below = false, claim = null, claimOf = null, beside = "", claimAt = 0;
     let login = null, custom = false, backup = null, busy = false, folded = false, ready = false;
     const card = document.createElement("aside");
     card.className = "hq-claim"; card.hidden = true;
@@ -303,22 +316,29 @@
       }
       if (expired && Date.now() >= retryAt) { retryAt = Date.now() + 10000; next = 0; }
     };
-    const read = async path => {
-      const response = await fetch(path, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    const read = async (path, headers) => {
+      const response = await fetch(path, { cache: "no-store", headers, signal: AbortSignal.timeout(10000) });
       if (!response.ok) throw new Error("Room list unavailable");
       return response.json();
     };
-    const refresh = async () => {
+    // `fresh`: after a change of the visitor's own. The timer's takes the rooms the island's room read for everyone in it
+    // (room-feeds.js), and the visitor's claim only downstairs, where its card is, once the rooms change or in five minutes.
+    const refresh = async (fresh = true) => {
       if (!active) return;
       const generation = ++request, user = BL.net.state.me?.login;
       try {
-        const [feed, account] = await Promise.all([read("/api/characters/published?rooms=1"),
-          user ? read("/api/characters/repo/room").catch(() => null) : null]);
-        const { rooms, keys, now } = feed;
+        const shared = !fresh && await BL.roomFeeds?.read("rooms", 15000), feed = shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
+        // `now` is the server's clock when the list was read, which for a shared one was a while ago.
+        const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys]);
+        let account = user === claimOf ? claim : null;
+        const ask = user && (fresh || below && (!account || around !== beside || Date.now() >= claimAt));
+        if (ask) account = await read("/api/characters/repo/room").catch(() => null);
         if (!active || generation !== request || user !== BL.net.state.me?.login ||
           !Array.isArray(rooms) || rooms.length > doors.size) return;
-        offset = Number.isFinite(now) ? now * 1000 - Date.now() : 0;
-        const fresh = new Map();
+        if (ask) { beside = around; claimAt = Date.now() + 300000; }
+        claim = account; claimOf = user;
+        offset = Number.isFinite(now) ? now * 1000 - readAt : 0;
+        const seen = new Map();
         let timed = false;
         for (const row of rooms) {
           const door = doors.get(row.key), room = door?.room;
@@ -327,16 +347,16 @@
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
             group: row.layout?.palette ? dress(room, row) : null };
           if (row.expiresAt) timed = true;
-          fresh.set(room, site);
+          seen.set(room, site);
         }
-        let changed = sites.size !== fresh.size || eligible.size !== keys?.length;
-        for (const [room, old] of sites) if (fresh.get(room) !== old) { changed = true; remove(old); }
+        let changed = sites.size !== seen.size || eligible.size !== keys?.length;
+        for (const [room, old] of sites) if (seen.get(room) !== old) { changed = true; remove(old); }
         if (changed || keys?.some(key => !eligible.has(doors.get(key)?.room))) revision++;
         eligible.clear();
         for (const key of keys || []) if (doors.has(key)) eligible.add(doors.get(key).room);
         sites.clear(); visible.length = 0;
         login = user; ready = !!account; custom = !!account?.custom; backup = account?.backup; own = null;
-        for (const [room, site] of fresh) {
+        for (const [room, site] of seen) {
           if (site.group && !site.group.parent) addChild(root, site.group);
           if (!site.plate.parent) addChild(root, site.plate);
           doors.get(room.roomKey).node.visible = !!(site.expiresAt || site.daysAway);
@@ -351,9 +371,10 @@
     };
     const step = (now, p, feet) => {
       const underground = feet < -4 && BL.net.state.characterRepos;
-      if ((underground || BL.net.state.characterRepos && BL.net.state.hostId && BL.net.state.hostId === BL.net.state.selfId) && now >= next && !document.hidden && !busy) {
+      if (underground !== below) { below = underground; if (below) next = 0; }
+      if ((underground || BL.net.state.characterRepos && BL.net.state.hostId && BL.net.state.hostId === BL.net.state.selfId) && now >= next && !document.hidden && !BL.net.idle && !busy) {
         next = now + 20;
-        refresh();
+        refresh(false);
       }
       let closest = null;
       if (underground) for (let i = 0; i < hq.hangingSigns.length; i++) {
@@ -376,6 +397,7 @@
     };
     const dispose = () => {
       active = false;
+      if (displayed === sites) displayed = null;
       document.removeEventListener("keydown", escape, true);
       clearInterval(interval); card.remove(); reopen.remove();
       for (const site of sites.values()) remove(site);
@@ -383,5 +405,5 @@
     };
     return { step, cut, dispose, refresh, sites, open, get revision() { return revision; } };
   };
-  BL.mainRoom = { create };
+  BL.mainRoom = { create, observed };
 })();
