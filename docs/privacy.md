@@ -56,6 +56,14 @@ available inactive room shows whole days away after 30 days. Neither the
 exact times nor the activity source appear on the public list. A hold on
 that door keeps the previous owner's ID until the hold is settled.
 
+**Bedroom guests.** The island Worker matches permanent room assignments and the three
+built-in bedrooms by numeric GitHub ID. An owner can search signed-in island accounts
+by login or display name even when they are offline. The owner alone receives the
+private roster with those names and account IDs. D1 keeps each pair of IDs until
+removal or deletion of either account. Grants follow the owner across moves and
+are inactive without a bedroom. Neither public profiles nor repository files
+contain this list. Granting access has no effect on voice links.
+
 **Bedroom moves and swaps.** D1 keeps a private offer with both account IDs,
 door keys, a random offer token and a 24-hour deadline. Only the two owners
 can read it. Closing the offer or changing either assignment removes it.

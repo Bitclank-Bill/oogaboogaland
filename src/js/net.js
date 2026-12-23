@@ -1396,6 +1396,7 @@
       state.reviews = data.reviews === true;
       state.equipment = data.equipment === true;
       state.characterRepos = data.characterRepos === true;
+      state.bedroomAccess = data.bedroomAccess === true;
       state.openJoining = data.openJoining === true;
       // The Ember Den table keeping their chair since their page went (`until` on this page's clock), for held-seat.js.
       const seat = data.seat;

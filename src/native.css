@@ -898,3 +898,16 @@ ul.profile-note-steps { padding-left: 0; list-style: none; }
 :is(.oc-commons, :where(#chat-log)) .chat-row .chat-name { color: var(--author-color); font: 700 13px/1.3 var(--ui-font); }
 :is(.oc-commons, :where(#chat-log)) .chat-text { grid-column: 2 / -1; margin-top: 4px; }
 :is(.oc-commons, :where(#chat-log)) .chat-time { align-self: start; }
+
+/* Island profile, directly below the preview. */
+.profile-dialog .bedroom-panel { flex: none; gap: 10px; }
+.bedroom-panel .profile-section-head { display: flex; justify-content: space-between; align-items: center; }
+.bedroom-panel strong { color: var(--pf-gold-bright); font-size: 13px; }
+.bedroom-guests summary { padding: 9px 0; cursor: pointer; font-size: 14px; font-weight: 600; }
+.bedroom-guests summary::marker { color: var(--pf-gold-bright); }
+.bedroom-guests .profile-input { margin: 3px 0 6px; font-size: 14px; }
+.bedroom-list { display: grid; gap: 4px; min-width: 0; max-height: 24dvh; overflow: auto; }
+.bedroom-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; }
+.bedroom-row + .bedroom-row { border-top: 1px solid var(--pf-edge); }
+.bedroom-row span { flex: 1; overflow-wrap: anywhere; }
+.bedroom-row small { display: block; color: var(--pf-muted); }

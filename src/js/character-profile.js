@@ -119,7 +119,7 @@
       // What the account has earned, under the viewer.
       const collection = make("div", "profile-collection slab");
       collection.hidden = true;
-      const look = make("div", "profile-look", stage, collection);
+      const look = make("div", "profile-look", stage, host.bedroom, collection);
       const name = make("p", "profile-name"), handleLine = make("p", "profile-handle");
       const bio = make("p", "profile-bio");
       const sayings = make("ul", "profile-sayings");
@@ -552,6 +552,7 @@
       fields = null;
       ui.form.hidden = true; ui.form.replaceChildren(); ui.body.hidden = false;
       ui.aside.hidden = true; ui.aside.replaceChildren();
+      host.closed?.();
       dialog.close();
     };
     // The open profile's Ooga drawn again from the cast as it is now, in the outfit given (undefined keeps its own), and
