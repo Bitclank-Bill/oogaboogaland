@@ -20,7 +20,7 @@
 
 import { visibleFile, visibleRevisions } from "./appearance-revisions.js";
 import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows, roomAccount, changeRoom } from "./main-room.js";
-import { editing, ownerLayouts, publication } from "./bedroom-layouts.js";
+import { editing, ownerLayouts, publication, parseDesigns, provision } from "./bedroom-layouts.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
@@ -311,7 +311,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   const publish = (id, app, token) => `${current(id, app, token, true)} AND ${allowedNow(id)}`;
   let error = link.error ?? null, head = link.head ?? null, repo = link.repo ?? null, repoId = link.repo_id ?? null, verified = link.verified_at ?? 0;
   // undefined keeps the previous snapshot, null withdraws it.
-  let outfits, decoration;
+  let outfits, decoration, alternatives;
   const changes = await moveToCast(env, player, current("?3", "?4", "?5"), [grant, sync]), notices = [];
   // Record every committed step, even if a later step for this handle
   // never runs. A replacement or removal updates the one pending hint.
@@ -384,7 +384,9 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
           if (!mainRoom) decoration = null;
           else if (!held) {
             try {
-              layout = parseMainRoom(await file(info.full_name, sha, MAIN_ROOM_PATH, MAIN_ROOM_BYTES));
+              const text = await file(info.full_name, sha, MAIN_ROOM_PATH, MAIN_ROOM_BYTES);
+              if (editing(env)) ({ primary: layout, alternatives } = parseDesigns(text));
+              else layout = parseMainRoom(text);
             } catch (e) { if (!e.refusal) throw e; problems.push(e.message); }
           }
           if (!wardrobe || !handles.length) outfits = null;
@@ -517,8 +519,10 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   // An established assignment wins over the file's key. Recheck the
   // assignment in the same batch as the generation that read this file.
   const following = editing(env) && link.room_key && decoration && repoId === link.repo_id;
-  const room = following ? await publication(env.DB, playerId, repoId, link.room_key, decoration, committed) :
+  const room = following ? await publication(env.DB, playerId, repoId, link.room_key, decoration, committed, alternatives) :
     decoration !== undefined && repoId ? publishRoom(env.DB, playerId, repoId, decoration, replacing?.id, committed) : [];
+  if (!following && decoration && alternatives?.length && repoId)
+    room.push(provision(env.DB, playerId, repoId, decoration, alternatives, committed));
   const result = await env.DB.batch([update, ...(room || []),
     env.DB.prepare("SELECT error, head FROM character_repos WHERE player_id = ?").bind(playerId)]);
   // Earlier handle transactions stand even when another read finished
@@ -911,7 +915,7 @@ export const saveCharacter = async (request, env, player) => {
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
     if (layout.mainRoom) {
-      try { parseMainRoom(await file(full, head, MAIN_ROOM_PATH, MAIN_ROOM_BYTES)); }
+      try { (editing(env) ? parseDesigns : parseMainRoom)(await file(full, head, MAIN_ROOM_PATH, MAIN_ROOM_BYTES)); }
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
     const author = { name: player.login, email: `${player.id}+${player.login}@users.noreply.github.com` };

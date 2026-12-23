@@ -2,6 +2,7 @@
 // The signed-in owner reads the library. Only the selected design (without
 // slot names, conflicts or history) reaches the existing moderated room feed.
 import "../../src/js/room-placement.js";
+import { parseMainRoom, MAIN_ROOM_BYTES } from "./main-room.js";
 import { revisionOf } from "./appearance-revisions.js";
 
 const { present, obstruction, home, same } = globalThis.BL.roomPlacement;
@@ -12,8 +13,50 @@ const split = layout => {
 };
 const initial = layout => {
   const slot = split(layout);
-  return { source: slot.base, active: 0, slots: [{ name: "Home", ...slot }] };
+  return { source: slot.base, active: 0, slots: [{ name: "Home", repository: "", ...slot }] };
 };
+// Parse extensions only on a local editor island. Validate every derived
+// preset with the normal room grammar. A preset never gets its own key.
+export const parseDesigns = text => {
+  const invalid = () => { throw Object.assign(new Error("main-room/room.json: invalid bedroom layouts"), { refusal: true }); };
+  if (typeof text !== "string" || new TextEncoder().encode(text).length > MAIN_ROOM_BYTES) invalid();
+  let file;
+  try { file = JSON.parse(text); } catch { invalid(); }
+  if (!file || typeof file !== "object" || Array.isArray(file)) invalid();
+  const { layouts = [], ...base } = file;
+  if (!Array.isArray(layouts) || layouts.length > 2) invalid();
+  const design = ({ architecture, ...settings }) => {
+    const parsed = parseMainRoom(JSON.stringify(settings));
+    if (architecture !== undefined) {
+      if (!globalThis.BL.bedroomDesign?.valid(architecture)) invalid();
+      parsed.architecture = architecture;
+    }
+    return parsed;
+  };
+  const primary = design(base), names = new Set(["Home"]);
+  const alternatives = layouts.map(entry => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) invalid();
+    const { name, ...settings } = entry;
+    if (!named(name) || names.has(name) || "room" in settings || "format" in settings) invalid();
+    names.add(name);
+    const { base: preset } = split(design({ ...base, ...settings }));
+    return { name, repository: name, base: preset, placements: {} };
+  });
+  return { primary, alternatives };
+};
+
+// Provision private alternatives only when the same publication won the
+// permanent claim. Never write slot names or alternatives into the room feed.
+export const provision = (db, id, repo, layout, alternatives, generation) => {
+  const library = initial(layout);
+  library.slots.push(...alternatives);
+  return db.prepare(`INSERT OR IGNORE INTO bedroom_layouts(player_id, version, designs)
+    SELECT m.player_id, ?1, ?2 FROM main_room_claims m JOIN character_repos r USING(player_id)
+    WHERE m.player_id = ?3 AND m.room_key = ?4 AND m.layout = ?5 AND m.repo_id = ?6
+      AND r.repo_id = ?6 AND r.sync_id = ?7`)
+    .bind(crypto.randomUUID(), JSON.stringify(library), id, layout.room, JSON.stringify(layout), repo, generation);
+};
+
 const displayed = (library, room) => {
   const { base, placements } = library.slots[library.active];
   return JSON.stringify({ ...base, room, ...(Object.keys(placements).length ? { placements } : {}) });
@@ -39,11 +82,11 @@ export const ownerLayouts = async (db, id) => {
 
 // Guard both writes with the same receipt, including the first edit from a
 // newly opened tab. The second statement runs only for this batch's winner.
-const writes = async (db, id, row, generation = null) => {
+const writes = async (db, id, row, generation = null, edit = null) => {
   const version = crypto.randomUUID();
   const layout = row.library.retained ? JSON.stringify({ ...row.library.source, room: row.room_key }) : displayed(row.library, row.room_key);
   const next = await revisionOf({ kind: "room", subject: row.room_key, token: row.token, layout });
-  return [db.prepare(`INSERT INTO bedroom_layouts(player_id, version, designs)
+  const batch = [db.prepare(`INSERT INTO bedroom_layouts(player_id, version, designs)
     SELECT ?1, ?2, ?3 FROM main_room_claims m JOIN players p ON p.id = m.player_id
     JOIN character_repos r ON r.player_id = m.player_id AND r.repo_id = m.repo_id
     WHERE m.player_id = ?1 AND m.room_key = ?4 AND m.layout IS ?5 AND m.repo_id = ?6
@@ -57,26 +100,65 @@ const writes = async (db, id, row, generation = null) => {
     .bind(id, version, JSON.stringify(row.library), row.room_key, row.layout, row.repo_id, generation, row.version, row.revision, next),
     db.prepare(`UPDATE main_room_claims SET layout = ?3 WHERE player_id = ?1
       AND EXISTS (SELECT 1 FROM bedroom_layouts WHERE player_id = ?1 AND version = ?2)`).bind(id, version, layout)];
+  // Switches and mechanisms use the slot index, not the layout name.
+  // Keep their rows in the same winning transaction as the library.
+  if (edit && ["duplicate", "delete", "restore"].includes(edit.action)) {
+    const tables = ["bedroom_lighting", "bedroom_interiors"];
+    const { results } = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (?, ?)").bind(...tables).all();
+    for (const table of tables) if (results.some(row => row.name === table)) {
+      const guard = "EXISTS (SELECT 1 FROM bedroom_layouts WHERE player_id = ?1 AND version = ?2)";
+      const last = row.library.slots.length - 1;
+      const index = edit.action === "duplicate" ? last : edit.index;
+      batch.push(db.prepare(`DELETE FROM ${table} WHERE owner = ?1 AND slot = ?3 AND ${guard}`).bind(id, version, index));
+      if (edit.action === "duplicate")
+        batch.push(db.prepare(`INSERT INTO ${table}(owner, slot, bits, version)
+          SELECT owner, ?3, bits, version + 1 FROM ${table} WHERE owner = ?1 AND slot = ?4 AND ${guard}`)
+          .bind(id, version, last, edit.index));
+      if (edit.action === "delete") for (let i = index; i <= last; i++)
+        batch.push(db.prepare(`UPDATE ${table} SET slot = ?3, version = version + 1
+          WHERE owner = ?1 AND slot = ?4 AND ${guard}`).bind(id, version, i, i + 1));
+    }
+  }
+  return batch;
 };
 
 // Reconcile the repository-linked design by stable item ID. Duplicates are
 // snapshots. A changed footprint never evicts an existing valid design.
-export const publication = async (db, id, repo, key, layout, generation) => {
+export const publication = async (db, id, repo, key, layout, generation, alternatives = []) => {
   const row = await read(db, id);
   if (!row || row.room_key !== key || row.repo_id !== repo) return null;
   const source = split(layout).base;
   const library = row.library ||= initial(layout);
   library.source = source;
   if (library.retained) return writes(db, id, row, generation);
-  const slot = library.slots[0], placements = {};
-  for (const [item, p] of Object.entries(slot.placements)) if (present(source, item)) placements[item] = p;
-  const conflict = Object.keys(placements).find(item => obstruction(item, placements[item], source));
-  if (conflict) library.conflict = { item: conflict, base: source, placements };
-  else {
-    delete library.conflict;
-    Object.assign(slot, { base: source, placements });
+  const { slots } = library;
+  const update = (slot, base) => {
+    const placements = {};
+    for (const [item, p] of Object.entries(slot.placements)) if (present(base, item)) placements[item] = p;
+    const item = Object.keys(placements).find(key => obstruction(key, placements[key], base));
+    if (item) slot.pending = { item, base, placements };
+    else {
+      Object.assign(slot, { base, placements });
+      delete slot.pending;
+    }
+  };
+  // Keep snapshots and renamed slots attached to their source. Never
+  // evict a locally saved layout to make room for an imported alternative.
+  const home = slots.find(slot => slot.repository === "");
+  if (home) update(home, source);
+  for (const candidate of alternatives) {
+    const existing = slots.find(slot => slot.repository === candidate.repository);
+    if (existing) update(existing, candidate.base);
+    else if (slots.length < 3 && !slots.some(slot => slot.name === candidate.name)) slots.push(candidate);
   }
+  review(library);
   return writes(db, id, row, generation);
+};
+
+const review = library => {
+  const index = library.slots.findIndex(slot => slot.pending);
+  if (index < 0) delete library.conflict;
+  else library.conflict = { ...library.slots[index].pending, index };
 };
 
 const named = name => typeof name === "string" && name.trim() === name && name.length > 0 &&
@@ -93,13 +175,13 @@ export const editLayout = async (db, id, body) => {
     if (action === "rename") slot.name = name;
     else {
       if (slots.length >= 3) return null;
-      slots.push({ ...slot, name });
+      slots.push({ name, base: slot.base, placements: slot.placements });
     }
   } else if (action === "delete") {
     if (index === library.active || slots.length === 1) return null;
     slots.splice(index, 1);
     if (index < library.active) library.active--;
-    if (!index) delete library.conflict;
+    review(library);
   } else if (action === "select") {
     if (library.retained) {
       library.source = split(JSON.parse(row.layout)).base;
@@ -109,22 +191,25 @@ export const editLayout = async (db, id, body) => {
     library.active = index;
   } else if (action === "restore") {
     if (index !== library.active) return null;
-    Object.assign(slot, { base: library.source, placements: {} });
-    if (!index) delete library.conflict;
+    const base = slot.repository ? slot.pending?.base || slot.base : library.source;
+    Object.assign(slot, { base, placements: {} });
+    delete slot.pending;
+    review(library);
   } else if (action === "place" || action === "resolve") {
     const resolving = action === "resolve", target = resolving ? library.conflict : slot;
-    if (resolving ? index !== 0 || target?.item !== item : index !== library.active) return null;
-    if (!resolving && !index && library.conflict) return null;
+    if (resolving ? index !== (target?.index ?? 0) || target?.item !== item : index !== library.active) return null;
+    if (!resolving && (slot.pending || library.conflict && (library.conflict.index ?? 0) === index)) return null;
     if (!target || !present(target.base, item) || obstruction(item, position, target.base)) return null;
     const { x, z, yaw } = position;
     if (same(home[item], position)) delete target.placements[item];
     else target.placements[item] = { x, z, yaw };
     if (resolving) {
       Object.assign(slot, { base: target.base, placements: target.placements });
-      delete library.conflict;
+      delete slot.pending;
+      review(library);
     }
   } else return null;
-  const statements = await writes(db, id, row);
+  const statements = await writes(db, id, row, null, body);
   const [result] = await db.batch(statements);
   if (!result.meta.changes) return null;
   return ownerLayouts(db, id);

@@ -147,7 +147,10 @@
         if (l.rug === "diamond") {
           g.rotate(Math.PI / 4);
           for (let d = 24; d < 175; d += 35) g.strokeRect(-d / 2, -d / 2, d, d);
-        } else for (let y = -120; y <= 120; y += 30) g.fillRect(-115, y, 230, 7);
+        } else {
+          if (row.portable) g.fillStyle = trim;
+          for (let y = -120; y <= 120; y += 30) g.fillRect(-115, y, 230, 7);
+        }
       }), 0, 0.016, -1.38, 0, -Math.PI / 2);
       if (row.placements?.rug) BL.roomPlacement.place(node, row.placements.rug);
       if (pieces) pieces.rug = node;

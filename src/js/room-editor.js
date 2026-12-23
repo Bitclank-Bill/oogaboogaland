@@ -29,10 +29,8 @@
     if (fittings) {
       // Only the owner's design enters this detached scene. Its controls
       // cannot send commands, register colliders or join a live room.
-      const solids = { add() {}, remove() {} };
       const aperture = { x: 0, y: 1.8, z: 4.45, angle: Math.PI, width: 1.86, height: 1.6, flare: { edge: 4.5 } };
-      const bits = BL.bedroomDesign.mask(design.lights?.length || 0);
-      const site = pieces.architecture = BL.bedroomArchitecture.create(root, local, aperture, design, { solids, bits, can: () => false });
+      const site = pieces.architecture = BL.bedroomArchitecture.create(root, local, aperture, design);
       // Cut away the near wall to keep the approach and furniture visible.
       if (site.partition) site.partition.group.visible = false;
       if (site.circuit) {
@@ -313,7 +311,7 @@
         moving: (item, p) => BL.net.moveFurniture(state.room, item, p, state.version),
         label: label + " · " + (resolving ? "Repository update" : slot.name),
         row: { owner, layout: slot.base, placements: slot.placements },
-        save: resolving || !state.retained && index === state.active && (index || !state.conflict) ? save : null, resolve: resolving && slot.item, manage: menu, closed: end });
+        save: resolving || !state.retained && index === state.active && (!state.conflict || index !== (state.conflict.index ?? 0)) ? save : null, resolve: resolving && slot.item, manage: menu, closed: end });
     };
     const menu = () => {
       clear();
@@ -369,7 +367,7 @@
       select.onchange = cancel.onclick = render;
       input.oninput = () => { confirm.parentNode.hidden = true; };
       preview.onclick = () => show(index);
-      resolve.onclick = () => show(0, true);
+      resolve.onclick = () => show(state.conflict.index ?? 0, true);
       rename.onclick = () => submit("rename");
       copy.onclick = () => submit("duplicate");
       use.onclick = () => ask("select", "Switch to " + state.slots[index].name + "?");

@@ -82,3 +82,31 @@ test("rule: only admitted occupants see physical motion and only affected occupa
   assert.equal(await commit(island, 1, { ...edit, precision: true }), null);
   assert.deepEqual(moved, [[room, [2]]]);
 });
+
+test("contract: repository alternatives stay private and preserve per-slot settings through rename, deletion and duplication", async () => {
+  const { parseDesigns, provision } = await import("../src/bedroom-layouts.js");
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  DB.raw.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (1, 'Studio', 1, 1);
+    INSERT INTO character_repos(player_id, repo_id, checked_at, sync_id) VALUES (1, 101, 1, 'sync');
+    CREATE TABLE IF NOT EXISTS bedroom_lighting(owner INTEGER, slot INTEGER, bits INTEGER, version INTEGER, PRIMARY KEY(owner,slot));
+    INSERT INTO bedroom_lighting VALUES (1, 0, 7, 1), (1, 1, 4, 3), (1, 2, 9, 2)`);
+  const room = "HQ-22", base = { format: 1, room, palette: "lagoon", lighting: "amber", furniture: "writing-desk",
+    art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Window study" };
+  const parse = layouts => parseDesigns(JSON.stringify({ ...base, layouts }));
+  assert.throws(() => parse([{ name: "Guest", room: "HQ-23" }]));
+  assert.throws(() => parse([{ name: "Guest", architecture: { guests: ["Someone"] } }]));
+  const { primary, alternatives } = parse([{ name: "Library", palette: "midnight" }, { name: "Cabin", palette: "cedar" }]);
+  await DB.batch([...publishRoom(DB, 1, 101, primary, null, "sync"), provision(DB, 1, 101, primary, alternatives, "sync")]);
+  const active = () => JSON.parse(DB.raw.prepare("SELECT layout FROM main_room_claims WHERE player_id = 1").get().layout);
+  assert.deepEqual(active(), base);
+  const edit = async (action, index, name) => editLayout(DB, 1, { room, version: (await ownerLayouts(DB, 1)).version, action, index, name });
+  await edit("rename", 2, "Reading nook");
+  await edit("select", 2);
+  await edit("delete", 1);
+  const updated = parse([{ name: "Cabin", palette: "cedar", lighting: "ice" }]);
+  await DB.batch(await publication(DB, 1, 101, room, updated.primary, "sync", updated.alternatives));
+  assert.deepEqual(active(), { ...base, palette: "cedar", lighting: "ice" });
+  const library = await edit("duplicate", 1, "Copy");
+  assert.equal(library.slots[1].name, "Reading nook");
+  assert.deepEqual(DB.raw.prepare("SELECT bits FROM bedroom_lighting ORDER BY slot").all().map(r => r.bits), [7, 9, 9]);
+});

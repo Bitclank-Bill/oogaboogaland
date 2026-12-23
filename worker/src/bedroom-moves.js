@@ -90,10 +90,13 @@ export const commit = async (room, id, body) => {
       if (affected.length && body.precision !== true) return null;
     }
   }
-  const state = await editLayout(room.env.DB, id, { ...body, action: operation });
+  const write = () => editLayout(room.env.DB, id, { ...body, action: operation });
+  const state = placing && interiors ? await interiors.withLayoutEdit(room, key, item, write) : await write();
   if (!state) return null;
-  if (operation === "select" || operation === "restore") clear(room, key);
-  else if (affected?.length) clear(room, key, affected);
+  if (operation === "select" || operation === "restore") {
+    clear(room, key);
+    await gates?.refresh();
+  } else if (affected?.length && state.active === body.index) clear(room, key, affected);
   if (placing || operation === "select" || operation === "restore") changed(room, key);
   return state;
 };

@@ -729,6 +729,27 @@ design. A move preview uses the owner's own decor at the new door. The
 repository key starts a claim. Subsequent updates on the same verified link
 follow the current assignment, even when the file still names an old door.
 
+On the local editor island, a format 1 preset can add a `layouts` array of
+up to two named variations in the same 2 KiB file. Each entry supplies a
+unique `name` and the settings it changes. It inherits the main preset and
+cannot set its own door or format. For example, add this field to a furnished
+preset.
+
+```json
+"layouts": [
+  { "name": "Moonlit library", "palette": "midnight", "lighting": "ice" },
+  { "name": "Cedar cabin", "palette": "cedar", "furniture": "console" }
+]
+```
+
+Use the same repository name to update a variation. An in-game rename changes
+its display name. A duplicate is independent. Imports fill available slots
+without replacing local snapshots. With Stage 3 loaded, each preset can
+include a validated `architecture` object for its window, lights, door and
+partition. Without that validator the island refuses architecture changes.
+Only the active design goes into the claim. Copying or deleting a slot keeps
+its lighting and interactive state aligned.
+
 The desk or console has the stable ID `worktop`. Its local metres and yaw in
 degrees also position the chair, drawer travel, interaction targets and
 standing point. In the combined build the interiors controller replaces the
