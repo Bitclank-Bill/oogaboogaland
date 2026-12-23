@@ -1221,7 +1221,10 @@ body[data-active-scene="block"] .view-hud {
 .hq-claim time { font: 700 13px var(--mono); color: var(--accent-text); }
 .hq-claim section { min-height: 0; overflow: auto; padding: 10px 12px; }
 .hq-claim p { margin: 0; color: rgba(243, 239, 228, 0.88); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
-.hq-claim textarea { box-sizing: border-box; margin-top: 8px; width: 100%; height: 66px; user-select: text; }
+.hq-claim textarea {
+  box-sizing: border-box; margin-top: 8px; padding: 6px 8px; width: 100%; height: 66px; user-select: text;
+  border: 1px solid var(--wood-edge); border-radius: var(--ui-r-in, 6px); background: var(--tablet); color: var(--paper); font: inherit;
+}
 .hq-claim nav { display: flex; flex-wrap: wrap; gap: 9px; padding-bottom: 3px; }
 .hq-claim nav button, .hq-reopen {
   border-radius: 6px; padding: 6px 12px; color: var(--paper); background: var(--stone); border: 2px solid var(--wood-edge);
@@ -1231,7 +1234,7 @@ body[data-active-scene="block"] .view-hud {
 .hq-claim nav button.primary { flex: 1; background: linear-gradient(#e2a04a, var(--accent)); color: var(--accent-ink); }
 .hq-claim nav button[data-action="release"] { flex-basis: 100%; }
 .hq-claim button:disabled { opacity: 0.55; cursor: default; }
-.hq-claim :focus-visible, .hq-reopen:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.hq-claim :focus-visible, .hq-reopen:focus-visible { outline: 2px solid var(--ui-highlight, var(--accent-text)); outline-offset: 2px; }
 @media (pointer: coarse) {
   .hq-claim nav button, .hq-reopen { min-height: 44px; }
 }
@@ -19020,9 +19023,6 @@ body[data-ui="next"][data-active-scene="hub"] .board-floating button:not(.sheet-
   outline: 2px solid var(--ui-highlight); outline-offset: -2px;
 }
 
-body[data-ui="next"][data-active-scene="hub"] .hq-claim nav button.primary {
-  background: var(--accent); color: var(--accent-ink); border-color: var(--accent);
-}
 body[data-ui="next"][data-active-scene="hub"] .hq-claim p { color: var(--ui-text); font-size: 14px; }
 body[data-ui="next"][data-active-scene="hub"] :is(.hq-reopen, .hq-claim nav button):enabled:hover { border-color: var(--ui-highlight); }
 /* One primary action per prompt. Selected tabs and tools match enabled menu settings. */
@@ -19093,7 +19093,7 @@ body[data-ui="next"][data-active-scene="hub"] :is(
   #equipment-accept, .microphone-dialog .foot-primary, #arrival-route #arrival-guide, .greeter-row .greeter-choice:first-child, .still-there button,
   [data-duel="accept"], [data-action="recipe-copy"], #pad-done, .pad-prompt button:not(.plain),
   .minimap-card-go, .minimap-card-go[hidden] + button, .board-filter-done, .profile-dialog .panel-primary,
-  .notifications-signin-go, .rail .account-top[data-signed="false"], .game-menu-account button[data-primary="true"]
+  .hq-claim nav button.primary, .notifications-signin-go, .rail .account-top[data-signed="false"], .game-menu-account button[data-primary="true"]
 ):enabled {
   background: linear-gradient(var(--action-top, #e2a04a), var(--action-bottom, var(--accent)));
   color: var(--accent-ink); border-color: transparent;

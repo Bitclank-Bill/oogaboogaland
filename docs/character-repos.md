@@ -641,9 +641,9 @@ The room remains usable without a publication. Active reads can catch a missed
 push while the owner is away. The active hub reads
 `/api/characters/published?rooms=1` every 20 seconds underground, or takes the
 island room's own copy (`ROOM_FEEDS`, [auth-and-presence.md](auth-and-presence.md)).
-The visitor's own claim is read underground, and again only when a room changes,
-after they act or once five minutes have passed. It places a
-nameplate above the door. Reservations keep the swinging hash board and
+The page checks your private claim underground when rooms change, after
+you act or every five minutes. While you are at home it checks for private
+offers with each room refresh. A nameplate above the door shows the owner. Reservations keep the swinging hash board and
 show a countdown. Claims hide the board. Both switch the bunk to a single bed
 for the owner's sleeping Ooga. Other sleepers beam to free beds with their
 gear, using the existing outdoor overflow when needed. An unused reservation
@@ -677,6 +677,38 @@ keeps the door closed. An eligible door shows the hash under the current
 owner's name and whole days away. A new reservation protects the next hour.
 The existing decor stays until a replacement claim succeeds. Without a
 successful claim or backup, the incumbent keeps the room.
+
+### Move or swap bedrooms
+
+Sign in as the permanent owner of an HQ or B1 bedroom and walk into another
+eligible bedroom. Nothing changes just by walking in.
+
+- **Move here** appears only for an unclaimed bedroom. A room reopened
+  because its owner is inactive still has a claim, even if the owner's name
+  is hidden. Review both doors. **Confirm move** gives you the open room
+  immediately and makes your previous room available to everyone. If someone
+  else gets there first, you keep your room.
+- **Request room swap** shows both owners and rooms. Choose **Send offer**
+  to give the owner 24 hours to decide. You can have one outgoing offer at
+  a time. Wait a minute between requests.
+- In your own room, open the room card to withdraw an offer or review
+  incoming requests. Use **Next** if there are several. You can visit the
+  other room before deciding. **Decline** closes an offer. **Accept** asks
+  you to review both rooms before **Confirm swap**. The sender can be offline.
+  If the offer changes while you review it, the card cancels the confirmation
+  and moves keyboard focus from the actions to the close button.
+
+A successful move or swap cancels other offers involving either room. You
+must wait 24 hours before moving or swapping again. Both owners wait after a
+swap. The card shows the time left. Failed, withdrawn, declined and expired
+requests leave your room and cooldown unchanged. Temporary holds, backups
+and rooms open for inactive-owner replacement keep their existing rules.
+
+Personal decor moves with you. Built-in interiors stay at their doors under
+the same display rules. In your new room, choose **Copy update prompt** to
+get help changing just the `room` key in `main-room/room.json` before you
+publish more changes. The island leaves your repository untouched. A file
+that still names your old door cannot undo the move or replace its new owner.
 
 ## Personal wardrobe
 

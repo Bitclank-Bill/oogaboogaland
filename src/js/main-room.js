@@ -1,4 +1,4 @@
-// Personal HQ decorations. The server supplies the permanent room key and
+// HQ claims, moves, swap offers and decor. The server supplies the permanent room key and
 // approved settings. Geometry lives in the room's own frame, +z toward the
 // window, +x toward the bunk. Nothing here owns a collider, light or bed.
 (() => {
@@ -200,7 +200,7 @@
     const doors = new Map(), sites = new Map(), visible = [], eligible = new Set();
     displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
-    let active = true, next = 0, request = 0, offset = 0, near = null, own = null;
+    let active = true, next = 0, request = 0, offset = 0, near = null, own = null, vacant = [];
     let revision = 0;
     // The visitor's own claim: whose it is, the rooms it was read beside and when to read it again.
     let below = false, claim = null, claimOf = null, beside = "", claimAt = 0;
@@ -222,19 +222,113 @@
     document.body.append(card, reopen);
     const open = room => eligible.has(room) && (!sites.has(room) || !!sites.get(room).daysAway);
     const left = site => Math.max(0, Math.ceil((site.expiresAt * 1000 - (Date.now() + offset)) / 1000));
+    // Keep the original reservation controls separate. These buttons are
+    // reused as the owner reviews a move, sends an offer or answers one.
+    const actions = document.createElement("nav"), buttons = [];
+    for (let i = 0; i < 4; i++) {
+      const button = document.createElement("button");
+      button.type = "button"; actions.append(button); buttons.push(button);
+    }
+    actions.hidden = true; card.append(actions);
+    let review = null, selected = null, presented = null, count = 0;
+    const choice = (label, run) => {
+      const button = buttons[count++];
+      button.hidden = false; button.disabled = busy;
+      button.className = count === 1 ? "primary" : "";
+      button.textContent = label; button.onclick = run;
+    };
+    const labelOf = room => (room.basement ? "B1 " : "HQ ") + room.index;
+    const remaining = deadline => {
+      const minutes = Math.ceil((deadline * 1000 - Date.now() - offset) / 60000);
+      return minutes >= 60 ? Math.floor(minutes / 60) + "h " + minutes % 60 + "m" : minutes > 0 ? minutes + "m" : "";
+    };
+    const incoming = item => !item.outgoing && left(item);
+    // Keep keyboard focus in the card without letting a repeated Enter commit.
+    const cancel = e => { review = null; render(); if (!e.detail) buttons[0].focus(); };
+    const ownerCard = (site, mine) => {
+      const home = labelOf(own.room), here = labelOf(near), key = near.roomKey;
+      const offers = claim.offers.filter(item => left(item) && doors.has(item.source) && doors.has(item.target));
+      const sent = offers.find(item => item.outgoing), wait = remaining(claim.moveAfter);
+      let index = mine ? offers.findIndex(item => item.token === selected) : -1;
+      if (mine && index < 0) index = Math.max(0, offers.findIndex(incoming));
+      const item = offers[index], other = item?.other || site?.owner;
+      const target = item ? labelOf(doors.get(item.outgoing ? item.target : item.source).room) : here;
+      const copy = () => choice("Copy update prompt", () => act("update"));
+      const payload = item ? { source: item.source, room: item.target, token: item.token, other } :
+        { source: own.key, room: key, other };
+      const action = mine ? item && !item.outgoing ? "accept" : null : site ? "offer" : "move";
+      const signature = JSON.stringify([login, action, payload, !mine && sent?.token]);
+      // A poll can reuse the focused Cancel or Decline button for a different offer.
+      if ((signature !== presented || review && wait) && actions.contains(document.activeElement)) close.focus();
+      presented = signature;
+      if (review !== signature || wait) review = null;
+      const preview = e => { review = signature; render(); if (!e.detail) buttons[1].focus(); };
+      const message = text => { note.textContent = text; };
+      primary.parentNode.hidden = true;
+      if (review) {
+        const moving = action === "move", sending = action === "offer";
+        const question = moving ? "Move to " + target + "? " + home + " will be open to everyone immediately." :
+          (sending ? "Offer " : "Trade ") + home + " for " + other + "’s " + target + "?" + (sending ? " They have 24 hours to accept." : "");
+        message(question + " Personal decor follows you. Built-in interiors stay at their doors. " +
+          (moving ? "Moving" : "Swapping") + " cancels pending offers and starts a 24-hour cooldown" + (moving ? "." : " for both owners."));
+        choice(moving ? "Confirm move" : sending ? "Send offer" : "Confirm swap", () => act(action, payload));
+        choice("Cancel", cancel);
+      } else if (wait) {
+        message("You can move or swap again in " + wait + "." + (mine ? " Update your room file to publish at " + home + "." : ""));
+        if (mine) copy();
+      } else if (mine && item) {
+        selected = item.token;
+        message((item.outgoing ? "You offered " + home + " for " + other + "’s " + target :
+          other + " offers " + target + " for your " + home) + ". Expires in " + remaining(item.expiresAt) + ".");
+        if (item.outgoing) choice("Withdraw offer", () => act("withdraw", payload));
+        else {
+          choice("Accept", preview);
+          choice("Decline", () => act("decline", payload));
+        }
+        if (offers.length > 1) choice("Next (" + (index + 1) + "/" + offers.length + ")", () => {
+          selected = offers[(index + 1) % offers.length].token; render();
+        });
+        copy();
+      } else if (mine) {
+        message("Visit an open bedroom to move or another owner’s room to request a swap. Publish decor in main-room/room.json.");
+        copy();
+      } else if (!site) {
+        message("Move from " + home + " to " + here + " and bring your personal decor.");
+        choice("Move here", preview);
+      } else if (sent?.target === key) {
+        message("You offered " + home + " for " + other + "’s " + here + ". Expires in " + remaining(sent.expiresAt) + ".");
+        choice("Withdraw offer", () => act("withdraw", { ...payload, token: sent.token }));
+      } else if (sent || offers.some(o => o.source === key)) {
+        message("Go to " + home + " to review your pending offer.");
+      } else if (remaining(claim.offerAfter)) {
+        message("Wait a minute before sending another offer.");
+      } else {
+        message("Ask " + other + " to trade " + here + " for your " + home + ".");
+        choice("Request room swap", preview);
+      }
+      for (let i = count; i < buttons.length; i++) buttons[i].hidden = true;
+      actions.hidden = !count;
+    };
     const render = () => {
       const site = sites.get(near), mine = site && site.owner === login, held = site?.expiresAt;
-      const hidden = !near || !!site && !held && !mine && !site.daysAway;
+      const owner = own && own.owner === login && !own.expiresAt && !own.daysAway && claim?.home === own.key &&
+        Array.isArray(claim.offers) && !held && !site?.daysAway;
+      const hidden = !near || !!site && !held && !mine && !site.daysAway && !owner ||
+        owner && !site && !vacant.includes(near.roomKey);
+      actions.hidden = !owner || hidden; count = 0;
+      if (!owner || hidden || folded) review = null;
       card.hidden = hidden || folded;
       reopen.hidden = hidden || !folded;
       if (hidden) return;
       const waiting = backup === near.roomKey, unavailable = own && !mine || backup && !waiting;
       const reserve = custom && open(near) && !unavailable && !mine;
-      const label = (near.basement ? "B1 " : "HQ ") + near.index;
-      title.textContent = label + " · " + (mine ? held ? "Reserved for you" : "Your room" : held ? "Reserved" : "Open");
+      const label = labelOf(near);
+      title.textContent = label + " · " + (mine ? held ? "Reserved for you" : "Your room" : held ? "Reserved" : owner && site ? "Claimed" : "Open");
       timer.textContent = held ? clock(left(site)) : "";
-      reopen.textContent = title.textContent + " ›";
+      const pending = owner && mine && claim.offers.some(incoming);
+      reopen.textContent = title.textContent + (pending ? " · Swap request ›" : " ›");
       fallback.hidden = true;
+      if (owner) { ownerCard(site, mine); return; }
       note.textContent = !login ? "Sign in with GitHub to claim a room." :
         !ready ? "Couldn’t check your account. Try again shortly." :
         unavailable ? "You already have a room, reservation or backup claim." :
@@ -259,21 +353,24 @@
     const dismiss = () => { folded = true; render(); };
     close.onclick = dismiss;
     reopen.onclick = () => { folded = false; render(); };
-    card.addEventListener("click", e => { if (e.target.tagName === "BUTTON") e.target.blur(); });
+    card.addEventListener("click", e => { if (e.detail && e.target.tagName === "BUTTON") e.target.blur(); });
     const escape = e => {
       if (!card.hidden && e.key === "Escape" && !document.querySelector("dialog:modal")) {
         e.preventDefault(); e.stopPropagation(); dismiss();
       }
     };
     document.addEventListener("keydown", escape, true);
-    const act = async action => {
+    const act = async (action, change) => {
       const room = near, user = login;
       if (busy || !room || user !== BL.net.state.me?.login) return;
-      if (action === "copy") {
-        const text = promptFor(user, room);
+      if (action === "copy" || action === "update") {
+        const text = action === "copy" ? promptFor(user, room) : "In my linked Ooga repository for " + user +
+          ", update only the room key in main-room/room.json to " + JSON.stringify(room.roomKey) +
+          ". Preserve my decor and all other files. Help me publish the updated file on the default branch.";
         try {
           await navigator.clipboard.writeText(text);
-          if (near === room) note.textContent = "Copied. Paste into your clanker, then check here once it’s published.";
+          if (near === room) note.textContent = action === "update" ? "Copied. Paste into your clanker to update the door key." :
+            "Copied. Paste into your clanker, then check here once it’s published.";
         } catch {
           if (near === room) { fallback.value = text; fallback.hidden = false; fallback.select(); }
         }
@@ -281,23 +378,35 @@
       }
       const givingUp = action === "release", site = sites.get(room);
       if (givingUp && (!site?.expiresAt || site.owner !== user || !left(site))) return;
-      busy = true; render();
-      note.textContent = givingUp ? "Giving up reservation…" : action === "reserve" ? "Reserving…" : "Checking GitHub…";
+      busy = true; review = null; ++request; render();
+      note.textContent = change ? "Updating rooms…" : givingUp ? "Giving up reservation…" : action === "reserve" ? "Reserving…" : "Checking GitHub…";
       try {
         const reply = await fetch("/api/characters/repo/" + (action === "check" ? "sync" : "room"), {
-          method: givingUp ? "DELETE" : "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(30000),
-          body: JSON.stringify({ room: room.roomKey, expiresAt: givingUp ? site.expiresAt : undefined })
+          method: change ? "PUT" : givingUp ? "DELETE" : "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(30000),
+          body: JSON.stringify(change ? { ...change, action } : { room: room.roomKey, expiresAt: givingUp ? site.expiresAt : undefined })
         });
         const result = await reply.json();
-        if (!active) return;
+        if (!active || user !== BL.net.state.me?.login) return;
         await refresh();
         if (near === room && login === user) {
-          if (result.error) note.textContent = result.error;
+          if (change) {
+            const destination = action === "accept" ? change.source : change.room;
+            const status = result.error || (!result.changed ? "Couldn’t confirm the change." :
+              action === "withdraw" ? "Offer withdrawn." : action === "decline" ? "Offer declined." :
+              action === "offer" ? "Offer sent." : "You moved to " + labelOf(doors.get(destination).room) + ".");
+            note.textContent = status + " " + note.textContent;
+          } else if (result.error) note.textContent = result.error;
           else if (action === "check" && !own?.layout && !backup) note.textContent = "No claim found yet. Check that your room is on the default branch.";
         }
-      } catch { if (near === room) note.textContent = "Couldn’t reach the island. Try again."; }
+      } catch {
+        if (near === room && login === user) {
+          render();
+          note.textContent = "Couldn’t reach the island. " + note.textContent;
+        }
+      }
       finally {
         busy = false;
+        for (const button of buttons) button.disabled = false;
         const current = sites.get(near);
         primary.disabled = check.disabled = release.disabled = !!current?.expiresAt && !left(current);
       }
@@ -380,8 +489,8 @@
       if (!response.ok) throw new Error("Room list unavailable");
       return response.json();
     };
-    // `fresh`: after a change of the visitor's own. The timer's takes the rooms the island's room read for everyone in it
-    // (room-feeds.js), and the visitor's claim only downstairs, where its card is, once the rooms change or in five minutes.
+    // Use a fresh public list after an action. Otherwise share the island's read
+    // and fetch private offers separately while the visitor is in their room.
     const refresh = async (fresh = true) => {
       if (!active) return;
       const generation = ++request, user = BL.net.state.me?.login;
@@ -392,9 +501,9 @@
         if (stale()) return;
         const feed = shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
         // `now` is the server's clock when the list was read, which for a shared one was a while ago.
-        const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys]);
+        const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant]);
         let account = user === claimOf ? claim : null;
-        const ask = user && (fresh || below && (!account || around !== beside || Date.now() >= claimAt));
+        const ask = user && (fresh || below && (!account || around !== beside || Date.now() >= claimAt || near && account.home === near.roomKey));
         if (ask) account = await read("/api/characters/repo/room").catch(() => null);
         if (stale() || !Array.isArray(rooms) || rooms.length > doors.size) return;
         if (ask) { beside = around; claimAt = Date.now() + 300000; }
@@ -415,6 +524,7 @@
         let changed = sites.size !== seen.size || eligible.size !== keys?.length;
         for (const [room, old] of sites) if (seen.get(room) !== old) { changed = true; remove(old); }
         if (changed || keys?.some(key => !eligible.has(doors.get(key)?.room))) revision++;
+        vacant = Array.isArray(feed.vacant) ? feed.vacant : [];
         eligible.clear();
         for (const key of keys || []) if (doors.has(key)) eligible.add(doors.get(key).room);
         sites.clear(); visible.length = 0;
@@ -434,6 +544,10 @@
     };
     const step = (now, p, feet) => {
       const underground = feet < -4 && BL.net.state.characterRepos;
+      if (login && login !== BL.net.state.me?.login) {
+        login = claimOf = claim = own = backup = selected = review = null;
+        ready = custom = false; next = 0; ++request; render();
+      }
       if (underground !== below) { below = underground; if (below) next = 0; }
       if ((underground || BL.net.state.characterRepos && BL.net.state.hostId && BL.net.state.hostId === BL.net.state.selfId) && now >= next && !document.hidden && !BL.net.idle && !busy) {
         next = now + 20;
@@ -445,7 +559,12 @@
         if (eligible.has(room) && holds(room, p.x, feet, p.z, 1)) { closest = room; break; }
       }
       if (BL.petPresence?.home) BL.petPresence.visit(root, sites.get(closest), closest && viewed(closest) && holds(closest, p.x, feet, p.z, 0));
-      if (closest !== near) { near = closest; folded = !!own && !own.expiresAt && own.room === near; render(); }
+      if (closest !== near) {
+        near = closest; review = selected = null;
+        const home = !!own && !own.expiresAt && own.room === near;
+        folded = home && !claim?.offers?.some(incoming);
+        render();
+      }
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];
         if (site.interior) stepInterior(site, now, p, feet);

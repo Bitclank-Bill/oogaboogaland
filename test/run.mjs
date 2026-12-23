@@ -2258,22 +2258,26 @@ const { windowFlareProbe } = (() => {
       }
       rampFrames.push({ openBalcony, openChecks, openClear, window: w.index, basement: !!w.basement, width: w.width, height: w.height, samples: 61, clearance, missing, throatClearance, floorExtent, floorPieces, intersections, marker: radius, frame: throat.end, throatWidth: throat.half * 2, throatHorizontal: throat.horizontal, throatVertical: throat.vertical });
     }
-    // At each southern lookout, a player can stand on the floor and see outside.
-    let southPairs = 0;
+    // Check the floor, both sides of the opening and the full height above the former sill.
+    let southPairs = 0, platforms = 0;
     for (const hall of [H, H.basement]) for (const floor of [hall.floor, hall.balconyFloor]) {
-      const pair = H.windows.filter(w => w.kind === "panorama" && w.floor === floor && w.z > 0);
-      if (pair.length !== 2 || Math.abs(pair[0].x + pair[1].x) > 1e-6 || Math.abs(pair[0].z - pair[1].z) > 1e-6) continue;
-      southPairs++;
-      for (const w of pair) {
-        const x = w.x - Math.sin(w.angle), z = w.z + Math.cos(w.angle);
-        if (w.width < 5 || !island.clearAt(x, floor + 0.02, z, 0.3, 2) ||
-          Math.abs(island.supportAt(x, z, floor, 0.3, -120, 0.3) - floor) > 0.01 ||
-          !island.sightClearAt(x, floor + 1.6, z, w.outer.x, floor + 1.6, w.outer.z)) {
-          failures.push({ kind: "southern outlook", floor, x, z });
+      const bays = hall.outlooks.filter(b => b.floor === floor);
+      const south = bays.filter(b => Math.abs(b.startAngle + b.endAngle) > Math.PI);
+      if (south.length === 2 && Math.abs(south[0].startAngle + south[1].endAngle) < 1e-6 &&
+        Math.abs(south[0].endAngle + south[1].startAngle) < 1e-6 && south[0].radius === south[1].radius) southPairs++;
+      for (const bay of bays) {
+        platforms++;
+        for (const angle of [bay.startAngle + 0.025, (bay.startAngle + bay.endAngle) / 2, bay.endAngle - 0.025]) {
+          const sx = Math.sin(angle), sz = -Math.cos(angle), x = sx * (bay.radius - 1), z = sz * (bay.radius - 1);
+          if ((bay.endAngle - bay.startAngle) * bay.radius < 5 || !island.clearAt(x, floor + 0.02, z, 0.3, 2) ||
+            Math.abs(island.supportAt(x, z, floor, 0.3, -120, 0.3) - floor) > 0.01 ||
+            ![0.2, 1.6, 4].every(h => island.sightClearAt(x, floor + h, z, sx * 46, floor + h, sz * 46))) {
+            failures.push({ kind: "open outlook", floor, x, z });
+          }
         }
       }
     }
-    return { southPairs, families, windows: H.windows.map((w) => ({ kind: w.kind, basement: !!w.basement, innerWidth: w.width, innerHeight: w.height, outerWidth: w.kind === "panorama" ? w.flare.edge * (w.endAngle - w.startAngle) : w.width + w.flare.horizontal * 2, outerHeight: w.height + w.flare.vertical * 2, horizontal: w.flare.horizontal, vertical: w.flare.vertical, edge: w.flare.edge })), fragments: H.windowFragments, totalFaces: geometry.faces.length, faces, samples, sweeps, sloped, failures, enlargedAim, floorSamples, ceilingSamples, floorError, ceilingError, separationSamples, pairs, neighborGap, stackedGap, rockCover: H.rockCover, roomViews, roomViewRays, rampFrames, unit: island.unit };
+    return { southPairs, platforms, families, windows: H.windows.map((w) => ({ kind: w.kind, basement: !!w.basement, innerWidth: w.width, innerHeight: w.height, outerWidth: w.kind === "panorama" ? w.flare.edge * (w.endAngle - w.startAngle) : w.width + w.flare.horizontal * 2, outerHeight: w.height + w.flare.vertical * 2, horizontal: w.flare.horizontal, vertical: w.flare.vertical, edge: w.flare.edge })), fragments: H.windowFragments, totalFaces: geometry.faces.length, faces, samples, sweeps, sloped, failures, enlargedAim, floorSamples, ceilingSamples, floorError, ceilingError, separationSamples, pairs, neighborGap, stackedGap, rockCover: H.rockCover, roomViews, roomViewRays, rampFrames, unit: island.unit };
   };
   return { windowFlareProbe };
 })();
@@ -22777,11 +22781,55 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     const keys = [[-3, 8, 3, 8], [0, 4, 0, 4], [3, 8, -3, 8], [0, 4, 0, 4]];
     const whole = keys.map(row => [...row, 4, 6, 2, -3, -4, -1, 3, 8, -2, 3, 8, -2]);
     const loops = { format: 2, idleSeconds: 5, idle: whole, walk: whole, run: whole };
-    let restored = true;
+    // Both migration pictures once agreed on a sideways grip. Compare the
+    // icon's actual joints with the game's draw, apart from the framed root.
+    const mismatches = [], create = BL.iconRenderer.createRenderer, canvas = document.createElement("canvas");
+    const joints = root => {
+      const pose = [];
+      const visit = node => {
+        for (const child of node.children) if (child.visible && !child.portraitHidden) {
+          pose.push(...child.local);
+          visit(child);
+        }
+      };
+      visit(root);
+      return JSON.stringify(pose);
+    };
+    // The wide axe used to extend past the edge of the apple's icon.
+    const inFrame = (root, camera) => {
+      const { mat4 } = BL.math, view = mat4.create(), clip = mat4.create(), local = mat4.create(), point = new Float32Array(4);
+      mat4.lookAt(view, camera.position, camera.target, { x: 0, y: 1, z: 0 });
+      BL.scene.cameraProjection(clip, camera, canvas.width / canvas.height);
+      mat4.multiply(clip, clip, view);
+      let fits = true;
+      BL.scene.traverseVisible(root, node => {
+        if (!node.geometry) return;
+        const v = node.geometry.verts;
+        mat4.multiply(local, clip, node.world);
+        for (let i = 0; i < v.length; i += 3) {
+          mat4.transformPoint4(point, local, v[i], v[i + 1], v[i + 2]);
+          fits &&= Math.max(Math.abs(point[0]), Math.abs(point[1]), Math.abs(point[2])) <= point[3];
+        }
+      });
+      return fits;
+    };
+    let preview, framed, restored = true;
     try {
+      BL.iconRenderer.createRenderer = (...args) => {
+        const renderer = create(...args), render = renderer.render;
+        renderer.render = (root, camera) => {
+          const drawn = render(root, camera);
+          preview = joints(root.children[0]);
+          framed = inFrame(root, camera);
+          return drawn;
+        };
+        return renderer;
+      };
       for (const custom of [false, true]) {
         const actor = BL.models.caveman(BL.contributors.traitsFor("w-s-bitcoin"));
         api.preparePresentation(actor);
+        actor.baseY = actor.hip;
+        actor.bodyHeight = api.bodyHeightOf(actor.template);
         BL.characterLive.movements = () => custom ? loops : undefined;
         const p = actor.parts;
         frames.push(["idle", "walk", "run", "rifle", "ladder", "ground", "bed", "remote seat", "burst", "recoil", "work"].map(mode => {
@@ -22800,8 +22848,10 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
           const state = () => JSON.stringify([[...api.visualState(actor)], nodes.map(n => [...n.world])]);
           BL.scene.updateWorld(root);
           const before = state();
+          let posed;
           const draw = BL.scene.withDrawPoses(() => {
             BL.scene.updateWorld(root);
+            posed = joints(root);
             const first = state();
             BL.scene.updateWorld(root);
             restored &&= first === state();
@@ -22811,10 +22861,13 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
           });
           const visible = draw();
           restored &&= before === state();
+          preview = null;
+          BL.hud.renderBodyIcon(canvas, actor, 96, 128);
+          if (posed !== preview || !framed || before !== state()) mismatches.push({ custom, mode, framed });
           return visible;
         }));
       }
-    } finally { BL.characterLive.movements = moves; }
+    } finally { BL.characterLive.movements = moves; BL.iconRenderer.createRenderer = create; }
     const freeMotion = restored && frames[0].every((pose, i) => pose.every((angle, part) => {
       const moved = i < 3 && (part < 2 || part === 4 || part === 5 || i > 0 && part >= 6 && part <= 8);
       return Number.isFinite(angle) && Number.isFinite(frames[1][i][part]) && moved === (angle !== frames[1][i][part]);
@@ -22911,10 +22964,11 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     BL.net.remotes.delete(rec.id); B.advance(0.2, 1 / 60);
     await refreshed;
     window.fetch = real; window.removeEventListener("error", heard);
-    return { freeMotion, frames, driven, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
+    return { freeMotion, frames, mismatches, driven, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
   })()`);
   const d = out.driven, r = out.remote, s = out.bed;
   record("hub live rebuild: personal loops pose the whole body during draw, preserve the stance foot and yield to gear and rest", out.freeMotion, JSON.stringify(out.frames));
+  record("hub live rebuild: body previews frame the whole pose, keep the drawn grip and restore the actor", !out.mismatches.length, JSON.stringify(out.mismatches));
   record("hub live rebuild: the flying ₿IFRÖST echo takes the new head without the pet and continues its crossing", out.renewedEcho, JSON.stringify(out));
   record("hub live rebuild: a published character with a pet its old build lacks rebuilds the driven Ooga and its NPC copy in place, on the same root and spot, with fresh hit targets, and another player's copy where it stands, which leaves with its pet",
     d.selected && d.still && d.sameRoot && d.rebuilt && d.shown && d.hits && d.stood && r.rebuilt && r.shown && r.stood && out.gone && !out.errors.length, JSON.stringify(out));
@@ -24081,7 +24135,7 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     // Same spot, opposite views. The hint and Space must agree in both directions.
     const hint = document.getElementById("hint");
     visit(atDesk, -Math.PI/2);
-    const insideWall = (camera.position.x-room.x)*c - (camera.position.z-room.z)*s > -2.6;
+    const insideWall = (camera.position.x-room.x)*c - (camera.position.z-room.z)*s > -room.width/2+.4;
     const sit = !hint.hidden && hint.textContent.includes("armchair");
     press();
     const seated = sit && player.camp.seat?.hearthChair === "armchair" && !desk.action.reading && hidden();
@@ -24175,9 +24229,11 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
   for (let i = 0; i < 100 && !asked(); i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(50); }
   for (let i = 0; i < 40; i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(50); }
   const refused = { ...await b.evaluate(`__den.state()`), asked: asked() };
-  // The plain room is walked into from its corridor as ever.
-  await b.evaluate(`__den.stand(0, -6, true)`);
+  // Start on the hall side of the threshold. The wider aisle is now clear past the bed.
+  await b.evaluate(`__den.stand(0, -9, true)`);
   await walkToward(b, ...await b.evaluate(`(() => { const r = __ooga.headquarters.denSite.room; return [Math.sin(r.angle), -Math.cos(r.angle)]; })()`), 1.2);
+  // Keep the refusal in place through the loader’s HEAD probe.
+  for (let i = 0; i < 100 && !(await b.evaluate(`__den.state().phase === "failed"`)); i++) await b.sleep(20);
   const walked = { ...await b.evaluate(`({ ...__den.where(), ...__den.state() })`), asked: asked() };
   site.refused.length = 0;
   dropRefusals(b);
@@ -24187,7 +24243,7 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
   const dressed = { ...await b.evaluate(`__den.state()`), asked: asked() };
   record("hub hosted: the first load fetches nothing of the dressed room, nearing it asks once before arrival, a refusal leaves the plain room walkable, asking again only once each time the visitor walks in, and once it answers the room is dressed",
     !cold.loaded && !cold.built && cold.asked === 0 && refused.asked === 1 && refused.phase === "idle" && !refused.built
-      && walked.z > -2.5 && walked.z < 2.5 && Math.abs(walked.feet) < 0.1 && !walked.built && walked.asked === 2 && dressed.loaded && dressed.shown && dressed.asked === 3,
+      && walked.z > -2.5 && walked.z < 2.5 && Math.abs(walked.feet) < 0.1 && !walked.built && walked.phase === "failed" && walked.asked === 2 && dressed.loaded && dressed.shown && dressed.asked === 3,
     JSON.stringify({ cold, refused, walked, dressed, fetched: site.fetched }));
 } };
 // Basement room 8 (LifeHash 9F6320F3): the HQ's own single mattress, dressed as a mid-century office only once the visitor
@@ -24195,9 +24251,11 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
 const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one LifeHash mattress with no bunk, dresses it on approach without new solids, and its lamp and phone are poked where they stand and move only while the room is in view", run: async (b) => {
   const { roomKeys, insideBedroom } = await import("../worker/src/main-room.js");
   const rooms = await b.evaluate(`__ooga.headquarters.hangingSigns.map(({ room: r }) =>
-    ({ key: r.roomKey, zone: r.basement ? "hq-basement" : "hq", x: r.x, y: r.floor, z: r.z }))`);
+    ({ key: r.roomKey, angle: r.angle, width: r.width, zone: r.basement ? "hq-basement" : "hq", x: r.x, y: r.floor, z: r.z }))`);
   record("hq office: each eligible bedroom admits the pet view at its own center and no other door",
-    roomKeys.every(key => rooms.some(r => r.key === key) && rooms.every(r => insideBedroom(key, r) === (r.key === key))));
+    roomKeys.length === 39 && roomKeys.every(key => rooms.some(r => r.key === key) && rooms.every(r => insideBedroom(key, r) === (r.key === key))) &&
+    rooms.every(r => r.width === 7.5 && [-3.8, -3.7, 3.7, 3.8].every(d => insideBedroom(r.key,
+      { ...r, x: r.x + d * Math.cos(r.angle), z: r.z + d * Math.sin(r.angle) }) === (Math.abs(d) < 3.75))));
   const personal = await b.evaluate(`(async () => {
     const keys = ${JSON.stringify(roomKeys)}, H = __ooga.headquarters, M = H.mainRooms, net = BL.net.state;
     const saved = window.fetch, me = net.me, enabled = net.characterRepos, door = H.hangingSigns[0];
@@ -24210,12 +24268,16 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const [lower, upper] = H.mattresses.filter(bed => bed.room === room);
     const previous = [lower.sleeper, upper.sleeper].filter(Boolean);
     const owner = "tester", now = Math.floor(Date.now() / 1000);
-    let rooms = [], custom = false;
+    let rooms = [], vacant = [], custom = false, account = {}, change = null;
+    // Keep each simulated poll within the same frame. The live pilot outside HQ
+    // would otherwise leave the room and clear focus while a response streams.
+    const feed = data => ({ ok: true, json: async () => structuredClone(data) });
     window.fetch = async (path, options) => {
-      if (path === "/api/characters/published?rooms=1") return Response.json({ keys, now, rooms });
+      if (path === "/api/characters/published?rooms=1") return feed({ keys, now, rooms, vacant });
       if (path !== "/api/characters/repo/room") return saved(path, options);
-      if (!options?.body) return Response.json({ custom });
+      if (!options?.body) return feed({ custom, ...account });
       const data = JSON.parse(options.body);
+      if (options.method === "PUT") { change = data; return Response.json({ changed: true }); }
       if (data.room === key && options.method === "DELETE" && data.expiresAt === rooms[0]?.expiresAt) rooms = [];
       if (data.room === key && options.method === "POST" && !rooms.length) rooms = [{ key, owner, expiresAt: now + 3600 }];
       return Response.json({});
@@ -24234,7 +24296,6 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const reserve = main.dataset.action === "reserve" && release.hidden && card.getBoundingClientRect().width <= innerWidth;
       rooms = [{ key, owner, expiresAt: now + 3600 }];
       await M.refresh();
-      // The live pilot can take a frame elsewhere while a response body resolves.
       M.step(-1, room.entrance, room.floor);
       const reserved = mappedRoom();
       const mapped = hub.navigationFloorRevision(level) !== revision &&
@@ -24288,8 +24349,46 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         await M.refresh();
       }
       const home = !sleeper || lower.sleeper === sleeper && sleeper.bedroll === lower && sleeper.sleepWeapons.position.x === lower.x;
-      rooms = []; await M.refresh();
-      return { all, mapped, single, home, persistent, free, restarted, protectedHold,
+      // Only a second, explicit choice may send the reviewed door or offer.
+      const other = "visitor", target = H.hangingSigns[1].room, dest = target.roomKey;
+      const visit = async place => { await M.refresh(); M.step(-1, place, place.floor); };
+      const choice = text => Array.from(card.querySelectorAll("nav button")).find(b =>
+        !card.hidden && !b.parentNode.hidden && !b.hidden && b.textContent === text);
+      rooms = [{ key, owner }];
+      account = { home: key, offers: [] };
+      await visit(target);
+      const replacementOnly = M.open(target) && !choice("Move here");
+      vacant = [dest];
+      await visit(target);
+      choice("Move here").click();
+      const review = !change && document.activeElement === choice("Cancel");
+      choice("Cancel").click();
+      const cancel = !change && document.activeElement === choice("Move here");
+      choice("Move here").click();
+      await act(choice("Confirm move"));
+      const move = change?.action === "move" && change.source === key && change.room === dest;
+      vacant = [];
+      rooms.push({ key: dest, owner: other });
+      await visit(target);
+      choice("Request room swap").click();
+      await act(choice("Send offer"));
+      const offer = change?.action === "offer" && change.source === key && change.room === dest && change.other === other;
+      account.offers = [{ source: dest, target: key, other, token: "first", outgoing: false, expiresAt: now + 3600 }];
+      await visit(room);
+      choice("Accept").click();
+      account.offers[0].token = "replacement";
+      await visit(room);
+      const stale = !choice("Confirm swap") && change?.action === "offer" && document.activeElement === card.querySelector(".modal-close");
+      choice("Decline").focus();
+      const declining = document.activeElement === choice("Decline");
+      account.offers[0].token = "latest";
+      await visit(room);
+      const safeFocus = declining && document.activeElement === card.querySelector(".modal-close");
+      choice("Accept").click();
+      await act(choice("Confirm swap"));
+      const swap = change?.action === "accept" && change.source === dest && change.room === key && change.token === "latest";
+      account = {}; rooms = []; await M.refresh();
+      return { replacementOnly, review, cancel, move, offer, stale, safeFocus, swap, all, mapped, single, home, persistent, free, restarted, protectedHold,
         restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
         M.open(room) && H.solids.props.stats.nodes === solids };
     } finally {
@@ -24297,7 +24396,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       M.step(-1, room, 0);
     }
   })()`);
-  record("hq office: room actions stay visible, only the holder can give up and restart the hour, and doors keep their signs, beds and solids",
+  record("hq office: room actions stay visible, only the holder can restart the hour, moves and swaps require current consent, and doors keep their signs, beds and solids",
     Object.values(personal).every(Boolean), JSON.stringify(personal));
   const r = await b.evaluate(`(() => {
     const H = __ooga.headquarters;
@@ -24307,8 +24406,8 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const beds = H.mattresses.filter((bed) => bed.room === room);
       const hanging = H.hangingSigns.includes(door);
       const mounted = beds.length === 1 ? !hanging && node.position.y === room.floor + 4 : hanging && meta.lines[0] === code;
-      return { code, sign: meta.lines[0], count: beds.length, mounted,
-        match: !!room.roomKey && beds.every((bed) => bed.roomKey === room.roomKey && bed.sheet.pattern.hash === meta.hash) };
+      return { code, sign: meta.lines[0], count: beds.length, mounted, ids: beds.map(bed => bed.restId),
+        match: !!room.roomKey && beds.every((bed) => H.bedsById[bed.restId] === bed && bed.roomKey === room.roomKey && bed.sheet.pattern.hash === meta.hash) };
     });
     const rooms = H.denSites.map((s) => {
       const meta = H.roomSigns.find((g) => g.room === s.room).node.geometry.roomLifehashSign;
@@ -24371,11 +24470,15 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
   })()`);
   const office = r.rooms.find((room) => room.kind === "office"), den = r.rooms.find((room) => room.kind === "den");
   // Existing signs must follow their beds across moves and reordering. The three fitted rooms are singles.
-  const original = ["9EA934A5", "B0678865", "45431C0C", "3C857AB8", "AA6A034D", "DEA95991", "449256EA",
+  const original = ["9EA934A5", "B0678865", "45431C0C", "AA6A034D", "DEA95991", "449256EA",
     "4B5C768F", "E850EE95", "77296A74", "DD63F472", "462A54F1", "D31899CE", "3D3C7381", "B126710A", "9F6320F3", "45BAAB50"];
   const singles = ["45431C0C", "3D3C7381", "9F6320F3"], doors = new Map(r.doors.map((d) => [d.code, d]));
+  // In the original network order, retired rooms leave both slots empty.
+  const retired = new Set([6, 7, 42, 43, 44, 45, 62, 63, 64, 65, 80, 81, 90, 91, 92, 93]);
+  const retained = Array.from({ length: 97 }, (_, i) => i + 1).filter(id => !retired.has(id));
   record("hq office: original doors retain their LifeHash and sleeping places on every tier",
-    doors.size === 50 && doors.size === r.doors.length && r.doors.reduce((n, d) => n + d.count, 0) === 97 && r.doors.every((d) => d.match && d.mounted) && original.every((key) => doors.get(key)?.count === (singles.includes(key) ? 1 : 2)),
+    r.doors.flatMap(d => d.ids).join() === retained.join() &&
+    doors.size === 42 && !doors.has("3C857AB8") && doors.size === r.doors.length && r.doors.reduce((n, d) => n + d.count, 0) === 81 && r.doors.every((d) => d.match && d.mounted) && original.every((key) => doors.get(key)?.count === (singles.includes(key) ? 1 : 2)),
     JSON.stringify(r.doors));
   record("hq office: the office and den show their owners and retain their original LifeHashes and single beds",
     office && office.index === 8 && office.code === "9F6320F3" && office.sign === "DickWhitmanBTC" &&
@@ -64011,7 +64114,7 @@ const terrainWaitChecks = async () => {
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
 // IndexedDB's codec), must answer exactly as the direct build does on a seeded sample of every query.
 // Exact Float64 mesh bytes from the expanded island on Apple silicon and the Linux CI runner.
-const TERRAIN_GOLDEN = process.platform === "darwin" && process.arch === "arm64" ? "2fed56d94d414d70" : "719ca52ebf4158d7";
+const TERRAIN_GOLDEN = "c54efcad5a7c6b0e";
 const terrainParityChecks = (BL, island) => {
   const islandDigest = (built) => {
     const h = createHash("sha256"), g = built.geometry, faces = g.faces;
@@ -69239,17 +69342,17 @@ const unitChecks = async () => {
     const r = windowFlareProbe();
     // Preserve the original limits per opening and per square metre.
     const openings = r.windows.length / 30, area = (window.__ooga.island.radius / 30) ** 2;
-    record("window flares: all existing frames retain their inner sizes and expand toward the actual outer shell", r.windows.length === 73 && r.families["HQ room"] === 32 && r.families["basement room"] === 18 && r.families["HQ ramp"] === 6 && r.families["basement ramp"] === 6 && r.families.panorama === 11 && r.southPairs === 4 && r.windows.every((w) => w.outerWidth > w.innerWidth && w.outerHeight > w.innerHeight && (w.kind === "room" ? w.innerWidth === 3.5 && w.innerHeight === 2 : w.kind === "ramp" ? w.innerWidth === 3 && w.innerHeight >= 1.75 : w.innerHeight === 2.25)), JSON.stringify({ families: r.families, windows: r.windows }));
+    record("window flares: all existing frames retain their inner sizes and expand toward the actual outer shell", r.windows.length === 54 && r.families["HQ room"] === 26 && r.families["basement room"] === 16 && r.families["HQ ramp"] === 6 && r.families["basement ramp"] === 6 && !r.families.panorama && r.platforms === 11 && r.southPairs === 4 && r.windows.every((w) => w.outerWidth > w.innerWidth && w.outerHeight > w.innerHeight && (w.kind === "room" ? w.innerWidth === 3.5 && w.innerHeight === 2 : w.kind === "ramp" ? w.innerWidth === 3 && w.innerHeight >= 1.75 : w.innerHeight === 2.25)), JSON.stringify({ families: r.families, windows: r.windows }));
     record("window flares: smooth merged reveal triangles agree with solid rock, clear air, and continuous cylinder sweeps", r.fragments > 0 && r.fragments / openings < 40000 && r.totalFaces / area < 220000 && r.faces > 1000 && r.samples > 1000 && r.sweeps > 100 && r.sloped > 1000 && r.failures.length === 0, JSON.stringify({ fragments: r.fragments, totalFaces: r.totalFaces, faces: r.faces, samples: r.samples, sweeps: r.sweeps, sloped: r.sloped, failures: r.failures }));
     record("window flares: neighboring and stacked apertures retain the required rock separation through the shell", r.pairs > 100 && r.separationSamples > 5000 && r.neighborGap >= r.rockCover && r.stackedGap >= r.rockCover && r.failures.length === 0, JSON.stringify({ pairs: r.pairs, samples: r.separationSamples, neighborGap: r.neighborGap, stackedGap: r.stackedGap, required: r.rockCover, failures: r.failures }));
-    record("window flares: every room sees through its full inner frame without retained wall geometry", r.roomViews === 50 && r.roomViewRays === 900 && r.failures.length === 0, JSON.stringify({ rooms: r.roomViews, rays: r.roomViewRays, failures: r.failures }));
+    record("window flares: every room sees through its full inner frame without retained wall geometry", r.roomViews === 42 && r.roomViewRays === 756 && r.failures.length === 0, JSON.stringify({ rooms: r.roomViews, rays: r.roomViewRays, failures: r.failures }));
     record("window flares: all twelve ramp openings clear their rendered floors, with a framed throat at every window and the four platforms separate", r.rampFrames.length === 12 && r.rampFrames.every(f => !f.openBalcony) && r.rampFrames.every((f) => f.width === 3 && f.height === 1.75 && f.samples === 61 && f.missing === 0 && f.clearance >= r.unit && f.throatClearance >= r.unit && f.floorPieces > 0 && f.intersections === 0 && (f.openBalcony ? f.openChecks === 9 && f.openClear && Math.abs(f.frame - f.marker) < 1e-7 && f.floorExtent <= f.frame + 1e-7 : f.frame > f.floorExtent && f.frame > f.marker) && f.throatWidth === 3 && f.throatHorizontal === 0 && f.throatVertical === 0), JSON.stringify(r.rampFrames));
     record("window flares: the wider passage admits an approach outside the old frame and its floor and ceiling are continuous slopes", r.enlargedAim.clear && r.enlargedAim.across > r.enlargedAim.oldHalfWidth && r.enlargedAim.widthHere > r.enlargedAim.oldHalfWidth + 0.4 && r.floorSamples > 30 && r.ceilingSamples > 40 && r.floorError < 1e-6 && r.ceilingError < 1e-6, JSON.stringify({ aim: r.enlargedAim, floorSamples: r.floorSamples, ceilingSamples: r.ceilingSamples, floorError: r.floorError, ceilingError: r.ceilingError }));
   }
   {
     const basement = headquartersBasementProbe();
     record("headquarters: B1 has a double-height centre and a solid slab under HQ", basement.height === 9.75 && basement.radius === 16 && basement.floor === -23.5 && basement.balcony === -18 && basement.upperFloor === -12.5 && basement.upperSupport === -12.5 && basement.separation === 1.25 && basement.ceiling <= basement.requiredCeiling + 1e-7 && Math.abs(basement.requiredCeiling - basement.ceiling - basement.unit) < 1e-7 && basement.rockCover >= 0.75, JSON.stringify(basement));
-    record("headquarters: both tiers of B1 bedrooms have flat floors, clear connected corridors, exterior windows and solid separating rock", basement.rooms.length === 18 && basement.rooms.filter(r => r.floor === basement.balcony).length === 10 && basement.rooms.every((room, i) => room.index === i && room.basement && (room.floor === basement.floor || room.floor === basement.balcony) && room.ceiling === room.floor + 4.25 && room.radius === (room.floor === basement.floor ? 21 : 28.25) && room.width === 6 && room.depth === 9 && room.floorSamples === 693 && room.corridorSamples === (room.floor === basement.floor ? 33 : 69) && room.walls.every(Boolean) && room.windowFloor === room.floor && room.resident === null) && basement.commonSamples > 500 && basement.rockSamples > 10000 && basement.failures.length === 0, JSON.stringify({ rooms: basement.rooms, commonSamples: basement.commonSamples, rockSamples: basement.rockSamples, failures: basement.failures }));
+    record("headquarters: both tiers of B1 bedrooms have flat floors, clear connected corridors, exterior windows and solid separating rock", basement.rooms.length === 16 && basement.rooms.filter(r => r.floor === basement.balcony).length === 8 && basement.rooms.every((room, i) => room.index === (i < 14 ? i : i + 2) && room.basement && (room.floor === basement.floor || room.floor === basement.balcony) && room.ceiling === room.floor + 4.25 && room.radius === (room.floor === basement.floor ? 21 : 28) && room.width === 7.5 && room.depth === 9 && room.floorSamples === 891 && room.corridorSamples === (room.floor === basement.floor ? 33 : 68) && room.walls.every(Boolean) && room.windowFloor === room.floor && room.resident === null) && basement.commonSamples > 500 && basement.rockSamples > 10000 && basement.failures.length === 0, JSON.stringify({ rooms: basement.rooms, commonSamples: basement.commonSamples, rockSamples: basement.rockSamples, failures: basement.failures }));
     record("headquarters: every rendered basement floor retains rock to the natural underside and every stacked ramp column preserves its ceiling cover", basement.floorCells > 5000 && basement.renderCells > 500 && basement.footingSamples === basement.floorCells * 3 && basement.footingRock > 1000 && basement.footingAir > 0 && basement.footingRock + basement.footingAir === basement.footingSamples && basement.stackedCells > 1000 && basement.failures.length === 0, JSON.stringify({ floorCells: basement.floorCells, renderCells: basement.renderCells, footingSamples: basement.footingSamples, footingRock: basement.footingRock, footingAir: basement.footingAir, stackedCells: basement.stackedCells, failures: basement.failures }));
     record("headquarters: the two former second-nearest entrances descend gently into the same basement circulation area", basement.ramps.map((ramp) => ramp.index).join("|") === "7|1" && basement.ramps.every((ramp) => ramp.first === -12.5 && ramp.last === basement.balcony && ramp.width === 3.7 && Math.abs(ramp.endRadius - basement.radius) < 1e-6 && ramp.maxSlope < 0.3 && ramp.maxStep < 0.3 && ramp.smoothSamples > 20 && ramp.samples > 50), JSON.stringify(basement.ramps));
   }
@@ -69259,7 +69362,7 @@ const unitChecks = async () => {
     for (const backend of backends) {
       record(`camera sight guides ${backend}: exact terrain rays agree with rendered faces, dense occupancy and reverse traversal`, Object.values(terrain.counts).length === 4 && Object.values(terrain.counts).every((count) => count === 120) && terrain.rays > 1400 && terrain.failures.length === 0 && terrain.seamCovered && terrain.outside && terrain.throughIsland && terrain.shaft, JSON.stringify(terrain));
       record(`camera sight guides ${backend}: empty terrain box certificates agree with independent occupancy and rays`, terrain.certifiedRays > 100 && terrain.clearBoxes > 300 && terrain.boxRays === terrain.clearBoxes * 8 && terrain.boxPoints === terrain.clearBoxes * 27 && terrain.solidBoxes > 100 && terrain.solidPoints === terrain.solidBoxes * 27 && terrain.failures.length === 0, JSON.stringify({ certifiedRays: terrain.certifiedRays, clearBoxes: terrain.clearBoxes, boxRays: terrain.boxRays, boxPoints: terrain.boxPoints, solidBoxes: terrain.solidBoxes, solidPoints: terrain.solidPoints, failures: terrain.failures }));
-      record(`camera sight guides ${backend}: every window certifies actual convex stone fragments while rejecting two-millimetre air crossings`, terrain.fragmentWindows.length === 73 && terrain.fragmentWindows.every((count) => count === 3) && terrain.fragmentBoxes === terrain.fragmentWindows.length * 3 && terrain.fragmentAirBoxes === terrain.fragmentBoxes && terrain.fragmentPoints === terrain.fragmentBoxes * 27 && terrain.failures.length === 0, JSON.stringify({ windows: terrain.fragmentWindows, solid: terrain.fragmentBoxes, air: terrain.fragmentAirBoxes, points: terrain.fragmentPoints, failures: terrain.failures }));
+      record(`camera sight guides ${backend}: every window certifies actual convex stone fragments while rejecting two-millimetre air crossings`, terrain.fragmentWindows.length === 54 && terrain.fragmentWindows.every((count) => count === 3) && terrain.fragmentBoxes === terrain.fragmentWindows.length * 3 && terrain.fragmentAirBoxes === terrain.fragmentBoxes && terrain.fragmentPoints === terrain.fragmentBoxes * 27 && terrain.failures.length === 0, JSON.stringify({ windows: terrain.fragmentWindows, solid: terrain.fragmentBoxes, air: terrain.fragmentAirBoxes, points: terrain.fragmentPoints, failures: terrain.failures }));
     }
   }
   {

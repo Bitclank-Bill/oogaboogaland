@@ -161,8 +161,16 @@
         rotation: { x: 0, y: spin, z: 0 }, scale: { x: 0.68, y: 0.68, z: 0.68 }, sightHidden: true }));
     };
     for (const s of [-1, 1]) for (const k of along) light(s * door, at, mid + k, -s * Math.PI / 2, { x: -s, z: 0 }, k);
-    // The owner's print, wall to wall, its top toward the window.
-    hang(plane(art.floor, [-x, -z, 2 * x, 2 * z], { cutout: false, emissive: 0.3 }), 0, 0.014, 0, Math.PI, -Math.PI / 2);
+    // Preserve the print's proportions and the position of the window and torch cutouts.
+    const printHalf = 3 - IN, border = x - printHalf;
+    const paving = yield* wall(slice, border, 2 * z, { depth: 0.012 });
+    const jamb = yield* wall(slice, border, tall, { depth: 0.045 });
+    for (const s of [-1, 1]) {
+      const centre = s * (printHalf + border / 2);
+      hang(paving, centre, 0.001, z, 0, -Math.PI / 2);
+      hang(jamb, centre, 0, z, Math.PI);
+    }
+    hang(plane(art.floor, [-printHalf, -z, 2 * printHalf, 2 * z], { cutout: false, emissive: 0.3 }), 0, 0.014, 0, Math.PI, -Math.PI / 2);
     // Their crest over the bed, cut out against the stones.
     const w = 2.52, h = w * art.crest.naturalHeight / art.crest.naturalWidth;
     hang(plane(art.crest, [-w / 2, -h / 2, w, h]), x - 0.075, 2.2, 0, -Math.PI / 2);
@@ -170,7 +178,7 @@
     const glyph = hang(plane(art.glyph, [-1.5, -1.5, 3, 3]), -x + 0.075, 2.15, 0, Math.PI / 2);
     // The back wall, floor to ceiling, with a torch over each carved 3. Their glow is in the picture.
     const front = z - 0.06;
-    hang(plane(art.back, [-x, 0, 2 * x, tall]), 0, 0, front, Math.PI);
+    hang(plane(art.back, [-printHalf, 0, 2 * printHalf, tall]), 0, 0, front, Math.PI);
     for (const s of [-1, 1]) light(s * 1.835, 2.64, front, Math.PI, { x: 0, z: -1 }, s);
     // Each layer of the night is drawn on a pane right behind the glass. `animate` slides and scales its picture as a
     // real thing that far out would seem to from the eye.
