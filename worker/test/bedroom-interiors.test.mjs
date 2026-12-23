@@ -95,14 +95,26 @@ test("contract: concurrent lower bunk requests have one winner, the owner NPC on
   assert.equal(bottom.interior.rest, 34);
   await interiors.command(room, owner, { npc: [34] });
   assert.equal(bottom.saved, null);
+  assert.ok(bottom.ws.frames.some(frame => frame.key === key && frame.home === true));
+  move(bottom, 1.15, 2.625);
+  assert.equal((await act(bottom, -1)).home, true);
+  assert.equal((await act(bottom, 20)).ok, false);
+  await interiors.command(room, owner, { npc: [] });
+  assert.equal(bottom.ws.frames.at(-1).home, false);
+  assert.equal((await act(bottom, 20)).ok, true);
   assert.equal(top.interior.rest, 35);
+  interiors.leave(room, bottom);
   interiors.leave(room, top);
   assert.equal(interiors.occupied(room, key), false);
 });
 
 test("rule: shared furniture honors the privacy controller and guest suspension", async t => {
-  const { room, sql, act, guest } = await fixture(t);
+  const { room, sql, act, owner, guest } = await fixture(t);
   Object.assign(room.env, { ENVIRONMENT: "local", BEDROOM_PRIVACY: "1" });
+  await interiors.command(room, owner, { npc: [34] });
+  assert.equal(guest.ws.frames.length, 0);
+  assert.equal((await act(guest, -1)).home, false);
+  await interiors.command(room, owner, { npc: [] });
   assert.equal((await act(guest, 20)).ok, false);
   guest.bedroom = { key, owner: 1 };
   room.bedrooms = { rooms: new Map([[key, guest.bedroom]]) };

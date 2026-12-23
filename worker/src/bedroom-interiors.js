@@ -10,6 +10,7 @@ export const enabled = env => env?.BEDROOM_INTERIORS === "1" && env.BEDROOM_ACCE
 const lower = [1,3,8,10,12,32,34,36,38,40,46,48,50,52,54,56,58,60,66,68,70,72,74,76,78,
   14,16,18,20,22,24,27,30,82,84,86,88,94,96];
 const bedId = key => lower[roomKeys.indexOf(key)];
+const atHome = (room, key) => !!room.players.get(room.hostId)?.homeBeds?.includes(bedId(key));
 const defaults = (1 << 11) | (1 << 12); // candle and torch
 const privacy = env => env.BEDROOM_PRIVACY === "1" && env.ENVIRONMENT === "local";
 const admitted = (room, p, key) => !privacy(room.env) ||
@@ -142,7 +143,17 @@ export const command = async (room, p, m) => {
     if (room.hostId !== p.id || !p.visible || !p.inHub || p.held) return;
     // Only the elected simulator can report the roster's occupied home beds.
     // It cannot grant a player a place or evict anyone from an upper bunk.
+    const previous = p.homeBeds;
     p.homeBeds = m.npc;
+    // Puppets on other pages don't own a local bed reservation. Send only
+    // the changed room's lower-bunk availability, including when it frees up.
+    for (let j = 0; j < lower.length; j++) {
+      const home = m.npc.includes(lower[j]);
+      if (home === !!previous?.includes(lower[j])) continue;
+      const key = roomKeys[j];
+      for (const peer of room.players.values()) if (admitted(room, peer, key) && nearby(peer, key))
+        room.send(peer.ws, { t: "interior", key, home });
+    }
     for (const peer of room.players.values()) if (peer.interior?.i === 20 && m.npc.includes(peer.interior.rest)) leave(room, peer);
     return;
   }
@@ -180,7 +191,7 @@ export const command = async (room, p, m) => {
       }
     } else if (granted) {
       const rest = i >= 20 ? bedId(m.key) + i - 20 : 0;
-      const home = i === 20 && room.players.get(room.hostId)?.homeBeds?.includes(rest);
+      const home = i === 20 && atHome(room, m.key);
       if (!home && !occupancy(room, m.key, revision).some(([index]) => index === i)) {
         // No await between the vacancy check and this socket's reservation.
         const f = bedroomFrame(m.key);
@@ -195,7 +206,7 @@ export const command = async (room, p, m) => {
     if (room.players.get(p.id) === p && nearby(p, m.key)) {
       const inside = admitted(room, p, m.key);
       reply({ ok, operate: inside && !!row.operate, bits: row.bits, version: row.version, slot: row.slot,
-        taken: inside ? occupancy(room, m.key, revision) : [] });
+        home: inside && atHome(room, m.key), taken: inside ? occupancy(room, m.key, revision) : [] });
     }
   } catch {
     if (live()) reply({ denied: true });

@@ -29,7 +29,7 @@
 
   const create = ({ key, revision }, apply, revoke) => {
     const taken = new Float64Array(22);
-    let ready = false, operate = false, version = 0, slot = 0, pending = null, held = -1;
+    let ready = false, operate = false, home = false, version = 0, slot = 0, pending = null, held = -1;
     let clock = 0, next = 0, until = 0, inside = false;
     const release = () => {
       if (held >= 0 || pending?.i >= 13) BL.net.interior({ t: "interior", i: -2, key });
@@ -40,12 +40,12 @@
       release();
       revoke();
       pending = null;
-      ready = operate = false;
+      ready = operate = home = false;
       taken.fill(0);
       version = next = 0;
     };
     const allowed = i => ready && (!pending || pending.i < 0 && !pending.after) && (operate || i >= 16 && i < 20) &&
-      (!taken[i] || taken[i] === BL.net.state.selfId);
+      (i !== 20 || !home) && (!taken[i] || taken[i] === BL.net.state.selfId);
     const request = (i, on, grant) => {
       if (!BL.net.state.interiors || i >= 0 && !allowed(i)) return;
       // A renewal can cross a tap. Keep one intent, then check the refreshed
@@ -59,7 +59,9 @@
       BL.net.interior({ t: "interior", key, revision, seq: serial, slot, version, i, on });
     };
     const receive = msg => {
-      if (msg.revision !== revision || !BL.net.state.interiors) return;
+      if (!BL.net.state.interiors) return;
+      if (msg.revision === undefined) { home = msg.home; return; }
+      if (msg.revision !== revision) return;
       const reply = msg.seq && msg.seq === pending?.seq ? pending : null;
       if (msg.seq && !reply) return;
       if (reply) {
@@ -68,6 +70,7 @@
         if (slot !== msg.slot) { revoke(); release(); version = 0; }
         ready = true;
         operate = msg.operate;
+        home = msg.home;
         slot = msg.slot;
         next = clock + (reply.i >= 0 && !msg.ok ? .3 : 5);
       }
