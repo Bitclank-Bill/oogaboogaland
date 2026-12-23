@@ -81,13 +81,14 @@
       addChild(group, panel);
     }
     addChild(root, group);
-    solids.add(walls);
+    // A private editor builds the same geometry without a world prop registry.
+    solids?.add(walls);
     return { group, panel, depth, half, wallClear, airlock: !!partition.airlock,
       pose(slide) {
         panel.position.x = -(room.corridorWidth + 0.19) * slide;
         panel.visible = slide < 1;
       },
-      dispose() { solids.remove(walls); removeChild(root, group); } };
+      dispose() { solids?.remove(walls); removeChild(root, group); } };
   };
   BL.bedroomPartition = { face, create };
 })();

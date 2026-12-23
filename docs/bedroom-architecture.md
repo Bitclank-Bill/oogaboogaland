@@ -27,11 +27,22 @@ A sample architecture member for the editor is
 
 ## Entrances
 
-The island owns the corridor and window dimensions. Use the current room's
-carved opening for `BL.bedroomArchitecture.create(root, room, aperture, design, controls)`.
-Keep the returned site on the matching room for the lifetime of the design.
-Only the local preview puts a single site on headquarters. Remove a site with
-`dispose()` on replacement. Build only the nearest active interior in this draft.
+The island owns the corridor and window dimensions. For an installed layout
+the gate controller calls `BL.bedroomArchitecture.fromLayout(root, hq, row, controls)`.
+The resolved row carries the island room object, public owner handle and
+`row.layout.architecture` from the active slot. The call returns null when
+that member is absent. Keep one site per installed room. The controller calls
+`site.dispose()` when the claim changes or the visit ends. This releases the
+walls, lighting and visual nodes. Only the site nearest the eye can reserve
+light slots. Switch interaction uses the player's position.
+
+For the private cutaway call
+`BL.bedroomArchitecture.create(root, room, aperture, design, controls)`
+with the editor's room and aperture in the same local frame. Preserve the
+island radius and entrance for the partition depth. Omit the prop registry.
+This preview has no world collision, no live registration and no socket.
+Dispose the site when switching slots or closing the preview. Omitting
+controls in either builder leaves switches read-only with the lights on.
 
 The entrance controller keeps the usual LifeHash panel when there is no
 `doorFace`. Otherwise it supplies the dimensions to that builder and keeps its
@@ -44,13 +55,13 @@ from the window controls and acoustic openings.
 The partition leaves a corridor-width centre. Its depth runs from the room
 centre toward the hall. Use `BL.bedroomDesign.partitionDepth(room)` to
 reserve standing room between the panels in short basement passages.
-Keep this space clear in the editor. Pass the island prop registry as
-`controls.solids`.
-The partition registers its two fixed walls there and removes them on disposal.
+Keep this space clear in the editor. The installed partition registers its
+two fixed walls with the island prop registry and removes them on disposal.
 Pass the camera sweep in the gate controller's radial frame to
 `partition.wallClear`, including when the centre is open.
 When there is a panel, the controller registers a separate threshold and
-feeds its normalized slide to `partition.pose`. Both entrances inherit the room's permissions. Closed panels
+feeds its normalized slide to `partition.pose`. Both entrances inherit the
+room's permissions. Closed panels
 and walls must obstruct the camera and sound. Never grant passage on the
 strength of a visual slide.
 

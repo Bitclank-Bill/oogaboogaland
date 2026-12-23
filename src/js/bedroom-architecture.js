@@ -3,6 +3,7 @@
 (() => {
   "use strict";
   const BL = window.BL;
+  const readOnly = { bits: BL.bedroomDesign.mask(BL.bedroomDesign.MAX_LIGHTS), can: () => false };
   const { createNode, addChild, removeChild } = BL.scene;
   const { box, merge, noShadow } = BL.models;
   const slab = (x, y, z, w, h, d, color, emissive = 0.08) =>
@@ -76,9 +77,9 @@
     mesh(parent, slab(0, 0, 0, w + 1.6, 0.09, 0.12, trim), 0, h / 2 + 0.41, -0.52);
     return [mesh(parent, geo, 0, 0, -0.55), mesh(parent, geo, 0, 0, -0.55)];
   };
-  const create = (root, room, aperture, design, controls) => {
+  const create = (root, room, aperture, design, controls = readOnly, solids = controls.solids) => {
     if (!BL.bedroomDesign.valid(design)) throw new Error("Invalid bedroom architecture");
-    const partition = design.partition && BL.bedroomPartition.create(root, room, design.partition, controls.solids);
+    const partition = design.partition && BL.bedroomPartition.create(root, room, design.partition, solids);
     const circuit = design.lights && BL.bedroomLights.create(root, room, design, controls);
     const style = design.window || { material: "clear" }, wall = style.material === "wall";
     const { x, y, z, width, height, angle } = aperture;
@@ -152,10 +153,15 @@
     };
     const doorFace = design.door ? (w, h) => BL.bedroomPartition.face(design.door, w, h) : null;
     return { room, doorFace, partition, operable: !wall, leaves, pose, wanted, light, circuit, gates: null,
+      sites: null,
       get drawn() { return coverage; },
       cover: amount => pose(open, amount),
       firelight: level => { fire = level; },
       dispose() {
+        if (this.sites) {
+          this.sites.splice(this.sites.indexOf(this), 1);
+          this.sites = null;
+        }
         if (this.gates && BL.mainRoom.cameraClear === this.gates.cameraClear)
           BL.mainRoom.cameraClear = BL.mainRoom.transmission = null;
         this.gates?.dispose();
@@ -164,11 +170,39 @@
         removeChild(root, group);
       } };
   };
+  // One site per installed room. Only the nearest can reserve the island's light budget.
+  const nearest = (hq, x, y, z) => {
+    const sites = hq?.bedroomSites;
+    if (!sites) return null;
+    let best = Infinity, found = null;
+    for (let i = 0; i < sites.length; i++) {
+      const room = sites[i].room;
+      const d = (x - room.x) ** 2 + (y - room.floor - room.height / 2) ** 2 + (z - room.z) ** 2;
+      if (d < best) { best = d; found = sites[i]; }
+    }
+    return found;
+  };
+  // Consume the resolved slot. The gate controller owns disposal when the claim changes.
+  const fromLayout = (root, hq, row, controls) => {
+    const design = row.layout?.architecture, room = row.room;
+    if (!design) return null;
+    const aperture = hq.windows.find(w => w.kind === "room" && w.basement === room.basement && w.roomIndex === room.index);
+    const sites = hq.bedroomSites ||= [];
+    if (sites.some(site => site.room === room)) throw new Error("Bedroom already installed");
+    const site = create(root, room, aperture, design, controls, hq.solids.props);
+    const panel = site.partition?.panel;
+    if (panel) {
+      panel.geometry.roomLifehashSign = { stone: { x: 0, y: room.height / 2, z: 0, radius: 0.43, halfDepth: 0.17, relief: 0.17 } };
+      BL.headquartersModels.roomStone(panel, BL.lifehash.make("obl/stone/v1/character:github:" + row.owner.toLowerCase()));
+    }
+    site.sites = sites;
+    sites.push(site);
+    return site;
+  };
   // The fixture is an offline visit. Re-entering a new game resets the switch positions.
   const preview = (root, hq, pilot, preset) => {
     const arrival = preset === "arrival-b1", basement = arrival || preset === "airlock-b1";
     const room = basement ? hq.basement.rooms.find(r => r.roomKey === "B1-10") : hq.rooms.find(r => r.roomKey === "HQ-30");
-    const aperture = hq.windows.find(w => w.kind === "room" && w.basement === basement && w.roomIndex === room.index);
     const design = { window: { material: "stained", cover: "curtains" }, master: "side", lights: [
       { kind: "wall", at: "window", switch: "window", color: "#ffb752", brightness: 1 },
       { kind: "ceiling", at: "centre", switch: "near", color: "#ffdc9e", brightness: 0.8 },
@@ -180,7 +214,6 @@
     if (entrance) design.partition = { material: "timber", airlock: preset !== "secondary",
       door: { material: "bronze", pattern: "steps", studs: true } };
     const controls = {
-      solids: hq.solids.props,
       bits: BL.bedroomDesign.mask(design.lights.length),
       can: index => BL.bedroomDesign.permitted(index, design.lights.length, true, false),
       set(index, on) {
@@ -188,15 +221,12 @@
         site.circuit.apply(this.bits);
       }
     };
-    const site = create(root, room, aperture, design, controls);
+    const owner = "OogaGuest";
+    const site = fromLayout(root, hq, { room, owner, layout: { architecture: design } }, controls);
     hq.architecture = site;
     if (entrance) {
-      // Both faces use the same fictional identity. Never claim or change a bedroom.
-      const panel = site.partition.panel;
-      panel.geometry.roomLifehashSign = { stone: { x: 0, y: room.height / 2, z: 0, radius: 0.43, halfDepth: 0.17, relief: 0.17 } };
-      BL.headquartersModels.roomStone(panel, BL.lifehash.make("obl/stone/v1/character:github:oogaguest"));
       if (live) {
-        site.gates = BL.bedroomGates.create(root, hq, { room, owner: "OogaGuest", heldOpen: preset === "held" });
+        site.gates = BL.bedroomGates.create(root, hq, { room, owner, heldOpen: preset === "held" });
         BL.mainRoom.cameraClear = site.gates.cameraClear;
         BL.mainRoom.transmission = site.gates.transmission;
       }
@@ -210,5 +240,5 @@
     pilot.navigate({ position: { x: room.x - x * Math.cos(a) + z * Math.sin(a), y: room.floor,
       z: room.z - x * Math.sin(a) - z * Math.cos(a) }, yaw: -a - (near ? 0.75 : 0.12), pitch: 0.03, dist: 3.1, framed: true });
   };
-  BL.bedroomArchitecture = { create, preview };
+  BL.bedroomArchitecture = { create, fromLayout, nearest, preview };
 })();

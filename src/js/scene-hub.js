@@ -1127,7 +1127,8 @@
     const tierLimit = webgl ? BL.glRenderer.QUALITY[renderer.quality].lights : 6;
     // Moving pickup lights are rewritten after the cached mainland selection.
     const pickupReserved = Math.min(cloudHopper?.pickupLightsWanted() || 0, 2, tierLimit);
-    const bedroom = headquarters?.architecture;
+    const eye = camera.position;
+    const bedroom = BL.bedroomArchitecture.nearest(headquarters, eye.x, eye.y, eye.z);
     const reserved = bedroom && !cloudPlaying() ? bedroom.wanted(camera.position) : 0;
     const limit = tierLimit - pickupReserved - reserved;
     const phaseNow = daylight.phaseAt(skyHour);
@@ -7106,7 +7107,7 @@
       }
     }
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {
-      const rocker = headquarters.architecture?.circuit?.nearby(x, y, z, reach);
+      const rocker = BL.bedroomArchitecture.nearest(headquarters, x, y, z)?.circuit?.nearby(x, y, z, reach);
       if (rocker) return rocker;
       const fireside = BL.hq21.nearby(x, y - 1.1, z, reach);
       if (fireside) return fireside;
@@ -13693,7 +13694,8 @@
       }
     });
     pilot.update(0);
-    if (DEBUG && params.get("net") === "0" && params.has("bedroom") && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+    if (DEBUG && params.get("net") === "0" && params.has("bedroom") && params.get("bedrooms") !== "1"
+      && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
       BL.bedroomArchitecture.preview(root, headquarters, pilot, params.get("bedroom"));
     }
     if (ctx.from === null && !signedInArrival && !initialGorilla) restorePositionDebug();
