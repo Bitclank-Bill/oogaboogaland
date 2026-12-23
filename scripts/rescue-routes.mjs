@@ -10,7 +10,7 @@ const target = new URL('worker/src/rescue-routes.js', root);
 const modules = ['math', 'scene', 'build-tasks', 'compact-geometry', 'terrain', 'models', 'sign-glyphs', 'hub-models', 'dressing', 'dressing-mediterranean',
   'dressing-chora', 'dressing-coastal', 'convex', 'solid-props', 'ooga-portal-models',
   'dsb-coast', 'dsb-harbor', 'dsb-geography', 'dsb-models', 'dsb-nature', 'dsb-exterior', 'dsb-enrichment',
-  'dsb-town', 'dsb-atmosphere', 'dsb-olympus', 'farmer-models', 'dsb-vacancies', 'dsb-performance', 'dsb-noderunner', 'dsb-slide-models', 'dsb-collision'];
+  'dsb-town', 'dsb-atmosphere', 'dsb-olympus', 'farmer-models', 'dsb-vacancies', 'dsb-performance', 'dsb-noderunner', 'dsb-slide-models', 'dressing-beach', 'dsb-beach', 'dsb-collision'];
 const sha = value => createHash('sha256').update(value).digest('hex');
 // Fail closed if a refactor makes a boundary disappear or ambiguous. These are
 // complete declarations from the page, not a second implementation of physics.
@@ -66,7 +66,7 @@ export async function buildRescueTerrain(input = null) {
     const floor=land.heightAt(-45,-48),gate=BL.oogaPortalModels.build(2.5,2.8,BL.dsbAtmosphere.portaraAperture);
     ${parts.portara}
     const noderunner=BL.dsbNoderunner.create({root:exterior,land});
-    ${parts.exterior.replace('    atmosphere.dress(enrichment);', '')}
+    ${parts.exterior}
     ${parts.collision}
     ${parts.ground}
     ${parts.walk}

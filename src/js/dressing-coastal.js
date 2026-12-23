@@ -50,13 +50,16 @@
     }else if(kind==="shade"){
       for(let i=0;i<7;i++)box((i-3)*.52,3.22,0,.5,.045,2.8,i%2?"#e9dbb9":"#c4ae83");
     }else if(kind==="parasol"){
-      box(0,1.13,0,.1,2.26,.1,wood);
-      for(let j=0;j<4;j++){const size=2.9-j*.6;for(let x=0;x<4;x++)for(let z=0;z<4;z++)box((x-1.5)*size/4,2.1+j*.15,(z-1.5)*size/4,size/4,.12,size/4,["#bda371","#cfb584","#d8c290","#ead4a2"][j]);}
-      for(let i=0;i<8;i++){const a=i*Math.PI/4;beam([0,2.66,0],[Math.cos(a)*1.35,2.06,Math.sin(a)*1.35],.055,"#92754c");}
+      box(0,1.35,0,.1,2.7,.1,wood);
+      const canopy=M.lathe({profile:[[.06,2.64],[1.5,2.13],[1.5,2.27],[.8,2.59],[.06,2.76]],segments:24,color:"#fff0bf"});
+      const coral=BL.math.hexToRgb("#f54b55");
+      for(let i=0;i<canopy.faces.length;i++)if(i%4<2)canopy.faces[i].color=coral;
+      parts.push(canopy,M.lathe({profile:[[.09,2.65],[.09,2.81],[0,2.9]],color:"#ffbf38"}));
+      for(let i=0;i<12;i++){const a=i*Math.PI/6;beam([0,2.62,0],[Math.cos(a)*1.48,2.1,Math.sin(a)*1.48],.04,"#985331");}
     }else if(kind==="lounger"){
       for(const x of [-.35,.35])for(const z of [-.72,.72])box(x,.18,z,.09,.36,.09,wood);
       box(0,.4,0,.85,.15,1.85,wood);box(0,.51,.1,.73,.09,1.44,blue);
-      const back=M.box({w:.74,h:.12,d:.66,color:"#e5d6b2"});M.turnedX(back,-.48);parts.push(M.moved(back,0,.66,-.7));
+      const back=M.box({w:.74,h:.12,d:.66,color:"#e5d6b2"});M.turnedX(back,.48);parts.push(M.moved(back,0,.66,-.7));
       for(const x of [-.4,.4])box(x,.61,.05,.075,.06,.9,wood);
       box(0,.57,.35,.74,.035,.16,"#e7dabe");
     }else if(kind==="ropepost"){

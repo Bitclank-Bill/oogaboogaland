@@ -20113,6 +20113,12 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
 
 
 body:has(.fb-table[open]) :is(#equipment-hud,#overlay,.topbar,#position-debug,#act,.message-stack,.bottom-hud) { visibility: hidden !important; opacity: 0 !important; }
+.dsb-cove #dsb-context { background: #103b46; color: #fff3ce; border-color: #54ead2; }
+@media (pointer:coarse),(max-width:720px) {
+  .dsb-cove .detached-destination-name { left: 0; transform: none; }
+  .dsb-cove .message-stack { margin-top: 22px; }
+  .dsb-cove .message-stack>.toast.show { padding: 6px 9px; background: #103b46ed; border-radius: 6px; color: #fff3ce; }
+}
 body.farmer-active #dsb-context:not([hidden]), #dsb-context.farmer-entry { background: #16384a; border-color: #f2ba66; color: #fff4d7; }
 @media (pointer:coarse),(max-width:720px) {
   body:has(#dsb-context.farmer-entry:not([hidden])) #hint.show { visibility: hidden; }

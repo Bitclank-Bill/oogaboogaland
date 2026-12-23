@@ -2,7 +2,7 @@
 
 Checkpoint: `03bc3c55149595240ac9ecd6db8ecedef3b08780` — Add Maxis Club media theater.
 
-This is additive scenery on the approved heightfield. `dsb-geography.js`, water,
+The original enrichment was additive scenery on the approved heightfield. `dsb-geography.js`, water,
 weather, daylight, nature placement, all interiors, and the Noderunner controller
 are unchanged. The scene owns one additional dressing group, updates it only
 outside, and disposes it on leaving DSB. No inputs, audio, requests, listeners,
@@ -24,7 +24,7 @@ models, not photorealistic reproductions.
   Decorative caiques follow the berths in `dsb-harbor.js`. The timber piles,
   lanterns and cleats leave the walking lanes open, including access from shore.
 - Beach: 295 sand/wet-sand triangles follow the original terrain with a 16 mm
-  visual offset, four straw parasols, five loungers, two shaded table areas,
+  visual offset, striped parasols, eight loungers, two shaded bars,
   individually terrain-seated canopy posts, and driftwood. The approach skirts
   the existing central coastal inlet. No beach is added behind Olympus.
 - Ruins: two fluted standing columns with broken lintels, two broken columns,
@@ -37,8 +37,18 @@ models, not photorealistic reproductions.
 - 568 flush stone insets enrich existing streets and the ruin approach. They
   do not modify movement/support heights. Small wayfinding boards use free pockets.
 
-All outdoor chairs/boats are dressing; this milestone adds no seating or boat
-interaction. Existing interior seating remains the only seating gameplay.
+## Apollo’s Cove
+
+Approach the watermelon and ice pop carts or either pergola bar and use the
+context button or the action key to sample the house special. Four loungers
+have sunbathers. Take an empty one to order lime fizz or reef punch. A server
+brings it to the chair. Stand before the handoff to cancel. On the open sand,
+hit the ball again as it drops to keep a rally going.
+
+`dressing-beach.js` builds the props and people. `dsb-beach.js` moves plants
+clear of the counters, registers solid footprints, and runs the deliveries.
+The carts share the existing night light budget. Orders and rally scores
+are local to this visit.
 
 ## Rendering and shoreline
 
