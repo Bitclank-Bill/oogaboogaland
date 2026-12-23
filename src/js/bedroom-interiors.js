@@ -251,11 +251,20 @@
       eye.y = BL.math.clamp(eye.y, room.floor + BL.headquartersModels.BUNK.top + .1, room.ceiling - .5);
     };
     let seatedCrew = null, sleepingCrew = null, mattress = null;
-    const apply = (bits, cue, taken) => {
+    // A snapshot restores the scene silently. Only live actions animate.
+    const apply = (bits, cue, taken, restore) => {
+      if (restore) fire.restore(bits);
       for (const item of items) {
-        if (item.index < 13 && bits !== null) item.on = !!(bits & (1 << item.index));
+        if (restore && item.fire) continue;
+        if (item.index < 13 && bits !== null) {
+          item.on = !!(bits & (1 << item.index));
+          if (restore && item.pose) {
+            item.t = item.on ? 1 : 0;
+            item.pose(item.t);
+          }
+        }
         if (item.pages && reading !== item) item.book.visible = !taken[item.index] || taken[item.index] === BL.net.state.selfId;
-        if (cue === item.index) fire.cue(item);
+        if (!restore && cue === item.index) fire.cue(item);
       }
     };
     const revoke = () => {
@@ -264,7 +273,17 @@
       if (seatedCrew) for (const item of items) if (item.seat?.sitter) seatedCrew.standPlayer(item.seat.sitter);
       seatedCrew = sleepingCrew = mattress = null;
     };
-    const session = preview || row.privatePreview ? null : BL.bedroomUse.create(row, apply, revoke);
+    const suspend = () => {
+      fire.restore(0);
+      architecture?.firelight(0);
+      if (cover) {
+        cover.on = true;
+        cover.t = 1;
+        cover.pose(1);
+      }
+    };
+    const session = preview || row.privatePreview ? null : BL.bedroomUse.create(row, apply, revoke, suspend);
+    if (session) suspend();
     const deskSeat = items.find(item => item.index === 16);
     const occupied = id => id === "worktop" && (!!deskSeat?.seat.sitter || !!session?.taken[16]);
     const placeWorktop = position => {

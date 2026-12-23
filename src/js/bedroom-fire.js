@@ -136,18 +136,26 @@
     add("candle", x - .28, 2.29, z + .88, .38, 1, true);
     add("torch", x, 1.88, -3.26, .89, 1, true);
     let time = 0;
+    const setBurning = (item, smoke) => {
+      const f = item.fire;
+      f.burning = item.on;
+      f.age = smoke ? 0 : 2;
+      if (!smoke) for (const puff of f.wisps) puff.visible = false;
+      for (const flame of f.flames) flame.visible = item.on;
+    };
+    const restore = bits => {
+      for (const item of fires) {
+        item.on = !!(bits & (1 << item.index));
+        setBurning(item, false);
+      }
+    };
     const step = (dt, ear, gates) => {
       audio.update(ear, hearth, gates);
       if (!ear) return;
       if (!reduced.matches) time += dt;
       for (let i = 0; i < fires.length; i++) {
         const item = fires[i], f = item.fire;
-        if (item.on !== f.burning) {
-          f.burning = item.on;
-          f.age = item.on ? 2 : 0;
-          if (item.on) for (let j = 0; j < f.wisps.length; j++) f.wisps[j].visible = false;
-          for (let j = 0; j < f.flames.length; j++) f.flames[j].visible = item.on;
-        }
+        if (item.on !== f.burning) setBurning(item, !item.on);
         if (item.on) {
           f.strength = 1 + BL.blaze.flare(time, i);
           for (let j = 0; j < f.flames.length; j++) {
@@ -187,7 +195,7 @@
         count--;
       }
     };
-    return { step, wanted, light, level: () => hearth.on ? hearth.fire.strength : 0, cue: audio.cue, dispose: audio.dispose };
+    return { step, restore, wanted, light, level: () => hearth.on ? hearth.fire.strength : 0, cue: audio.cue, dispose: audio.dispose };
   };
   BL.bedroomFire = { create };
 })();

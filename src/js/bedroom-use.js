@@ -27,7 +27,7 @@
     }
   };
 
-  const create = ({ key, revision }, apply, revoke) => {
+  const create = ({ key, revision }, apply, revoke, suspend) => {
     const taken = new Float64Array(22);
     let ready = false, operate = false, home = false, version = 0, slot = 0, pending = null, held = -1;
     let clock = 0, next = 0, until = 0, inside = false;
@@ -39,6 +39,7 @@
     const clear = () => {
       release();
       revoke();
+      if (ready) suspend();
       pending = null;
       ready = operate = home = false;
       taken.fill(0);
@@ -64,6 +65,7 @@
       if (msg.revision !== revision) return;
       const reply = msg.seq && msg.seq === pending?.seq ? pending : null;
       if (msg.seq && !reply) return;
+      const restore = reply && (!ready || slot !== msg.slot);
       if (reply) {
         pending = null;
         if (msg.denied) { clear(); next = clock + 2; return; }
@@ -80,7 +82,7 @@
       if (held >= 0 && taken[held] !== BL.net.state.selfId) { held = -1; revoke(); }
       const fresh = msg.version >= version;
       if (fresh) version = msg.version;
-      apply(fresh ? msg.bits : null, msg.cue, taken);
+      apply(fresh ? msg.bits : null, msg.cue, taken, restore);
       const after = reply?.after;
       if (after && after.slot === slot && after.version === version) request(after.i, after.on, after.grant);
       if (reply?.i >= 13 && msg.ok && taken[reply.i] === BL.net.state.selfId) {
