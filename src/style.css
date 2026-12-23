@@ -15074,7 +15074,8 @@ body.dsb-menu-open :is(.bottom-hud,.top-hud,#joy-move,#joy-look,#act,.weapon-hud
 .dsb-active #dsb-dance:not([hidden]) + #dsb-context { transform: translateX(4px); }
 .dsb-active #dsb-dance.dancing { background: #53e8d7; color: #102e37; }
 @media (pointer:coarse),(max-width:720px) {
-  .dsb-active #dsb-dance, .dsb-active #dsb-dance:not([hidden]) + #dsb-context { bottom: max(198px,calc(env(safe-area-inset-bottom) + 185px)); }
+  .dsb-active #dsb-dance, .dsb-active #dsb-dance:not([hidden]) + #dsb-context,
+  .dsb-active #dsb-context.sea-rose-action { bottom: max(198px,calc(env(safe-area-inset-bottom) + 185px)); }
 }
 @media (max-height:500px) and (pointer:coarse) {
   .dsb-active #dsb-dance, .dsb-active #dsb-dance:not([hidden]) + #dsb-context { bottom: max(70px,calc(env(safe-area-inset-bottom) + 60px)); width: min(126px,32vw); }
@@ -17061,6 +17062,19 @@ body.arcade-game .cloud-hopper-panel { z-index: 40; }
   pointer-events: none;
 }
 body:has(#block-occasion:not([hidden])) #destination-waypoint { top: calc(11% + 58px + var(--safe-top)); }
+/* The block caption and directions share a column. Leave a row for Ride Slide
+   on phones, even at a destination where the direction arrow folds away. */
+body.dsb-active { --dsb-notice-top: max(11vh, calc(64px + var(--safe-top))); }
+body.dsb-active #block-occasion { top: var(--dsb-notice-top); }
+body.dsb-active:has(#block-occasion:not([hidden])) :is(#destination-waypoint, #destination-return) {
+  top: calc(var(--dsb-notice-top) + 52px);
+}
+@media (max-width: 680px) {
+  body.dsb-active:has(#dsb-slide:not([hidden])) {
+    --dsb-notice-top: max(calc(118px + var(--safe-top)), calc(var(--banner-controls-bottom, 64px) + 54px));
+  }
+  body.dsb-active:not(:has(#block-occasion:not([hidden]))) #destination-waypoint:has(#destination-waypoint-arrow[hidden]) { top: var(--dsb-notice-top); }
+}
 #destination-waypoint-stop {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   min-height: 44px; max-width: 100%; margin: 0 auto; padding: 0; border: 0; border-radius: 14px;

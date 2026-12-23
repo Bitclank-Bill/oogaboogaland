@@ -917,6 +917,7 @@
     const label=atSlide?slide.label():studioLabel||(door&&door===farmer?.portal?door.label:door?.parent?"Return to shop":nearTv()?"Open DSB TV":door?`${interiors.active?"Exit":"Enter"} ${door.label||door.building.name}`:"Dial Portara → Bifrost");
     if(context.textContent!==label){
       context.textContent=label;
+      context.classList.toggle("sea-rose-action",!here&&label===outsideLabel);
       context.classList.toggle("farmer-entry",!interiors.active&&door?.id==="farmer-bills");
     }
     context.classList.toggle("maxis-entry",!interiors.active&&door?.id==="maxis-club");
@@ -959,7 +960,7 @@
     leaveSnacks();program?.dispose();program=null;aimButton=studioProgram=null;
     document.removeEventListener("focusin",sheetFocus);remotes.dispose();remotes=null;footsteps.dispose();footsteps=null;
     inkLayoutObserver.disconnect();inkLayoutObserver=null;window.removeEventListener("resize",requestInkLayout);
-    context.classList.remove("ink-context-browse","maxis-entry");
+    context.classList.remove("ink-context-browse","maxis-entry","sea-rose-action");
     memeMenu.dispose();memeMenu=null;
     clearFarmer();farmerMenu.dispose();farmerMenu=null;context.classList.remove("farmer-entry");
     svrnMenu.dispose();svrnMenu=null;if(svrnPick){input.remove(svrnPick.screen);svrnPick=null;}
