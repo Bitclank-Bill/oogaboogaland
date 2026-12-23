@@ -233,6 +233,47 @@
         Math.abs(c * dx - s * dz) <= room.width / 2 && Math.abs(s * dx + c * dz) <= room.depth / 2;
     };
     const inside = (p, feet) => holds(p.x, feet, p.z);
+    // Canvas otherwise shades the entire island behind the stone before
+    // painting the wall over it. Keep the room shell and both sight lines
+    // even when the door or curtain is currently drawn.
+    const half = room.width / 2, depth = room.depth / 2;
+    const mouth = Math.hypot(room.entrance.x - room.x, room.entrance.z - room.z);
+    const opening = room.corridorWidth / 2 + .5;
+    let ex, ey, ez;
+    const through = (x, y, distance, r, h, q, span, width, bottom, top) => {
+      if (distance + q < span) return false;
+      // Project the centre onto the opening without dividing by distance.
+      // Expand each edge by the box's reach across and along the ray.
+      const u = ex * distance + (x - ex) * span;
+      if (Math.abs(u) > width * distance + r * span + q * (Math.abs(ex) + width)) return false;
+      const v = ey * distance + (y - ey) * span;
+      return v >= bottom * distance - h * span - q * Math.abs(ey - bottom) &&
+        v <= top * distance + h * span + q * Math.abs(ey - top);
+    };
+    const cull = (w, b) => {
+      const lo = b.min, hi = b.max;
+      const a = (lo[0] + hi[0]) / 2, d = (lo[1] + hi[1]) / 2, e = (lo[2] + hi[2]) / 2;
+      const dx = w[0] * a + w[4] * d + w[8] * e + w[12] - room.x;
+      const dz = w[2] * a + w[6] * d + w[10] * e + w[14] - room.z;
+      const x = dx * c - dz * s, z = dx * s + dz * c;
+      const y = w[1] * a + w[5] * d + w[9] * e + w[13] - room.floor;
+      const i = hi[0] - a, j = hi[1] - d, k = hi[2] - e;
+      const h = Math.abs(w[1]) * i + Math.abs(w[5]) * j + Math.abs(w[9]) * k;
+      const r = Math.abs(c * w[0] - s * w[2]) * i + Math.abs(c * w[4] - s * w[6]) * j + Math.abs(c * w[8] - s * w[10]) * k;
+      const q = Math.abs(s * w[0] + c * w[2]) * i + Math.abs(s * w[4] + c * w[6]) * j + Math.abs(s * w[8] + c * w[10]) * k;
+      if (Math.abs(x) <= half + r + .5 && Math.abs(z) <= depth + q + .5 && y + h >= -.5 && y - h <= room.height + .5) return false;
+      if (through(x, y, z - ez, r, h, q, depth - ez, 2.25, .5, 3.5)) return false;
+      // Beyond the tunnel a visible ray must pass both ends of it.
+      if (!through(x, y, ez - z, r, h, q, depth + ez, opening, -.5, room.height + .5)) return true;
+      return -z - q > mouth + .5 && !through(x, y, ez - z, r, h, q, mouth + ez, opening, -.5, room.height + .5);
+    };
+    const canvasCullAt = eye => {
+      const dx = eye.x - room.x, dz = eye.z - room.z;
+      ex = dx * c - dz * s;
+      ez = dx * s + dz * c;
+      ey = eye.y - room.floor;
+      return Math.abs(ex) < half - .5 && Math.abs(ez) < depth - .5 && ey > .25 && ey < room.height - .25 ? cull : null;
+    };
     // Keep the upper sleeper's orbit inside the furnished room. Leave space
     // for the shelves, window dressing and the lens above the guard posts.
     const orbitSide = room.width / 2 - 1.1, orbitBack = room.depth / 2 - .9;
@@ -432,7 +473,7 @@
     // A pick on any drawer or the chair selects the whole desk in the cutaway.
     const worktopNodes = row.privatePreview ? deskParts.map(({ part }) => part) : null;
     return { nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes,
-      bunk: true, sleep, canSleep, occupies, clampUpperOrbit, fire, inside, dispose };
+      bunk: true, sleep, canSleep, occupies, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
   };
   BL.bedroomInteriors = { preview, fixture, create };
 })();

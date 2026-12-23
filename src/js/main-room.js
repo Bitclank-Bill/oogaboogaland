@@ -562,6 +562,15 @@
         if (actions?.inside(p, p.y - cave.baseY)) { actions.cue(p, "foot"); break; }
       }
     };
+    const canvasCullAt = eye => {
+      for (let i = 0; i < visible.length; i++) {
+        const group = visible[i].group;
+        if (!group?.visible) continue;
+        const cull = group.interiors?.canvasCullAt(eye);
+        if (cull) return cull;
+      }
+      return null;
+    };
     const fireAt = focus => {
       for (let i = 0; i < visible.length; i++) {
         const props = visible[i].group?.interiors;
@@ -624,7 +633,7 @@
       for (const site of sites.values()) remove(site);
       sites.clear(); visible.length = 0;
     };
-    return { step, cut, dispose, refresh, sites, open, nearby, footstep, fireAt, get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
+    return { step, cut, dispose, refresh, sites, open, nearby, footstep, fireAt, canvasCullAt, get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };
   BL.mainRoom = { create, observed };
 })();
