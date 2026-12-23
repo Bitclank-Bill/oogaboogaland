@@ -194,12 +194,21 @@
       const along = p.x * s - p.z * c;
       return (Math.abs(along - doorAt) < distance ? 1 : 0) | (Math.abs(along - innerAt) < distance ? 2 : 0);
     };
-    const pair = (dt, p, feet, actors, held, deny) => {
+    const pair = (dt, p, feet, actors, held, deny, access) => {
+      if (access && BL.bedroomSession.connected) {
+        const mask = access.mask;
+        const moving = (door.open ? 1 : 0) | (inner.open ? 2 : 0);
+        const requested = (mask & 1) | ((mask & 4) >> 1);
+        const target = BL.bedroomDesign.targets(partition.airlock, held, requested, moving, mask >> 4, mask & 8);
+        door.move(dt, target & 1, deny);
+        inner.move(dt, target & 2, deny);
+        return;
+      }
       const along = p.x * s - p.z * c;
       if (along <= doorAt || along >= innerAt) retreat = false;
       else if (Math.abs(along - previous) > 0.001) retreat = along < previous;
       previous = along;
-      let occupied = request(p, feet, 0.72), requested = request(p, feet, 2.46);
+      let occupied = deny ? 0 : request(p, feet, 0.72), requested = deny ? 0 : request(p, feet, 2.46);
       if (partition.airlock && requested === 3) requested = retreat ? 1 : 2;
       if (actors) for (let i = 0; i < actors.length; i++) {
         const a = actors[i];
@@ -234,7 +243,7 @@
         // All viewers see the same authorized approach. A local blocker can
         // stay solid for the viewer even as the camera sees the panel move.
         const held = access ? access.held : !!site.heldOpen;
-        if (inner) pair(dt, p, feet, actors, held, deny);
+        if (inner) pair(dt, p, feet, access ? null : actors, held, deny, access);
         else door.move(dt, held || access && (access.mask & 1) ||
           !deny && passage(door, doorAt, halfDoor, p, feet, eye, access ? null : actors), deny);
         if (pane) pane.move(dt, access && (access.mask & 2) ||

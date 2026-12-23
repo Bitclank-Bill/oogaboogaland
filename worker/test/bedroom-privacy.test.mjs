@@ -114,3 +114,21 @@ test("rule: an editor evacuation only affects selected occupants and stale poses
   assert.equal(privacy.evacuate(key), 2);
   assert.deepEqual(privacy.occupants(key), []);
 });
+
+test("rule: a paired entrance only follows approved approaches and a solid rear wall cannot be opened", async () => {
+  const { privacy, DB, move, owner, other, set } = await setup();
+  const design = { partition: { door: {}, airlock: true }, window: { material: "wall" } };
+  DB.raw.prepare("UPDATE main_room_claims SET layout=? WHERE player_id=1").run(JSON.stringify({ architecture: design }));
+  await privacy.refresh();
+  const room = privacy.rooms.get(key);
+  move(other, 24);
+  assert.equal(room.mask, 0);
+  move(owner, 24);
+  assert.equal(room.mask & 5, 1);
+  move(owner, 32);
+  assert.equal(room.mask & 5, 4);
+  await set(owner, "held", true);
+  assert.equal(room.mask & 5, 5);
+  await set(owner, "pane", true);
+  assert.equal(room.mask & 2, 0);
+});

@@ -254,10 +254,9 @@ export const changeRoom = async (env, id, body) => {
       AND NOT EXISTS (SELECT 1 FROM island_pauses WHERE name = 'publishing')
       AND NOT EXISTS (SELECT 1 FROM main_room_limits WHERE player_id IN (?3, ?5) AND move_after > unixepoch())`;
   const args = [source, room, a.player_id, a.layout, b?.player_id ?? null, b?.layout ?? null, a.revision, b?.revision ?? null];
-  const quiet = env.BEDROOM_PRIVACY === "1" && env.ENVIRONMENT === "local"
-    ? " AND NOT EXISTS (SELECT 1 FROM bedroom_privacy WHERE player_id = ?5 AND dnd)" : "";
   if (offer) return write(db.prepare(`INSERT INTO main_room_offers(sender, recipient, source, target)
-    SELECT ?3, ?5, ?1, ?2 ${check}${quiet}
+    SELECT ?3, ?5, ?1, ?2 ${check}
+      AND NOT EXISTS (SELECT 1 FROM bedroom_settings WHERE player_id = ?5 AND dnd = 1)
       AND NOT EXISTS (SELECT 1 FROM main_room_limits WHERE player_id = ?3 AND offer_after > unixepoch())
       AND NOT EXISTS (SELECT 1 FROM main_room_offers WHERE sender = ?3 OR (sender = ?5 AND recipient = ?3))`).bind(...args));
   return write(db.prepare(`INSERT INTO main_room_transfers(source, target, player_id, repo_id, layout)

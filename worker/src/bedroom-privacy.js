@@ -42,8 +42,10 @@ export class BedroomPrivacy {
     const grants = this.owners === claims ? "NULL AS guest" : "g.guest";
     const join = this.owners === claims ? "" : "LEFT JOIN bedroom_guests g ON g.owner = b.player_id";
     const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login,
+      CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.architecture') END AS architecture,
       v.locked, v.dnd, v.suspend, coalesce(v.away, 1) AS away, v.pane, ${grants}
       FROM ${this.owners} b JOIN players p ON p.id = b.player_id
+      LEFT JOIN main_room_claims m ON m.room_key = b.room_key AND m.player_id = b.player_id
       LEFT JOIN bedroom_privacy v ON v.player_id = b.player_id ${join}`).all();
     const rooms = new Map();
     for (const row of results) {
@@ -55,6 +57,11 @@ export class BedroomPrivacy {
           door: frame.zone === "hq" ? 25.12 : 16.62, back: frame.radius + 4.3, window: key !== "HQ-33", mask: 0 };
         Object.assign(r, { login: row.login, locked: !!row.locked, dnd: !!row.dnd, suspend: !!row.suspend,
           away: !!row.away, pane: !!row.pane, guests: new Set() });
+        const design = row.architecture && JSON.parse(row.architecture);
+        r.window = key !== "HQ-33" && design?.window?.material !== "wall";
+        // Same minimum vestibule as bedroomDesign.partitionDepth in Stage 3.
+        r.inner = design?.partition?.door ? Math.max(r.radius - 4.02, r.door + 2.8) : 0;
+        r.paired = !!(r.inner && design.partition.airlock);
         if (r.dnd) r.held = false;
         rooms.set(key, r);
       }
@@ -178,11 +185,28 @@ export class BedroomPrivacy {
     if (!p.held && p.body && p.y < -2 && p.y > -25) for (const r of this.rooms.values()) {
       if (p.y < r.floor - 0.5 || p.y >= r.floor + 4.25 || !admits(r, p) && p.bedroom !== r) continue;
       const x = Math.abs(across(r, p)), z = along(r, p);
-      if (x < 1.6 && Math.abs(z - r.door) < 2.46) mask = 1;
+      if (x < 1.6) {
+        const outer = Math.abs(z - r.door), inner = r.inner ? Math.abs(z - r.inner) : Infinity;
+        if (outer < 2.46) mask |= 1;
+        if (inner < 2.46) mask |= 4;
+        if (r.inner && mask) {
+          if (p.threshold !== r || z <= r.door || z >= r.inner) p.retreat = false;
+          else if (z !== p.along) p.retreat = z < p.along;
+          p.threshold = r;
+          p.along = z;
+          if (r.paired && p.retreat) mask = 1 | 8;
+          else if (r.paired && mask === 5) mask = 4;
+          if (outer < 0.72) mask |= 16;
+          if (inner < 0.72) mask |= 32;
+        }
+      }
       if (r.window && x < 2.05 && Math.abs(z - r.back) < 2.46) mask = 2;
       if (mask) { room = r; break; }
     }
-    if (room === p.gate && mask === p.gateMask) return false;
+    if (!room) p.threshold = null;
+    const behind = !!p.bedroom?.inner && along(p.bedroom, p) >= p.bedroom.inner;
+    if (room === p.gate && mask === p.gateMask && p.behind === behind) return false;
+    p.behind = behind;
     p.gate = room; p.gateMask = mask;
     return true;
   }
@@ -227,7 +251,17 @@ export class BedroomPrivacy {
       if (r && !stays(r, p)) { this.relocate(p, r); this.updateApproach(p); }
       if (p.gate) p.gate.next |= p.gateMask;
     }
-    for (const r of this.rooms.values()) r.mask = r.next;
+    for (const r of this.rooms.values()) {
+      if (r.held && r.inner) r.next |= 4;
+      else if (r.paired) {
+        // One authorized request wins, except that an occupied threshold
+        // always stays clear. The page interlocks the moving leaves.
+        const occupied = r.next & 48;
+        if (occupied) r.next = (r.next & ~5) | (occupied & 16 ? 1 : 0) | (occupied & 32 ? 4 : 0);
+        else if (r.next & 8 || (r.next & 5) === 5) r.next = (r.next & ~5) | (r.next & 8 || !(r.mask & 4) ? 1 : 4);
+      }
+      r.mask = r.next;
+    }
     for (const p of island.players.values()) if (!p.held) this.send(p);
     island.enforceStudio();
   }
@@ -293,11 +327,15 @@ export class BedroomPrivacy {
       const listener = this.island.players.get(id);
       plan.set(id, peers.filter(source => {
         const speaker = this.island.players.get(source);
-        if (!listener || !speaker || listener.bedroom === speaker.bedroom || linked(this.island.links, id, source)) return true;
+        if (!listener || !speaker || linked(this.island.links, id, source)) return true;
+        if (listener.bedroom === speaker.bedroom)
+          return !listener.bedroom?.inner || listener.behind === speaker.behind || listener.bedroom.mask & 4;
         const room = listener.bedroom || speaker.bedroom;
         const other = listener.bedroom ? speaker : listener;
         if (other.bedroom || other.y < room.floor || other.y >= room.floor + 4.25) return false;
         const z = along(room, other);
+        const inside = listener.bedroom ? listener : speaker;
+        if (room.inner && inside.behind !== (z >= room.inner) && !(room.mask & 4)) return false;
         return z >= room.back ? room.mask & 2 : z <= room.door && room.mask & 1;
       }));
     }
