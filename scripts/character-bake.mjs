@@ -23,7 +23,7 @@ export const checkBaked = (text) => {
   return vm.runInContext("(() => { let data; try { data = JSON.parse(text); } catch { return 'character: not JSON'; } return BL.characterBaked.validate(data); })()", context, { timeout: 5000 });
 };
 
-const bakeIn = `(name) => {
+export const bakeIn = (name) => {
   const BL = window.BL, character = BL.characters.get(name);
   if (!character) throw new Error(name + " has no character file");
   if (!character.dress && !character.look) throw new Error(name + " has nothing to bake");
@@ -37,7 +37,7 @@ const bakeIn = `(name) => {
   const shown = BL.models.caveman({ ...traits, source: undefined, baked: data }), hats = BL.characterEquipment.supports(shown);
   BL.models.forgetBaked(name);
   return JSON.stringify({ text: JSON.stringify(data), hats });
-}`;
+};
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [name, target] = process.argv.slice(2);

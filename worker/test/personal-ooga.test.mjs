@@ -39,15 +39,18 @@ test("contract: a personal export requires a matching owner, source and empty de
   assert.throws(() => exportCast(handle, "../outside", file, out), /handle/);
   assert.ok(!existsSync(out));
   fixture.made.source = sourceOf(source);
-  writeFileSync(file, JSON.stringify(fixture));
-  exportCast(handle, handle, file, out);
+  const compared = JSON.stringify(fixture);
+  writeFileSync(file, compared);
+  assert.throws(() => exportCast(handle, handle, file, out, null, compared + " "), /compared body/);
+  assert.ok(!existsSync(out));
+  exportCast(handle, handle, file, out, null, compared);
   assert.deepEqual(JSON.parse(text(join(out, "ooga.json"))), { standard: 2, characters: [handle] });
   assert.equal(text(join(out, "character", handle, "character.json")), text(file));
   assert.equal(text(join(out, "character", handle, "src", handle + ".js")), source);
-  assert.throws(() => exportCast(handle, handle, file, out), { code: "EEXIST" });
+  assert.throws(() => exportCast(handle, handle, file, out, null, compared), { code: "EEXIST" });
 
   const overlay = join(root, "overlay"), path = join(out, "ooga.json");
-  const add = () => exportCast(handle, handle, file, overlay, out);
+  const add = () => exportCast(handle, handle, file, overlay, out, compared);
   assert.throws(add, /existing character/);
   const original = { standard: 2, characters: ["another"], wardrobe: true, pets: true, mainRoom: true, movements: true };
   writeFileSync(path, JSON.stringify(original));
@@ -55,8 +58,11 @@ test("contract: a personal export requires a matching owner, source and empty de
   const repo = join(root, "repo");
   mkdirSync(repo);
   writeFileSync(join(repo, "ooga.json"), JSON.stringify(original));
-  const stage = () => exportCast(handle, handle, file, overlay, repo);
-  assert.throws(() => exportCast(handle, handle, file, join(repo, "nested"), repo), /outside/);
+  const stage = () => exportCast(handle, handle, file, overlay, repo, compared);
+  assert.throws(() => exportCast(handle, handle, file, join(repo, "nested"), repo, compared), /outside/);
+  const linked = join(root, "linked");
+  symlinkSync(repo, linked, "dir");
+  assert.throws(() => exportCast(handle, handle, file, join(linked, "nested"), repo, compared), /outside/);
   mkdirSync(join(repo, "movements"));
   const moves = join(repo, "movements", handle + ".json");
   writeFileSync(moves, "{}");
@@ -68,6 +74,15 @@ test("contract: a personal export requires a matching owner, source and empty de
   assert.equal(text(join(repo, "ooga.json")), JSON.stringify(original));
   assert.ok(!existsSync(join(repo, "character")));
   assert.ok(!existsSync(join(overlay, "movements")));
+
+  const renamed = "Bitclank-Bill";
+  fixture.character.handle = renamed;
+  fixture.character.github = renamed;
+  fixture.made.source = sourceOf(text(new URL("../../src/characters/Bitclank-Bill.js", import.meta.url)));
+  const body = JSON.stringify(fixture);
+  writeFileSync(file, body);
+  writeFileSync(join(repo, "ooga.json"), JSON.stringify({ standard: 2, characters: ["bitcoin-bill"] }));
+  assert.throws(() => exportCast(renamed, renamed, file, join(root, "new"), repo, body), /existing character/);
 });
 
 test("rule: a room overlay preserves the personal manifest, leaves the checkout alone and accepts only approved decor", t => {

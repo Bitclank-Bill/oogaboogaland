@@ -6,6 +6,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sourceOf } from "./character-bake.mjs";
 import { expandHelpers, personalSource, sharedHelpers } from "./character-helpers.mjs";
+import { compareCast } from "./character-migration.mjs";
 import { checkCharacter } from "../worker/src/character-repos.js";
 import { MANIFEST_BYTES, characterPath, parseManifest } from "../worker/src/ooga-manifest.js";
 import { MAIN_ROOM_BYTES, MAIN_ROOM_PATH, parseMainRoom } from "../worker/src/main-room.js";
@@ -69,17 +70,24 @@ const addition = (repo, out, login, handle) => {
   return { ...manifest, characters: [...manifest.characters, handle] };
 };
 
-export const exportCast = (login, handle, bake, out, repo) => {
-  if (!LOGIN.test(login) || !LOGIN.test(handle)) throw new Error("Expected a GitHub login and cast handle");
+const hasAppearance = row => row.has_look_code || Object.keys(row.look).length;
+const castRow = handle => {
   const row = rows.find(c => c.handle === handle);
-  if (!row?.custom_character || !(row.has_look_code || Object.keys(row.look).length))
+  if (!row?.custom_character || !hasAppearance(row))
     throw new Error("No custom cast appearance to export for " + handle);
+  return { ...row, source: sourceOf(castSource(handle)) };
+};
+
+export const exportCast = (login, handle, bake, out, repo, compared) => {
+  if (!LOGIN.test(login) || !LOGIN.test(handle)) throw new Error("Expected a GitHub login and cast handle");
+  castRow(handle);
   const source = castSource(handle);
   const text = read(bake, globalThis.BL.characterBaked.LIMITS.bytes);
   const checked = checkCharacter(text, handle, login);
   const { made } = JSON.parse(checked.text);
   if (!made || made.source !== sourceOf(source) || Object.keys(made.worn).length)
     throw new Error("Use a fresh, unequipped bake of this exact cast file");
+  if (checked.text !== compared) throw new Error("The supplied bake differs from the compared body");
   const path = characterPath(2, handle);
   const manifest = repo ? addition(repo, out, login, handle) : { standard: 2, characters: [handle] };
   const builder = personalSource(source, castHelpers());
@@ -99,8 +107,30 @@ export const stageRoom = (repo, layout, out) => {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [command, ...args] = process.argv.slice(2);
-  if (command === "export" && args.length === 4) exportCast(...args);
-  else if (command === "add" && args.length === 5 && args[3]) exportCast(args[0], args[1], args[2], args[4], args[3]);
-  else if (command === "room" && args.length === 3) stageRoom(...args);
-  else throw new Error("Expected export <login> <handle> <bake.json> <new-dir>, add <login> <handle> <bake.json> <checkout> <new-dir> or room <checkout> <layout.json> <new-dir>");
+  if (command === "room" && args.length === 3) stageRoom(...args);
+  else if (command === "check" && args.length) {
+    const all = args.length === 1 && args[0] === "--all";
+    const selected = all ? [] : [...new Set(args)].map(castRow);
+    if (all) for (const row of rows) {
+      if (!row.custom_character) continue;
+      if (hasAppearance(row)) selected.push(castRow(row.handle));
+      else console.log(row.handle, "skip identity only");
+    }
+    await compareCast(selected, (handle, differences) => {
+      if (!differences) {
+        console.log(handle, "skip existing offline bake");
+        if (!all) process.exitCode = 1;
+        return;
+      }
+      console.log(handle, differences.length ? "review " + differences.join(", ") : "matches");
+      if (differences.length) process.exitCode = 1;
+    });
+  } else if ((command === "export" && args.length === 4) || (command === "add" && args.length === 5 && args[3])) {
+    const [login, handle, bake] = args;
+    await compareCast([castRow(handle)], (name, differences, text) => {
+      if (!differences) throw new Error(name + " already has an offline bake");
+      if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
+      exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text);
+    });
+  } else throw new Error("Expected check <handle ... | --all>, export <login> <handle> <bake.json> <new-dir>, add <login> <handle> <bake.json> <checkout> <new-dir> or room <checkout> <layout.json> <new-dir>");
 }
