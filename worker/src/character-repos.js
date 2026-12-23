@@ -19,7 +19,7 @@
 // Live pages use ?revisions=1 to verify notices and the current decision, including an extras-only change.
 
 import { visibleFile, visibleRevisions } from "./appearance-revisions.js";
-import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows } from "./main-room.js";
+import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows, roomAccount, changeRoom } from "./main-room.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
@@ -1008,21 +1008,23 @@ const handleRepo = async (request, env, url) => {
   }
   const room = url.pathname === "/api/characters/repo/room";
   const custom = room && CAST.get(castHandleOf(player.login)?.toLowerCase())?.custom_character === true;
-  if (room && request.method === "GET") {
-    const published = await env.DB.prepare("SELECT 1 FROM character_published WHERE player_id = ?").bind(player.id).first();
-    const backup = await env.DB.prepare("SELECT room_key FROM main_room_backups WHERE player_id = ?").bind(player.id).first();
-    return json({ custom: custom || !!published, backup: backup?.room_key || null });
-  }
+  if (room && request.method === "GET") return json(await roomAccount(env.DB, player.id, custom));
   if (!room && url.pathname !== "/api/characters/repo/sync" && url.pathname !== "/api/characters/repo/save") return json({ error: "not found" }, 404);
   const release = room && request.method === "DELETE";
-  if (!release && request.method !== "POST") return json({ error: "method not allowed" }, 405, { allow: room ? "GET, POST, DELETE" : "POST" });
+  const changing = room && request.method === "PUT";
+  if (!release && !changing && request.method !== "POST") return json({ error: "method not allowed" }, 405, { allow: room ? "GET, POST, PUT, DELETE" : "POST" });
   if (!fromSite(request, env.SITE_ORIGIN)) return json({ error: "forbidden" }, 403);
   if (room) {
     if (!await allowed(env.ROOM_LIMITER, "reserve:" + player.id)) return json({ error: "Try again in a minute." }, 429);
     let body;
-    try { body = JSON.parse(await readBody(request, 128)); } catch { /* checked below */ }
+    try { body = JSON.parse(await readBody(request, changing ? 256 : 128)); } catch { /* checked below */ }
     const key = body?.room;
     if (!roomKeys.includes(key)) return json({ error: "Choose an open bedroom." }, 400);
+    if (changing) {
+      if (!await changeRoom(env, player.id, body))
+        return json({ error: "Room or offer unavailable. Check both rooms and cooldowns, then try again." }, 409);
+      return json({ changed: true });
+    }
     if (release) {
       if (!Number.isSafeInteger(body.expiresAt)) return json({ error: "Choose a current reservation." }, 400);
       if (!await releaseRoom(env.DB, player.id, key, body.expiresAt))
