@@ -127,8 +127,6 @@ three months. It prompts the operator to start the drill. The live monitors keep
 between drills.
 
 We [chose manual verification in #1772](https://github.com/OogaBoogaX/oogaboogaland/issues/1772#issuecomment-8006815635).
-The automated verifier from [PR #1774](https://github.com/OogaBoogaX/oogaboogaland/pull/1774)
-remains inactive in both environments.
 
 Test **failed refreshes and missing refreshes in staging first**. Once both pass, repeat in
 production. For each environment, follow these steps.
