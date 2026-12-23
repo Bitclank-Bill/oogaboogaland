@@ -1,9 +1,43 @@
 // Exercise the same D1 batches used by owner edits and repository updates.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import { editLayout, ownerLayouts, publication } from "../src/bedroom-layouts.js";
 import { changeRoom, publishRoom } from "../src/main-room.js";
+
+test("contract: a swap carries existing built-in rooms by account and never grants them to the next occupant", async () => {
+  await import("../../src/js/character-catalog-schema.js");
+  await import("../../src/js/contributor-identities.js");
+  const { handleCharacterRepos } = await import("../src/character-repos.js");
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  const env = { DB, CHARACTER_REPOS: "1", BEDROOM_EDITOR: "1", SITE_ORIGIN: "http://localhost:8787" };
+  const url = new URL("/api/characters/published?rooms=1", env.SITE_ORIGIN);
+  const rooms = async () => (await (await handleCharacterRepos(new Request(url), env, url)).json()).rooms;
+  const source = "HQ-21", room = "HQ-33", stone = 321615163;
+  // Replay the migration against an island with two pre-existing claims.
+  DB.raw.exec(`DROP TABLE bedroom_builds;
+    INSERT INTO players(id,login,created_at,last_login_at) VALUES(1,'One',1,1),(321615163,'Two',1,1),(3,'Three',1,1);
+    INSERT INTO character_repos(player_id,repo_id,checked_at) VALUES(1,101,1),(321615163,202,1),(3,303,1)`);
+  await DB.batch(publishRoom(DB, 1, 101, { format: 1, room: source }));
+  await DB.batch(publishRoom(DB, stone, 202, { format: 1, room }));
+  DB.raw.exec(readFileSync(new URL("../migrations/0053_bedroom_builds.sql", import.meta.url), "utf8"));
+  assert.ok(await changeRoom(env, 1, { action: "offer", source, room, other: "Two" }));
+  const { token } = DB.raw.prepare("SELECT token FROM main_room_offers").get();
+  assert.ok(await changeRoom(env, stone, { action: "accept", source, room, other: "One", token }));
+  const swapped = await rooms();
+  assert.equal(swapped.find(r => r.key === source).builtIn, "stone");
+  assert.equal(swapped.find(r => r.key === room).builtIn, "hearth");
+  assert.ok(!JSON.stringify(swapped).includes(String(stone)));
+  DB.raw.exec("DELETE FROM main_room_claims WHERE player_id = 1");
+  await DB.batch(publishRoom(DB, 3, 303, { format: 1, room }));
+  assert.equal((await rooms()).find(r => r.key === room).builtIn, undefined);
+  assert.equal(DB.raw.prepare("SELECT kind FROM bedroom_builds WHERE player_id = 1").get().kind, "hearth");
+  DB.raw.exec("DELETE FROM players WHERE id = 1");
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_builds").get().n, 1);
+  env.SITE_ORIGIN = "https://site.test";
+  assert.ok((await rooms()).every(r => !r.portable && !r.builtIn));
+});
 
 test("contract: placements follow the account through moves and stale-key updates, and stay private after replacement", async () => {
   const DB = memoryD1(new URL("../migrations/", import.meta.url));

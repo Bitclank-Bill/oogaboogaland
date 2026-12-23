@@ -18,7 +18,8 @@
       plate: { "74,51,25": [16, 13, 12], "143,101,56": [30, 25, 22], "156,112,64": [37, 31, 27], "58,42,24": [84, 84, 92] } }
   };
   const interiorOf = row => {
-    const own = row.portable ? Object.values(INTERIORS).find(entry => entry.owner === row.owner) : INTERIORS[row.key];
+    if (row.portable) return row.builtIn === "stone" ? INTERIORS["HQ-33"] : null;
+    const own = INTERIORS[row.key];
     return own && row.owner === own.owner && row.layout && !row.layout.palette && !row.expiresAt && !row.daysAway ? own : null;
   };
   // Metres to start and stop readying an interior, and the milliseconds of a frame it may take outside and inside.
@@ -221,7 +222,7 @@
     displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
     let active = true, next = 0, request = 0, offset = 0, near = null, own = null, vacant = [];
-    let revision = 0;
+    let revision = 0, hearthRoom = null;
     // The visitor's own claim: whose it is, the rooms it was read beside and when to read it again.
     let below = false, claim = null, claimOf = null, beside = "", claimAt = 0;
     let login = null, custom = false, backup = null, busy = false, folded = false, ready = false;
@@ -584,8 +585,10 @@
         eligible.clear();
         for (const key of keys || []) if (doors.has(key)) eligible.add(doors.get(key).room);
         sites.clear(); visible.length = 0;
+        hearthRoom = null;
         login = user; ready = !!account; custom = !!account?.custom; backup = account?.backup; own = null;
         for (const [room, site] of seen) {
+          if (site.portable && site.builtIn === "hearth") hearthRoom = room;
           if (site.group && !site.group.parent) addChild(root, site.group);
           if (!site.plate.parent) addChild(root, site.plate);
           doors.get(room.roomKey).node.visible = !!(site.expiresAt || site.daysAway);
@@ -647,7 +650,8 @@
       for (const site of sites.values()) remove(site);
       sites.clear(); visible.length = 0;
     };
-    return { step, cut, dispose, refresh, sites, open, get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
+    return { step, cut, dispose, refresh, sites, open, get hearthRoom() { return hearthRoom; },
+      get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };
   BL.mainRoom = { create, observed, dress };
 })();

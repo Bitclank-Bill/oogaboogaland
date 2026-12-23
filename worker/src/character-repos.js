@@ -1083,6 +1083,8 @@ const roomList = async (env, ctx, revisions) => {
   const layouts = await visibleRevisions(env.DB, results.filter(row => row.login && row.layout)
     .map(row => ({ kind: "room", subject: row.room_key, token: row.token, layout: row.layout })));
   const byDoor = new Map(layouts.map(row => [row.subject, row]));
+  const builds = editing(env) && new Map((await env.DB.prepare("SELECT player_id, kind FROM bedroom_builds").all())
+    .results.map(row => [row.player_id, row.kind]));
   const available = results.length >= roomKeys.length ? await inactiveRooms(env) : null;
   for (const row of results) if (row.login) {
     const shown = byDoor.get(row.room_key);
@@ -1091,7 +1093,6 @@ const roomList = async (env, ctx, revisions) => {
       entry.placements = entry.layout.placements;
       delete entry.layout.placements;
     }
-    if (editing(env)) entry.portable = true;
     if (revisions && shown) {
       entry.revision = shown.revision;
       entry.ownerKey = shown.token;
@@ -1100,6 +1101,11 @@ const roomList = async (env, ctx, revisions) => {
     const vacant = available?.get(row.room_key);
     if (row.expires_at) Object.assign(entry, { expiresAt: row.expires_at, waiting: !!row.waiting, occupant: row.occupant });
     else if (vacant?.id === row.id) entry.daysAway = vacant.days;
+    if (builds) {
+      entry.portable = true;
+      if (entry.layout && !entry.layout.palette && !shown.revoked && !entry.expiresAt && !entry.daysAway && builds.has(row.id))
+        entry.builtIn = builds.get(row.id);
+    }
     rooms.push(entry);
   }
   const keys = roomKeys.filter(key => available?.has(key) || !results.some(row => row.room_key === key && !row.login));

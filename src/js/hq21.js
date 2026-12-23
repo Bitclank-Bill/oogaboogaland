@@ -31,7 +31,7 @@
   const attach = (hub, hq, solids, view, actors) => {
     root = hub;
     camera = view;
-    room = hq.rooms.find(r => r.roomKey === key);
+    room = hq.mainRooms.hearthRoom || hq.rooms.find(r => r.roomKey === key);
     wallShift = room.width/2-3;
     headquarters = hq;
     solidProps = solids;
@@ -180,9 +180,14 @@
     if (stowed) gear(stowed,true);
   };
   const step = (dt,p,feet,actor,hub,hq,solids,view,actors) => {
+    // A transfer invalidates the old gate, seats, bed transform and any
+    // pending model upload before we bind to the new door's local frame.
+    const target=hq.mainRooms.hearthRoom;
+    if (root && (target ? room!==target : room.roomKey!==key)) leave();
     if (!root) attach(hub,hq,solids,view,actors);
     const site=headquarters.mainRooms.sites.get(room);
-    if (site?.layout?.room!==key || site.expiresAt || site.daysAway || site.layout.palette) {
+    if (!site?.layout || (site.portable ? site.builtIn!=="hearth" : site.layout.room!==key) ||
+        site.expiresAt || site.daysAway || site.layout.palette) {
       if (gate) reset();
       failed=false;
       return;
