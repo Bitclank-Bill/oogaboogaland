@@ -726,9 +726,13 @@ redo last for the current editing session.
 
 Drag empty space to orbit and tilt the camera. A right-button drag also
 works over furniture. Scroll or pinch to zoom where you're pointing, or
-use the rotation arrows and zoom buttons below the room. **Reset view**
-returns to the original angle and scale. Looking around leaves your
-placement, active layout and undo history alone.
+use the rotation arrows and zoom buttons below the room. Above 100% zoom,
+turn on **Pan** and drag anywhere, including over furniture. Turn **Pan**
+off to move items again. You can also Shift-drag, drag with the middle
+mouse button or slide two fingers to pan. The arrow keys pan when the
+active **Pan** button has focus. Zooming back to 100% recentres the room.
+**Reset view** also restores the starting angle. Looking around leaves
+your placement, active layout and undo history alone.
 
 **Manage** organizes three named designs. Duplicate a layout under a new name,
 preview an inactive design or confirm a switch. Switch away before deleting a

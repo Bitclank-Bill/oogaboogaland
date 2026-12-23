@@ -74,10 +74,11 @@
     dialog.className = "room-editor";
     dialog.setAttribute("aria-label", "Bedroom editor");
     dialog.innerHTML = '<header><div><small></small><h2></h2></div><button class="room-manage-button">Manage</button><button aria-label="Close editor">×</button></header>' +
-      '<article><figure><div class="room-view"><canvas aria-label="Bedroom. Drag empty space to orbit. Scroll or pinch to zoom."></canvas>' +
+      '<article><figure><div class="room-view"><canvas aria-label="Bedroom. Drag empty space to orbit. Scroll or pinch to zoom. Shift-drag or slide two fingers to pan."></canvas>' +
       '<div class="room-corners" hidden aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>' +
       '<nav class="room-camera" aria-label="Camera controls">' +
       '<button aria-label="Rotate view left" title="Rotate view left">↶</button><button aria-label="Rotate view right" title="Rotate view right">↷</button>' +
+      '<button aria-pressed="false" title="Zoom in to pan. Shift-drag or use two fingers for a shortcut." disabled>Pan</button>' +
       '<button aria-label="Zoom out" title="Zoom out">−</button><span></span><button aria-label="Zoom in" title="Zoom in">+</button>' +
       '<button>Reset view</button></nav><figcaption></figcaption></figure>' +
       '<section><label>Layout<select aria-label="Layout"></select></label>' +
@@ -90,11 +91,12 @@
       '<button>Restore repository layout</button><button>Delete layout</button></div>' +
       '<output role="status"></output><nav><button>Cancel</button><button class="room-apply">Confirm</button></nav></section></article>';
     const [manage, close, undo, redo, reset, rename, duplicate, restore, remove, cancel, confirm] = dialog.querySelectorAll("header button, section button");
-    const [left, right, out, percent, into, resetView] = dialog.querySelector(".room-camera").children;
+    const [left, right, pan, out, percent, into, resetView] = dialog.querySelector(".room-camera").children;
     const [layouts, furniture] = dialog.querySelectorAll("select"), [snap, name] = dialog.querySelectorAll("input");
     const panel = dialog.querySelector("section"), items = panel.querySelector(".room-items"), details = panel.querySelector(".room-manage");
     const note = panel.querySelector("output"), canvas = dialog.querySelector("canvas"), caption = dialog.querySelector("figcaption");
     const handles = dialog.querySelector(".room-corners");
+    const hint = items.querySelector("p"), editHint = hint.textContent;
     dialog.querySelector("small").textContent = label;
     dialog.querySelector("h2").textContent = state ? "Arrange room" : "Your room here";
     manage.hidden = panel.hidden = !state;
@@ -110,7 +112,7 @@
     dialog.showModal();
     const camera = createCamera({ orthoMix: 1, orthoHeight: 11 });
     const initialAngle = 0.33, initialPitch = Math.atan2(16, 12);
-    let angle = initialAngle, pitch = initialPitch, zoom = 1, height, c, s, rise, run;
+    let angle = initialAngle, pitch = initialPitch, zoom = 1, panning = false, height, c, s, rise, run;
     camera.target.y = 1.4;
     const opts = { clear: [0.072, 0.09, 0.103], ambientFloor: 0.52, shadowExtent: 7,
       light: { x: 0.4, y: 0.8, z: -0.447 }, shadowStrength: 0.48, bloomStrength: 0.22 };
@@ -122,7 +124,7 @@
     let cx, cy;
     const corners = Array.from(handles.children, node => ({ node, x: 0, y: 0 }));
     const project = () => {
-      handles.hidden = items.hidden || !!history || !Number.isFinite(draft.x + draft.z + draft.yaw);
+      handles.hidden = panning || items.hidden || !!history || !Number.isFinite(draft.x + draft.z + draft.yaw);
       if (handles.hidden) return;
       const { w, d, y } = bounds[id], scale = canvas.clientHeight / camera.orthoHeight;
       const a = draft.yaw * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
@@ -180,6 +182,13 @@
       }
     };
     const redraw = () => { if (!frame && !disposed) frame = requestAnimationFrame(draw); };
+    const setPan = on => {
+      panning = on;
+      pan.setAttribute("aria-pressed", String(on));
+      canvas.classList.toggle("panning", on);
+      hint.textContent = on ? "Drag anywhere to pan. Tap Pan again to move furniture." : editHint;
+      redraw();
+    };
     const updateView = () => {
       c = Math.cos(angle); s = Math.sin(angle);
       rise = Math.sin(pitch); run = Math.cos(pitch);
@@ -190,6 +199,8 @@
       percent.textContent = Math.round(zoom * 100) + "%";
       out.disabled = zoom <= 0.75;
       into.disabled = zoom >= 3;
+      pan.disabled = zoom <= 1;
+      if (pan.disabled && panning) setPan(false);
       redraw();
     };
     const observer = new ResizeObserver(() => {
@@ -365,7 +376,15 @@
     snap.onchange = () => { edit(); refresh(); };
     // Camera gestures never call the layout writer or enter undo history.
     // Zoom toward the pointer or selection and return to centre at 100%.
-    let orbit, pinch;
+    let viewDrag, pinch;
+    // Translate the target opposite the drag in the current camera's ground
+    // plane. Use the original grab point so clamping never accumulates drift.
+    const panBy = (x, z, dx, dy) => {
+      const scale = height / canvas.clientHeight;
+      camera.target.x = clamp(x + scale * (c * dx - s * dy / rise), -room.width / 2, room.width / 2);
+      camera.target.z = clamp(z + scale * (s * dx + c * dy / rise), -room.depth / 2, room.depth / 2);
+      updateView();
+    };
     const magnify = (value, x, y) => {
       const next = clamp(value, 0.75, 3);
       if (!height || next === zoom) return;
@@ -390,16 +409,25 @@
       updateView();
     };
     const rotate = delta => {
-      if (drag || orbit || pinch) return;
+      if (drag || viewDrag || pinch) return;
       angle += delta;
       updateView();
     };
     left.onclick = () => rotate(-Math.PI / 6);
     right.onclick = () => rotate(Math.PI / 6);
-    out.onclick = () => { if (!drag && !orbit && !pinch) magnify(zoom / 1.25); };
-    into.onclick = () => { if (!drag && !orbit && !pinch) magnify(zoom * 1.25); };
+    pan.onclick = () => { if (!drag && !viewDrag && !pinch) setPan(!panning); };
+    pan.onkeydown = e => {
+      if (!panning || drag || viewDrag || pinch) return;
+      const x = (e.key === "ArrowLeft") - (e.key === "ArrowRight");
+      const y = (e.key === "ArrowUp") - (e.key === "ArrowDown");
+      if (!x && !y) return;
+      e.preventDefault();
+      panBy(camera.target.x, camera.target.z, 40 * x / zoom, 40 * y / zoom);
+    };
+    out.onclick = () => { if (!drag && !viewDrag && !pinch) magnify(zoom / 1.25); };
+    into.onclick = () => { if (!drag && !viewDrag && !pinch) magnify(zoom * 1.25); };
     resetView.onclick = () => {
-      if (drag || orbit || pinch) return;
+      if (drag || viewDrag || pinch) return;
       angle = initialAngle; pitch = initialPitch; zoom = 1;
       camera.target.x = camera.target.z = 0;
       updateView();
@@ -407,44 +435,54 @@
     canvas.oncontextmenu = e => e.preventDefault();
     canvas.addEventListener("wheel", e => {
       e.preventDefault();
-      if (drag || orbit || pinch) return;
+      if (drag || viewDrag || pinch) return;
       const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1);
       magnify(zoom * Math.exp(-pixels * (e.ctrlKey ? 0.009 : 0.0018)), e.clientX, e.clientY);
     }, { passive: false });
     canvas.onpointerdown = e => {
-      if (!root || pinch || e.button !== 0 && e.button !== 2) return;
-      const first = drag || orbit;
+      if (!root || pinch || e.button !== 0 && e.button !== 2 && !(e.button === 1 && zoom > 1)) return;
+      const first = drag || viewDrag;
       if (first) {
         if (e.pointerType !== "touch" || !first.touch || first.pointer === e.pointerId) return;
         canvas.setPointerCapture(e.pointerId);
         const a = first.touch, b = { x: e.clientX, y: e.clientY };
-        pinch = { first: first.pointer, second: e.pointerId, a, b, zoom, distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
-        orbit = null;
-        if (drag) { draft = drag.before; drag = null; refresh(); }
+        const rect = canvas.getBoundingClientRect(), midX = rect.left + rect.width / 2, midY = rect.top + rect.height / 2;
+        pinch = { first: first.pointer, second: e.pointerId, a, b, zoom, midX, midY,
+          x: camera.target.x, z: camera.target.z, distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+          startX: ((a.x + b.x) / 2 - midX) / Math.max(1, zoom), startY: ((a.y + b.y) / 2 - midY) / Math.max(1, zoom) };
+        viewDrag = null;
+        if (drag || first.blocked && first.original !== id) {
+          id = furniture.value = first.original;
+          draft = first.beforeSelection;
+          drag = null;
+          refresh();
+        }
         return;
       }
       if (!e.isPrimary) return;
       const touch = e.pointerType === "touch" ? { x: e.clientX, y: e.clientY } : null;
       const rect = canvas.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top;
-      const editing = state && !items.hidden && !busy && !history && e.button === 0 && Number.isFinite(draft.x + draft.z + draft.yaw);
+      const panView = zoom > 1 && e.button !== 2 && (panning || e.shiftKey || e.button === 1);
+      if (e.button === 1) e.preventDefault();
+      const editing = !panView && state && !items.hidden && !busy && !history && e.button === 0 && Number.isFinite(draft.x + draft.z + draft.yaw);
       // Keep the middle draggable even when all four touch targets overlap
       // on a narrow desk in a short viewport.
       const radius = Math.min(e.pointerType === "mouse" ? 12 : 21, Math.hypot(x - cx, y - cy));
       const turn = editing && !handles.hidden && corners.some(p => Math.hypot(x - p.x, y - p.y) <= radius);
       const key = turn ? id : editing && pick(x, y);
-      if (!key) {
+      const original = id, beforeSelection = draft;
+      const blocked = key && key !== id && (reviewing || !same(draft, saved(id)));
+      if (blocked && !reviewing) refresh("Confirm or cancel this change first.");
+      if (key && key !== id && !blocked) select(key);
+      if (!key || blocked || occupied(key)) {
+        if (key && !touch) return;
         canvas.setPointerCapture(e.pointerId);
-        orbit = { pointer: e.pointerId, touch, x: e.clientX, y: e.clientY, angle, pitch };
+        viewDrag = { pointer: e.pointerId, touch, x: e.clientX, y: e.clientY, angle, pitch,
+          panView, tx: camera.target.x, tz: camera.target.z, blocked: !!key, original, beforeSelection };
         return;
       }
-      if (key !== id) {
-        if (reviewing) return;
-        if (!same(draft, saved(id))) { refresh("Confirm or cancel this change first."); return; }
-        select(key);
-      }
-      if (occupied(id)) return;
       canvas.setPointerCapture(e.pointerId);
-      drag = { pointer: e.pointerId, touch, x: e.clientX, y: e.clientY, before: draft, turn,
+      drag = { pointer: e.pointerId, touch, x: e.clientX, y: e.clientY, before: draft, turn, original, beforeSelection,
         threshold: e.pointerType === "mouse" ? 2 : 5,
         ox: rect.left + cx, oy: rect.top + cy, start: Math.atan2((cy - y) / rise, x - cx) };
       refresh();
@@ -455,15 +493,25 @@
         if (e.pointerId !== first && e.pointerId !== second) return;
         const point = e.pointerId === first ? a : b;
         point.x = e.clientX; point.y = e.clientY;
-        magnify(pinch.zoom * Math.hypot(a.x - b.x, a.y - b.y) / pinch.distance, (a.x + b.x) / 2, (a.y + b.y) / 2);
+        // The point under the two-finger midpoint follows both translation
+        // and scale, even when the fingers move together at maximum zoom.
+        zoom = clamp(pinch.zoom * Math.hypot(a.x - b.x, a.y - b.y) / pinch.distance, 0.75, 3);
+        if (zoom <= 1) {
+          camera.target.x = camera.target.z = 0;
+          updateView();
+        } else panBy(pinch.x, pinch.z, ((a.x + b.x) / 2 - pinch.midX) / zoom - pinch.startX,
+          ((a.y + b.y) / 2 - pinch.midY) / zoom - pinch.startY);
         return;
       }
-      const held = drag || orbit;
+      const held = drag || viewDrag;
       if (held?.pointer !== e.pointerId) return;
       if (held.touch) { held.touch.x = e.clientX; held.touch.y = e.clientY; }
-      if (orbit) {
-        angle = orbit.angle + (e.clientX - orbit.x) * Math.PI / canvas.clientWidth;
-        pitch = clamp(orbit.pitch + (e.clientY - orbit.y) * 1.5 / canvas.clientHeight, 0.52, 1.45);
+      if (viewDrag) {
+        if (viewDrag.blocked) return;
+        const dx = e.clientX - viewDrag.x, dy = e.clientY - viewDrag.y;
+        if (viewDrag.panView) return panBy(viewDrag.tx, viewDrag.tz, dx / zoom, dy / zoom);
+        angle = viewDrag.angle + dx * Math.PI / canvas.clientWidth;
+        pitch = clamp(viewDrag.pitch + dy * 1.5 / canvas.clientHeight, 0.52, 1.45);
         updateView();
         return;
       }
@@ -488,7 +536,7 @@
     };
     canvas.onpointerup = canvas.onlostpointercapture = canvas.onpointercancel = e => {
       if (pinch && (pinch.first === e.pointerId || pinch.second === e.pointerId)) pinch = null;
-      if (orbit?.pointer === e.pointerId) orbit = null;
+      if (viewDrag?.pointer === e.pointerId) viewDrag = null;
       if (drag?.pointer !== e.pointerId) return;
       if (e.type !== "pointerup") draft = drag.before;
       drag = null; refresh();
