@@ -15,6 +15,7 @@ import { handleApi } from "./api.js";
 import { handleCharacterRepos, scanInstallations } from "./character-repos.js";
 import { handleCharacterModeration, pruneCharacterReports } from "./character-moderation.js";
 import { handleChats } from "./chats.js";
+import { syncRevisionModerators } from "./revision-moderators.js";
 import { syncChatHosts } from "./chat-host-roster.js";
 import { handleEquipment, handleEquipmentCatalog, handleEquipmentHat, handleWardrobeCatalog } from "./equipment.js";
 import { handleKeepProgress } from "./keep-progress.js";
@@ -179,6 +180,7 @@ export default {
   async scheduled(controller, env, ctx) {
     if (controller.cron === "3,13,23,33,43,53 * * * *") {
       ctx.waitUntil(syncChatHosts(env));
+      ctx.waitUntil(syncRevisionModerators(env, controller.scheduledTime));
       return;
     }
     if (controller.cron === "*/2 * * * *") {
