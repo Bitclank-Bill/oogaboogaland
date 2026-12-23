@@ -13,7 +13,7 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { math, models, contributors, hud: hudMod, interact: interactMod, pilot: pilotMod, fx: fxMod } = BL;
-  const CM = BL.cleanroomModels, LD = BL.labDoors, { LESSONS } = BL.cleanroomLessons;
+  const CM = BL.cleanroomModels, LD = BL.labDoors, { LESSONS } = BL.cleanroomLessons, CHECK = BL.cleanroomChecklist;
   const { clamp } = math;
   const { createNode, addChild, removeChild, createCamera, stepTweens, tweenCount, traverseVisible } = BL.scene;
   const { LAYOUT, INK, GATES } = CM, { HALL, DECK, STAIR, LOCK, DOOR_Z, BAYS } = LAYOUT, D = LD.DOOR;
@@ -76,7 +76,8 @@
     rule: ["Run Offline · Bring your own entropy", "EntropyLab's rule: it is a calculator, not a key generator, and nothing leaves the page."],
     arch: ["Gowning arch", COARSE ? "Stand under it to suit up." : "Stand under it to suit up before the lab floor."],
     shower: ["Air shower", "Its doors never open together. It lets a suited Ooga through."],
-    bay: ["", "This bay's equipment is still on its way."]
+    bay: ["", "This bay's equipment is still on its way."],
+    checklist: ["Lab Explorer · open your lesson checklist"]
   };
 
   let renderer, game, world, go, root, camera, hud, hooks, input, pilot, fx, canvas = null;
@@ -220,6 +221,9 @@
       const id = i ? "verify" : "offline", n = add(LECTERN(id), { position: { x, y: DECK.y + 1.02 + 0.031, z: z + 0.017 }, rotation: { x: -(Math.PI / 2 - 0.5), y: 0, z: 0 }, sightHidden: true });
       input.add(n, { kind: "lesson", id }, { radius: 0.9 }); targets.push(n);
     });
+    // And the board that counts the lessons read toward Lab Explorer.
+    const [cx, cz] = lobby.checklist, checklist = add(CHECK.geometry(), { position: { x: cx, y: DECK.y + 1.54, z: cz + 0.045 }, sightHidden: true });
+    input.add(checklist, { kind: "checklist" }, { radius: 1.3 }); targets.push(checklist);
     return s;
   };
   const lamp = (i, x, y, z, radius, r, g, b) => {
@@ -412,6 +416,7 @@
         if (o.kind === "bay") return openLesson(BAYS[o.bay].id);
         if (o.kind === "lesson") return openLesson(o.id);
         if (o.kind === "rule") return openLesson("offline");
+        if (o.kind === "checklist") return hud.openBoard(CHECK.board);
         if (o.kind === "staff") return staff.poke(o.at);
         if (o.kind === "item") return tapItem(stations.items[o.at]);
         if (TIPS[o.kind]) hud.toast(TIPS[o.kind][1]);
@@ -490,6 +495,7 @@
       }
     }
     unsubscribeAccount = BL.net.subscribe(accountChanged);
+    CHECK.start(hud, openLesson);
     // Other signed-in players in the clean room, as the Oogas they drive, suited wherever they stand on the clean side.
     remotes = BL.remotePlayers.create({ root, crew: people, fx, unarmed: true,
       posed: (cave, feetY) => { suit.wear(cave, CM.cleanSide(cave.root.position.x, cave.root.position.z, feetY) ? 1 : 0); petLife(cave, feetY); } });
@@ -657,6 +663,7 @@
     if (!leaving) world.pilot = pilot.player ? pilot.player.traits.name : null;
     unsubscribeAccount();
     unsubscribeAccount = null;
+    CHECK.stop();
     BL.net.setBody(null);
     if (doorWalk) doorWalk.reset();
     staff.dispose();
@@ -684,7 +691,7 @@
     return { targets: count };
   };
   const liveGeometry = (set) => {
-    if (scene) { for (let i = 0; i < 3; i++) set.add(CM.lockLamp(i)); set.add(CM.totem().done).add(CM.totem().glow); }
+    if (scene) { for (let i = 0; i < 3; i++) set.add(CM.lockLamp(i)); set.add(CM.totem().done).add(CM.totem().glow).add(CHECK.geometry()); }
     if (staff) staff.liveGeometry(set);
     if (doors) doors.liveGeometry(set);
     if (suit) suit.liveGeometry(set);

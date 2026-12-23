@@ -547,6 +547,10 @@
       parts.push(box({ w: 0.14, h: 0.95, d: 0.14, color: INK.steel, offset: { x, y: y + 0.475, z: lz } }), box({ w: 0.5, h: 0.05, d: 0.4, color: INK.steelDk, offset: { x, y: y + 0.025, z: lz } }));
       parts.push(moved(models.turnedX(box({ w: 1.5, h: 0.06, d: 0.9, color: INK.graphite }), 0.5), x, y + 1.02, lz));
     }
+    // The checklist board at the overlook, left of the lecterns: a graphite back on two steel posts, its face the scene's.
+    const checklist = [-8.4, DECK.lobby + 0.75];
+    parts.push(slab(checklist[0] - 1.36, checklist[0] + 1.36, y + 0.66, y + 2.42, checklist[1] - 0.04, checklist[1] + 0.04, INK.graphite));
+    for (const s of [-1, 1]) parts.push(slab(checklist[0] + s * 1.2 - 0.05, checklist[0] + s * 1.2 + 0.05, y, y + 2.3, checklist[1] - 0.14, checklist[1] - 0.04, INK.steel), slab(checklist[0] + s * 1.2 - 0.12, checklist[0] + s * 1.2 + 0.12, y, y + 0.05, checklist[1] - 0.34, checklist[1] + 0.2, INK.steelDk));
     // Planters along the front wall, EntropyLab's sprout in each: a white trough, dark soil and green shoots.
     for (const x of [-19, -14.5, -10, 10, 14.5, 19]) {
       parts.push(slab(x - 0.9, x + 0.9, y, y + 0.55, z - 0.75, z - 0.2, INK.fascia), slab(x - 0.84, x + 0.84, y + 0.5, y + 0.56, z - 0.69, z - 0.26, "#3a2f28"));
@@ -563,7 +567,7 @@
     }
     glow.push(slab(-hw, hw, y + ROOM.h + 0.2, y + ROOM.h + 0.24, z - 0.05, z - 0.02, INK.teal, 1));
     return {
-      flat: merge(...parts), glow: noShadow(merge(...glow)), lecterns,
+      flat: merge(...parts), glow: noShadow(merge(...glow)), lecterns, checklist,
       // The plates: back to the island over the doors, and the hall's name and rule either side of them.
       exit: picture(3.4, 0.5, 200, SIGN("ISLAND · ENTROPYLAB CAVE", "")),
       name: picture(6.4, 1.5, 150, SIGN("ENTROPYLAB", "A FULLY OFFLINE, AIR-GAPPED BITCOIN KEY AND WALLET CALCULATOR", INK.orange)),
@@ -749,9 +753,10 @@
       block(s * (C.w / 2 - 0.95), s * (C.w / 2 + 0.2), C.mouth - 3.5, C.mouth - 0.85, K.y - 1, K.y + 1.3);
       block(s * (C.w / 2 - 0.6), s * (C.w / 2 + 0.2), C.back + 0.5, C.mouth - 4, K.y - 1, K.y + 1.3);
     }
-    // The columns under the deck, the lobby's lecterns, planters and benches, and each bay's totem.
+    // The columns under the deck, the lobby's lecterns, checklist board, planters and benches, and each bay's totem.
     for (const [x, z] of LAYOUT.columns) block(x - 0.24, x + 0.24, z - 0.24, z + 0.24, -1, K.y - 0.4);
     for (const [x, z] of lobby().lecterns) block(x - 0.8, x + 0.8, z - 0.5, z + 0.5, K.y - 1, K.y + 1.4);
+    { const [x, z] = lobby().checklist; block(x - 1.4, x + 1.4, z - 0.36, z + 0.22, K.y - 1, K.y + 2.45); }
     for (const x of [-19, -14.5, -10, 10, 14.5, 19]) block(x - 0.95, x + 0.95, H.z1 - 0.8, H.z1, K.y - 1, K.y + 1.6);
     for (const x of [-7, 7]) block(x - 1.35, x + 1.35, H.z1 - 1.1, H.z1, K.y - 1, K.y + 1.1);
     for (const b of BAYS) {

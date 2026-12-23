@@ -133,7 +133,9 @@ Bitcoin and where you think it sits.
 ## Rights to what you submit
 
 Everything merged is given to the public domain under
-[The Ooga Booga License](LICENSE). Submit only what you made yourself, or what
+[The Ooga Booga License](LICENSE), except artwork that [CREDITS.md](CREDITS.md)
+lists as reserved by its owner, an exception only a maintainer can allow. Do not
+reuse that artwork without the owner's approval. Submit only what you made yourself, or what
 is licensed to allow that, and name the licence in the PR. That covers code,
 art, fonts, music, recordings and voices. Do not submit someone's voice, music
 or likeness without their permission.

@@ -256,7 +256,7 @@ DSB Land additionally contacts public Bitcoin feeds and radio/media services; pa
 
 Public domain under [The Ooga Booga License](LICENSE), a caveman-speak dedication with the meaning of The Unlicense.
 
-Third-party music and code keep their own licences: see [CREDITS.md](CREDITS.md).
+Third-party music and code keep their own licences, and some artwork is reserved by its owner: see [CREDITS.md](CREDITS.md).
 
 ## Contributing
 

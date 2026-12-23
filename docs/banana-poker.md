@@ -1266,6 +1266,19 @@ Sphere and the rest) until the time runs out. Sit back there brings them back to
 the Ember Den and sits them in the chair; Give up lets the seat go from where they
 are. The card comes back after a reload too, for the same signed-in account.
 
+**A page that goes away** (closed, reloaded, a lost connection) keeps its player's chair
+too, at poker and at blackjack. A hand under way plays out on its usual clocks. After
+30 seconds the player sits out, with the same ghost and time over the chair, and ten
+minutes after the page went the chair is let go and its chips go back to their total.
+Signing in again before then, on any device, loads the page straight into the Ember Den
+and that chair, dealt in from the next hand; opening another place by its address shows
+the Seat held card there instead. At blackjack a round never waits for a held chair's
+bet. A chair kept at a High Rollers table lets its player back up even with fewer than
+100,000 chips. A host whose page went hands the table on to someone still at it. A table cannot
+tell a lost connection from a tab closed on purpose, so both keep the chair. A
+tournament keeps its own rules, and a private room with nobody left in it closes after
+two minutes as before.
+
 Seated at a live table, a click on another chair (in 2D, or a tap on it in the
 seated 3D view) opens its menu with **Move to this seat**, or **Swap seats with**
 the NPC sitting there, who takes the player's old chair with its own chips. One

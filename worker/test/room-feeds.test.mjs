@@ -79,7 +79,7 @@ const roomCard = (page, list, skew) => {
     headquartersModels: { roomSign: () => ({ roomLifehashSign: { timer: { x: 0, z: 0, cell: 1 } } }) } });
   context.BL.net.state.characterRepos = true;
   runInContext(readFileSync(new URL("../../src/js/main-room.js", import.meta.url), "utf8"), context);
-  const card = context.BL.mainRoom.create(node(), { hangingSigns: [door] }, () => true, () => true, () => {});
+  const card = context.BL.mainRoom.create(node(), { hangingSigns: [door] }, () => true, () => true, () => {}, { renderer: { kind: "canvas2d" } });
   return { async look() { card.step(0, { x: 0, z: 0 }, -10); await flush(); card.step(1, { x: 0, z: 0 }, -10); return parts[1].textContent; },
     async again() { await card.refresh(); return parts[1].textContent; } };
 };

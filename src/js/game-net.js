@@ -7,12 +7,18 @@
 // message to `state`, each message another page's sent on (game-host.js's relay, `{ t: "r", id, m }`) to `relay`, and
 // each motion frame (game-wire.js) to `motion`, read into one frame it keeps, and sends JSON
 // text (`send`, false while not open). A kick (`replaced` by a newer tab, the instance `full`) stops it for good and
-// says why (`refused`). `close` lets it go.
+// says why (`refused`). `close` lets it go, as the page being left does, so the server hears of it at once.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
 
   const BACKOFF_MS = 500, BACKOFF_MAX_MS = 15000, PING_MS = 10000, KEPT_MS = 60000;
+  // Every open link closes as the page is left. The browser may keep the page, its sockets open with it, and its player would
+  // seem to be at the table still. Listened for as this file loads, ahead of director.js, so the scene closing after it
+  // stands nobody up: a table keeps the chair of a player who reloads (worker/src/games/blackjack.js `held`). A kept page
+  // shown again comes back as after any lost socket.
+  const leaving = new Set();
+  window.addEventListener("pagehide", () => { for (const go of leaving) go(); });
   /** Whether this page may follow a game of `kind` on the server: signed in, and the Worker offers it. */
   const offers = (kind) => !!BL.net && !!BL.net.state.me && BL.net.state.games.includes(kind);
   const open = (kind, venue, { state: onState = null, motion: onMotion = null, keep = null, rail = false, relay: onRelay = null } = {}) => {
@@ -28,6 +34,7 @@
         return true;
       },
       close: () => {
+        leaving.delete(onLeave);
         stopped = true;
         clearTimeout(keptTimer);
         if (offIdle) offIdle();
@@ -109,6 +116,8 @@
       if (on) rest();
       else if (link.state === "paused" && !document.hidden) connect();
     }) : null;
+    const onLeave = () => { if (ws) ws.close(1000); };
+    leaving.add(onLeave);
     connect();
     return link;
   };
