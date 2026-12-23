@@ -79,7 +79,7 @@ END;
 
 -- Stage 2 writes dnd in its privacy transaction. A disabled bell and DND
 -- both silence knocks. Only DND silences new swap offers.
-CREATE TABLE bedroom_settings (
+CREATE TABLE IF NOT EXISTS bedroom_settings (
   player_id INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
   knocks INTEGER NOT NULL DEFAULT 1 CHECK (knocks IN (0,1)),
   dnd INTEGER NOT NULL DEFAULT 0 CHECK (dnd IN (0,1))
