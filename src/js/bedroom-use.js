@@ -44,10 +44,16 @@
       taken.fill(0);
       version = next = 0;
     };
-    const allowed = i => ready && !pending && (operate || i >= 16 && i < 20) &&
+    const allowed = i => ready && (!pending || pending.i < 0 && !pending.after) && (operate || i >= 16 && i < 20) &&
       (!taken[i] || taken[i] === BL.net.state.selfId);
     const request = (i, on, grant) => {
-      if (pending || !BL.net.state.interiors || i >= 0 && !allowed(i)) return;
+      if (!BL.net.state.interiors || i >= 0 && !allowed(i)) return;
+      // A renewal can cross a tap. Keep one intent, then check the refreshed
+      // permission and expected state before sending it to the island.
+      if (pending) {
+        pending.after = { i, on, grant, version, slot };
+        return;
+      }
       pending = { seq: ++serial, i, grant };
       until = clock + 2;
       BL.net.interior({ t: "interior", key, revision, seq: serial, slot, version, i, on });
@@ -72,6 +78,8 @@
       const fresh = msg.version >= version;
       if (fresh) version = msg.version;
       apply(fresh ? msg.bits : null, msg.cue, taken);
+      const after = reply?.after;
+      if (after && after.slot === slot && after.version === version) request(after.i, after.on, after.grant);
       if (reply?.i >= 13 && msg.ok && taken[reply.i] === BL.net.state.selfId) {
         held = reply.i;
         if (!reply.grant()) release();
