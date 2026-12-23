@@ -200,7 +200,7 @@
     const doors = new Map(), sites = new Map(), visible = [], eligible = new Set();
     displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
-    let active = true, next = 0, request = 0, offset = 0, near = null, own = null;
+    let active = true, next = 0, request = 0, offset = 0, near = null, own = null, vacant = [];
     let revision = 0;
     // The visitor's own claim: whose it is, the rooms it was read beside and when to read it again.
     let below = false, claim = null, claimOf = null, beside = "", claimAt = 0;
@@ -230,7 +230,7 @@
       button.type = "button"; actions.append(button); buttons.push(button);
     }
     actions.hidden = true; card.append(actions);
-    let review = null, selected = null, count = 0;
+    let review = null, selected = null, presented = null, count = 0;
     const choice = (label, run) => {
       const button = buttons[count++];
       button.hidden = false; button.disabled = busy;
@@ -257,7 +257,10 @@
       const payload = item ? { source: item.source, room: item.target, token: item.token, other } :
         { source: own.key, room: key, other };
       const action = mine ? item && !item.outgoing ? "accept" : null : site ? "offer" : "move";
-      const signature = JSON.stringify([login, action, payload]);
+      const signature = JSON.stringify([login, action, payload, !mine && sent?.token]);
+      // A poll can reuse the focused Cancel or Decline button for a different offer.
+      if ((signature !== presented || review && wait) && actions.contains(document.activeElement)) close.focus();
+      presented = signature;
       if (review !== signature || wait) review = null;
       const preview = e => { review = signature; render(); if (!e.detail) buttons[1].focus(); };
       const message = text => { note.textContent = text; };
@@ -310,7 +313,8 @@
       const site = sites.get(near), mine = site && site.owner === login, held = site?.expiresAt;
       const owner = own && own.owner === login && !own.expiresAt && !own.daysAway && claim?.home === own.key &&
         Array.isArray(claim.offers) && !held && !site?.daysAway;
-      const hidden = !near || !!site && !held && !mine && !site.daysAway && !owner;
+      const hidden = !near || !!site && !held && !mine && !site.daysAway && !owner ||
+        owner && !site && !vacant.includes(near.roomKey);
       actions.hidden = !owner || hidden; count = 0;
       if (!owner || hidden || folded) review = null;
       card.hidden = hidden || folded;
@@ -497,7 +501,7 @@
         if (stale()) return;
         const feed = shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
         // `now` is the server's clock when the list was read, which for a shared one was a while ago.
-        const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys]);
+        const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant]);
         let account = user === claimOf ? claim : null;
         const ask = user && (fresh || below && (!account || around !== beside || Date.now() >= claimAt || near && account.home === near.roomKey));
         if (ask) account = await read("/api/characters/repo/room").catch(() => null);
@@ -520,6 +524,7 @@
         let changed = sites.size !== seen.size || eligible.size !== keys?.length;
         for (const [room, old] of sites) if (seen.get(room) !== old) { changed = true; remove(old); }
         if (changed || keys?.some(key => !eligible.has(doors.get(key)?.room))) revision++;
+        vacant = Array.isArray(feed.vacant) ? feed.vacant : [];
         eligible.clear();
         for (const key of keys || []) if (doors.has(key)) eligible.add(doors.get(key).room);
         sites.clear(); visible.length = 0;

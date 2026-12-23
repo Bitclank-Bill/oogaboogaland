@@ -616,9 +616,11 @@ successful claim or backup, the incumbent keeps the room.
 Sign in as the permanent owner of an HQ or B1 bedroom and walk into another
 eligible bedroom. Nothing changes just by walking in.
 
-- **Move here** lets you review both doors. **Confirm move** gives you the
-  open room immediately and makes your previous room available to everyone.
-  If someone else gets there first, you keep your room.
+- **Move here** appears only for an unclaimed bedroom. A room reopened
+  because its owner is inactive still has a claim, even if the owner's name
+  is hidden. Review both doors. **Confirm move** gives you the open room
+  immediately and makes your previous room available to everyone. If someone
+  else gets there first, you keep your room.
 - **Request room swap** shows both owners and rooms. Choose **Send offer**
   to give the owner 24 hours to decide. You can have one outgoing offer at
   a time. Wait a minute between requests.
@@ -626,6 +628,8 @@ eligible bedroom. Nothing changes just by walking in.
   incoming requests. Use **Next** if there are several. You can visit the
   other room before deciding. **Decline** closes an offer. **Accept** asks
   you to review both rooms before **Confirm swap**. The sender can be offline.
+  If the offer changes while you review it, the card cancels the confirmation
+  and moves keyboard focus from the actions to the close button.
 
 A successful move or swap cancels other offers involving either room. You
 must wait 24 hours before moving or swapping again. Both owners wait after a

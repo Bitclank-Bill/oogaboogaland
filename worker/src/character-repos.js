@@ -1079,7 +1079,9 @@ const roomList = async (env, ctx, revisions) => {
     rooms.push(entry);
   }
   const keys = roomKeys.filter(key => available?.has(key) || !results.some(row => row.room_key === key && !row.login));
-  return json({ rooms, now, keys }, 200, { "cache-control": "no-store" });
+  // An unlisted incumbent may be eligible for replacement, but still owns the door.
+  const vacant = keys.filter(key => !results.some(row => row.room_key === key));
+  return json({ rooms, now, keys, vacant }, 200, { "cache-control": "no-store" });
 };
 
 // Bytes at a digest are immutable, permission to serve them is rechecked.
