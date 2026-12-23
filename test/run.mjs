@@ -58502,7 +58502,7 @@ const maxisChecks = BL => {
     };
     const one=join(),two=join(),three=join();
     const reserve=(p,seat)=>p.act("reserve",{seat});
-    const reservations=reserve(one,-1)===400&&reserve(one,50)===400&&reserve(one,2)===409
+    const reservations=reserve(one,-1)===400&&reserve(one,46)===400&&reserve(one,2)===409
       &&reserve(one,16)===200&&reserve(two,16)===409&&reserve(one,16)===200&&reserve(one,20)===409
       &&reserve(two,20)===200&&reserve(three,19)===200;
     const arrival=()=>three.last().occupied.find(v=>v.id===one.id);
@@ -58533,7 +58533,7 @@ const maxisChecks = BL => {
   const A=C.cavemen.get("YellowBrokeIt");C.control(A);
   const clear=(ax,az,bx=ax,bz=az)=>I.walkable(ax,az,bx,bz,R.groundAt(ax,az),A.bodyHeight,A);
   // The refined body stands Yellow at about 1.57 m (1.3 to 1.5 before the longer legs and torso).
-  record("Maxis: 50 reusable seats fit measured Yellow scale",R.seats.length===50&&A.bodyHeight>1.45&&A.bodyHeight<1.7&&R.seats.every(s=>s.allowWeapons&&s.lockMovement&&clear(s.walkAt.x,s.walkAt.z)),JSON.stringify({height:A.bodyHeight,radius:A.bodyRadius,blocked:R.seats.map((s,i)=>!clear(s.walkAt.x,s.walkAt.z)?i:null).filter(i=>i!==null)}));
+  record("Maxis: 46 reusable seats fit measured Yellow scale",R.seats.length===46&&A.bodyHeight>1.45&&A.bodyHeight<1.7&&R.seats.every(s=>s.allowWeapons&&s.lockMovement&&clear(s.walkAt.x,s.walkAt.z)),JSON.stringify({height:A.bodyHeight,radius:A.bodyRadius,blocked:R.seats.map((s,i)=>!clear(s.walkAt.x,s.walkAt.z)?i:null).filter(i=>i!==null)}));
   const seatResults=[];
   for(const [i,seat] of R.seats.entries()){
     Object.assign(A.root.position,{x:seat.walkAt.x,y:seat.floor+A.baseY,z:seat.walkAt.z});A.hop=A.hopV=0;
@@ -58544,7 +58544,7 @@ const maxisChecks = BL => {
     C.steer(0,0);const threw=sat&&C.throwTomato();C.clearProjectiles();
     const stood=C.standPlayer();seatResults.push({i,ok:sat&&aligned&&locked&&gun&&threw&&stood&&!seat.sitter&&!A.camp.seat&&clear(A.root.position.x,A.root.position.z)});
   }
-  record("Maxis: real crew sits, locks movement, aims/fires, throws and stands at all 50 chairs",seatResults.every(x=>x.ok),JSON.stringify(seatResults.filter(x=>!x.ok)));
+  record("Maxis: real crew sits, locks movement, aims/fires, throws and stands at all 46 chairs",seatResults.every(x=>x.ok),JSON.stringify(seatResults.filter(x=>!x.ok)));
   // Flood the actual collision queries at quarter-unit resolution, rejecting discontinuous floor steps.
   const step=.25,w=101,h=125,seen=new Uint8Array(w*h),queue=[],index=(x,z)=>Math.round((z+13.5)/step)*w+Math.round((x+12.5)/step);
   const start=index(R.spawn.x,R.spawn.z);seen[start]=1;queue.push(start);
@@ -58558,8 +58558,17 @@ const maxisChecks = BL => {
     }
   }
   const reachable=(x,z)=>{const i=index(x,z),ix=i%w,iz=Math.floor(i/w);for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++){const nx=ix+dx,nz=iz+dz;if(nx>=0&&nx<w&&nz>=0&&nz<h&&seen[nz*w+nx]&&clear(-12.5+nx*step,-13.5+nz*step,x,z))return true;}return false;};
-  const goals=[R.mediaAt,{x:0,z:-10},{x:0,z:-12.3},{x:-10.3,z:-8.25},{x:10.3,z:-8.25},{x:6,z:11},...R.seats.map(s=>s.walkAt)];
+  const goals=[R.mediaAt,R.exit,{x:-11.47,z:11.94},{x:0,z:-10},{x:0,z:-12.3},{x:-10.3,z:-8.25},{x:10.3,z:-8.25},{x:6,z:11},...R.seats.map(s=>s.walkAt)];
   record("Maxis: lobby reaches screen, stairs, both galleries, bar and every seat",goals.every(p=>reachable(p.x,p.z)),JSON.stringify(goals.filter(p=>!reachable(p.x,p.z))));
+  // Rule: both landings reach the whole gallery, but never the stairs or the shaft through a rail.
+  const cross=(x,z,bx,bz,y)=>I.walkable(x,z,bx,bz,y,A.bodyHeight,A);
+  R.gallery.standing=A;
+  const rear=cross(-10,6,10,6,2.4)&&!cross(0,6,0,4,2.4)&&!cross(-11.47,12,-11.47,14,2.4);
+  R.gallery.standing=null;
+  const decks=[[7.15,11.79,7.65],[10.4,16.62,12.9]].every(([y,z,edge])=>
+    I.groundAt(-11.47,z,y,y,A)===y&&cross(-11.47,z,11,z,y)&&cross(11,z,11,edge+1,y)
+    &&!cross(11,z,11,edge-.1,y)&&!cross(-11.47,z,-11.47,14.5,y));
+  record("Maxis: the lift reaches both decks and standing guests stay behind the stairs",rear&&decks&&cross(0,6,0,4,2.4));
   const geometries=new Set();let nodes=0,finite=true;S.updateWorld(R.root);const visit=n=>{nodes++;if(n.geometry){geometries.add(n.geometry);finite&&=n.geometry.verts.every(Number.isFinite);}n.children.forEach(visit);};visit(R.root);
   record("Maxis: shared geometry, finite transforms and five authored lights",finite&&geometries.size<90&&nodes<2200&&R.lighting.lightCount===5,JSON.stringify({nodes,geometries:geometries.size}));
   record("Maxis: main theater gain exceeds lobby and physical screen changes state",R.gainAt(0,0)>R.gainAt(-5.6,16)&&R.gainAt(-5.6,16)>0&&typeof R.setMedia==="function");
@@ -58596,12 +58605,12 @@ const maxisChecks = BL => {
   const original=R.lighting.lights,ambient=R.lighting.ambientFloor;
   const crowd=BL.maxisShow.audience(R),house=BL.maxisShow.house(R,{readyState:0});
   for(let i=0;i<60;i++)crowd.update(1/60);
-  const filled=new Set(crowd.actors.map(a=>a.id)).size===50&&R.seats.every(s=>!s.sitter);
+  const filled=new Set(crowd.actors.map(a=>a.id)).size===46&&R.seats.every(s=>!s.sitter);
   C.sitPlayer(chair);crowd.update(1/60);
-  const yielded=A.camp.seat===chair&&crowd.actors.length===49&&!crowd.body(32).root.visible;
+  const yielded=A.camp.seat===chair&&crowd.actors.length===45&&!crowd.body(32).root.visible;
   crowd.toggle();const empty=!crowd.actors.length&&chair.sitter===A;
   C.standPlayer();crowd.toggle();crowd.update(1/60);
-  const back=crowd.actors.length===50&&crowd.body(32).root.visible;
+  const back=crowd.actors.length===46&&crowd.body(32).root.visible;
   // Rule: the map agrees with the real seats, and simulated guests can leave and return without claiming one.
   // Regression: the picture was cropped on phones and the heads in row A
   // crossed its lower edge from the rear. Project the real corners at every seat.
@@ -58633,11 +58642,11 @@ const maxisChecks = BL => {
     for(let j=1;j<path.length-1;j++)if(!clear(path[j-1].x,path[j-1].z,path[j].x,path[j].z))blocked.push([i,j]);
   });
   crowd.half();crowd.update(1/60);
-  const half=crowd.actors.length===25&&crowd.actors.every(actor=>crowd.taken(actor.id));
+  const half=crowd.actors.length===23&&crowd.actors.every(actor=>crowd.taken(actor.id));
   crowd.moving(-1);for(let n=0;n<600;n++)crowd.update(.05);
   const departed=!crowd.busy&&crowd.actors.length===0;
   crowd.moving(1);for(let n=0;n<600;n++)crowd.update(.05);
-  const arrived=!crowd.busy&&crowd.actors.length===50&&crowd.actors.every(actor=>{
+  const arrived=!crowd.busy&&crowd.actors.length===46&&crowd.actors.every(actor=>{
     const s=R.seats[actor.id];return !s.sitter&&Math.hypot(actor.x-s.x,actor.z-s.z)<.001;
   });
   crowd.react("ovation");crowd.update(.5);
@@ -58645,7 +58654,7 @@ const maxisChecks = BL => {
   const staggered=crowd.body(4).root.position.y-R.seats[4].y<crowd.body(0).root.position.y-R.seats[0].y-.1;
   for(let n=0;n<65;n++)crowd.update(.05,true);
   record("Maxis: numbered seats, walk-in routes and ovations preserve occupancy",
-    labels.size===50&&!blocked.length&&half&&departed&&arrived&&stood&&staggered&&crowd.body(0).root.position.y<R.seats[0].y+.2,
+    labels.size===46&&!blocked.length&&half&&departed&&arrived&&stood&&staggered&&crowd.body(0).root.position.y<R.seats[0].y+.2,
     JSON.stringify({labels:labels.size,blocked,half,departed,arrived,stood,staggered}));
   // Contract: recover the host's current position, and discard an old host's delayed play after takeover.
   const sim=BL.maxisPlayback.clock();
@@ -58686,8 +58695,8 @@ const maxisChecks = BL => {
   const result=stress.stats();
   policy.tomatoes=false;burst.toggle();burst.toss();
   for(let i=0;i<20;i++){burst.releasePose();burst.update(1/60);}
-  record("Maxis: fifty throwers drain nine volleys and the host can disable player throws",
-    !result.running&&result.launched===450&&result.impacts===450&&burst.stats().spills>0&&!burst.aiming&&!burst.stats().shot&&!burst.stats().splats&&
+  record("Maxis: 46 throwers drain nine volleys and the host can disable player throws",
+    !result.running&&result.launched===414&&result.impacts===414&&burst.stats().spills>0&&!burst.aiming&&!burst.stats().shot&&!burst.stats().splats&&
     dodged&&crowd.actors.every(a=>!crowd.body(a.id).root.poseOffset&&!crowd.body(a.id).parts.head.rotation.z),JSON.stringify({result,dodged}));
   burst.dispose();
   house.set(true);house.update(.7);

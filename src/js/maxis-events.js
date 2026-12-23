@@ -47,7 +47,7 @@
     return {plan,outside,get visible(){return !sign.hidden;},dispose:()=>sign.remove()};
   };
 
-  const desk=({panel,plan,onOpen,pause,finish,react,stress,policy,crowd})=>{
+  const desk=({capacity,panel,plan,onOpen,pause,finish,react,stress,policy,crowd})=>{
     const dialog=document.createElement("dialog");
     dialog.className="mx-desk";dialog.setAttribute("aria-label","Maxis host desk");
     dialog.innerHTML=`<div class="mx-line"><strong>HOST DESK</strong><span>Local rehearsal</span><button data-done>Done</button></div>
@@ -117,7 +117,7 @@
       const timer=s?countdown(s,now):"";
       q("[data-phase]").textContent=closed&&!s?"Box office":state;
       q("[data-when]").textContent=s?stamp(s.start)+" · "+timer:"";
-      q("[data-count]").textContent=count+" / 50 seats";
+      q("[data-count]").textContent=count+" / "+capacity+" seats";
       launch.textContent=s&&(live||state==="Doors open")?state+" · "+timer.split(" ").pop():"Host desk";
       const busy=stress.running;
       test.disabled=!busy&&(!policy.tomatoes||!stress.available||crowd.busy);

@@ -23,12 +23,13 @@
   let inkMenu,inkTools,inkPick=null,inkReview=false,inkMenuReview=0,inkLayoutObserver,inkLayoutPending=false;
   let farmerMenu,farmerPick=null;
   let svrnMenu,svrnPick=null,svrnReview=false;
-  let rescue=null,exitPick=null,program=null,show=null,snacks=null,aimButton=null,studioProgram=null;
+  let rescue=null,exitPick=null,program=null,show=null,snacks=null,lift=null,aimButton=null,studioProgram=null;
   const throwTomato=()=>{
-    if(interiors.transitioning||leaving)return;
+    if(interiors.transitioning||leaving||lift?.busy)return;
     if(snacks)snacks.toss();else if(seatRoom())crew.throwTomato();
   };
   const leaveSnacks=()=>{
+    lift?.dispose();lift=null;
     if(!snacks)return;
     input.remove(snacks.popper);snacks.dispose();snacks=null;
     show?.dispose();show=null;aimButton.hidden=true;
@@ -319,7 +320,7 @@
     return null;
   };
   const sit=seat=>{
-    if(!seat||toss)return false;
+    if(!seat||toss||lift?.busy)return false;
     if(studioRoom()&&stageClosed()&&seat.studioId>=36){hud.toast("ON AIR · Stage reserved for Yellow");return false;}
     if(pilot.player!==avatar)pilot.possess(avatar);
     input.reset();
@@ -389,7 +390,7 @@
     walletWalk.on=false;
     setDancing(false);noderunner.releasePose();slide.begin();
   };
-  const act=(playerPress=false)=>{if(toss||menuOpen()||slide?.active)return true;slide.dismiss();if(canSlide()&&nearSlide()){startSlide();return true;}if(!interiors?.transitioning&&studioAct())return true;if(atBeach()&&beach.act())return true;if(nearTv()){if(playerPress&&dancing)return false;tv.open();return true;}if(!held&&interiors?.request(avatar.root.position,avatar.root.rotation.y))return true;if(interiors?.active)return false;if(nearGate()&&!held){gate.open();return true;}return false;};
+  const act=(playerPress=false)=>{if(lift?.busy||toss||menuOpen()||slide?.active)return true;slide.dismiss();if(canSlide()&&nearSlide()){startSlide();return true;}if(!interiors?.transitioning&&studioAct())return true;if(atBeach()&&beach.act())return true;if(nearTv()){if(playerPress&&dancing)return false;tv.open();return true;}if(!held&&interiors?.request(avatar.root.position,avatar.root.rotation.y))return true;if(interiors?.active)return false;if(nearGate()&&!held){gate.open();return true;}return false;};
   const mute=()=>{const on=weather.toggleMuted();interiors?.audio.update(on);};
   const modeAction=name=>!leaving&&!gate?.isOpen&&!interiors?.transitioning&&pilot.modeAction(name);
   const setDancing=on=>{
@@ -666,6 +667,8 @@
             },room:maxisRoom(),audio:interiors.audio,reels:BL.maxisReels,pilot,avatar,
               onOpen:on=>{pilot.setActive(!on&&!interiors.transitioning);pilot.controls.reset();input.reset();}});
           }
+          if(!show?.ticket)lift=BL.maxisGallery.create({room:maxisRoom(),avatar,pilot,camera,input,
+            preview:DEBUG&&!program&&params.get("net")==="0"&&params.get("view")==="maxis-gallery"});
           snacks=BL.maxisSnacks.create({room:maxisRoom(),renderer:ctx.renderer,avatar,camera,crew,wallets,hud,fx,audio:interiors.audio,remotes,show});
           input.add(snacks.popper,{kind:"popper"});
           aimButton.hidden=false;aimButton.disabled=false;aimButton.setAttribute("aria-pressed","false");aimButton.textContent="Aim tomatoes";
@@ -816,7 +819,10 @@
     }
     if(DEBUG&&!maxisReview&&maxisRoom()&&!interiors.transitioning){
       maxisReview=true;const room=maxisRoom(),view=params.get("view");
-      if(view==="maxis-seat")sit(room.seats[show?32:34]);
+      if(room.gallery.standing){
+        pilot.navigate({position:{x:-11.47,y:7.15,z:11.79},yaw:-.78,pitch:.14,dist:3,framed:true});
+        pilot.enterClose();
+      }else if(view==="maxis-seat")sit(room.seats[show?32:34]);
       else if(show&&view==="maxis-host"){
         pilot.navigate({position:{x:-1.6,y:2.4,z:6.25},yaw:0,pitch:.13,dist:3});
         show.screenView();
@@ -880,7 +886,8 @@
     noderunner.releasePose();snacks?.releasePose();wallets.releasePose();
     const studio=studioRoom(),throwing=studio&&!interiors.transitioning&&updateStage(studio,dt);
     if(!interiors.active)slide.update(dt,time);
-    if(!slide.active&&!throwing&&!gate.isOpen&&!menuOpen()&&!interiors.transitioning){if(!show?.ticket)pilot.readInput(dt);steerWallet(dt);if(crew.player===avatar&&!interiors.transitioning)crew.update(dt,time);if(!interiors.active&&deepWaterReturn()){Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;}pilot.update(dt);}
+    lift?.update(dt,!interiors.transitioning&&!gate.isOpen&&!menuOpen()&&!leaving);
+    if(!lift?.busy&&!slide.active&&!throwing&&!gate.isOpen&&!menuOpen()&&!interiors.transitioning){if(!show?.ticket)pilot.readInput(dt);steerWallet(dt);if(crew.player===avatar&&!interiors.transitioning)crew.update(dt,time);if(!interiors.active&&deepWaterReturn()){Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;}pilot.update(dt);}
     wallets.update(dt,time,walletSpace);showWalletLine();
     // A blast's flash leads the Chora's point lights for its moment (the lamp it displaces goes last); the store keeps
     // a slot for it after its own lamps.
@@ -933,7 +940,7 @@
       const title=aimButton.disabled?"Tomatoes off":snacks.aiming?"Stop aiming":"Aim tomatoes";
       if(aimButton.textContent!==title){aimButton.textContent=title;aimButton.setAttribute("aria-pressed",String(snacks.aiming));}
     }
-    if(crew.player===avatar&&!leaving&&!interiors.transitioning&&!gate.isOpen&&!slide.active)BL.visitSpot.note("dsb",interiors.active?interiors.active.definition.id:"",avatar);
+    if(!lift?.busy&&crew.player===avatar&&!leaving&&!interiors.transitioning&&!gate.isOpen&&!slide.active)BL.visitSpot.note("dsb",interiors.active?interiors.active.definition.id:"",avatar);
     context.hidden=!!avatar.camp.seat||slide.offered||slide.active||!!show?.ticket||crew.player!==avatar||pilot.looking||interiors.transitioning||gate.isOpen||menuOpen()||(!atSlide&&!studioLabel&&!nearTv()&&!door&&(interiors.active||!nearGate()));
     const danceFloor=!slide.active&&nearTv()&&crew.player===avatar&&!gate.isOpen&&!leaving&&!avatar.camp.seat&&wallets.held()<0&&!avatar.jet?.thrust&&!avatar.hop;
     danceButton.hidden=context.hidden||!danceFloor;
@@ -981,6 +988,7 @@
   };
   // ₿IFRÖST's deferred code (the poker room's, for its window) did not arrive: DSB Land stays, and its ways home work again.
   Object.assign(scene,{enter,enterSteps,update,stay:()=>{leaving=false;},leave,onKey:e=>{
+    if(lift?.onKey(e))return true;
     if(slide?.offered&&e.key==="Escape"){slide.dismiss();return true;}
     if(slide?.active){if(e.key==="Escape")slide.finish();else if(e.key==="Enter"&&e.target?.tagName!=="BUTTON")slide.skipLift();else if(e.key.toLowerCase()==="m")mute();return true;}
     if(show?.open){if(e.key==="Escape")show.close();return true;}if(farmerMenu?.isOpen){if(e.key==="Escape")farmerMenu.close();return true;}if(studioSession?.isOpen){if(e.key==="Escape")studioSession.close();return true;}if(entrance?.onKey(e))return true;if(rescue?.onKey(e))return true;if(walletsMenu?.isOpen){if(e.key==="Escape")walletsMenu.close();return true;}if(BL.controls.matches(e,"throwWallet")&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&wallets.throwCarried()){e.preventDefault();return true;}if(svrnMenu?.isOpen){if(e.key==="Escape")svrnMenu.close();return true;}if(stackchainMenu?.isOpen){if(e.key==="Escape")stackchainMenu.close();return true;}if(memeMenu?.isOpen){if(e.key==="Escape")memeMenu.close();return true;}if(tv?.isOpen){if(e.key==="Escape")tv.close();return true;}if(bigMenu?.isOpen){if(e.key==="Escape")bigMenu.close();return true;}if(inkMenu?.isOpen){if(e.key==="Escape")inkMenu.close();return true;}if(shopMenu?.isOpen){if(e.key==="Escape")shopMenu.close();return true;}if(e.key==="0"&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!leaving&&!gate.isOpen&&!interiors.transitioning)return pilot.resetCamera();if(BL.controls.matches(e, "view")&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&modeAction("mode-toggle")){e.preventDefault();return true;}if(BL.controls.matches(e,"tomato")&&seatRoom()){throwTomato();return true;}if(tv?.isOpen){if(e.key==="Escape")tv.close();return true;}if(e.key.toLowerCase()==="m"){mute();return true;}if(BL.controls.matches(e, "jetpack")&&!e.repeat)return toggleJetpack();if(e.key==="Escape"&&!gate.isOpen)return escapeView();return !leaving&&!gate.isOpen&&!interiors.transitioning&&BL.crew.signatureKeyDown(e,crew);},overlay:dt=>{const dpr=Math.min(devicePixelRatio||1,2),w=Math.round(overlayCanvas.clientWidth*dpr),h=Math.round(overlayCanvas.clientHeight*dpr);if(overlayCanvas.width!==w||overlayCanvas.height!==h){overlayCanvas.width=w;overlayCanvas.height=h;}overlayCanvas.getContext("2d").setTransform(dpr,0,0,dpr,0,0);fx.drawOverlay(dt,drawExtra);},stats:()=>({targets:input.targetCount,tweens:0,...remotes.stats(),...rescue.stats(),...wallets.stats()}),liveGeometry:set=>{remotes.liveGeometry(set);if(avatar)set.add(avatar.headOpen).add(avatar.headClosed);},onDonation:(donation,counted=null)=>{game.recordDonation(donation,counted&&counted.exact);world.level=Math.min(BL.pile.MAX_BANANAS,world.level+(counted?counted.exact:BL.game.bananasFor(donation.sats)));},onLootCleared:()=>{}});
