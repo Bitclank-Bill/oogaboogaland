@@ -34,6 +34,12 @@ The island Worker checks its own credential’s organization membership and read
 [chat hosting roster](ooga-chat-operations.md#chat-hosting) from `api.github.com` on a schedule.
 It sends the organization name and pagination cursor. No player request triggers this lookup.
 
+Every ten minutes, when configured, the island Worker reads effective
+[revision moderator roles](open-joining.md#revision-moderator-sync) from
+`api.github.com`. It sends a separate read-only credential, the repository
+`OogaBoogaX/oogaboogaland`, `affiliation=all`, page size (`per_page`) and
+page number (`page`). The lookup sends no player or report information.
+
 The island Worker asks `api.github.com` for its authenticated App installations
 and checks selection for a matching public Ooga repository, including before
 the owner's first visit. Installation IDs, public repository names and IDs
