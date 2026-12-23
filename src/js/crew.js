@@ -8133,6 +8133,8 @@
     };
     const walkWorkTo = (cave, target, dt, followPath = true) => {
       const p = cave.root.position, work = cave.work, paths = followPath && !work.direct && pathsFor(cave);
+      // The root faces the path. Leave the last cave target's pitch behind.
+      setVec(cave.parts.head.rotation, 0, 0, 0);
       if (!paths && cave.pathing) {
         cave.pathing.tx = NaN; cave.pathing.index = cave.pathing.count;
         cave.pathing.targetX = target.x; cave.pathing.targetZ = target.z;
@@ -8369,6 +8371,7 @@
       }
       a.spot.sit = f.act === FOLLOW_SIT && !working;
       if (f.act === FOLLOW_WALK) {
+        if (working) setVec(cave.parts.head.rotation, 0, 0, 0);
         work.phase = working && f.site >= 0 ? "outbound" : "";
         a.kind = working ? "work" : "wander";
         cave.followGait += moved * 5;
