@@ -8,7 +8,8 @@
   let navigationViews = null;
   let interiorView = null, interiorFocused = false;
   const OVERVIEW={yaw:-0.08,pitch:1.22,dist:207,target:{x:-2,y:10,z:-1}};
-  const VIEW_NAMES={overview:"Overview",portara:"Portara","coastal-chora":"Chora","coastal-harbor":"Harbor","coastal-beach":"Beach","coastal-ruins":"Ruins","coastal-trail":"Sacred Way","water-falls":"Waterfalls","water-pool":"Pool","vac-windmills":"Windmills","vac-lower":"Lower town","vac-central":"Central town","vac-upper":"Upper town"};
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)");
+  const VIEW_NAMES={overview:"Overview",portara:"Portara","coastal-chora":"Chora","coastal-harbor":"Harbor","sea-watch":"Sea watch","coastal-beach":"Apollo's Cove","coastal-ruins":"Aegean ruins","coastal-trail":"Sacred Way","water-falls":"Waterfalls","water-pool":"Pool","vac-windmills":"Windmills","vac-lower":"Lower town","vac-central":"Central town","vac-upper":"Upper town"};
   const JETPACK_HUD_STATE={owned:false,equipped:false,fuel:1,blocked:false};
   // Same mutable sampling surface as the hub; geography and camera stay fixed.
   const renderOpts={
@@ -17,7 +18,7 @@
     shadowCenter:{x:0,y:10,z:0},shadowExtent:110,fogNear:250,fogFar:600,lights:new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY*8),lightCount:0,time:0
   };
   renderOpts.fog=renderOpts.horizon;
-  // Four structural validation lamps, not street dressing. Keep within even the lowest light tier.
+  // Four path lamps. Keep within even the lowest light tier.
   const LAMP_SPOTS=[[-49,-45],[-63,36],[20,63],[64,49]], lamps=[];
   let clock,water,waterInteraction,weather,nature,detail,enrichment,interiors,exterior,noderunner,tv,studioSession,studioScreen=null,studioTools,maxisReview=false,studioReview=false,shopMenu,shopTools,shopPick=null,shopReview=false,shopMenuReview=0;
   let inkMenu,inkTools,inkPick=null,inkReview=false,inkMenuReview=0,inkLayoutObserver,inkLayoutPending=false;
@@ -192,7 +193,7 @@
       const x=Math.max(-9.6,Math.min(9.6,p.x));
       input.reset();pilot.controls.reset();pilot.exitClose();
       if(avatar.camp.seat)studioSession.seat(null);
-      const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const still=reduced.matches;
       pilot.navigate({position:still?to:{x,y:.6,z:-9.44},yaw:0,pitch:.22,dist:room.followDistance});
       BL.net.poseNow();
       hud.toast("ON AIR · Gorilla express to the back row!");
@@ -320,6 +321,19 @@
     if(interiors.target(avatar.root.position))return false;
     if(menuZone()){openVenue();return true;}return false;
   };
+  // Keep the map label tied to the walker, even while looking at a distant preset.
+  // Slightly wider exits keep the label from repeating at a district boundary.
+  let district="CHORA";
+  const districtAt=(p,cove)=>{
+    if(cove)return "Apollo's Cove";
+    const x=p.x,z=p.z;
+    const quay=district==="Harbor"?2:0,ruins=district==="Aegean ruins"?2:0,mills=district==="Windmills"?2:0;
+    if(x< -23+quay&&x> -75-quay&&z>28-quay)return "Harbor";
+    if(x>68-ruins&&z> -1-ruins&&z<20+ruins)return "Aegean ruins";
+    if(Math.hypot(x+19,z+62)<12+mills)return "Windmills";
+    if(z> -36&&nearPath(land.trail,x,z,district==="Sacred Way"?16:7))return "Sacred Way";
+    return "CHORA";
+  };
   const atBeach=()=>!slide.active&&!held&&!interiors.active&&!interiors.transitioning&&crew.player===avatar&&beach.contains(avatar.root.position);
   // Dancers keep Jump. The context button and screen tap still open the TV.
   const canSlide=()=>!held&&!leaving&&!interiors.active&&!interiors.transitioning&&!gate.isOpen&&!menuOpen()&&
@@ -364,10 +378,12 @@
     root=S.createNode();exterior=S.createNode();S.addChild(root,exterior);land=yield* BL.dsbGeography.buildSteps(slice);S.addChild(exterior,land.root);
     const structures=[];
     water=BL.dsbWater.create(land);S.removeChild(land.root,land.sea);S.addChild(exterior,water.node);renderOpts.dsbWater=water;
+    // Only the exterior uses this sky. The tunnel and every venue supply their own lighting.
+    renderOpts.blockSky=ctx.pulse;
     yield* BL.buildTasks.pause(slice);
     Object.assign(renderOpts,BL.dsbAtmosphere.OPTS);atmosphere=BL.dsbAtmosphere.create({root:exterior,land,renderer:ctx.renderer});
     clock=daylight.createClock({hour:DEBUG?parseFloat(params.get("hour")):NaN,daylen:DEBUG?parseFloat(params.get("daylen")):NaN,day:DEBUG?parseFloat(params.get("day")):NaN,time:DEBUG?params.get("time"):null,now:new Date()});
-    const lampGeometry=BL.models.box({w:.24,h:.32,d:.24,color:"#ffcc80"});
+    const lampGeometry=BL.dsbAtmosphere.lantern();
     for(const [x,z] of LAMP_SPOTS){
       const y=land.heightAt(x,z);
       const post=S.createNode({geometry:BL.models.box({w:.18,h:2,d:.18,color:"#8b8170"}),position:{x,y:y+1,z}});
@@ -512,6 +528,7 @@
     waterInteraction=BL.dsbWaterInteraction.create({root:exterior,land,water,olympus,enrichment,renderer:ctx.renderer,camera,fx});
     yield* BL.buildTasks.pause(slice);
     beach=BL.dsbBeach.create(cove,{avatar,crew,pilot,hud,fx,camera});
+    LANDINGS["coastal-beach"][0]=beach.ball.x;LANDINGS["coastal-beach"][1]=beach.ball.z;
     atmosphere.dress(enrichment,beach.shops);
     yield* BL.buildTasks.pause(slice);
     slide=BL.dsbSlide.create({models:slideModels,land,olympus,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer:ctx.renderer});
@@ -622,7 +639,9 @@
         if(walletsRoom()){walletsPick=walletsRoom();input.add(walletsPick.screen,{kind:"wallet-vendor"});input.add(walletsPick.blacklightSwitch,{kind:"wallet-blacklight"});}
         walletSpace=interiors.active?.definition.parent?BL.dsbInteriors.definitions.length+1:interiors.active?1+BL.dsbInteriors.definitions.findIndex(d=>d.id===interiors.active.room.id):0;walletWalk.on=false;
         if(interiors.active)tv?.close();
-        scene.renderOpts=lighting||renderOpts;hud.setAreaLabel(interiors.active?label:"CHORA");
+        scene.renderOpts=lighting||renderOpts;
+        if(interiors.active)hud.setAreaLabel(label);
+        else district=""; // Relocation follows this callback. Read the landing once the fade clears.
         hud.setMapViews(interiors.active?{outside:{target:interiors.active.room.exit}}:navigationViews);
         hud.setDestinations(interiors.active?["outside"]:Object.keys(VIEW_NAMES),interiors.active?{outside:"Exit to Chora"}:VIEW_NAMES);
         hud.el.modeDestination.disabled=interiors.transitioning;
@@ -823,7 +842,7 @@
     if(studioRoom()&&!interiors.transitioning)interiors.audio.setDucked(studioSession.playing);
     Object.assign(after,avatar.root.position);after.y+=avatar.bodyHeight/2-avatar.baseY;
     if(!interiors.active&&!interiors.transitioning&&!slide.active&&crew.player===avatar&&gate.traverse(before,after,avatar.bodyRadius,1,avatar.bodyHeight))return;
-    detail.update(renderOpts.lampFactor);olympus.update(dt,renderOpts.lampFactor);weather.update(dt,renderOpts);waterInteraction.update(dt,time,!slide.active&&crew.player===avatar?avatar:null,!interiors.active&&!interiors.transitioning);atmosphere.update(time,renderOpts,!interiors.active);tv.update(tvSeen());if(!interiors.active){nature.update(dt,time);enrichment.update(time,renderOpts.lampFactor);}
+    detail.update(renderOpts.lampFactor);olympus.update(dt,renderOpts.lampFactor);weather.update(dt,renderOpts);waterInteraction.update(dt,time,!slide.active&&crew.player===avatar?avatar:null,!interiors.active&&!interiors.transitioning);atmosphere.update(time,renderOpts,!interiors.active);tv.update(tvSeen());if(!interiors.active){nature.update(dt,time);enrichment.update(time,renderOpts.lampFactor,weather.state.wind.strength,reduced.matches,renderOpts.blockSky);}
     const farmer=farmerRoom();
     if(farmer){farmer.update(dt,time,avatar.root.position);farmerMenu.update();}
     const nearDoor=interiors.target(avatar.root.position),door=interiors.target(avatar.root.position,avatar.root.rotation.y);
@@ -832,7 +851,10 @@
     const here=atBeach();
     if(inCove!==here){
       inCove=here;document.body.classList.toggle("dsb-cove",here);
-      if(!interiors.active)hud.setAreaLabel(here?"Apollo's Cove":"CHORA");
+    }
+    if(!interiors.active&&!interiors.transitioning&&!held&&!slide.active&&crew.player===avatar){
+      const next=districtAt(avatar.root.position,here);
+      if(next!==district){district=next;hud.setAreaLabel(next);}
     }
     beach.update(dt,time,here);
     const beachLabel=here?beach.near()?.label:null;
@@ -895,8 +917,8 @@
     input.remove(noderunner.screenFace);tv.dispose();tv=null;interiors.dispose();interiors=null;collision.dispose();collision=null;beach.dispose();beach=null;exterior=null;scene.renderOpts=renderOpts;
     noderunner.dispose();noderunner=null;
     entrance?.dispose();entrance=null;waterInteraction.dispose();waterInteraction=null;vacancies.dispose();vacancies=null;olympus.dispose();olympus=null;town.dispose();town=null;atmosphere.dispose();atmosphere=null;enrichment.dispose();enrichment=null;detail.dispose();detail=null;nature.dispose();nature=null;weather.dispose();weather=null;gate.dispose();crew.unparkWeapons(avatar);pilot.dispose();crew.dispose();fx.dispose();const targets=input.targetCount;input.dispose();hud.dispose();context.hidden=true;
-    inCove=false;document.body.classList.remove("dsb-active","dsb-cove","farmer-active","dsb-studio-active","maxis-club-active");while(root.children.length)S.removeChild(root,root.children[root.children.length-1]);
-    lamps.length=0;renderOpts.lightCount=0;clock=null;water=renderOpts.dsbWater=null;
+    district="CHORA";inCove=false;document.body.classList.remove("dsb-active","dsb-cove","farmer-active","dsb-studio-active","maxis-club-active");while(root.children.length)S.removeChild(root,root.children[root.children.length-1]);
+    lamps.length=0;renderOpts.lightCount=0;clock=null;water=renderOpts.dsbWater=renderOpts.blockSky=null;
     navigationViews=interiorView=null;interiorFocused=false;scene.setInterior=scene.debug=scene.input=null;land=avatar=crew=pilot=gate=fx=hud=input=game=null;return {targets};
   };
   // ₿IFRÖST's deferred code (the poker room's, for its window) did not arrive: DSB Land stays, and its ways home work again.
@@ -914,6 +936,26 @@
   scene.navigationLooking = () => !!pilot?.looking;
   scene.navigationReturn = () => pilot?.endLook();
   scene.navigationStatus = () => scene.navigationReady ? "" : "Finish the current interaction first.";
+  // Bearings end on the path, not at a camera target above a roof or open
+  // water. These use the existing map arrow and never steer the visitor.
+  const LANDINGS={
+    portara:[-43,-43,"Use the dialer beside the gate"],
+    "coastal-beach":[0,0,"Play keep-ups on the sand"],
+    "coastal-chora":[22,41,"Follow the lanes to the shops"],
+    "coastal-harbor":[-43,42,"Walk out to the beacon"],
+    "coastal-ruins":[73,16,"Follow the stones to the columns"],
+    "coastal-trail":[-30,12,"Follow the switchbacks uphill"],
+    "vac-lower":[19,61,"Follow the waterfront"],
+    "vac-central":[25,11,"Explore the village lanes"],
+    "vac-upper":[17,-5,"Follow the hillside lane"]
+  };
+  scene.navigationWaypoint=(name,out)=>{
+    if(!land||!avatar||interiors?.active||slide?.active||held||!Object.hasOwn(LANDINGS,name))return false;
+    const spot=LANDINGS[name];
+    out.x=spot[0];out.z=spot[1];out.y=land.groundAt(out.x,out.z)+avatar.baseY;
+    out.note=spot[2];out.inZone=out.vineBridge=false;
+    return true;
+  };
   scene.navigationMap = () => {
     if (!land || !navigationViews || interiors?.active) return null;
     const bounds = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
@@ -921,9 +963,15 @@
     const points = [];
     for (const name of Object.keys(VIEW_NAMES)) {
       const target = navigationViews[name]?.target;
-      if (target) points.push({ name, x: target.x, z: target.z });
+      const spot = LANDINGS[name];
+      if (spot) points.push({ name, x: spot[0], z: spot[1] });
+      else if (target) points.push({ name, x: target.x, z: target.z });
     }
-    const paths = [land.trail, land.waterfront, ...land.lanes];
+    const paths = [land.trail, land.waterfront, ...land.lanes, enrichment.beachRoute, enrichment.ruinRoute];
+    for (const deck of land.harborDecks) {
+      bounds.minX = Math.min(bounds.minX, deck.x - deck.w / 2);
+      bounds.maxZ = Math.max(bounds.maxZ, deck.z + deck.d / 2);
+    }
     return { title: "DSB Land", bounds, points, origin: { x: pilot.orbit.target.x, z: pilot.orbit.target.z },
       surfaceAt: (x, z) => { if (!land) return NaN; const h = land.groundAt(x, z); return h >= BL.dsbCoast.LEVEL ? h : NaN; },
       isPath: (x, z) => {

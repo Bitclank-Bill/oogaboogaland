@@ -62802,8 +62802,10 @@ const selectedWaterProgramProof = () => {
   const body = source.slice(start, source.indexOf("      const fogColor", start));
   const finishStart = source.indexOf("    const finishProgram =");
   const finish = source.slice(finishStart, source.indexOf("    const destroyMirrorProgram", finishStart));
-  const makeProgram = () => ({ prog: { locations: { uDSBSurface: {}, uDSBDepth: {}, uDSBEnvironment: {} } },
-    u: {}, uniforms: ["uDSBSurface", "uDSBDepth", "uDSBEnvironment"], shaders: [] });
+  const bindStart = source.indexOf("    const bindBlockSky =");
+  const bindSky = source.slice(bindStart, source.indexOf("    // Rig mode is per-call opt-in:", bindStart));
+  const makeProgram = () => ({ prog: { locations: { uDSBSurface: {}, uDSBDepth: {}, uDSBEnvironment: {}, uBlockSky: {} } },
+    u: {}, uniforms: ["uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uBlockSky"], shaders: [] });
   const rows = [];
   for (const rig of [false, true]) {
     const ordinary = makeProgram(), selected = rig ? makeProgram() : ordinary;
@@ -62811,7 +62813,8 @@ const selectedWaterProgramProof = () => {
     const context = { skyHaze: 1, opts: { dsbWater: null }, dsbGPU: null,
       res: { programs: { mesh: ordinary } }, programs: { mesh: selected },
       gl: { getProgramParameter() { return true; }, getUniformLocation(p, name) { return p.locations[name] || null; },
-        useProgram() {}, uniform1i(location, value) { samplers.push([location, value]); values.set(location, value); } },
+        useProgram() {}, uniform4f(location, ...v) { values.set(location, v.join(",")); },
+        uniform1i(location, value) { samplers.push([location, value]); values.set(location, value); } },
       BL: { dsbWater: { gpu(gl, state) { states.push(state); return { state,
         bind(program) { bindings.push(program); }, dispose() { disposed.push(state); } }; } } } };
     // A fresh non-DSB scene still draws the full shader: its water samplers must not default to shadow unit 0.
@@ -62820,11 +62823,19 @@ const selectedWaterProgramProof = () => {
     const cold = values.get(selected.u.uDSBSurface) === 7 && values.get(selected.u.uDSBDepth) === 8
       && samplers.length === 2 && states.length === 0 && bindings.length === 0;
     context.opts.dsbWater = {};
-    runInNewContext(body, context); runInNewContext(body, context);
+    runInNewContext(bindSky, context);
+    context.opts.blockSky = { power: .75, age: 6, seed: .25, tier: 2, adjustment: -1, calm: false };
+    runInNewContext(body, context);
+    const live = values.get(selected.u.uBlockSky) === "0.75,6,0.25,-1";
+    context.opts.blockSky.calm = true;
+    runInNewContext(body, context);
+    const calm = values.get(selected.u.uBlockSky) === "0.75,0,0.25,-1";
+    context.opts.blockSky = null;
     const original = context.opts.dsbWater; context.opts.dsbWater = {};
     runInNewContext(body, context); const replacement = context.opts.dsbWater;
     context.opts.dsbWater = null; runInNewContext(body, context);
-    const water = bindings.length === 3 && bindings.every(p => p === selected)
+    const water = live && calm && values.get(selected.u.uBlockSky) === "0,0,0,0"
+      && bindings.length === 3 && bindings.every(p => p === selected)
       && samplers.length === 2
       && samplers.every(([location, value]) => location === selected.u[value === 7 ? "uDSBSurface" : "uDSBDepth"])
       && states.length === 2 && disposed[0] === original && disposed[1] === replacement && context.dsbGPU === null;
@@ -69960,6 +69971,19 @@ const dsbWaterCheckpoint = { name: "dsb water checkpoint", why: "contract: Aegea
     return {kind:B.renderer.kind,textures:B.renderer.stats.waterTextures,moved,loop,finite,cost:(performance.now()-start)/60,
       depthNear:W.depthAt(-39,54),depthFar:W.depthAt(250,250),camera:B.dsb.overview};
   })()`);
+  const sky=await b.evaluate(`(()=>{
+    const B=__ooga,D=B.dsb,S=BL.scenes.dsb,pulse=B.pulse,opts=S.renderOpts;
+    const time=opts.time;S.update(0,time);
+    const baseline=opts.sky[1],p=D.avatar.root.position,x=p.x,z=p.z;
+    const places=BL.destinationMap.places(),beach=places.find(v=>v.name==="coastal-beach"),watch=places.find(v=>v.name==="sea-watch");
+    const map=beach?.guide&&beach.x===D.beach.ball.x&&beach.z===D.beach.ball.z&&watch?.view&&!watch.guide;
+    pulse.rehearse(1050000,0);pulse.sample(6000,true);
+    S.update(0,time);
+    const shared=opts.blockSky===pulse&&pulse.power>0&&pulse.tier===3&&opts.sky[1]>baseline;
+    pulse.sample(31000,true);S.update(0,time);
+    return {map,shared,restored:!pulse.power&&Math.abs(opts.sky[1]-baseline)<.001,still:x===p.x&&z===p.z};
+  })()`);
+  record("DSB: beach directions reach the ball, Sea watch is a view, and a shared block lights the exterior then fades without moving the player",sky.map&&sky.shared&&sky.restored&&sky.still,JSON.stringify(sky));
   const canvas=await b.evaluate('new URLSearchParams(location.search).has("canvas2d")');
   record("DSB FFT: finite, periodic, animated; depth grows offshore; renderer stays available",r.finite&&r.loop&&r.moved&&r.depthFar>r.depthNear&&(canvas?r.kind==="canvas2d":r.kind==="webgl2"&&r.textures===2),JSON.stringify(r));
   if(!canvas){
@@ -70290,6 +70314,7 @@ const dsbInteriorCheckpoint = { name: "dsb interior checkpoint", why: "rule: a r
   const moved=await b.evaluate(`(()=>{const D=__ooga.dsb,I=D.interiors,p=D.avatar.root.position;return {p:{...p},floor:I.groundAt(p.x,p.z),wall:I.walkable(0,18,0,23,0,2,D.avatar),counter:I.walkable(0,-1,0,-7,0,2,D.avatar),table:I.walkable(0,7,0,3,0,2,D.avatar)};})()`);
   record("DSB interior: held movement works on the floor and swept collision blocks walls, tables and counter",Math.hypot(moved.p.x-before.x,moved.p.z-before.z)>.2&&moved.floor===0&&!moved.wall&&!moved.counter&&!moved.table,JSON.stringify(moved));
   await b.evaluate('(()=>{const B=__ooga,I=B.dsb.interiors;B.pilot.navigate({position:I.active.room.spawn,yaw:Math.PI,pitch:.22,dist:3});B.dsb.weather.setMode("rain");B.daylight.read=()=>0;for(let i=0;i<480;i++)BL.scenes.dsb.update(1/60,i/60);})()');
+  record("DSB interiors: rooms use their own sky and have no exterior bearings",await b.evaluate('!BL.scenes.dsb.renderOpts.blockSky&&!BL.scenes.dsb.navigationWaypoint("coastal-beach",{})'));
   const isolation=await b.evaluate('({same:BL.scenes.dsb.renderOpts===__interiorCheck.indoor,exterior:__ooga.dsb.weather.state.exterior,drops:__ooga.dsb.weather.shared.state.drops,night:__ooga.renderOpts.day})');
   await tap();
   const exit=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb,I=D.interiors,p=D.avatar.root.position,e=I.registry.get("meme-factory").entry;return {active:!!I.active,same:D.avatar===__interiorCheck.avatar&&D.land===__interiorCheck.land&&D.water===__interiorCheck.water&&D.nature===__interiorCheck.nature,distance:Math.hypot(p.x-e.x,p.z-e.z),floor:p.y-D.avatar.baseY-D.groundAt(p.x,p.z,p.y-D.avatar.baseY),cameraClear:D.land.clearAt(B.camera.position.x,B.camera.position.z,.1),weather:D.weather.state.mode,night:B.renderOpts.day,lamps:B.renderOpts.lampFactor,drops:D.weather.shared.state.drops,master:D.weather.shared.state.masterLevel,audio:I.audio.stats};})()`);

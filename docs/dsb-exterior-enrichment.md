@@ -1,10 +1,10 @@
 # DSB Land exterior enrichment
 
-Checkpoint: `03bc3c55149595240ac9ecd6db8ecedef3b08780` — Add Maxis Club media theater.
+Original checkpoint: `03bc3c55149595240ac9ecd6db8ecedef3b08780` — Add Maxis Club media theater.
 
 The original enrichment was additive scenery on the approved heightfield. `dsb-geography.js`, water,
 weather, daylight, nature placement, all interiors, and the Noderunner controller
-are unchanged. The scene owns one additional dressing group, updates it only
+were unchanged at that checkpoint. The scene owns one additional dressing group, updates it only
 outside, and disposes it on leaving DSB. No inputs, audio, requests, listeners,
 timers, collision engine, dependencies, or multiplayer were added.
 
@@ -18,7 +18,7 @@ is not substituted for this approved geography. These are OogaBoogaLand block
 models, not photorealistic reproductions.
 
 - Chora: 186 flower boxes, 62 flowering vines, 62 rear shuttered windows,
-  124 warm window panes, seven rooftop pergola/table groups, courtyard planters,
+  124 warm window panes, terraces on flat roofs, courtyard planters,
   benches, olives and agaves. Facade additions avoid existing venue signs/doors.
 - Harbor fishing equipment stays on the quay and along the service buildings.
   Decorative caiques follow the berths in `dsb-harbor.js`. The timber piles,
@@ -36,6 +36,25 @@ models, not photorealistic reproductions.
   leaving the summit, trail width, clearing centre and Chora sightline open.
 - 568 flush stone insets enrich existing streets and the ruin approach. They
   do not modify movement/support heights. Small wayfinding boards use free pockets.
+
+## Chora and the block sky
+
+A glazed door with a brass handle marks a shop or venue. Homes have painted
+louvres. Bespoke storefronts keep their own doors. Both roof builders read
+the same roof plan so a terrace only goes on an open flat roof. Rooftop
+linen moves in the wind on medium and high WebGL quality. Windows come on
+at different times as the sun sets.
+
+Outdoors, the world’s 30-second block event colours the sky, the Aegean
+and the light falling on the whitewash. A wave of lamps travels downhill
+from the Portara. Reduced motion holds the curtains still and skips the
+wave and flutter. Interiors keep their own lighting. Coming outside during
+a block joins the event at its current age.
+
+Use Map → Guide me there to get a bearing and distance to a destination
+on foot. It points directly at the destination, so follow the lanes around
+buildings. View → Sea watch looks out between the beacons. Movement returns
+the camera to the player. Neither action moves the player.
 
 ## Apollo’s Cove
 
@@ -58,23 +77,26 @@ Repeated props share geometry; leaf geometry has a simpler cached low-tier form.
 Small plants and paving thin by tier, and small plants cull by camera distance.
 Large architectural landmarks stay present at low quality.
 
-At a full-island inspection position the new layer displays 1,779 / 1,392 / 1,198
-instances at high / medium / low. There are 40 instanced/surface batches, plus
+At the original checkpoint the full-island view displayed 1,779 / 1,392 / 1,198
+instances at high / medium / low. There were 40 instanced/surface batches, plus
 small wayfinding meshes. Low-tier flower/vine geometry also removes two thirds
 of their foliage blocks. No new real lights, transparent effects, textures or
 render targets. Lantern/window emissive intensity is quantized and written to
-the renderer's existing per-instance glow field only when the dusk factor changes.
+the renderer's existing per-instance glow field when the dusk factor changes or the block wave advances.
 
 211 bounded foam segments follow the existing mean-water contour and selected
 rock contacts. They are discontinuous opaque ribbons, with a small 6 Hz width
 variation on high/medium and static presentation on low/Canvas. This is a visual
 shoreline layer, not a tide, flood, wave-physics or water-engine replacement.
-The approved water's two textures, spectrum and shader are unchanged.
+The water shader now samples the same aurora function as the horizon along
+the reflected wave normal. The existing spectrum and two textures remain.
 
 ## Review views
 
-Use the named file `/oogaboogaland/dsb-preview/index.html` (the existing router
-normalizes a bare directory differently), with `scene=dsb&debug=1&nosim=1&chain=0&oogatron=0`.
+After building, open `oogaboogaland.html?scene=dsb&debug=1&nosim=1&chain=0&oogatron=0`
+and append a view. For a local block rehearsal, append
+`&view=sea-watch&day=80&time=2200&weather=clear&rehearsal=900001`.
+Use `rehearsal=1050000` for the gold halving palette.
 
 - `view=coastal-overview`
 - `view=coastal-chora`
@@ -88,7 +110,7 @@ Append `day=80&time=1200&weather=clear`, `time=1730`, `time=2200`, or
 still begins at Portara. Review views are temporary looks; any movement
 ends one and returns to Yellow's own camera at its actual position. Quality remains governed by the existing renderer.
 
-## Verification and limitations
+## Original checkpoint verification and limitations
 
 `node test/run.mjs exterior-unit` checks real transformed ground contacts,
 finite geometry, complete corridor bounds, the real Yellow body size and actual

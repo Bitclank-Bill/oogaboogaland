@@ -79,12 +79,13 @@
     },
     dsb: {
       overview: ["Views", "See the town and the coastline together."],
-      portara: ["Explore", "The gateway between DSB Land and ₿IFRÖST."],
-      "coastal-chora": ["Explore", "Explore the streets and shops of Chora."],
-      "coastal-harbor": ["Explore", "Follow the waterfront to the docks."],
-      "coastal-beach": ["Explore", "The sandy shore below town."],
-      "coastal-ruins": ["Explore", "Explore the ruins near the coast."],
-      "coastal-trail": ["Explore", "Follow the footpath across the island."],
+      portara: ["Explore", "Use the dialer beside the marble gate to return to ₿IFRÖST."],
+      "coastal-chora": ["Explore", "Follow the striped awnings to Chora’s shops and studio."],
+      "coastal-harbor": ["Explore", "Walk the timber piers or dance by the Noderunners booth."],
+      "sea-watch": ["Views", "Look out between the beacons. A new Bitcoin block lights the sky for 30 seconds."],
+      "coastal-beach": ["Explore", "Take a lounger to order a drink or keep the beach ball in the air."],
+      "coastal-ruins": ["Explore", "Follow the stones east to the broken columns above the sea."],
+      "coastal-trail": ["Explore", "Take the switchbacks down from the Portara toward Chora."],
       "water-falls": ["Explore", "Follow the water downhill toward the pool."],
       "water-pool": ["Explore", "The pool below the waterfalls."],
       "vac-windmills": ["Explore", "The windmills on the hillside above town."],
@@ -238,7 +239,7 @@
       } catch { /* Keep directions for this visit. */ }
     };
     const hideGuidance = () => { onReach = null; waypointName = ""; waypointOwner = null; waypoint.hidden = true; };
-    const stopGuidance = () => { hideGuidance(); saveGuide(""); };
+    const stopGuidance = () => { if (waypointOwner?.id !== "dsb") saveGuide(""); hideGuidance(); };
     const returnToActor = () => { current()?.navigationReturn?.(); hideReceipt(); returnButton.hidden = true; $("scene").focus({ preventScroll: true }); };
     const setDisplay = view => { dialog.dataset.display = view; mapTab.setAttribute("aria-pressed", String(view === "map")); listTab.setAttribute("aria-pressed", String(view === "list")); };
     const showMap = () => setDisplay("map"), showList = () => setDisplay("list");
@@ -262,8 +263,9 @@
       onReach = reached; waypoint.classList.toggle("expedition", !!onReach);
       waypointName = name; waypointOwner = scene; waypointAt = 0;
       if (!restoring) {
-        // The welcome tour's one-shot callback belongs to this visit.
-        saveGuide(reached ? "" : name);
+        // Walking bearings on DSB last for this visit. Only the main island
+        // restores a guide, so its saved destination survives a detour.
+        if (scene.id === "hub") saveGuide(reached ? "" : name);
         scene.navigationReturn?.(); hideReceipt();
       }
       return true;
@@ -319,7 +321,7 @@
       const outside = current().id === "dsb" && name === "outside", point = mapData?.points.find(p => p.name === name);
       selection.textContent = provider.label(name);
       phase.textContent = outside ? "RETURN TO TOWN" : directionsOnly ? "ON FOOT" : "VIEW PREVIEW";
-      const place = current().id === "hub" ? PLACES[name] : null;
+      const place = current().id === "hub" ? PLACES[name] : AREAS[current().id]?.[name];
       detail.textContent = [point?.level, outside ? "Walk up to the exit and use the door." : place ? place[1] : "Look around this part of DSB Land.",
         outside || directionsOnly ? "" : "Camera only. Move, Escape or Return to my Ooga to resume."].filter(Boolean).join(" · ");
       go.hidden = directionsOnly;
