@@ -55605,7 +55605,7 @@ const ghostAudioChecks = async () => {
     decodeAudioData(){this.decodes++;return new Promise(r=>pending.push(()=>r({})));}
     resume(){return Promise.resolve();} close(){this.state="closed";return Promise.resolve();}}
   const clips={},music={};
-  for(const name of ["wave","kaboom","screech","freeze","apples","double","banana","ooga","landing","network","fiatRush","tessZap","tessScream","monkeyGet","choir","gameOver1","gameOver2","gameOver3","gameOver4","gameOverLast"])clips[name]="AA==";
+  for(const name of ["wave","kaboom","screech","freeze","apples","double","banana","ooga","landing","network","fiatRush","tessZap","tessScream"])clips[name]="AA==";
   for(const key of ["boss","colt","martial","nightmare","synthed","nr"])music[key]="AA==";
   let soundFn=null;
   const window={BL:{sound:{muted:false,subscribe:fn=>{soundFn=fn;return()=>{soundFn=null;};},output:context=>context.destination,channel:() => ({ gain: 1, level: 1, node: (context, to) => to || context.destination, subscribe: () => () => {}, show() {}, release() {} })},ghostAudioData:clips,ghostMusic:music,deferred:{load:g=>{loads.push(g);return null;}}},setTimeout:()=>0};
