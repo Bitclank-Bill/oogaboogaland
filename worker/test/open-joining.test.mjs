@@ -979,3 +979,41 @@ test("rule: only a signed-in custom Ooga can reserve an eligible room from the i
   const fresh = (await call(who, env, "/api/characters/published?rooms=1")).body;
   assert.ok(fresh.rooms[0].expiresAt > expiresAt && Math.abs(fresh.rooms[0].expiresAt - fresh.now - 3600) < 3);
 });
+
+test("rule: a delayed sweep cannot replace a newer Studio read or spend a receipt or quota", async t => {
+  const { DB, env, state, files, told, me } = repository(t, { bucket: true });
+  const store = env.CHARACTERS.put;
+  let current;
+  env.CHARACTERS.put = async (key, data) => {
+    await store(key, data);
+    env.CHARACTERS.put = store;
+    state.head = 2;
+    state.text = character("newcomer", "newer");
+    current = await syncRepository(env, me, { force: true });
+  };
+  const older = await syncRepository(env, me);
+  assert.deepEqual(older.changes, []);
+  assert.equal(current.changes.length, 1);
+  assert.deepEqual(told.map(row => row.digest), [current.changes[0].digest, current.changes[0].digest]);
+  assert.equal(files.size, 1);
+  const result = DB.raw.prepare(`SELECT r.head, r.publish_count, r.check_count, p.digest, n.commit_sha,
+    (SELECT count(*) FROM character_update_notices) AS receipts FROM character_repos r
+    JOIN character_published p USING(player_id) JOIN character_update_notices n USING(player_id)`).get();
+  assert.deepEqual({ ...result }, { head: current.head, publish_count: 1, check_count: 2, digest: current.changes[0].digest,
+    commit_sha: current.head, receipts: 1 });
+});
+
+test("rule: a pause during upload leaves no object or receipt and the same commit can retry", async t => {
+  const { DB, env, files, me } = repository(t, { bucket: true });
+  const store = env.CHARACTERS.put;
+  env.CHARACTERS.put = async (key, data) => {
+    await store(key, data);
+    env.CHARACTERS.put = store;
+    DB.raw.exec("INSERT INTO island_pauses VALUES ('publishing', 900, unixepoch())");
+  };
+  assert.match((await syncRepository(env, me)).error, /paused/);
+  assert.equal(files.size, 0);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_update_notices").get().n, 0);
+  DB.raw.exec("DELETE FROM island_pauses");
+  assert.equal((await syncRepository(env, me)).changes.length, 1);
+});

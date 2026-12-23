@@ -142,11 +142,14 @@ export const reserveRoom = async (db, id, key, custom, replaces = null) => {
 
 // Called in the transaction writing the verified repository link. A file
 // supplies only a target door. It never supplies the player or repository.
-export const publishRoom = (db, id, repo, layout, replaces = null) => {
-  if (layout === null) return [expire(db), db.prepare("DELETE FROM main_room_backups WHERE player_id = ?").bind(id),
-    db.prepare("UPDATE main_room_claims SET layout = NULL WHERE player_id = ? AND repo_id = ?").bind(id, repo)];
+export const publishRoom = (db, id, repo, layout, replaces = null, generation = null) => {
+  const live = (id, token) => `(${token} IS NULL OR EXISTS
+    (SELECT 1 FROM character_repos WHERE player_id = ${id} AND sync_id = ${token}))`;
+  if (layout === null) return [expire(db),
+    db.prepare(`DELETE FROM main_room_backups WHERE player_id = ?1 AND ${live("?1", "?2")}`).bind(id, generation),
+    db.prepare(`UPDATE main_room_claims SET layout = NULL WHERE player_id = ?1 AND repo_id = ?2 AND ${live("?1", "?3")}`).bind(id, repo, generation)];
   const key = layout.room, data = JSON.stringify(layout);
-  const eligible = `EXISTS (SELECT 1 FROM character_repos WHERE player_id = ?2 AND repo_id = ?3)
+  const eligible = `${live("?2", "?5")} AND EXISTS (SELECT 1 FROM character_repos WHERE player_id = ?2 AND repo_id = ?3)
     AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)
     AND NOT EXISTS (SELECT 1 FROM players WHERE id = ?2 AND banned_at IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE player_id = ?2 AND room_key <> ?1)
@@ -158,17 +161,17 @@ export const publishRoom = (db, id, repo, layout, replaces = null) => {
         AND NOT EXISTS (SELECT 1 FROM main_room_claims WHERE player_id = ?2 AND room_key <> ?1)
       ON CONFLICT(room_key) DO UPDATE SET layout = excluded.layout, player_id = excluded.player_id, repo_id = excluded.repo_id
         WHERE player_id = excluded.player_id
-          OR (player_id = ?5 AND ${mayReplace("?5")})
+          OR (player_id = ?6 AND ${mayReplace("?6")})
           OR EXISTS (SELECT 1 FROM main_room_holds h WHERE h.room_key = ?1 AND h.player_id = ?2
-            AND h.replaces = main_room_claims.player_id)`).bind(key, id, repo, data, replaces),
-    db.prepare(`DELETE FROM main_room_holds WHERE room_key = ?1 AND player_id = ?2
-      AND EXISTS (SELECT 1 FROM main_room_claims WHERE room_key = ?1 AND player_id = ?2)`).bind(key, id),
+            AND h.replaces = main_room_claims.player_id)`).bind(key, id, repo, data, generation, replaces),
+    db.prepare(`DELETE FROM main_room_holds WHERE room_key = ?1 AND player_id = ?2 AND ${live("?2", "?3")}
+      AND EXISTS (SELECT 1 FROM main_room_claims WHERE room_key = ?1 AND player_id = ?2)`).bind(key, id, generation),
     db.prepare(`INSERT INTO main_room_backups (room_key, player_id, repo_id, layout)
       SELECT ?1, ?2, ?3, ?4 WHERE ${eligible}
         AND EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = ?1 AND player_id <> ?2)
         AND NOT EXISTS (SELECT 1 FROM main_room_claims WHERE player_id = ?2)
       ON CONFLICT(room_key) DO UPDATE SET layout = excluded.layout
-        WHERE player_id = excluded.player_id AND repo_id = excluded.repo_id`).bind(key, id, repo, data)];
+        WHERE player_id = excluded.player_id AND repo_id = excluded.repo_id`).bind(key, id, repo, data, generation)];
 };
 
 // Avoid a write on every visitor poll. Never show an expired door as free
