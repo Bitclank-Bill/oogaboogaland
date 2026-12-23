@@ -54649,7 +54649,14 @@ const waterGolden = W => {
   const ground=dryFingerprint(W.land).hash;
   const nodes=[];const visit=n=>{if(n.geometry)nodes.push(n.geometry.verts,n.geometry.faces.map(f=>f.i),n.position,n.rotation,n.scale);for(const c of n.children)visit(c);};visit(W.olympus.group);
   W.water.update(0);
-  return {ground,olympus:hash(nodes),bridges:hash(W.olympus.bridges),buildings:hash(W.land.buildings),fft:hash(Array.from(W.water.pixels))};
+  // The approved lots predate the cached rotations used by clearAt. Verify the cache
+  // exactly and keep every original field in the existing building fingerprint.
+  const lots=W.land.buildings.map(({cosYaw,sinYaw,...lot})=>{
+    assert.equal(cosYaw,Math.cos(lot.yaw),lot.name+" cosine");
+    assert.equal(sinYaw,Math.sin(lot.yaw),lot.name+" sine");
+    return lot;
+  });
+  return {ground,olympus:hash(nodes),bridges:hash(W.olympus.bridges),buildings:hash(lots),fft:hash(Array.from(W.water.pixels))};
 };
 // Regression: cached dressing shapes used by explicit fields and ordinary Olympus nodes must not
 // alias a renderer record. Exercise the real collector/uploader against a byte-bounded GL sink;

@@ -78,7 +78,7 @@
     // Keep the original patrol area over the water. Seeding a home on a new berth
     // would reshuffle saved rescue slots across the whole island.
     // Leave a quarter metre beside the original mooring posts in addition to body clearance.
-    const patrol=(x,z)=>z<=43||land.heightAt(x,z)>LEVEL+.05||
+    const patrol=(x,z)=>!land.harbor||z<=43||land.heightAt(x,z)>LEVEL+.05||
       z<=58.5-DOG.bodyRadius&&Math.min(Math.abs(x+43),Math.abs(x+34))<=1.2-DOG.bodyRadius-.25;
     const passage=(ax,az,bx,bz,y)=>dry(bx,bz)&&walkable(ax,az,bx,bz,y,.6,DOG);
     const clear=(ax,az,bx,bz,y)=>patrol(bx,bz)&&passage(ax,az,bx,bz,y);
