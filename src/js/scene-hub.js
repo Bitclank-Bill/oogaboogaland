@@ -1127,7 +1127,16 @@
     const tierLimit = webgl ? BL.glRenderer.QUALITY[renderer.quality].lights : 6;
     // Moving pickup lights are rewritten after the cached mainland selection.
     const pickupReserved = Math.min(cloudHopper?.pickupLightsWanted() || 0, 2, tierLimit);
-    const limit = tierLimit - pickupReserved;
+    const eye = camera.position;
+    const bedroom = BL.bedroomArchitecture.nearest(headquarters, eye.x, eye.y, eye.z);
+    // Keep one island light and give the first burning fixture (the hearth first) a slot
+    // before the room spends the rest. The fallback shares six lights across all of them.
+    const roomFire = (BL.bedroomInteriors?.preview || BL.net.state.interiors) && headquarters?.mainRooms?.fireAt?.(camera.target);
+    const fireWanted = roomFire ? roomFire.wanted() : 0;
+    const available = tierLimit - pickupReserved - 1;
+    const reserved = bedroom && !cloudPlaying() ? bedroom.wanted(eye, available - (fireWanted ? 1 : 0)) : 0;
+    const fireReserved = Math.min(fireWanted, available - reserved);
+    const limit = tierLimit - pickupReserved - reserved - fireReserved;
     const phaseNow = daylight.phaseAt(skyHour);
     // Flipside's finish, once its world has turned over, lights the island's lanterns whatever the hour.
     const lanternsOn = phaseNow === "dusk" || phaseNow === "night" || phaseNow === "midnight" || (cloudPlaying() && !!cloudHopper.finishLights && cloudHopper.turns > 0);
@@ -1306,6 +1315,8 @@
       lampSelValid = true;
     }
     RENDER_OPTS.lightCount = lampLights;
+    if (reserved) bedroom.light(RENDER_OPTS);
+    if (fireReserved) roomFire.light(RENDER_OPTS, fireReserved);
     if (pickupReserved) RENDER_OPTS.lightCount += cloudHopper.pickupLights(lights, RENDER_OPTS.lightCount, pickupReserved);
   };
   // Both meadow pits and the HQ basin share one flame, smoke and contact profile.
@@ -2587,7 +2598,9 @@
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
     headquarters.mainRooms.step(now, p, p.y - feet);
+    BL.bedroomPower.step(headquarters, player && p, dt);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
+    headquarters.architecture?.gates?.step(dt, p, p.y - feet, camera.position);
     for (const site of headquarters.denSites) {
       const room = site.room;
       site.warming = false;
@@ -7102,6 +7115,8 @@
       }
     }
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {
+      const rocker = BL.bedroomArchitecture.nearest(headquarters, x, y, z)?.circuit?.nearby(x, y, z, reach);
+      if (rocker) return rocker;
       const fireside = BL.hq21.nearby(x, y - 1.1, z, reach);
       if (fireside) return fireside;
       let nearest = null, distance = Math.min(reach, 1.5) ** 2;
@@ -7132,7 +7147,7 @@
     else if (action === STAND_ACTION) crew.standPlayer(pilot.player, true);
     else if (action.kind === "architect-chair") architectCave.sit();
     else if (action.kind === "chair") headquarters.lounge.request(action, pilot.player, "sit", crew);
-    else if (action.kind === "hq-terminal") action.use();
+    else if (action.kind === "hq-terminal" || action.kind === "bedroom-switch") action.use();
     else if (action.hearthChair) BL.hq21.sit(action, crew, pilot);
     else if (action.kind === "bench" || action.kind === "hollow") crew.sitPlayer(action);
     else if (action === HAMMOCK_FULL) hud.toast("The hammock is occupied: one Ooga at a time");
@@ -7896,7 +7911,7 @@
     if (action === matrixControl.promptAction && player === matrixControl.promptPlayer && equipped === matrixControl.promptJet && recovering === matrixControl.promptRecovering) return;
     const hadPlayerPrompt = matrixControl.promptAction && matrixControl.promptPlayer;
     const previous = matrixControl.promptAction;
-    if (!action && (previous === STAND_ACTION || previous?.hearthChair || previous?.kind === "hq-terminal")) hud.hideHint();
+    if (!action && (previous === STAND_ACTION || previous?.hearthChair || previous?.kind === "hq-terminal" || previous?.kind === "bedroom-switch")) hud.hideHint();
     matrixControl.promptAction = action;
     matrixControl.promptPlayer = player;
     matrixControl.promptJet = equipped;
@@ -7928,6 +7943,9 @@
       } else if (action.kind === "chair") {
         hud.hint(COARSE ? "Tap SIT to enjoy the view" : "Space · Sit   G · Drag chair");
         hud.setAct("SIT");
+      } else if (action.kind === "bedroom-switch") {
+        hud.hint(COARSE ? "Tap " + action.label : "Space · " + (innerWidth < 440 ? action.label.split(" ")[1] : action.label));
+        hud.setAct(action.label);
       } else if (action.kind === "hq-terminal") {
         if (action.reading) hud.hideHint();
         else hud.hint((COARSE ? "Tap WATCH" : "Press Space") + " to watch the computer");
@@ -13716,6 +13734,10 @@
       }
     });
     pilot.update(0);
+    if (DEBUG && params.get("net") === "0" && params.has("bedroom") && params.get("bedrooms") !== "1"
+      && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+      BL.bedroomArchitecture.preview(root, headquarters, pilot, params.get("bedroom"));
+    }
     if (ctx.from === null && !signedInArrival && !initialGorilla) restorePositionDebug();
     if (initialGorilla) {
       const entry = clankers.list.find(entry => entry.owner === initialGorilla);
@@ -13875,7 +13897,11 @@
     BL.hq21.leave();
     headquarters?.mainRooms?.dispose();
     headquarters?.lounge.drop();
-    if (reuseHub && !destroy) return suspendHub();
+    if (reuseHub && !destroy) {
+      headquarters.architecture?.circuit?.suspend();
+      return suspendHub();
+    }
+    headquarters?.architecture?.dispose();
     // A dressed room half built goes with the visit; its finished meshes are the builders' caches, released with the hub's.
     if (headquarters?.denSites) for (const site of headquarters.denSites) site.ready.reset();
     while (hammocks.length) removeHammock(hammocks[hammocks.length - 1]);

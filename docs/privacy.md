@@ -36,6 +36,16 @@ For the mainland room expansion, D1 keeps a one-time update notice for each affe
 custom-room owner. The notice stores the player ID, release notice ID, delivery time
 and seen flag. It follows the [bell's deletion and one-week retention rules](review-notices.md).
 
+The local bedroom lighting preview stores current electrical switch
+positions and an update version per numeric owner ID and saved design
+slot. These follow the owner through moves and remain while
+a design is retained, even after losing a room. Account deletion removes them.
+Nearby subscribers receive positions, circuit version, changed switch and
+their own controls. Slot names, library versions and the operator's identity
+stay off the lighting socket messages. A subscription lives in island memory
+and expires on disconnect or replacement. There is no switch history.
+The offline architecture preview keeps changes in memory for one visit.
+
 For a [main room](character-repos.md#main-room), OBL records the permanent
 room key, numeric player and repository IDs and the last accepted decoration.
 Reserving shows the login and deadline above the original sign for up to one
