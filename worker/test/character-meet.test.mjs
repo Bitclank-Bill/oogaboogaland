@@ -9,13 +9,13 @@ const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((done
 
 test("rule: a player met is asked about once while the room stays, again when it returns, and a body that failed is fetched again", async () => {
   const asked = [], subscribers = [], published = new Map([["ann", "a".repeat(64)]]);
-  let loads = true, tell = null;
+  let loads = true, tell = null, poll, stamp = "first";
   const net = { characterRepos: true, room: "connecting" };
-  const context = createContext({ crypto, TextDecoder, TextEncoder, URLSearchParams, AbortController, AbortSignal, setTimeout: (fn, ms, ...args) => { queueMicrotask(() => fn(...args)); },
+  const context = createContext({ setInterval: fn => { poll = fn; }, crypto, TextDecoder, TextEncoder, URLSearchParams, AbortController, AbortSignal, setTimeout: (fn, ms, ...args) => { queueMicrotask(() => fn(...args)); },
     fetch: async (url) => {
       const handles = new URL(url, "https://site.test").searchParams.get("handles");
       if (handles) asked.push(handles);
-      return Response.json({ characters: (handles || "").split(",").filter((h) => published.has(h)).map((handle) => ({ handle, digest: published.get(handle), movements: null, pets: null })) });
+      return Response.json({ stamp, characters: (handles || "").split(",").filter((h) => published.has(h)).map((handle) => ({ handle, digest: published.get(handle), movements: null, pets: null })) });
     } });
   context.window = context;
   context.BL = { models: { templateFor: () => ({}), forgetBaked() {}, forgetCharacter() {} },
@@ -36,7 +36,13 @@ test("rule: a player met is asked about once while the room stays, again when it
   assert.equal(characters.get("ann").digest, published.get("ann"));
   // Their bodies are built anew as they come and go from view.
   for (let i = 0; i < 4; i++) await meet("ann", "bob");
+  await poll(); await settle();
   assert.equal(asked.length, 1);
+  stamp = "changed";
+  await poll(); await settle();
+  assert.deepEqual(asked, ["ann,bob", "ann,bob"]);
+  await poll(); await settle();
+  assert.equal(asked.length, 2);
   // The room tells of a change; a body that will not load leaves the one they had, and is fetched again as they are met.
   loads = false;
   published.set("ann", "b".repeat(64));

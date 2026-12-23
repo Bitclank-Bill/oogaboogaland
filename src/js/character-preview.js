@@ -174,7 +174,12 @@
     };
     // `again` builds it anew even when the handle and outfit are the same, for a revision published since.
     const show = (handle, display, outfit, again = false) => {
-      const key = `${handle}\n${JSON.stringify(outfit || null)}`;
+      const character = BL.characters.get(handle);
+      // Chat participants can have saved equipment without a registry entry.
+      const filtered = character?.filtered || BL.characters.visibility?.hidden(handle);
+      if (filtered) outfit = null;
+      const body = filtered ? "stock" : character?.digest || "local";
+      const key = `${handle}\n${body}\n${JSON.stringify(outfit || null)}`;
       if (key === shown && !again) { redraw(); return; }
       shown = key; look = outfit; token++;
       restore();

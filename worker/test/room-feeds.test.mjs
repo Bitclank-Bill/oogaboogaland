@@ -60,6 +60,9 @@ test("rule: one page's ask brings everyone who asked lately the same reading, an
   // Kinds are apart.
   assert.equal((await pages[0].read("worn", 22500)).kind, "worn");
   assert.equal(w.reads, 4);
+  assert.equal((await pages[0].read("decisions", 27000)).kind, "decisions");
+  assert.equal((await pages[1].read("decisions", 27000)).kind, "decisions");
+  assert.equal(w.reads, 5);
 });
 
 // The HQ room card (src/js/main-room.js) on a page whose own clock is `skew` ahead, beside its one door: what its timer says.

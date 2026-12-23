@@ -171,8 +171,19 @@
     "Create main-room/room.json with exactly " + JSON.stringify({ format: 1, room: room.roomKey }) +
     ". Help me publish it on the default branch so OBL can check my claim. Leave the interior as is.";
 
+  // Only offer reports for a layout actually on display in this visit.
+  let displayed = null;
+  const observed = name => {
+    if (displayed) for (const site of displayed.values()) {
+      const handle = site.occupant || site.owner;
+      if (site.revision && site.layout && handle.toLowerCase() === name.toLowerCase())
+        return { handle, room: site.key, revision: site.revision };
+    }
+    return null;
+  };
   const create = (root, hq, viewed, holds, assignBeds) => {
     const doors = new Map(), sites = new Map(), visible = [], eligible = new Set();
+    displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
     let active = true, next = 0, request = 0, offset = 0, near = null, own = null;
     let revision = 0;
@@ -305,8 +316,8 @@
       }
       if (expired && Date.now() >= retryAt) { retryAt = Date.now() + 10000; next = 0; }
     };
-    const read = async path => {
-      const response = await fetch(path, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    const read = async (path, headers) => {
+      const response = await fetch(path, { cache: "no-store", headers, signal: AbortSignal.timeout(10000) });
       if (!response.ok) throw new Error("Room list unavailable");
       return response.json();
     };
@@ -316,7 +327,7 @@
       if (!active) return;
       const generation = ++request, user = BL.net.state.me?.login;
       try {
-        const shared = !fresh && await BL.roomFeeds?.read("rooms", 15000), feed = shared || await read("/api/characters/published?rooms=1");
+        const shared = !fresh && await BL.roomFeeds?.read("rooms", 15000), feed = shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
         // `now` is the server's clock when the list was read, which for a shared one was a while ago.
         const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys]);
         let account = user === claimOf ? claim : null;
@@ -386,6 +397,7 @@
     };
     const dispose = () => {
       active = false;
+      if (displayed === sites) displayed = null;
       document.removeEventListener("keydown", escape, true);
       clearInterval(interval); card.remove(); reopen.remove();
       for (const site of sites.values()) remove(site);
@@ -393,5 +405,5 @@
     };
     return { step, cut, dispose, refresh, sites, open, get revision() { return revision; } };
   };
-  BL.mainRoom = { create };
+  BL.mainRoom = { create, observed };
 })();
