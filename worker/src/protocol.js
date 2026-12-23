@@ -32,6 +32,7 @@ export { commonsRoom };
 export { chatMembersRoom } from "./room-chat-members.js";
 export { roomCatalog } from "./room-catalog.js";
 export { equipmentRoom } from "./equipment-room.js";
+export * as lighting from "./bedroom-lighting.js";
 import * as roomFeeds from "./room-feeds.js";
 export { roomFeeds };
 // The island's bridge switches, for the Room's `call-v1` (hosted chats, docs/ooga-chat-hosts.md).
@@ -476,6 +477,14 @@ export const parseClientMessage = (text) => {
     return { t, key, revision, seq, i, slot, version, on };
   }
   if (msg.t === "outlook") return outlook.parse(msg);
+  if (msg.t === "lighting") {
+    const { watch, key, revision, index, on, version } = msg;
+    if (!Number.isSafeInteger(watch) || watch <= 0) return null;
+    if (index === undefined) return typeof key === "string" && key.length <= 64 &&
+      typeof revision === "string" && /^[0-9a-f]{64}$/.test(revision) ? { t: "lighting", watch, key, revision } : null;
+    return Number.isInteger(index) && index >= 0 && index <= 3 && typeof on === "boolean" &&
+      Number.isSafeInteger(version) && version >= 0 ? { t: "lighting", watch, index, on, version } : null;
+  }
   if (msg.t === "chair-invite") {
     const { to, table, seat, friend, min } = msg;
     if (!Number.isSafeInteger(to) || to <= 0 || !Number.isInteger(table) || table < 0 || table >= 9 ||

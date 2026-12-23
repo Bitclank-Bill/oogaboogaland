@@ -900,6 +900,7 @@
       }
       if (changed) moved();
     } else if (msg.t === "welcome") {
+      BL.bedroomPower?.connect(msg.lighting ? send : null);
       readCatalog(msg.catalog, Array.isArray(msg.features) && msg.features.includes("character-catalog-v1"));
       retry = 0;
       inspectOn = Array.isArray(msg.features) && msg.features.includes("inspect-v1");
@@ -1101,6 +1102,8 @@
       state.crewFollowers = Number.isSafeInteger(msg.crew) ? msg.crew : 0;
       state.hostEpoch++;
       emit();
+    } else if (msg.t === "lighting") {
+      BL.bedroomPower?.receive(msg);
     } else if (msg.t === "interior" && state.interiors) {
       BL.bedroomUse.receive(msg);
     } else if (msg.t === "outlook" && outlook) {
@@ -1278,6 +1281,7 @@
 
   // `why`, `code` and `clean`: what ended the socket, for the inspector (the browser's close code only when it closed).
   const close = (room, why = "other", code = 0, clean = false) => {
+    BL.bedroomPower?.connect(null);
     if (diagnostic || connectionSubscribers.size) traceConnection("clear", { next: diagnosticRoom(room) });
     window.clearInterval(pingTimer);
     window.clearTimeout(probeTimer);

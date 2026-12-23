@@ -36,6 +36,16 @@ For the mainland room expansion, D1 keeps a one-time update notice for each affe
 custom-room owner. The notice stores the player ID, release notice ID, delivery time
 and seen flag. It follows the [bell's deletion and one-week retention rules](review-notices.md).
 
+The local bedroom lighting preview stores current electrical switch
+positions and an update version per numeric owner ID and saved design
+slot. These follow the owner through moves and remain while
+a design is retained, even after losing a room. Account deletion removes them.
+Nearby subscribers receive positions, circuit version, changed switch and
+their own controls. Slot names, library versions and the operator's identity
+stay off the lighting socket messages. A subscription lives in island memory
+and expires on disconnect or replacement. There is no switch history.
+The offline architecture preview keeps changes in memory for one visit.
+
 For a [main room](character-repos.md#main-room), OBL records the permanent
 room key, numeric player and repository IDs and the last accepted decoration.
 Reserving shows the login and deadline above the original sign for up to one
@@ -127,7 +137,11 @@ Three lists in `src/js/contributor-identities.js` are public, in the source and 
 
 **Guide me there** keeps the selected map destination in this browser’s localStorage under `ooga-map-guide` so the arrow can resume after a reload. Dismissing the guide or using Travel clears it. The key contains no coordinates or identity and stays on this device.
 
-After **Copy message for my clanker**, this browser keeps the time it was copied under the account's id (localStorage `oogaboogaland.move-asked.<id>`), only to look for the repository when the page is next loaded. It is removed once the Ooga has moved and ignored after two days. It is never sent.
+For the signed-in owner's migration notice the Worker can recheck the public manifest and ask GitHub
+whether the conventional editable file exists at that commit. It returns the layout and file status
+only to the owner. It stores neither the hint nor the file. No other player receives the checklist.
+
+After **Copy message for my clanker**, this browser keeps the time it was copied under the account's id (localStorage `oogaboogaland.move-asked.<id>`), only to recheck migration progress on reload. It is removed on completion or a publishing hold and ignored after two days. It is never sent.
 
 A Go Live chat named in Ooga Chat keeps that name in the island tab's sessionStorage (`ooga-go-live-title`) until Start a chat opens with it, then removes it. It arrives in the address's fragment, which no server receives.
 

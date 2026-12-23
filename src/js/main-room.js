@@ -41,6 +41,11 @@
     const group = createNode({ position: { x: room.x, y: room.floor, z: room.z },
       rotation: { x: 0, y: Math.PI - room.angle, z: 0 }, visible: false });
     const parts = [];
+    // Keep the built-in lanterns and shelf strip on the master supply.
+    // Rooms without a circuit still bake them into the existing mesh.
+    const accents = glow && row.revision && l.architecture?.lights ? [] : parts;
+    const accent = (x, y, z, w, h, d) =>
+      accents.push(box({ w, h, d, color: light, emissive: glow, offset: { x, y, z } }));
     const slab = (x, y, z, w, h, d, color, emissive = 0.07) =>
       parts.push(box({ w, h, d, color, emissive, offset: { x, y, z } }));
     const picture = (geometry, x, y, z, yaw, pitch = 0) =>
@@ -48,7 +53,7 @@
     // Two lanterns frame the view, above the headboard and the work surface.
     for (const s of [-1, 1]) {
       slab(s * 1.6, 2.91, back, 0.38, 0.75, 0.12, dark);
-      slab(s * 1.6, 2.91, back - 0.13, 0.23, 0.49, 0.2, light, glow);
+      accent(s * 1.6, 2.91, back - 0.13, 0.23, 0.49, 0.2);
       for (const y of [2.62, 3.2]) slab(s * 1.6, y, back - 0.13, 0.34, 0.09, 0.31, trim);
     }
     slab(0, 3.28, back, 2.62, 0.77, 0.14, wood);
@@ -90,7 +95,11 @@
     const shelf = -1.55;
     slab(-side, 1.74, shelf, 0.1, 1.82, 2.55, dark);
     for (const y of [0.86, 1.2, 2.61]) slab(-side + 0.18, y, shelf, 0.46, 0.085, 2.65, wood);
-    slab(-side + 0.08, 2.53, shelf, 0.12, 0.05, 2.39, light, glow);
+    accent(-side + 0.08, 2.53, shelf, 0.12, 0.05, 2.39);
+    if (accents !== parts) {
+      group.accents = createNode({ geometry: noShadow(merge(...accents)), sightHidden: true });
+      addChild(group, group.accents);
+    }
     for (let i = 0; i < 3; i++) {
       const x = -side + 0.22, z = shelf + (i - 1) * 0.8, piece = l.shelf[i];
       if (piece === "plant") {
