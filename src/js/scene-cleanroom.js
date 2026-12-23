@@ -13,7 +13,7 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { math, models, contributors, hud: hudMod, interact: interactMod, pilot: pilotMod, fx: fxMod } = BL;
-  const CM = BL.cleanroomModels, LD = BL.labDoors, { LESSONS } = BL.cleanroomLessons, CHECK = BL.cleanroomChecklist, SWEEP = BL.cleanroomSweep;
+  const CM = BL.cleanroomModels, LD = BL.labDoors, { LESSONS } = BL.cleanroomLessons, CHECK = BL.cleanroomChecklist, SWEEP = BL.cleanroomSweep, GUESS = BL.cleanroomGuess;
   const { clamp } = math;
   const { createNode, addChild, removeChild, createCamera, stepTweens, tweenCount, traverseVisible } = BL.scene;
   const { LAYOUT, INK, GATES } = CM, { HALL, DECK, STAIR, LOCK, DOOR_Z, BAYS } = LAYOUT, D = LD.DOOR;
@@ -79,6 +79,7 @@
     bay: ["", "This bay's equipment is still on its way."],
     checklist: ["Lab Explorer · open your lesson checklist"],
     clipboard: ["Clean Sweep · open the inspection clipboard"],
+    guess: ["Beat the Gorilla · can he guess your next flip?"],
     sweep: [COARSE ? "Tap to inspect" : "Space beside it to inspect"]
   };
 
@@ -277,7 +278,7 @@
   // A hold goes with its Ooga: another player's body the pool has dropped is out of the graph, and its hold is let go.
   const letGo = (hold, cave) => { if (!cave.root.parent) holds.delete(cave); };
   const SPOT = { x: 0, z: 0 }, holds = new Map();
-  let petTold = false, stations = null, staff = null, sweep = null, actPrompt = false, atSpot = null, atTip = null, audio = null, doorsWere = 0;
+  let petTold = false, stations = null, staff = null, sweep = null, guess = null, actPrompt = false, atSpot = null, atTip = null, audio = null, doorsWere = 0;
   // What the sound's bed follows: the air shower's blast and the grinders' spin, and where each is.
   const ROOM = { shower: 0, grind: 0, showerAt: { x: 0, z: (LOCK.shower.z0 + LOCK.shower.z1) / 2 }, grindAt: { x: 0, z: 0 } };
   const petLife = (cave, feet) => {
@@ -329,8 +330,8 @@
   // bay's lines runs its demonstration. A console with none opens the lesson.
   const openLesson = (id) => hud.openBoard(BL.cleanroomLessons.board(id).open());
   const work = (at) => { if (at.press() === false) openLesson(at.id); };
-  // (a prop of the sweep, or its clipboard, before the bay it stands in)
-  const placeAt = (x, z, feet) => sweep.near(x, z, feet) || stations.near(x, z, feet);
+  // (a prop of the sweep, its clipboard, or the gorilla's stand, before the bay it stands in)
+  const placeAt = (x, z, feet) => sweep.near(x, z, feet) || guess.near(x, z, feet) || stations.near(x, z, feet);
   const useStation = (x, z, reach, feet) => {
     const at = stations && placeAt(x, z, feet);
     if (!at) return false;
@@ -353,8 +354,8 @@
   // The doors' passage and the room past them, where the view may stand behind whoever comes in.
   const inDoorway = (p) => Math.abs(p.x) < copy.w / 2 && p.z > HALL.z1 - 0.7 && p.y > DECK.y && p.y < DECK.y + copy.h;
 
-  // The floor with what stands on it: the stations, and the sweep's `extra`.
-  const layFloor = (extra) => { CM.furnish([...BL.cleanroomStations.blocks(), ...extra]); CM.floorOf(world.cleanroomRoom || null); };
+  // The floor with what stands on it: the stations, the gorilla's stand, and the sweep's `extra`.
+  const layFloor = (extra) => { CM.furnish([...BL.cleanroomStations.blocks(), ...GUESS.blocks(), ...extra]); CM.floorOf(world.cleanroomRoom || null); };
 
   const enter = (ctx) => {
     ({ renderer, game, world, go } = ctx);
@@ -424,6 +425,7 @@
         if (o.kind === "rule") return openLesson("offline");
         if (o.kind === "checklist") return hud.openBoard(CHECK.board);
         if (o.kind === "clipboard") return sweep.open();
+        if (o.kind === "guess") return guess.open();
         if (o.kind === "sweep") return sweep.tap(o, people && people.player);
         if (o.kind === "staff") return staff.poke(o.at);
         if (o.kind === "item") return tapItem(stations.items[o.at]);
@@ -457,6 +459,7 @@
     layFloor(SWEEP.blocks());
     sweep = SWEEP.create({ root, hud, input, targets, fx, sound: (name, x, y, z, loud) => audio.cue(name, x, y, z, loud), onPlaced: (blocks) => layFloor([...SWEEP.blocks(), ...blocks]),
       puff: (x, y, z, vx, vy, vz, life) => { fx.spawnParticle(mist, x, y, z, vx, vy, vz, life, 4, 0.4); } });
+    guess = GUESS.create({ root, hud, input, targets, fx, sound: (name, x, y, z, loud) => audio.cue(name, x, y, z, loud), host: () => staff.list.find((g) => g.id === "entropy").agent, flipper: stations.items.find((i) => i.name === "Coin flipper") });
     suit = BL.cleanroomSuit.create({ renderer });
     audio = BL.cleanroomAudio.create();
     doorsWere = 0;
@@ -522,7 +525,7 @@
     scene_.debug = {
       hud, camera, controls: pilot.controls, pilot, crew: people, cavemen: people ? people.cavemen : null,
       cleanroom: { layout: LAYOUT, lock, get scene() { return scene; }, get avatar() { return avatar; }, get doors() { return doors; }, get walk() { return doorWalk; },
-        get suit() { return suit; }, get suitLevel() { return suitLevel; }, set suitLevel(v) { suitLevel = v; }, get copy() { return copy; }, get stations() { return stations; }, get staff() { return staff; }, get sweep() { return sweep; }, get audio() { return audio; } }
+        get suit() { return suit; }, get suitLevel() { return suitLevel; }, set suitLevel(v) { suitLevel = v; }, get copy() { return copy; }, get stations() { return stations; }, get staff() { return staff; }, get sweep() { return sweep; }, get guess() { return guess; }, get audio() { return audio; } }
     };
   };
 
@@ -650,6 +653,7 @@
     // The staff work their bays' equipment.
     staff.update(dt, ear);
     sweep.update(dt, ear);
+    guess.update(dt, ear);
     remotes.update(dt);
     suit.paint();
     holds.forEach(letGo);
@@ -682,7 +686,8 @@
     if (doorWalk) doorWalk.reset();
     staff.dispose();
     sweep.dispose();
-    staff = sweep = null;
+    guess.dispose();
+    staff = sweep = guess = null;
     remotes.dispose();
     remotes = null;
     footsteps.dispose();
@@ -709,6 +714,7 @@
     if (scene) { for (let i = 0; i < 3; i++) set.add(CM.lockLamp(i)); set.add(CM.totem().done).add(CM.totem().glow).add(CHECK.geometry()); }
     if (staff) staff.liveGeometry(set);
     if (sweep) sweep.liveGeometry(set);
+    if (guess) guess.liveGeometry(set);
     if (doors) doors.liveGeometry(set);
     if (suit) suit.liveGeometry(set);
     if (stations) stations.liveGeometry(set);

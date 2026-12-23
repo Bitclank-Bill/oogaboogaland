@@ -233,6 +233,7 @@ test("regression: settlement invalidates a cached head and relinks import variat
   assert.equal(await ownerLayouts(DB, 1), null);
   const head = () => DB.raw.prepare("SELECT head FROM character_repos WHERE player_id = 1").get().head;
   const info = { id: 101, visibility: "public", full_name: "Studio/ooga", owner: { ...me, type: "User" } };
+  let moveDuringRead = false;
   t.mock.method(globalThis, "fetch", async (url, init) => {
     if (url.endsWith("/commits/HEAD")) {
       if (!init.headers["if-none-match"]) return new Response(sha);
@@ -240,7 +241,10 @@ test("regression: settlement invalidates a cached head and relinks import variat
       return new Response(null, { status: 304 });
     }
     if (url.endsWith("/ooga.json")) return Response.json({ standard: 2, characters: [], mainRoom: true });
-    if (url.endsWith("/room.json")) return Response.json(file);
+    if (url.endsWith("/room.json")) {
+      if (moveDuringRead) await changeRoom(env, me.id, { action: "move", source: room, room: "HQ-23" });
+      return Response.json(file);
+    }
     return Response.json(info);
   });
   assert.equal(head(), sha);
@@ -272,6 +276,14 @@ test("regression: settlement invalidates a cached head and relinks import variat
   assert.equal(chosen.active, 2);
   assert.ok(!chosen.retained);
   assert.equal(chosen.source.palette, "cedar");
+  // A move during the fetch leaves no publication batch to refresh.
+  moveDuringRead = true;
+  const stale = await syncRepository(env, me, { selected: { body: info, sha: "b".repeat(40) }, force: true });
+  assert.equal(stale.error, "Room changed during publication. Check again.");
+  assert.equal(head(), null);
+  const moved = await ownerLayouts(DB, 1);
+  assert.equal(moved.room, "HQ-23");
+  assert.deepEqual(moved.slots, chosen.slots);
 });
 
 test("regression: a backup winner can publish or withdraw in the sync that expires the hold", async t => {

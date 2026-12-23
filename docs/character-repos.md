@@ -643,7 +643,9 @@ Bad decor keeps the last good publication and reports the file in repository
 status. Remove the flag to withdraw decor or a waiting backup. This keeps an existing permanent claim.
 Losing a repository detaches its ID and clears decor. The same numeric
 player keeps the door and can publish it from a newly verified replacement.
-If the inactivity rule later opens a detached door, it appears without the former owner's name.
+While detached, the door hides the owner's name and accepts no knocks. The owner
+keeps private access and the guest list. If the inactivity rule opens the door
+for replacement, eligible visitors can still reserve it.
 The room remains usable without a publication. Active reads can catch a missed
 push while the owner is away. The active hub reads
 `/api/characters/published?rooms=1` every 20 seconds underground, or takes the
@@ -684,6 +686,17 @@ keeps the door closed. An eligible door shows the hash under the current
 owner's name and whole days away. A new reservation protects the next hour.
 The existing decor stays until a replacement claim succeeds. Without a
 successful claim or backup, the incumbent keeps the room.
+
+In the Personal Bedrooms preview a permanent owner can add or remove
+guests and enable or silence knocks under My Room in the island profile.
+Guest lists follow the owner through moves and swaps. Losing a claim
+deletes the list. A one-hour reservation grants no guest controls.
+A visitor can knock or view the owner from the corridor. An eligible
+owner can request a swap there without guest access. Do Not Disturb
+suppresses both new requests. In the combined local doors preview,
+use the door card or My Room to turn Do Not Disturb on or off. Turning
+it off restores the owner's choice about knocks. Removing a guest while
+the door is secured returns them to the hall.
 
 ### Move or swap bedrooms
 

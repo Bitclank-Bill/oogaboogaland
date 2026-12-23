@@ -422,6 +422,8 @@
         choice("Withdraw offer", () => act("withdraw", { ...payload, token: sent.token }));
       } else if (sent || offers.some(o => o.source === key)) {
         message("Go to " + home + " to review your pending offer.");
+      } else if (access && !access.swap) {
+        message("Swap requests are unavailable.");
       } else if (remaining(claim.offerAfter)) {
         message("Wait a minute before sending another offer.");
       } else {
@@ -431,13 +433,63 @@
       for (let i = count; i < buttons.length; i++) buttons[i].hidden = true;
       actions.hidden = !count;
     };
+    // This private read is independent of the public decor feed. Keep
+    // hallway swaps on the existing offer and confirmation path.
+    let access = null, accessRead = 0, knockButton = null, switches = null;
+    const doorActions = document.createElement("nav");
+    doorActions.hidden = true;
+    card.append(doorActions);
+    const readDoor = async () => {
+      const read = ++accessRead, account = BL.net.state.me?.id;
+      if (access) {
+        switches?.dispose(); switches = null;
+        access = knockButton = null;
+        doorActions.hidden = true;
+        doorActions.replaceChildren();
+      }
+      if (!near || !BL.net.state.bedroomAccess || !account) return;
+      const key = near.roomKey;
+      const result = await BL.bedroomAccess.request(account, "door", { key }).catch(() => null);
+      if (!active || read !== accessRead || account !== BL.net.state.me?.id || !result?.door) return;
+      const info = access = result.door;
+      const add = (label, run) => {
+        const button = document.createElement("button");
+        button.type = "button"; button.textContent = label; button.onclick = run;
+        doorActions.append(button);
+        return button;
+      };
+      if (info.mine) {
+        switches = BL.bedroomAccess.privacy(key, true);
+        doorActions.append(switches.node);
+        add("Manage Guests", () => BL.profileOpen(BL.net.ownCharacter()?.handle || info.login, { guests: true }));
+      } else {
+        if (info.knock && info.cooling) {
+          knockButton = add("Knocked", null);
+          knockButton.disabled = true;
+          knockButton.title = "Wait five minutes between knocks.";
+        } else if (info.knock) knockButton = add("Knock", async e => {
+          const b = e.currentTarget;
+          b.disabled = true;
+          try {
+            const response = await BL.bedroomAccess.request(account, "knock", { key });
+            if (read !== accessRead) return;
+            if (response.rang) b.textContent = "Knocked";
+            else { BL.hud.toast("Stand by the door. Wait five minutes between knocks."); b.disabled = false; }
+          } catch { b.disabled = false; BL.hud.toast("Couldn’t knock. Try again."); }
+        });
+        add("View Owner’s Profile", () => BL.profileOpen(info.login));
+      }
+      render();
+    };
     const render = () => {
       if (editor) { card.hidden = reopen.hidden = true; return; }
       const site = sites.get(near), mine = site && site.owner === login, held = site?.expiresAt;
       const owner = own && own.owner === login && !own.expiresAt && !own.daysAway && claim?.home === own.key &&
         Array.isArray(claim.offers) && !held && !site?.daysAway;
-      const hidden = !near || !!site && !held && !mine && !site.daysAway && !owner ||
-        owner && !site && !vacant.includes(near.roomKey);
+      const privateDoor = access && (!site || !held && !site.daysAway && site.owner === access.login);
+      doorActions.hidden = !privateDoor || !!review;
+      const hidden = !near || !privateDoor && !doors.has(near.roomKey) || !privateDoor && !!site && !held && !mine && !site.daysAway && !owner ||
+        owner && !site && !privateDoor && !vacant.includes(near.roomKey);
       actions.hidden = !owner || hidden; count = 0;
       if (!owner || hidden || folded) review = null;
       card.hidden = hidden || folded;
@@ -451,6 +503,14 @@
       const pending = owner && mine && claim.offers.some(incoming);
       reopen.textContent = title.textContent + (pending ? " · Swap request ›" : " ›");
       fallback.hidden = true;
+      if (privateDoor && (!owner || !site)) {
+        primary.parentNode.hidden = true;
+        actions.hidden = true;
+        title.textContent = label + (access.mine ? " · Your room" : " · " + access.login);
+        reopen.textContent = title.textContent + " ›";
+        note.textContent = access.mine ? "Manage access from your profile." : "@" + access.login + "’s Room";
+        return;
+      }
       if (owner) { ownerCard(site, mine); return; }
       note.textContent = !login ? "Sign in with GitHub to claim a room." :
         !ready ? "Couldn’t check your account. Try again shortly." :
@@ -675,6 +735,7 @@
           positionBed(bed, site?.placements?.bed || initial?.bed, hq.ladders);
         }
         assignBeds(sites);
+        if (near && BL.net.state.bedroomAccess) readDoor();
         clearInterval(interval);
         if (timed) { interval = setInterval(tick, 1000); tick(); }
         render();
@@ -728,7 +789,7 @@
       if (login && login !== BL.net.state.me?.login) {
         editor?.dispose();
         login = claimOf = claim = own = backup = selected = review = null;
-        ready = custom = false; next = 0; ++request; render();
+        ready = custom = false; next = 0; ++request; readDoor(); render();
       }
       if (underground !== below) { below = underground; if (below) next = 0; }
       if ((underground || BL.net.state.characterRepos && BL.net.state.hostId && BL.net.state.hostId === BL.net.state.selfId) && now >= next && !document.hidden && !BL.net.idle && !busy) {
@@ -736,19 +797,27 @@
         refresh(false);
       }
       let closest = null;
-      if (underground) for (let i = 0; i < hq.hangingSigns.length; i++) {
-        const room = hq.hangingSigns[i].room;
-        if (eligible.has(room) && holds(room, p.x, feet, p.z, 1)) { closest = room; break; }
+      const signs = BL.net.state.bedroomAccess ? hq.roomSigns : hq.hangingSigns;
+      if (underground) for (let i = 0; i < signs.length; i++) {
+        const room = signs[i].room;
+        if ((eligible.has(room) || BL.net.state.bedroomAccess && !doors.has(room.roomKey)) && holds(room, p.x, feet, p.z, 1)) { closest = room; break; }
       }
       if (BL.petPresence?.home) BL.petPresence.visit(root, sites.get(closest), closest && viewed(closest) && holds(closest, p.x, feet, p.z, 0));
       if (closest !== near) {
         editor?.dispose();
         near = closest; review = selected = null;
+        readDoor();
         const home = !!own && !own.expiresAt && own.room === near;
         folded = home && !claim?.offers?.some(incoming);
         render();
       }
       editor?.step();
+      if (knockButton) {
+        const dx = p.x - near.entrance.x, dz = p.z - near.entrance.z;
+        const s = Math.sin(near.angle), c = Math.cos(near.angle), along = dx * s - dz * c;
+        const hide = along < -2.5 || along > .8 || Math.abs(dx * c + dz * s) >= 1.8 || Math.abs(feet - near.floor) > 1.5;
+        if (knockButton.hidden !== hide) knockButton.hidden = hide;
+      }
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];
         if (site.interior) stepInterior(site, now, p, feet);
@@ -768,6 +837,7 @@
     const dispose = () => {
       active = false;
       editor?.dispose();
+      switches?.dispose();
       if (displayed === sites) displayed = null;
       if (BL.roomPlacement?.receive === receive) BL.roomPlacement.receive = null;
       document.removeEventListener("keydown", escape, true);

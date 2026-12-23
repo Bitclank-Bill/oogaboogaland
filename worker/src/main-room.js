@@ -60,13 +60,38 @@ tier("hq-basement", -23.5, 21, [
 ]);
 tier("hq-basement", -18, 28, [["B1-16", 169.95], ["B1-17", -169.95]]);
 export const roomKeys = [...bedrooms.keys()];
+// The three reserved interiors have physical boundaries but can never be
+// offered through roomKeys. Keep their old terrain keys out of claim parsing.
+const boundaries = new Map(bedrooms);
+for (const [key, bearing, radius, floor] of [
+  ["0,-7,23.25", 180, 33, -12.5], ["10.065472,-12.5,14.922676", 165.75, 21, -23.5],
+  ["-3.434562,-12.5,17.669289", -165.75, 21, -23.5]
+]) {
+  const a = bearing * Math.PI / 180;
+  boundaries.set(key, { zone: radius === 33 ? "hq" : "hq-basement", floor, radius, sin: Math.sin(a), cos: Math.cos(a) });
+}
+export const bedroomBoundary = key => boundaries.get(key);
 export const bedroomFrame = key => bedrooms.get(key);
 // A bed reservation or the corridor outside the door grants no room presence.
 export const insideBedroom = (key, p) => {
-  const room = bedrooms.get(key);
+  const room = bedroomBoundary(key);
   return !!room && p.zone === room.zone && p.y >= room.floor && p.y < room.floor + 4.25
     && Math.abs(p.x * room.sin - p.z * room.cos - room.radius) < 4.5
     && Math.abs(p.x * room.cos + p.z * room.sin) < 3.75;
+};
+export const nearBedroomDoor = (key, p, hearing = false) => {
+  const room = bedroomBoundary(key);
+  if (!room || !p?.body || p.held || !p.inHub || p.zone !== room.zone || Math.abs(p.y - room.floor) > 1.5) return false;
+  const radius = room.zone === "hq" ? 24.75 : 16.25;
+  const along = p.x * room.sin - p.z * room.cos - radius, across = p.x * room.cos + p.z * room.sin;
+  return hearing ? along * along + across * across < 100 || insideBedroom(key, p) :
+    along >= -2.5 && along <= 0.8 && Math.abs(across) < 1.8;
+};
+// Stage 2 owns the admission snapshot. Wait for its input gate before
+// acknowledging a write. The standalone access preview has no door service.
+export const refreshBedroomAccess = async env => {
+  if (env?.ENVIRONMENT === "local" && env.BEDROOM_PRIVACY === "1")
+    await env.ROOM.getByName("island").refreshBedrooms();
 };
 const day = 86400, inactive = 30 * day;
 const keys = JSON.stringify(roomKeys);
@@ -220,7 +245,9 @@ const fits = (row, key) => {
 
 // PUT is distinct from the original reservation POST even with an older Worker.
 // Source always means the offerer's door, including when the recipient accepts.
-export const changeRoom = async (env, id, body) => {
+// The island can refresh admission directly under its input gate. Calling
+// back into that gate by RPC would wait on the transfer itself.
+export const changeRoom = async (env, id, body, refresh = true) => {
   const db = env.DB, { action, source, room, token, other } = body;
   const move = action === "move", offer = action === "offer", accept = action === "accept";
   const closing = action === "withdraw" || action === "decline";
@@ -257,17 +284,20 @@ export const changeRoom = async (env, id, body) => {
   const args = [source, room, a.player_id, a.layout, b?.player_id ?? null, b?.layout ?? null, a.revision, b?.revision ?? null];
   if (offer) return write(db.prepare(`INSERT INTO main_room_offers(sender, recipient, source, target)
     SELECT ?3, ?5, ?1, ?2 ${check}
+      AND NOT EXISTS (SELECT 1 FROM bedroom_settings WHERE player_id = ?5 AND dnd = 1)
       AND NOT EXISTS (SELECT 1 FROM main_room_limits WHERE player_id = ?3 AND offer_after > unixepoch())
       AND NOT EXISTS (SELECT 1 FROM main_room_offers WHERE sender = ?3 OR (sender = ?5 AND recipient = ?3))`).bind(...args));
-  return write(db.prepare(`INSERT INTO main_room_transfers(source, target, player_id, repo_id, layout)
+  const moved = await write(db.prepare(`INSERT INTO main_room_transfers(source, target, player_id, repo_id, layout)
     SELECT ?1, ?2, ?3, a.repo_id, a.layout ${check}
       AND (?5 IS NULL OR EXISTS (SELECT 1 FROM main_room_offers WHERE sender = ?3 AND recipient = ?5
         AND source = ?1 AND target = ?2 AND token = ?9 AND expires_at > unixepoch()))`).bind(...args, accept ? token : null));
+  if (moved && refresh) await refreshBedroomAccess(env);
+  return moved;
 };
 
 // Avoid a write on every visitor poll. Never show an expired door as free
 // before the first valid backup has received it.
-export const roomRows = async db => {
+export const roomRows = async (db, env) => {
   const query = db.prepare(`SELECT m.room_key, m.layout, p.login, r.player_id AS id,
       (SELECT token FROM appearance_owners WHERE player_id = m.player_id) AS token,
       CASE WHEN p.last_login_at = 0 AND w.installation_id IS NOT NULL THEN NULL ELSE r.checked_at END AS checked_at, NULL AS expires_at, 0 AS waiting, NULL AS occupant
@@ -286,5 +316,7 @@ export const roomRows = async db => {
     ORDER BY checked_at LIMIT 50`);
   const { results } = await query.all();
   if (results.every(row => !row.expires_at || row.expires_at > Math.floor(Date.now() / 1000))) return results;
-  return (await db.batch([expire(db), query]))[1].results;
+  const [expired, current] = await db.batch([expire(db), query]);
+  if (expired.meta.changes) await refreshBedroomAccess(env);
+  return current.results;
 };

@@ -76,6 +76,28 @@ available inactive room shows whole days away after 30 days. Neither the
 exact times nor the activity source appear on the public list. A hold on
 that door keeps the previous owner's ID until the hold is settled.
 
+**Bedroom guests.** The island Worker matches permanent room assignments and the three
+built-in bedrooms by numeric GitHub ID. An owner can search signed-in island accounts
+by login or display name even when they are offline. The owner alone receives the
+private roster with those names and account IDs. D1 keeps each pair of IDs until
+removal or deletion of either account. Grants follow the owner across moves and
+are deleted when the owner loses the assignment. Each new grant adds a private
+bell receipt for the guest with the account IDs, creation time and seen status.
+It shares the bell's retention and dismissal rules. Removal silently deletes
+that receipt too. A map request checks the live assignment again. Neither public profiles nor repository files
+contain this list. Granting access has no effect on voice links.
+
+**Knocking.** D1 keeps the owner's knock preference and a Do Not Disturb
+flag by account. It retains a visitor and owner ID, room key, time and random
+answer token for the five-minute cooldown. The token works for one minute.
+Turning off knocks or enabling Do Not Disturb invalidates pending tokens.
+During the cooldown the visitor can see that they have already knocked.
+Expired rows are removed on another knock or daily cleanup. Account deletion
+clears the related rows. Nearby players and occupants receive the visitor ID,
+time and door key for the sound and gesture. Only a connected owner gets the
+private request with the login and token. It is never replayed on sign-in.
+The visitor learns nothing about the owner's presence.
+
 **Bedroom moves and swaps.** D1 keeps a private offer with both account IDs,
 door keys, a random offer token and a 24-hour deadline. Only the two owners
 can read it. Closing the offer or changing either assignment removes it.
