@@ -669,6 +669,8 @@
       const room = forbidden(petAt, 0), gates = room && sites.get(room)?.gates;
       const crossed = gates && drive === next && BL.bedroomSession.gates.get(room.roomKey).pane &&
         (petWindow === gates || gates.crossesWindow(previous, petAt));
+      // A solo pet can cross while its pilot stays on the ledge.
+      if (crossed && !petWindow) BL.net.poseNow();
       petWindow = crossed ? gates : null;
       if (room && !crossed) {
         // Drop control before the pilot samples the pet's eyes.

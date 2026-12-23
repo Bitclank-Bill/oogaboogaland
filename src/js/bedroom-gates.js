@@ -176,7 +176,7 @@
       return !pane || !pane.blocked && (!deny || access.pane) || clear(across, y - radius, along, dx, ty - y, dz, radius, 2 * radius,
         -bay.width / 2, bay.sill, windowAt - 0.07, bay.width / 2, bay.sill + bay.height, windowAt + 0.07);
     };
-    let stone = null;
+    let stone = null, approachingWindow = false;
     const near = (p, feet, at, width, open) => {
       if (feet < room.floor - 0.5 || feet >= room.ceiling) return false;
       return Math.abs(p.x * s - p.z * c - at) < (open ? 3.25 : 2.46)
@@ -252,6 +252,13 @@
           if (along < doorAt - 0.7 || along > back + 0.7) session.exited(room.roomKey);
         }
         const deny = access && !access.enter && !access.inside;
+        // A short jet burst can clear the sill and land between network
+        // samples. Send the real crossing before the rider falls below it.
+        if (deny && access.pane && pane && !pane.blocked && near(p, feet, back, bay.width / 2, false)) {
+          const outside = p.x * s - p.z * c > back;
+          if (approachingWindow && !outside) BL.net.poseNow();
+          approachingWindow = outside;
+        } else approachingWindow = false;
         // All viewers see the same authorized approach. A local blocker can
         // stay solid for the viewer even as the camera sees the panel move.
         const held = access ? access.held : !!site.heldOpen;
