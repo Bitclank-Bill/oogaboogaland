@@ -316,8 +316,10 @@ height in a player's pose.
 The camera, portraits, seated poses, equipment, effects and nameplates
 still fit the drawing. Players can stand on the visible tops of other
 players' heads. Animals ridden as mounts keep their own clearance.
-An oversized hat can pass through a low ceiling and a shot through its
-brim alone misses. Extending the legs gives no extra reach.
+In jetpack flight the visible body adjusts so the top of the posed head
+meets the roof, including when the legs change length. The flight path
+and reach stay the same. On foot an oversized hat can still pass through
+a low ceiling and a shot through its brim alone misses.
 
 ### Reviewing extensions
 
