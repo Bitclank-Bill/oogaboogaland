@@ -17,7 +17,7 @@
       rug: "diamond", shelf: ["plant", "books", "apple"], lighting: "amber" } }] };
   };
 
-  const create = (room, group, row, palette, panel, camera) => {
+  const create = (room, group, row, palette, panel, camera, size) => {
     const layout = row.layout;
     const [dark, wood, cloth, trim] = palette, items = [];
     const c = Math.cos(group.rotation.y), s = Math.sin(group.rotation.y);
@@ -83,26 +83,50 @@
       const x = -side + .22, z = -1.55 + (i - 1) * .8;
       const book = node(noShadow(merge(slab(0, 0, 0, .27, .63, .11, "#b14133"),
         slab(.14, -.205, 0, .015, .035, .09, trim))), x, 1.555, z);
-      const pages = node(panel(1.16, .76, 580, 380, g => {
-        g.fillStyle = "#a23b29"; g.fillRect(0, 0, 580, 380);
-        g.fillStyle = "#ffefc7";
-        for (const left of [14, 294]) g.fillRect(left, 14, 272, 352);
-        g.fillStyle = dark; g.font = "bold 33px serif";
-        g.fillText("The ledger", 40, 75); g.fillText("Genesis", 317, 75);
-        g.font = "26px serif";
-        g.fillText("Each block points", 40, 138); g.fillText("to the previous", 40, 178);
-        g.fillText("block by its hash.", 40, 218);
-        g.fillText("The first block", 317, 138); g.fillText("has no parent.", 317, 178);
-        g.fillText("We call it genesis.", 317, 218);
-      }), x + .65, 1.47, z);
+      // A single page stays legible on a narrow screen. Keep the
+      // centre clear of the first-person reticle.
+      const pages = node(panel(.8, .96, 400, 480, g => {
+        g.fillStyle = "#a23b29"; g.fillRect(0, 0, 400, 480);
+        g.fillStyle = "#ffefc7"; g.fillRect(14, 12, 372, 456);
+        g.fillStyle = dark; g.font = "bold 42px serif";
+        g.fillText("The ledger", 40, 63);
+        g.font = "32px serif";
+        g.fillText("Each new block", 40, 109); g.fillText("holds the previous", 40, 145);
+        g.fillText("block’s hash.", 40, 181);
+        g.fillText("The first block has", 40, 309); g.fillText("no parent. We call it", 40, 347);
+        g.fillText("the genesis block.", 40, 385);
+      }), x + .65, 1.55, z);
       pages.rotation.y = Math.PI / 2;
       pages.visible = false;
-      register(x, 1.55, z, "book", "Inspect", "Return", k => {
+      const volume = register(x, 1.55, z, "book", "Inspect", "Return", k => {
         book.position.x = x + .48 * k;
         pages.visible = k > .75;
         book.visible = !pages.visible;
       });
+      volume.pages = pages;
+      volume.centre = at(pages.position.x, z);
     }
+
+    // A book goes back when the reader leaves the shelf. Release only
+    // this view's holds, even if another camera owner also hid the gear.
+    let reading = null, reader = null;
+    const gear = on => {
+      const parts = reader.parts;
+      if (parts.club) BL.scene.hideFromCamera(parts.club, reading, on);
+      if (parts.gun) BL.scene.hideFromCamera(parts.gun, reading, on);
+      if (parts.gunFlash) BL.scene.hideFromCamera(parts.gunFlash, reading, on);
+    };
+    const putBack = () => {
+      gear(false);
+      reading.on = false;
+      reading = reader = null;
+    };
+    const fitPage = () => {
+      const eye = camera.position, point = reading.centre;
+      const span = 2 * Math.tan(camera.fov / 2) * Math.hypot(eye.x - point.x, eye.z - point.z);
+      const scale = Math.min(1, span * .69, span * size.width / Math.max(1, size.height) * .92);
+      reading.pages.scale.x = reading.pages.scale.y = scale;
+    };
 
     // Keep the central path from the entrance to the ladder clear. Both
     // cushions are separate seats, with their own exits in front of them.
@@ -194,7 +218,16 @@
     const inside = (p, feet) => holds(p.x, feet, p.z);
     let seatedCrew = null;
     function use(item, crew) {
-      if (!preview) return;
+      if (reading) {
+        const same = reading === item;
+        putBack();
+        if (same) return;
+      }
+      if (item.pages) {
+        reading = item;
+        reader = crew.player;
+        gear(true);
+      }
       if (item.seat) {
         if (!crew.sitPlayer(item.seat)) return;
         seatedCrew = crew;
@@ -220,6 +253,10 @@
     };
     const step = (dt, p, feet) => {
       const active = group.visible && inside(p, feet);
+      if (reading) {
+        if (!active || reader.root.position !== p || (reading.x - p.x) ** 2 + (reading.z - p.z) ** 2 > 5) putBack();
+        else fitPage();
+      }
       fire.step(dt, active ? p : null);
       if (!active) return;
       sway(dt);
@@ -231,6 +268,7 @@
       }
     };
     const dispose = () => {
+      if (reading) putBack();
       for (const item of items) if (item.seat?.sitter) seatedCrew.standPlayer(item.seat.sitter);
       seatedCrew = null;
       fire.dispose();
