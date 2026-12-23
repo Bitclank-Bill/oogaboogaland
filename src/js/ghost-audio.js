@@ -189,8 +189,8 @@
       elixir: (loud = 1) => {
         const t = ctx.currentTime;
         [146.83, 220, 293.66, 329.63, 440].forEach((f, i) => {
-          const v = voice(), at = t + i * 0.12;
-          tone(v, at, "sawtooth", f, f, 0, 0.95 * loud, 1.3, 4 - i * 0.12, "bandpass", 620 + i * 90, 1.1);
+          const v = voice(), at = t + i * 0.35;
+          tone(v, at, "sawtooth", f, f, 0, 0.95 * loud, 0.2, 5.5 - i * 0.35, "bandpass", 620 + i * 90, 1.1);
           v.lfo.frequency.setValueAtTime(4.6 + i * 0.3, at);
           v.wobble.gain.setValueAtTime(f * 0.006, at);
         });
