@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createContext, runInContext } from "node:vm";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import { command, readLighting, refresh, writeLighting } from "../src/bedroom-lighting.js";
 import { revisionOf } from "../src/appearance-revisions.js";
@@ -127,6 +129,51 @@ test("contract: an admitted guest moves one reachable rocker for both sockets un
   await command(island, guest, { ...tap, version: 1, on: true });
   assert.equal(guest.ws.pop().denied, true);
   assert.deepEqual(await readLighting(db, 1, 0), { bits: 13, version: 1 });
+});
+
+test("regression: a live window cannot leak daylight or hearth glow while its cover snapshot is pending", () => {
+  const page = createContext({});
+  page.window = page;
+  for (const name of ["math", "scene", "models", "daylight", "bedroom-design", "bedroom-architecture"]) {
+    const src = new URL(`../../src/js/${name}.js`, import.meta.url);
+    runInContext(readFileSync(src, "utf8"), page, { filename: name });
+  }
+  const { scene, daylight, bedroomArchitecture } = page.BL;
+  const root = scene.createNode(), room = { x: 0, z: 0 };
+  const aperture = { x: 0, y: 2, z: -4, angle: 0, width: 3.5, height: 2, flare: { edge: 6 } };
+  const hq = { windows: [{ ...aperture, kind: "room" }], solids: {} };
+  const row = { room, revision: "live", layout: { architecture: { window: { material: "stained", cover: "curtains" } } } };
+  const sample = (site, hour) => {
+    const opts = daylight.sample(hour, { light: {}, moon: {}, sunDirection: {}, clear: [], sky: [], sun: [],
+      ground: [], horizon: [], zenith: [], starMatrix: [], lights: [], lightCount: 0 });
+    const count = site.wanted(aperture, 2);
+    site.light(opts);
+    assert.equal(opts.lightCount, count);
+    assert(opts.lights.every(Number.isFinite));
+    return opts.lights;
+  };
+  const first = bedroomArchitecture.fromLayout(root, hq, row);
+  first.firelight(1);
+  first.pose(1);
+  assert.deepEqual(sample(first, 12), []);
+  first.cover(0);
+  const noon = sample(first, 12);
+  assert.equal(noon.length, 16);
+  first.dispose();
+  const restored = bedroomArchitecture.fromLayout(root, hq, row);
+  restored.firelight(1);
+  assert.deepEqual(sample(restored, 12), []);
+  restored.cover(0);
+  restored.pose(1);
+  assert.deepEqual(sample(restored, 12), noon);
+  const night = sample(restored, 22);
+  assert(night[4] > noon[4] && night[12] < noon[12]);
+  restored.firelight(0);
+  assert.deepEqual(sample(restored, 22), night.slice(8));
+  restored.cover(1);
+  assert.deepEqual(sample(restored, 12), []);
+  restored.dispose();
+  assert.equal(root.children.length, 0);
 });
 
 test("regression: a waiting player at the second threshold cannot start it before the first closes", () => {

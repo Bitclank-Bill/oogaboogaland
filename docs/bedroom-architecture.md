@@ -51,9 +51,11 @@ a public revision waits for a snapshot from the island.
 The entrance controller keeps the usual LifeHash panel when there is no
 `doorFace`. Otherwise it supplies the dimensions to that builder and keeps its
 own core, mount and blocker. For an operable window the controller supplies
-eased motion to `pose(slide, drawn)` instead of mounting a second window.
-`cover(amount)` changes the cover even when the leaves are stationary. Both
-values run from zero to one. Keep a wall permanently solid and exclude it
+eased motion to `pose(slide)` instead of mounting a second window. An
+optional second argument sets the cover at the same time. Omitting it
+preserves the current cover. `cover(amount)` changes the cover even when
+the leaves are stationary. Both values run from zero to one.
+Keep a wall permanently solid and exclude it
 from the window controls and acoustic openings.
 
 The partition leaves a corridor-width centre. Its depth runs from the room
@@ -98,6 +100,16 @@ electrical power. The spill samples the window mouth. Drawing the cover
 cuts both spill and incoming daylight without moving the panes. A closed
 cover does not silence an open window. Sound uses the gate controller's
 transmission at the listener and the source.
+
+Live rooms start with fitted covers drawn. The interiors controller applies
+the first saved position directly with `cover(amount)` after joining,
+reconnecting or changing slots. Only subsequent operations animate.
+The island saves which fires are burning and which covers are closed.
+Each page samples the current hub sky and animates its own flame flicker.
+Compare clients at the same hub hour and day, with the same window position.
+After a reconnect, a closed cover must admit no daylight and leak no
+hearth glow even if the panes slide.
+
 The sunlight and spill are local point-light approximations. They do not trace
 individual shadows. Validate the provisional lamp budget on both device sizes
 before enabling multiple rooms.

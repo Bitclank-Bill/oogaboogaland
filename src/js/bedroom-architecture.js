@@ -91,7 +91,7 @@
     const tint = wall ? 0 : parseInt((style.tint || glass[style.material][1]).slice(1), 16);
     const diffuse = style.material === "frosted";
     let transfer = 0, open = 0, coverage = 0;
-    const pose = (slide, drawn) => {
+    const pose = (slide, drawn = coverage) => {
       if (wall) return;
       open = slide;
       coverage = covers ? drawn : 0;
@@ -109,7 +109,9 @@
       }
       transfer = (1 - coverage) * (1 - (1 - slide) * glass[style.material][0] * 0.75);
     };
-    pose(0, 0);
+    // A live room can be rebuilt before the island restores the cover.
+    // Keep the opening, daylight and spill covered until its first pose.
+    pose(0, row?.revision ? 1 : 0);
     addChild(root, group);
     // Reserve only while the eye is nearby. The hub's normal lamp cache keys on the remaining budget.
     const edge = aperture.flare.edge;
