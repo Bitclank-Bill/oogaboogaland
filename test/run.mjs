@@ -22777,11 +22777,55 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     const keys = [[-3, 8, 3, 8], [0, 4, 0, 4], [3, 8, -3, 8], [0, 4, 0, 4]];
     const whole = keys.map(row => [...row, 4, 6, 2, -3, -4, -1, 3, 8, -2, 3, 8, -2]);
     const loops = { format: 2, idleSeconds: 5, idle: whole, walk: whole, run: whole };
-    let restored = true;
+    // Both migration pictures once agreed on a sideways grip. Compare the
+    // icon's actual joints with the game's draw, apart from the framed root.
+    const mismatches = [], create = BL.iconRenderer.createRenderer, canvas = document.createElement("canvas");
+    const joints = root => {
+      const pose = [];
+      const visit = node => {
+        for (const child of node.children) if (child.visible && !child.portraitHidden) {
+          pose.push(...child.local);
+          visit(child);
+        }
+      };
+      visit(root);
+      return JSON.stringify(pose);
+    };
+    // The wide axe used to extend past the edge of the apple's icon.
+    const inFrame = (root, camera) => {
+      const { mat4 } = BL.math, view = mat4.create(), clip = mat4.create(), local = mat4.create(), point = new Float32Array(4);
+      mat4.lookAt(view, camera.position, camera.target, { x: 0, y: 1, z: 0 });
+      BL.scene.cameraProjection(clip, camera, canvas.width / canvas.height);
+      mat4.multiply(clip, clip, view);
+      let fits = true;
+      BL.scene.traverseVisible(root, node => {
+        if (!node.geometry) return;
+        const v = node.geometry.verts;
+        mat4.multiply(local, clip, node.world);
+        for (let i = 0; i < v.length; i += 3) {
+          mat4.transformPoint4(point, local, v[i], v[i + 1], v[i + 2]);
+          fits &&= Math.max(Math.abs(point[0]), Math.abs(point[1]), Math.abs(point[2])) <= point[3];
+        }
+      });
+      return fits;
+    };
+    let preview, framed, restored = true;
     try {
+      BL.iconRenderer.createRenderer = (...args) => {
+        const renderer = create(...args), render = renderer.render;
+        renderer.render = (root, camera) => {
+          const drawn = render(root, camera);
+          preview = joints(root.children[0]);
+          framed = inFrame(root, camera);
+          return drawn;
+        };
+        return renderer;
+      };
       for (const custom of [false, true]) {
         const actor = BL.models.caveman(BL.contributors.traitsFor("w-s-bitcoin"));
         api.preparePresentation(actor);
+        actor.baseY = actor.hip;
+        actor.bodyHeight = api.bodyHeightOf(actor.template);
         BL.characterLive.movements = () => custom ? loops : undefined;
         const p = actor.parts;
         frames.push(["idle", "walk", "run", "rifle", "ladder", "ground", "bed", "remote seat", "burst", "recoil", "work"].map(mode => {
@@ -22800,8 +22844,10 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
           const state = () => JSON.stringify([[...api.visualState(actor)], nodes.map(n => [...n.world])]);
           BL.scene.updateWorld(root);
           const before = state();
+          let posed;
           const draw = BL.scene.withDrawPoses(() => {
             BL.scene.updateWorld(root);
+            posed = joints(root);
             const first = state();
             BL.scene.updateWorld(root);
             restored &&= first === state();
@@ -22811,10 +22857,13 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
           });
           const visible = draw();
           restored &&= before === state();
+          preview = null;
+          BL.hud.renderBodyIcon(canvas, actor, 96, 128);
+          if (posed !== preview || !framed || before !== state()) mismatches.push({ custom, mode, framed });
           return visible;
         }));
       }
-    } finally { BL.characterLive.movements = moves; }
+    } finally { BL.characterLive.movements = moves; BL.iconRenderer.createRenderer = create; }
     const freeMotion = restored && frames[0].every((pose, i) => pose.every((angle, part) => {
       const moved = i < 3 && (part < 2 || part === 4 || part === 5 || i > 0 && part >= 6 && part <= 8);
       return Number.isFinite(angle) && Number.isFinite(frames[1][i][part]) && moved === (angle !== frames[1][i][part]);
@@ -22911,10 +22960,11 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     BL.net.remotes.delete(rec.id); B.advance(0.2, 1 / 60);
     await refreshed;
     window.fetch = real; window.removeEventListener("error", heard);
-    return { freeMotion, frames, driven, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
+    return { freeMotion, frames, mismatches, driven, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
   })()`);
   const d = out.driven, r = out.remote, s = out.bed;
   record("hub live rebuild: personal loops pose the whole body during draw, preserve the stance foot and yield to gear and rest", out.freeMotion, JSON.stringify(out.frames));
+  record("hub live rebuild: body previews frame the whole pose, keep the drawn grip and restore the actor", !out.mismatches.length, JSON.stringify(out.mismatches));
   record("hub live rebuild: the flying ₿IFRÖST echo takes the new head without the pet and continues its crossing", out.renewedEcho, JSON.stringify(out));
   record("hub live rebuild: a published character with a pet its old build lacks rebuilds the driven Ooga and its NPC copy in place, on the same root and spot, with fresh hit targets, and another player's copy where it stands, which leaves with its pet",
     d.selected && d.still && d.sameRoot && d.rebuilt && d.shown && d.hits && d.stood && r.rebuilt && r.shown && r.stood && out.gone && !out.errors.length, JSON.stringify(out));
