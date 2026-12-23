@@ -1046,6 +1046,8 @@
     if(!land||!avatar||interiors?.active||slide?.active||held||!Object.hasOwn(LANDINGS,name))return false;
     const spot=LANDINGS[name];
     const find=name==="sea-rose"?islandLife.path.finds[islandLife.path.step]:null;
+    // The mosaic remains a camera view after the final clue, with no action left to guide to.
+    if(name==="sea-rose"&&!find)return false;
     out.x=find?find.position.x:spot[0];out.z=find?find.position.z:spot[1];out.y=land.groundAt(out.x,out.z)+avatar.baseY;
     out.note=find?islandLife.path.label(find.position):spot[2];out.inZone=out.vineBridge=false;
     return true;

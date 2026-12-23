@@ -54,7 +54,9 @@ a block joins the event at its current age.
 Use Map → Guide me there to get a bearing and distance to a destination
 on foot. It points directly at the destination, so follow the lanes around
 buildings. View → Sea watch looks out between the beacons. Movement returns
-the camera to the player. Neither action moves the player.
+the camera to the player. Neither action moves the player. When you open a view
+while following directions, Return to my Ooga keeps your route active. Tap the
+directions separately to stop following it.
 
 ## A day on the island
 
@@ -73,9 +75,11 @@ The existing radio and dance circle supply the music and choreography.
 
 Select Sea rose trail in Map. Follow the arrow to the mosaic above the eastern
 cove. Use the action at the mosaic, the seal beneath the arch and the amphora
-in the shallows, in that order. The arrow then points to the festival. The
-reward lasts for the visit. After dark, footsteps in shallow water, breaking
-waves and the fishing boat stir up blue light. It also appears every third
+in the shallows, in that order. The arrow then points to the festival. You can
+still view the mosaic from Map, but walking directions to the completed trail
+stay off until the next visit. The reward lasts for the visit. After dark,
+footsteps in shallow water, breaking waves and the fishing boat stir up blue
+light. It also appears every third
 day of the year. Reduced motion disables the sparkles and freezes the village
 animation. All finds remain available.
 

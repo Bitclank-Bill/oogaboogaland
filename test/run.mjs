@@ -70273,10 +70273,24 @@ const dsbWaterCheckpoint = { name: "dsb water checkpoint", why: "contract: Aegea
     pulse.rehearse(1050000,0);pulse.sample(6000,true);
     S.update(0,time);
     const shared=opts.blockSky===pulse&&pulse.power>0&&pulse.tier===3&&opts.sky[1]>baseline;
+    // A camera view keeps the walking route. Both controls must be reachable
+    // while the shared block caption occupies the top row.
+    const nav=BL.destinationMap,guided=nav.guide("sea-rose"),viewed=nav.travel("sea-watch");
+    nav.update();
+    const back=document.getElementById("destination-return"),stop=document.getElementById("destination-waypoint-stop");
+    const reachable=button=>{
+      const r=button.getBoundingClientRect();
+      return r.width>0&&r.height>0&&button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    };
+    const separate=guided&&viewed===true&&!document.getElementById("block-occasion").hidden&&reachable(back)&&reachable(stop);
+    back.click();
+    const kept=!B.pilot.looking&&!!nav.guiding({});
+    stop.click();
+    const controls=separate&&kept&&!nav.guiding({});
     pulse.sample(31000,true);S.update(0,time);
-    return {map,shared,restored:!pulse.power&&Math.abs(opts.sky[1]-baseline)<.001,still:x===p.x&&z===p.z};
+    return {map,shared,controls,restored:!pulse.power&&Math.abs(opts.sky[1]-baseline)<.001,still:x===p.x&&z===p.z};
   })()`);
-  record("DSB: beach directions reach the ball, Sea watch is a view, and a shared block lights the exterior then fades without moving the player",sky.map&&sky.shared&&sky.restored&&sky.still,JSON.stringify(sky));
+  record("DSB: beach directions reach the ball, Sea watch is a view, and a shared block lights the exterior then fades without moving the player",sky.map&&sky.shared&&sky.controls&&sky.restored&&sky.still,JSON.stringify(sky));
   const daily=await b.evaluate(`(()=>{
     const B=__ooga,L=B.dsb.islandLife,s=L.stats,opts={clouds:0,sunAltitude:25};
     L.update(3,12,171,opts,false);
@@ -70292,7 +70306,9 @@ const dsbWaterCheckpoint = { name: "dsb water checkpoint", why: "contract: Aegea
     L.path.act(rose);const out={};BL.scenes.dsb.navigationWaypoint("sea-rose",out);
     const next=out.x===seal.x&&out.z===seal.z;
     L.path.act(seal);L.path.act(jar);L.update(8,22,172,opts,false);
-    return {day,quay,wake,calm,dark,ordered,next,lit:L.path.step===3&&s.sparks>0};
+    const nav=BL.destinationMap,trail=nav.places().find(v=>v.name==="sea-rose");
+    const complete=trail?.view&&!trail.guide&&!nav.guide("sea-rose")&&nav.guiding({})===nav.label("panigyri");
+    return {day,quay,wake,calm,dark,ordered,next,complete,lit:L.path.step===3&&s.sparks>0};
   })()`);
   record("DSB daily routines and ordered sea rose trail light the water only at night with motion enabled",Object.values(daily).every(Boolean),JSON.stringify(daily));
   const canvas=await b.evaluate('new URLSearchParams(location.search).has("canvas2d")');
