@@ -8083,6 +8083,12 @@
     }
     return nearest && nearestDistance <= (nearest.ramp.width / 2 + clearance) ** 2 ? nearest : null;
   };
+  // A lying rig can put the inferred standing feet below the floor. Cave
+  // membership and the socket pose must agree or the zone change wakes it.
+  const presenceFeet = player => {
+    const feet = player.root.position.y - player.baseY, bed = player.bedroll;
+    return bed?.personalBunk ? Math.max(bed.room.floor, feet) : feet;
+  };
   const updatePlayerCave = (player) => {
     if (architectCave?.active) { caveEntryPlayer = null; playerCaveIndex = 0; return; }
     if (!player) {
@@ -8093,7 +8099,7 @@
     const p = player.root.position;
     // A low cushion puts the standing rig's inferred feet below the HQ floor.
     const seat = player.camp.seat;
-    setVec(PLAYER_POSITION, p.x, seat?.hearthChair ? seat.floor : p.y - player.baseY, p.z);
+    setVec(PLAYER_POSITION, p.x, seat?.hearthChair ? seat.floor : presenceFeet(player), p.z);
     if (caveEntryPlayer !== player) {
       caveEntryPlayer = player;
       playerCaveIndex = 0;
@@ -10051,10 +10057,7 @@
     } else {
       // The bed fit has already turned the root. A viewer joining the descent needs its starting heading.
       const yaw = driven.bedTravel.mode === "lie" ? driven.bedTravel.fromYaw : driven.root.rotation.y;
-      // Fitting a body to its pillow can put the notional feet just below
-      // the slab. Report the bedroom floor while its bed holds the pose.
-      const floor = driven.bedroll?.personalBunk ? driven.bedroll.room.floor : -Infinity;
-      BL.net.sendPose(p.x, Math.max(floor, p.y - driven.baseY), p.z, yaw, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven), bedRest(driven));
+      BL.net.sendPose(p.x, presenceFeet(driven), p.z, yaw, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven), bedRest(driven));
       BL.net.setHealth(driven.health.value, driven.health.stunned);
     }
   };

@@ -335,7 +335,6 @@
     };
     const doorSource = { x: room.entrance.x, y: room.floor + 1.4, z: room.entrance.z };
     const paneSource = { ...at(0, back), y: room.floor + 1.7 };
-    const innerSource = { x: room.x, y: room.floor + 1.4, z: room.z };
     const listen = { x: 0, y: 0, z: 0 };
     let door = 0, pane = 0, inner = 0, sampled = false;
     const moving = (was, slide) => was !== slide && (was === 0 || was === 1);
@@ -367,7 +366,9 @@
         if (sampled) {
           if (moving(door, gates.doorSlide)) fire.cue(doorSource);
           if (moving(pane, gates.windowSlide)) fire.cue(paneSource);
-          if (moving(inner, gates.innerSlide)) fire.cue(innerSource);
+          // The frame stays at the threshold while its leaf slides into the pocket.
+          const partition = site.architecture?.partition;
+          if (partition && moving(inner, gates.innerSlide)) fire.cue(partition.group.position);
         }
         door = gates.doorSlide;
         pane = gates.windowSlide;
