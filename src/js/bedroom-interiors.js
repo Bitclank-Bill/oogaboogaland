@@ -13,7 +13,7 @@
       rug: "diamond", shelf: ["plant", "books", "apple"], lighting: "amber" } }] };
   };
 
-  const create = (room, group, row, palette, panel) => {
+  const create = (room, group, row, palette, panel, camera) => {
     const layout = row.layout;
     const [dark, wood, cloth, trim] = palette, items = [];
     const c = Math.cos(group.rotation.y), s = Math.sin(group.rotation.y);
@@ -32,7 +32,7 @@
     const slab = (x, y, z, w, h, d, color) => box({ w, h, d, color, offset: { x, y, z }, emissive: .14 });
     const register = (x, y, z, name, start, stop, pose, place = at) => {
       const item = { ...place(x, z), y: room.floor + y, on: false, t: 0, pose };
-      const action = verb => ({ kind: "bedroom", label: verb.toUpperCase(), hint: verb + " " + name, item });
+      const action = verb => ({ kind: "bedroom", label: verb.toUpperCase(), hint: verb + " " + name, use: crew => use(item, crew) });
       item.start = action(start);
       item.stop = stop && action(stop);
       items.push(item);
@@ -100,6 +100,19 @@
       });
     }
 
+    const fire = BL.bedroomFire.create(room, camera, side, node, slab, register);
+    const inside = (p, feet) => {
+      const dx = p.x - room.x, dz = p.z - room.z;
+      return feet >= room.floor - .5 && feet < room.ceiling &&
+        Math.abs(c * dx - s * dz) <= room.width / 2 && Math.abs(s * dx + c * dz) <= room.depth / 2;
+    };
+    function use(item, crew) {
+      if (item.seat) {
+        if (!crew.sitPlayer(item.seat)) return;
+      } else item.on = !item.on;
+      fire.cue(item);
+    }
+
     // Score against the viewing ray from the player's eye, including pitch
     // so stacked drawers can be targeted independently from one spot.
     const nearby = (x, feet, z, reach, camera) => {
@@ -116,20 +129,18 @@
       }
       return choice && (choice.on ? choice.stop : choice.start);
     };
-    const step = dt => {
+    const step = (dt, p, feet) => {
+      const active = group.visible && inside(p, feet);
+      fire.step(dt, active ? p : null);
+      if (!active) return;
       for (let i = 0; i < items.length; i++) {
         const item = items[i], goal = item.on ? 1 : 0;
-        if (item.t === goal) continue;
+        if (!item.pose || item.t === goal) continue;
         item.t = BL.math.clamp(item.t + (goal ? 4 : -4) * dt, 0, 1);
         item.pose(item.t * item.t * (3 - 2 * item.t));
       }
     };
-    return { nearby, step, bunk: true };
+    return { nearby, step, bunk: true, fire, inside, dispose: fire.dispose };
   };
-  const use = (action, crew) => {
-    const item = action.item;
-    if (item.seat) crew.sitPlayer(item.seat);
-    else item.on = !item.on;
-  };
-  BL.bedroomInteriors = { preview, fixture, create, use };
+  BL.bedroomInteriors = { preview, fixture, create };
 })();

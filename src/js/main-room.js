@@ -6,7 +6,7 @@
   const BL = window.BL;
   const { createNode, addChild, removeChild } = BL.scene;
   const { box, merge, noShadow } = BL.models;
-  const interiors = BL.bedroomInteriors.preview;
+  const interiors = BL.bedroomInteriors?.preview;
   const palettes = {
     cedar: ["#4a251c", "#ad5b37", "#b34934", "#fac478"],
     lagoon: ["#192c33", "#975633", "#137877", "#f3b463"],
@@ -34,7 +34,7 @@
       faces: [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.36 }],
       imageSurface: { canvas, version: 1, rect: [-x, -y, w, h], background: null, tessellated: false, smooth: true } };
   };
-  const dress = (room, row) => {
+  const dress = (room, row, camera) => {
     const l = row.layout, [dark, wood, cloth, trim] = palettes[l.palette];
     const light = l.lighting === "ice" ? "#8fe7ff" : l.lighting === "amber" ? "#ffbe53" : dark;
     const glow = l.lighting === "off" ? 0 : 0.95, back = room.depth / 2 - 0.25, side = room.width / 2 - 0.25;
@@ -142,7 +142,7 @@
       }), 0, 0.016, -1.38, 0, -Math.PI / 2);
     }
     picture(noShadow(merge(...parts)), 0, 0, 0, 0);
-    if (interiors) group.interiors = BL.bedroomInteriors.create(room, group, row, palettes[l.palette], panel);
+    if (interiors) group.interiors = BL.bedroomInteriors.create(room, group, row, palettes[l.palette], panel, camera);
     return group;
   };
 
@@ -463,6 +463,7 @@
       if (site.group.visible) site.animate(now, camera.position);
     };
     const remove = site => {
+      site.group?.interiors?.dispose();
       if (site.ready) site.ready.reset();
       if (site.bed) { site.bed.dressed = null; showBed(site.bed); }
       if (site.group) removeChild(root, site.group);
@@ -519,7 +520,7 @@
           if (!room) continue;
           const signature = JSON.stringify(row), old = sites.get(room);
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
-            group: row.layout?.palette ? dress(room, row) : null, interior: renderer.kind === "webgl2" ? interiorOf(row) : null };
+            group: row.layout?.palette ? dress(room, row, camera) : null, interior: renderer.kind === "webgl2" ? interiorOf(row) : null };
           if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
           if (row.expiresAt) timed = true;
           seen.set(room, site);
@@ -544,6 +545,13 @@
         if (timed) { interval = setInterval(tick, 1000); tick(); }
         render();
       } catch { /* Preserve the last good view through a failed poll. */ }
+    };
+    const fireAt = focus => {
+      for (let i = 0; i < visible.length; i++) {
+        const props = visible[i].group?.interiors;
+        if (props?.inside(focus, focus.y)) return props.fire;
+      }
+      return null;
     };
     const nearby = (x, feet, z, reach) => {
       for (let i = 0; i < visible.length; i++) {
@@ -581,7 +589,7 @@
         if (site.interior) stepInterior(site, now, p, feet);
         else if (site.group) {
           site.group.visible = viewed(site.room);
-          if (site.group.visible) site.group.interiors?.step(dt);
+          site.group.interiors?.step(dt, p, feet);
         }
       }
     };
@@ -600,7 +608,7 @@
       for (const site of sites.values()) remove(site);
       sites.clear(); visible.length = 0;
     };
-    return { step, cut, dispose, refresh, sites, open, nearby, get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
+    return { step, cut, dispose, refresh, sites, open, nearby, fireAt, get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };
   BL.mainRoom = { create, observed };
 })();

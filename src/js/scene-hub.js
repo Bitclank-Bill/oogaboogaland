@@ -1127,7 +1127,9 @@
     const tierLimit = webgl ? BL.glRenderer.QUALITY[renderer.quality].lights : 6;
     // Moving pickup lights are rewritten after the cached mainland selection.
     const pickupReserved = Math.min(cloudHopper?.pickupLightsWanted() || 0, 2, tierLimit);
-    const limit = tierLimit - pickupReserved;
+    const roomFire = BL.bedroomInteriors.preview && headquarters?.mainRooms?.fireAt(camera.target);
+    const fireReserved = roomFire ? Math.min(roomFire.wanted(), Math.max(0, tierLimit - pickupReserved - 1)) : 0;
+    const limit = tierLimit - pickupReserved - fireReserved;
     const phaseNow = daylight.phaseAt(skyHour);
     // Flipside's finish, once its world has turned over, lights the island's lanterns whatever the hour.
     const lanternsOn = phaseNow === "dusk" || phaseNow === "night" || phaseNow === "midnight" || (cloudPlaying() && !!cloudHopper.finishLights && cloudHopper.turns > 0);
@@ -1306,6 +1308,7 @@
       lampSelValid = true;
     }
     RENDER_OPTS.lightCount = lampLights;
+    if (fireReserved) roomFire.light(RENDER_OPTS, fireReserved);
     if (pickupReserved) RENDER_OPTS.lightCount += cloudHopper.pickupLights(lights, RENDER_OPTS.lightCount, pickupReserved);
   };
   // Both meadow pits and the HQ basin share one flame, smoke and contact profile.
@@ -7136,7 +7139,7 @@
     else if (action === STAND_ACTION) crew.standPlayer(pilot.player, true);
     else if (action.kind === "architect-chair") architectCave.sit();
     else if (action.kind === "chair") headquarters.lounge.request(action, pilot.player, "sit", crew);
-    else if (action.kind === "bedroom") BL.bedroomInteriors.use(action, crew);
+    else if (action.kind === "bedroom") action.use(crew);
     else if (action.kind === "hq-terminal") action.use();
     else if (action.hearthChair) BL.hq21.sit(action, crew, pilot);
     else if (action.kind === "bench" || action.kind === "hollow") crew.sitPlayer(action);
