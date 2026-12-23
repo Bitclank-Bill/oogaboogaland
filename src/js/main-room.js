@@ -571,7 +571,8 @@
         const site = visible[i];
         if (previewDoors && !site.expiresAt && !site.daysAway && site.layout) {
           // The hearth owns its door and its first-draw fence. HQ 33 has a painted window.
-          const hearth = renderer.kind === "webgl2" && site.layout.room === "HQ-21" && !site.layout.palette;
+          const hearth = renderer.kind === "webgl2" && !site.layout.palette &&
+            (site.portable ? site.builtIn === "hearth" : site.layout.room === "HQ-21");
           if (!hearth) {
             site.gates ||= BL.bedroomGates.create(root, hq, site);
             site.gates.step(dt, p, feet, camera.position, actors);
@@ -596,14 +597,39 @@
       }
       return gain;
     };
-    const privateAt = p => {
-      for (let i = 0; i < visible.length; i++) {
-        const site = visible[i];
-        if (site.gates?.contains(p) && !BL.bedroomSession.gates.get(site.room.roomKey)?.inside) return true;
+    // The socket can know a claim before the public decor feed arrives.
+    // The visual owner of a custom door also need not be a standard gate.
+    const spaces = [];
+    if (previewDoors) for (const sign of hq.hangingSigns) {
+      const room = sign.room;
+      spaces.push({ room, s: Math.sin(room.angle), c: Math.cos(room.angle),
+        door: Math.hypot(room.entrance.x, room.entrance.z) + 0.37 });
+    }
+    const spaceAt = p => {
+      if (p.y > -2.75 || p.y < -23.51) return null;
+      for (let i = 0; i < spaces.length; i++) {
+        const { room, s, c, door } = spaces[i];
+        if (p.y < room.floor - 0.01 || p.y >= room.ceiling) continue;
+        const z = p.x * s - p.z * c;
+        if (z < door || z > room.radius + room.depth / 2 ||
+            Math.abs(p.x * c + p.z * s) > (z < room.radius - room.depth / 2 ? room.corridorWidth / 2 : room.width / 2)) continue;
+        if (BL.bedroomSession.gates.has(room.roomKey) || sites.get(room)?.gates) return room;
       }
-      return false;
+      return null;
     };
-    if (previewDoors) Object.assign(BL.mainRoom, { cameraClear, transmission, privateAt });
+    // A plate is a screen overlay, so the depth buffer cannot hide it.
+    // Suppress marks across boundaries. Leave the actual bodies visible
+    // through glass and open doors.
+    const labelsVisible = p => {
+      const room = spaceAt(p), eye = camera.position;
+      if (room !== spaceAt(eye)) return false;
+      return !room || sites.get(room)?.gates?.labelsVisible(eye, p) !== false;
+    };
+    const privateAt = p => {
+      const room = spaceAt(p);
+      return !!room && !BL.bedroomSession.gates.get(room.roomKey)?.inside;
+    };
+    if (previewDoors) Object.assign(BL.mainRoom, { cameraClear, transmission, privateAt, labelsVisible });
     const cut = hide => {
       for (let i = 0; i < visible.length; i++) {
         const { group, plate } = visible[i];
@@ -615,7 +641,7 @@
       active = false;
       if (displayed === sites) displayed = null;
       if (unmount) unmount();
-      if (BL.mainRoom.transmission === transmission) BL.mainRoom.transmission = BL.mainRoom.cameraClear = BL.mainRoom.privateAt = null;
+      if (BL.mainRoom.transmission === transmission) BL.mainRoom.transmission = BL.mainRoom.cameraClear = BL.mainRoom.privateAt = BL.mainRoom.labelsVisible = null;
       document.removeEventListener("keydown", escape, true);
       clearInterval(interval); card.remove(); reopen.remove();
       for (const site of sites.values()) remove(site);

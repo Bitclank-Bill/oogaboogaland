@@ -1034,6 +1034,10 @@
         entry.plateLeft = NaN;
         const rec = entry.cloud ? cloudOf(entry.id) : net.remotes.get(entry.id);
         if (!rec || !entry.cave.root.visible) continue;
+        if (!entry.cloud && BL.mainRoom?.labelsVisible && !BL.mainRoom.labelsVisible(entry)) {
+          entry.cave.speechLift = 0;
+          continue;
+        }
         headMinX = Infinity; headMaxX = -Infinity; headTop = Infinity;
         projectHead(entry.cave.visualHead || entry.cave.parts.head, project);
         if (headTop === Infinity) continue;

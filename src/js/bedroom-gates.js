@@ -122,7 +122,8 @@
   };
   const create = (root, hq, site) => {
     const { room } = site, solids = hq.solids.props;
-    const bay = !site.interior && hq.windows.find(w => w.kind === "room" && w.basement === room.basement && w.roomIndex === room.index);
+    const painted = site.portable ? site.builtIn === "stone" && !site.layout?.palette : !!site.interior;
+    const bay = !painted && hq.windows.find(w => w.kind === "room" && w.basement === room.basement && w.roomIndex === room.index);
     // The architecture owner retains its visual nodes, including any cover.
     const owned = bay && BL.bedroomArchitecture?.fromLayout?.(root, hq, site);
     const architecture = owned || (hq.architecture?.room === room ? hq.architecture : null);
@@ -222,6 +223,11 @@
     };
     return {
       transmission, cameraClear, contains,
+      labelsVisible(eye, p) {
+        const inside = contains(p);
+        if (inside !== contains(eye)) return false;
+        return !inside || !inner?.blocked || (eye.x * s - eye.z * c < innerAt) === (p.x * s - p.z * c < innerAt);
+      },
       get innerSlide() { return inner ? inner.slide : 0; },
       get windowSlide() { return pane ? pane.slide : 0; },
       get doorSlide() { return -door.slide / 3.2; },

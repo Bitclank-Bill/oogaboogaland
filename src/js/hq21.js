@@ -224,7 +224,10 @@
     const eyeZ=((e.x-room.x)*modelToWorld[8]+(e.z-room.z)*modelToWorld[10])/fit.z;
     const crossing=gate.open && level && Math.abs(x)<room.width/2+.3 && z> -4.8 && z<gate.z+6 &&
       (inside ? eyeZ>gate.z-.7 : eyeZ<gate.z+.7);
-    gate.move(dt,ready && (approaching || crossing));
+    const session=BL.bedroomSession, access=session?.gates.get(room.roomKey);
+    const deny=access && !access.enter && !access.inside;
+    const requested=access && session.connected ? access.mask & 1 : !deny && (approaching || crossing);
+    gate.move(dt,ready && requested,deny);
   };
   const draw = (gl,scene,view,viewProj,day,eyeViewProj,applyView,fromEye) => {
     if (scene!==root || view!==camera || !art) return;

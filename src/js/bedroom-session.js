@@ -74,7 +74,7 @@
         if (e.key === "Escape") { root.open = false; summary.focus(); }
       });
     const render = () => {
-      const own = state?.own, chat = !!state?.token;
+      const own = !BL.bedroomAccess?.privacy && state?.own, chat = !!state?.token;
       root.hidden = !own && !chat;
       if (root.hidden) root.open = false;
       summary.textContent = own ? "My bedroom" : "Room chat";

@@ -31,6 +31,7 @@
 // report, riding snapshots and the sweep; it adds no timer. Off, every call returns at once.
 
 import { BedroomPrivacy } from "./bedroom-privacy.js";
+import * as protocol from "./protocol.js";
 import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -109,7 +110,7 @@ export class Room extends DurableObject {
     this.flushDue = 0;
     this.players = new Map();
     if (env.ENVIRONMENT === "local" && env.BEDROOM_PRIVACY === "1" && ctx.id?.name === "island")
-      this.bedrooms = new BedroomPrivacy(this);
+      this.bedrooms = new BedroomPrivacy(this, protocol);
     // Accounts on a hosted chat's stage (docs/ooga-chat-hosts.md), GitHub id -> chat id: their island voice gives way.
     this.chatVoices = new Map();
     // Each live hosted chat's title and counts, as the chat last said (room-chat-members.js), for every page's Online Oogas.

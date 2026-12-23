@@ -35,7 +35,8 @@ const aperture = (leaf, now) => Math.min(1, Math.max(0, leaf.from +
   Math.max(0, now - leaf.at) * (leaf.open ? 0.0027 : -0.0019)));
 const claims = "(SELECT player_id, room_key FROM main_room_claims WHERE room_key NOT IN (SELECT room_key FROM main_room_holds))";
 export class BedroomPrivacy {
-  constructor(room) {
+  constructor(room, protocol = {}) {
+    this.protocol = protocol;
     this.room = room;
     this.rooms = new Map();
     // Never edit the relationship graph. A paused account contributes
@@ -47,14 +48,19 @@ export class BedroomPrivacy {
   // Called under the island input gate on wake, roster changes and writes.
   async refresh() {
     const db = this.room.env.DB;
+    const portable = this.room.env.BEDROOM_EDITOR === "1" &&
+      await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bedroom_builds'").first();
+    const builds = portable ? "LEFT JOIN bedroom_builds built ON built.player_id = b.player_id" : "";
     const grants = this.owners === claims ? "NULL AS guest" : "g.guest";
     const join = this.owners === claims ? "" : "LEFT JOIN bedroom_guests g ON g.owner = b.player_id";
     const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login,
+      ${portable ? "built.kind" : "CASE WHEN b.room_key = 'HQ-33' THEN 'stone' END"} AS interior,
+      CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.palette') END AS palette,
       CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.architecture') END AS architecture,
       v.locked, v.dnd, v.suspend, coalesce(v.away, 1) AS away, v.pane, ${grants}
       FROM ${this.owners} b JOIN players p ON p.id = b.player_id
       LEFT JOIN main_room_claims m ON m.room_key = b.room_key AND m.player_id = b.player_id
-      LEFT JOIN bedroom_privacy v ON v.player_id = b.player_id ${join}`).all();
+      ${builds} LEFT JOIN bedroom_privacy v ON v.player_id = b.player_id ${join}`).all();
     const rooms = new Map();
     for (const row of results) {
       const key = row.room_key, frame = bedroomBoundary(key);
@@ -62,11 +68,11 @@ export class BedroomPrivacy {
       if (!rooms.has(key)) {
         const old = this.rooms.get(key);
         const r = old?.owner === row.owner ? old : { ...frame, key, owner: row.owner, held: false, present: false,
-          door: frame.zone === "hq" ? 25.12 : 16.62, back: frame.radius + 4.3, window: key !== "HQ-33", mask: 0 };
+          door: frame.zone === "hq" ? 25.12 : 16.62, back: frame.radius + 4.3, mask: 0 };
         Object.assign(r, { login: row.login, locked: !!row.locked, dnd: !!row.dnd, suspend: !!row.suspend,
           away: !!row.away, pane: !!row.pane, guests: new Set() });
         const design = row.architecture && JSON.parse(row.architecture);
-        r.window = key !== "HQ-33" && design?.window?.material !== "wall";
+        r.window = (row.interior !== "stone" || !!row.palette) && design?.window?.material !== "wall";
         // Same minimum vestibule as bedroomDesign.partitionDepth in Stage 3.
         r.inner = design?.partition?.door ? Math.max(r.radius - 4.02, r.door + 2.8) : 0;
         r.paired = !!(r.inner && design.partition.airlock);
@@ -139,6 +145,7 @@ export class BedroomPrivacy {
       p.x = x; p.z = z;
       if (clear) break;
     }
+    if (p.interior) this.protocol.interiors?.leave(this.room, p);
     p.y = r.floor;
     p.returnKey = r.key;
     p.bedroom = null;
