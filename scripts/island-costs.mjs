@@ -466,7 +466,7 @@ export function compareLinks({ prior, rates, runs, month }) {
   const kinds = ["rpc", "stream", "hybrid"], result = {}, seen = new Set();
   const reference = runs[0]?.settlement, detail = runs[0]?.detail;
   const digest = v => typeof v === "string" && /^sha256:[0-9a-f]{64}$/.test(v);
-  let next = 0;
+  let next = 0, baseline = prior;
   for (const run of runs) {
     const { kind, settlement: s, detail: d } = run;
     if (!kinds.includes(kind) || result[kind] || seen.has(s?.runId) || s?.source !== "crowd-staging" ||
@@ -476,7 +476,7 @@ export function compareLinks({ prior, rates, runs, month }) {
         !["trace", "deliveredRows", "deliveredBytes", "subscribedMs"].every(k => d[k] === detail[k]))
       throw new Error("Transport evidence does not match");
     seen.add(s.runId);
-    const receipt = settle({ runs: [run], prior, rates, month });
+    const receipt = settle({ runs: [run], prior: baseline, rates, month });
     const row = receipt.cases[0], { network: n, monitor } = row;
     const stream = n.receivedBatches > 0, rpc = n.fallbackRpc > 0;
     if (rpc !== (kind !== "stream") || stream !== (kind !== "rpc") ||
@@ -485,7 +485,9 @@ export function compareLinks({ prior, rates, runs, month }) {
         receipt.exceedsCap || monitor.mode === "cost" || monitor.uncoveredMicros || n.balancing.repairs)
       throw new Error("Incomplete or mislabelled transport run");
     next = (row.islandDrain || row.cleanup).confirmedMs;
-    const { units, usd, usdPerPlayerHour } = receipt.reports[0].actual;
+    const { units } = receipt.reports[0].actual;
+    baseline = sum([baseline, units]);
+    const { usd, usdPerPlayerHour } = quote(units, { prior, rates });
     result[kind] = { runId: row.runId, review: d.review, requests: units.objectRequests,
       motionRequests: n.units, rpc: n.fallbackRpc, received: n.receivedMessages ?? 0,
       replies: n.transport.replies, durationGBs: units.durationGBs, cpuMs: units.cpuMs, voiceGB: units.voiceGB,

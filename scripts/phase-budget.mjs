@@ -85,9 +85,13 @@ export function openCampaign(file, setup, policy) {
   save(file, { kind: "setup", usage: setup, policy }, true);
 }
 
+// Keep the real observer private for jobs that require prepaidMeter.
+// A failed window leaves that reservation outstanding.
+const prepaidJobs = new WeakMap();
 export function reserveJob(file, run, maximum, policy) {
   const limits = campaignLimits(policy);
   if (typeof run !== "string" || !/^[0-9a-f]{32}$/.test(run)) fail("Bad run ID");
+  const prepaid = policy === "prepaid200";
   const lock = file + ".active";
   const data = readFileSync(file, "utf8");
   if (!data.endsWith("\n")) fail("Incomplete budget ledger");
@@ -98,20 +102,21 @@ export function reserveJob(file, run, maximum, policy) {
   for (let i = 1; i < records.length; i += 2) {
     const a = records[i], b = records[i + 1];
     if (a.kind !== "reserve" || b.kind !== "settle" || a.run !== b.run || a.run === run ||
-        !fits(check(b.usage), check(a.maximum))) fail("Invalid or repeated settlement");
+        !fits(check(b.usage), check(a.maximum)) || prepaid && !fits(a.maximum, b.usage)) fail("Invalid or repeated settlement");
     prior = add(prior, b.usage);
   }
   const before = exposure(prior);
   maximum = { ...check(maximum) };
   if (!exposure(maximum)) fail("Empty job reservation");
   const peak = exposure(add(prior, maximum));
-  if (before >= limits.hold || peak > limits.stop || policy === "prepaid200" && peak >= limits.stop) fail("Insufficient campaign budget");
+  if (before >= limits.hold || peak > limits.stop || prepaid && peak >= limits.stop) fail("Insufficient campaign budget");
   // A competing process with the same ledger length cannot reserve again,
   // even if it resumes after this process has already settled.
   save(lock + "." + records.length, { run }, true);
   save(file, { kind: "reserve", run, maximum, peak });
   let previous = zeroUsage(), at = 0, sealed = false, draining = false, first;
-  return {
+  const reservation = prepaid ? { run, maximum, bound: false, pending: false } : null;
+  const job = {
     peak, before,
     observe(window) {
       if (sealed) fail("Budget closed");
@@ -134,18 +139,26 @@ export function reserveJob(file, run, maximum, policy) {
     settle(usage, cleanup) {
       if (sealed || !at || cleanup?.run !== run || !cleanup.fenced ||
           !["machines", "grants", "leases", "sessions", "tracks"].every(k => cleanup.remaining?.[k] === 0) ||
-          !fits(previous, check(usage)) || !fits(usage, maximum)) fail("Incomplete cleanup or settlement");
+          !fits(previous, check(usage)) || !fits(usage, maximum) ||
+          prepaid && (reservation.pending || !fits(maximum, usage))) fail("Incomplete cleanup or settlement");
       sealed = true;
       save(file, { kind: "settle", run, usage });
       return exposure(add(prior, usage));
     }
   };
+  if (prepaid) {
+    reservation.observe = job.observe;
+    job.observe = () => fail("Use the prepaid meter");
+    prepaidJobs.set(job, reservation);
+  }
+  return job;
 }
 
 // Collect *deltas* from the private operator's separate owner readers. Each
 // has a fixed roster and time interval. Recompute elapsed costs from start so
 // splitting a window or reporting no messages never saves machine time.
 export function meter(job, { run, start, owners, bounds, tail }) {
+  if (prepaidJobs.has(job)) fail("Use the prepaid meter");
   if (!valid(start) || !start || !Array.isArray(owners) || !owners.length ||
       !owners.every(id => typeof id === "string" && id.length) || new Set(owners).size !== owners.length ||
       !exposure(tail)) fail("Incomplete meter configuration");
@@ -179,14 +192,23 @@ export function meter(job, { run, start, owners, bounds, tail }) {
 export function prepaidMeter(job, { run, media, start, maximum, owners }) {
   const ceiling = { ...check(maximum) };
   const expected = new Set(owners);
-  if (!valid(start) || !start || expected.size !== owners.length || !expected.size ||
+  if (!valid(start) || !start || !Array.isArray(owners) || expected.size !== owners.length || !expected.size ||
+      !owners.every(id => typeof id === "string" && id.length) ||
       !/^[0-9a-f]{32}$/.test(media) || media === run ||
       !fields.every(k => ceiling[k] > 0 || k === "machineMicros"))
     fail("Incomplete prepaid ceiling");
+  const reservation = prepaidJobs.get(job);
+  if (reservation) {
+    if (reservation.bound || reservation.run !== run || !fits(ceiling, reservation.maximum) ||
+        !fits(reservation.maximum, ceiling)) fail("Unmatched prepaid reservation");
+    reservation.bound = true;
+  }
+  const previous = new Map();
   let at = start, closed = false;
   return window => {
     if (closed) fail("Prepaid meter closed");
     closed = true;
+    if (reservation) reservation.pending = true;
     const { readings, end } = window;
     if (window.run !== run || window.start !== at || !Array.isArray(readings) || readings.length !== expected.size)
       fail("Missing prepaid observations");
@@ -196,6 +218,10 @@ export function prepaidMeter(job, { run, media, start, maximum, owners }) {
       if (!pending.delete(r.owner) || r.start !== at || r.end !== end || r.run !== run ||
           r.media !== media || r.at < at || r.at > end || !valid(r.at) || !r.observed ||
           !Object.keys(r.observed).length) fail("Unmatched prepaid observation");
+      const last = previous.get(r.owner);
+      if (last && Object.keys(last).some(k => !Object.hasOwn(r.observed, k) || r.observed[k] < last[k]))
+        fail("Prepaid owner counter regression");
+      previous.set(r.owner, { ...r.observed });
       for (const [k, value] of Object.entries(r.observed)) {
         if (!fields.includes(k) || !valid(value)) fail("Unknown observation");
         actual[k] += value;
@@ -203,10 +229,11 @@ export function prepaidMeter(job, { run, media, start, maximum, owners }) {
     }
     if (!fits(check(actual), ceiling)) fail("Prepaid ceiling exceeded");
     const tail = row(k => ceiling[k] - actual[k]);
-    const result = job.observe({ run, start: at, end, cumulative: actual, tail });
+    const result = (reservation || job).observe({ run, start: at, end, cumulative: actual, tail });
+    if (reservation) reservation.pending = false;
     at = end;
     closed = result.action === "stop";
-    return { ...result, cumulative: actual, reserved: ceiling };
+    return { ...result, cumulative: actual, reserved: { ...ceiling } };
   };
 }
 

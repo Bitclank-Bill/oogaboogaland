@@ -10,11 +10,11 @@ const run = "a".repeat(32), second = "b".repeat(32);
 const window = (start, n, tail = 0) => ({ run, start, end: start + 1000,
   cumulative: { ...zeroUsage(), otherMicros: n }, tail: { ...zeroUsage(), otherMicros: tail } });
 const cleared = { run, fenced: true, remaining: { grants: 0, leases: 0, machines: 0, tracks: 0, sessions: 0 } };
-function ledger(t, prior = 0) {
+function ledger(t, prior = 0, policy) {
   const dir = mkdtempSync(join(tmpdir(), "phase-budget-"));
   t.after(() => rmSync(dir, { recursive: true }));
   const file = join(dir, "budget.jsonl");
-  openCampaign(file, { ...zeroUsage(), otherMicros: prior });
+  openCampaign(file, { ...zeroUsage(), otherMicros: prior }, policy);
   return file;
 }
 
@@ -100,6 +100,45 @@ test("contract: delayed provider reporting keeps the full reviewed ceiling and r
   assert.throws(() => observe(bad));
   assert.throws(() => observe(sample(start + 1000, 20)));
   assert.throws(() => reserveJob(file, media, maximum));
+});
+
+test("regression: prepaid200 binds one meter to the entire reservation through settlement", t => {
+  const start = Date.now() - 1000, policy = "prepaid200";
+  const maximum = Object.fromEntries(Object.keys(zeroUsage()).map(k => [k, 100]));
+  const file = ledger(t, 30000000, policy);
+  const job = reserveJob(file, run, maximum, policy);
+  const setup = { run, start, media: second, maximum, owners: ["room"] };
+  assert.throws(() => meter(job, { ...setup, tail: maximum, bounds: {} }), /prepaid/);
+  assert.throws(() => job.observe(window(start, 1)), /prepaid/);
+  assert.throws(() => prepaidMeter(job, { ...setup, maximum: { ...maximum, rpc: 99 } }), /reservation/);
+  const observe = prepaidMeter(job, setup);
+  assert.throws(() => prepaidMeter(job, setup));
+  const reading = observe({ run, start, end: start + 1000, readings: [
+    { owner: "room", run, media: second, at: start, start, end: start + 1000, observed: { received: 1 } }
+  ] });
+  assert.equal(reading.reading.spentMicros + reading.reading.tailMicros, job.peak);
+  assert.throws(() => job.settle(reading.cumulative, cleared));
+  assert.equal(job.settle(maximum, cleared), job.peak);
+  assert.equal(reserveJob(file, second, maximum, policy).before, job.peak);
+});
+
+test("regression: one prepaid owner cannot hide another owner’s reset or missing counter", t => {
+  const start = Date.now() - 2000, policy = "prepaid200";
+  const maximum = Object.fromEntries(Object.keys(zeroUsage()).map(k => [k, 250]));
+  const owners = ["room", "registry"];
+  const sample = (start, a, b) => ({ run, start, end: start + 1000,
+    readings: owners.map((owner, i) => ({ owner, run, media: second, at: start, start, end: start + 1000,
+      observed: i ? { received: b } : a })) });
+  for (const change of [{ received: 0 }, { rpc: 1 }]) {
+    const file = ledger(t, 0, policy), job = reserveJob(file, run, maximum, policy);
+    const read = prepaidMeter(job, { run, start, media: second, maximum, owners });
+    const first = sample(start, { received: 100 }, 100);
+    read(first);
+    first.readings[0].observed.received = 0;
+    assert.throws(() => read(sample(start + 1000, change, 210)), /regression/);
+    assert.throws(() => job.settle(maximum, cleared));
+    assert.throws(() => reserveJob(file, second, maximum, policy));
+  }
 });
 
 test("rule: a prepaid series checks earlier holds even if its final price fits the stop limit", () => {

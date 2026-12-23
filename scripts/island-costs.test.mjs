@@ -152,7 +152,16 @@ test("contract: measured transport comparisons require three distinct drains wit
       observed: { ...window, counters: { ordinary: 2, rpc, received: n, otherUnits } } };
   });
   const input = { runs, prior: group.prior, rates: prices, month: group.month };
+  // The first run uses up the last free GB. Validate the later monitors
+  // against the bill, then compare all three from the same starting point.
+  runs[1].settlement.monitor.spentMicros = 300000;
   const { alternatives } = compareLinks(input);
+  assert.equal(alternatives.stream.usd, 0.25);
+  assert.equal(alternatives.hybrid.usd, 0.25);
+  const over = structuredClone(input);
+  over.runs[2].settlement.limit.micros = 275000;
+  over.runs[2].settlement.monitor.tailMicros = 75000;
+  assert.throws(() => compareLinks(over), /Incomplete or mislabelled/);
   assert.equal(alternatives.rpc.motionRequests, 100);
   assert.equal(alternatives.stream.motionRequests, 6);
   assert.equal(alternatives.hybrid.motionRequests, 25);

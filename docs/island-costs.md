@@ -274,7 +274,9 @@ counts of zero and a reviewed `qualityPassed` boolean. If volume or reviewed
 quality differs, keep the trials separate. Audit the referenced artifacts
 before using any result. The command checks their shape only.
 
-Each alternative uses the same allowance position. Use ordinary settlement
+Check each monitor, tail and cap against the account after all earlier runs.
+Then price each alternative from the same initial allowance position using
+its measured units. Use ordinary settlement
 with actual prior usage for each invoice. Positive differences mean lower
 cost than the RPC run. All charges including machine time and measured CPU
 can differ. Report cost per player-hour when actual durations differ.
@@ -385,7 +387,7 @@ Warn at $18, admit no new job from $20, drain at $22 and stop at $25. Only settl
 
 ### Delayed usage reports
 
-The optional `prepaidMeter` path requires a previously reconciled ledger and independent review of enforced per-job ceilings across both private deployments. It measures only the identified counters available directly to the operator. The full residual allowance remains in the tail, including unreported categories, from the first window through shutdown. Settle at the **entire** reviewed maximum after both independent readbacks. An omitted or stale reader, regression, lost cleanup or ceiling breach leaves the reservation open. Do not reuse unmeasured headroom. A live read or a local estimate alone cannot establish the maximum or the remaining account balance.
+The optional `prepaidMeter` path requires a previously reconciled ledger and independent review of enforced per-job ceilings across both private deployments. It measures only the identified counters available directly to the operator. The full residual allowance remains in the tail, including unreported categories, from the first window through shutdown. Settle at the **entire** reviewed maximum after both independent readbacks. Keep every cumulative counter reported by each owner. An omitted or stale reader, a missing or decreasing counter on any one owner, lost cleanup or a ceiling breach leaves the reservation open. Do not reuse unmeasured headroom. A live read or a local estimate alone cannot establish the maximum or the remaining account balance.
 
 ### Quote the full manifest before approval
 
@@ -401,13 +403,23 @@ writes, retries, earlier spending and actual network limits independently.
 A quote has no authority to issue a grant or initialize a real ledger.
 
 The default $25 policy remains in force unless the operator and independent
-reviewer approve a new ledger with the named `reviewed48` policy. Its thresholds
+reviewer approve a named policy before opening the ledger. For `reviewed48` the thresholds
 are $32 warning, $40 hold on new starts, $44 drain and $48 stop. For an additional
 rounded duration block during the final case, a separately reviewed
 `reviewed60` ledger retains the $32 warning and $40 hold and uses a $56
 drain and $60 stop. If retained reservations move the second duration
 block into an earlier case, `reviewed60-two-blocks` requires a separate
-approval for a $54 hold with the same $56 drain and $60 stop. Include the exact policy in the series digest, setup row and every reservation call.
+approval for a $54 hold with the same $56 drain and $60 stop.
+
+For fully prepaid private cases only, `prepaid200` requires separate approval
+of the entire campaign and independent review of each enforced maximum,
+including the full cleanup tail. Warn at $32. Hold, drain and stop are all
+$200. Every reservation must leave cumulative exposure strictly below $200.
+Bind one `prepaidMeter` to the run and its exact maximum. The ledger refuses
+ordinary readings and charges the full maximum on settlement, including
+after an early stop. A failed window leaves the reservation open.
+
+Include the exact policy in the series digest, setup row and every reservation call.
 Carry prior raw usage and all retained reserves forward once, before rounding.
 The operator sends one group pulse per 100 ms. The signed case duration
 includes two minutes for startup and drain. The operator caps individual
