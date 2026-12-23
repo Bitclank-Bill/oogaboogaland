@@ -1073,6 +1073,9 @@ test("rule: only a full HQ reopens stale rooms, protecting recent visits, team w
   env.OOGATRON = { fetch: async () => Response.json(snapshot) };
   for (let i = 0; i < roomKeys.length - 1; i++) fill(i);
   assert.equal((await inactiveRooms(env)).size, 0);
+  const url = new URL("https://site.test/api/characters/published?rooms=1");
+  const list = async () => (await handleCharacterRepos(new Request(url), env, url)).json();
+  assert.deepEqual((await list()).vacant, [roomKeys.at(-1)]);
   fill(roomKeys.length - 1);
   const retired = DB.raw.prepare("SELECT room_key FROM retired_main_rooms").all();
   assert.equal(retired.length, 8);
@@ -1088,8 +1091,8 @@ test("rule: only a full HQ reopens stale rooms, protecting recent visits, team w
   const open = await inactiveRooms(env);
   assert.equal(open.get(key).days, 36);
   DB.raw.exec("UPDATE character_repos SET repo_id=NULL WHERE player_id IN (501,505)");
-  const url = new URL("https://site.test/api/characters/published?rooms=1");
-  const feed = await (await handleCharacterRepos(new Request(url), env, url)).json();
+  const feed = await list();
+  assert.deepEqual(feed.vacant, [], "an unlisted inactive claim can be replaced but is never vacant");
   assert.ok(!feed.keys.includes(roomKeys[1]) && feed.keys.includes(roomKeys[5]));
   assert.ok(!feed.rooms.some(row => row.owner === "owner5"));
   for (let i = 1; i <= 4; i++) assert.equal(open.has(roomKeys[i]), false);
