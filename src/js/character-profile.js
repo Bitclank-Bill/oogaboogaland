@@ -2,7 +2,8 @@
 // portrait, a tile). The viewer shows the Ooga itself, looked round, over and under by a drag or swipe and moved in and
 // out by the wheel or a pinch, easing back face on when let go (character-preview.js), with arrows either side to show
 // an Ooga with a pet together, the Ooga alone and the pet alone; and under
-// it the display name, bio, sayings, links and tipping details its owner chose to publish (profile-policy.js), each
+// it what its account has earned, a section each for badges, items, weapons and gear (`collection`, achievements.js),
+// and the display name, bio, sayings, links and tipping details its owner chose to publish (profile-policy.js), each
 // tipping detail copied by a press on it, with a QR button (a pop-up of the code a wallet scans, the code and the
 // address there copied the same way); nothing here pays. The owner sees the editor in its place from the start, beside the
 // viewer on a wide screen and under it on a narrow one: the display name (the island's own, which the world and Ooga Chat show), a short bio, the sayings (added,
@@ -115,6 +116,10 @@
       const viewName = make("p", "profile-view-name");
       viewName.setAttribute("aria-live", "polite");
       const stage = make("div", "profile-stage-wrap", canvas, hint, stageNote, viewName, prev, next);
+      // What the account has earned, under the viewer.
+      const collection = make("div", "profile-collection slab");
+      collection.hidden = true;
+      const look = make("div", "profile-look", stage, collection);
       const name = make("p", "profile-name"), handleLine = make("p", "profile-handle");
       const bio = make("p", "profile-bio");
       const sayings = make("ul", "profile-sayings");
@@ -138,7 +143,7 @@
       const aside = make("div", "profile-aside slab");
       aside.hidden = true;
       const side = make("div", "profile-side", note, body, aside, status, form);
-      const main = make("div", "profile-main", stage, side);
+      const main = make("div", "profile-main", look, side);
       dialog.append(head, main);
       document.body.append(dialog);
       close.addEventListener("click", () => { if (!form.hidden && dirty()) return confirmLeave(); closeDialog(); });
@@ -149,7 +154,7 @@
       dialog.addEventListener("keyup", (event) => event.stopPropagation());
       prev.addEventListener("click", () => stepView(-1));
       next.addEventListener("click", () => stepView(1));
-      ui = { title, canvas, hint, stageNote, prev, next, viewName, stage, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, aside, status, form };
+      ui = { title, canvas, hint, stageNote, prev, next, viewName, stage, collection, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, aside, status, form };
     };
 
     // The arrows and the view's name, shown only for an Ooga with a pet.
@@ -204,12 +209,30 @@
       if (pageTitle) ui.title.textContent = pageTitle;
       if (pageNote) ui.status.textContent = "";
     };
+    // A section of the collection for each kind of thing the account holds. Badges come from the server alone, so a
+    // profile it did not answer (`collection` missing) shows none; its owner sees where the first is earned.
+    const showCollection = (p, owner) => {
+      const boxes = [];
+      for (const [key, label] of BL.achievements.SECTIONS) {
+        const rows = (p.collection && p.collection[key] || []).map(({ id, at }) => {
+          const a = BL.achievements.get(id);
+          return a && make("li", "", BL.achievements.mark(a, "profile-badge"), make("div", "", make("p", "profile-badge-name", a.name),
+            make("p", "profile-badge-about", `${a.about} ${new Date(at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}`)));
+        }).filter(Boolean);
+        const empty = !rows.length && owner && p.collection && key === "badges";
+        if (rows.length || empty) boxes.push(make("section", "profile-section", make("h3", "profile-section-head", label),
+          empty ? make("p", "profile-badge-about", "None yet. Open every lesson in EntropyLab's hall to earn your first.") : make("ul", "profile-badges", ...rows)));
+      }
+      ui.collection.replaceChildren(...boxes);
+      ui.collection.hidden = !boxes.length;
+    };
     const sayingsOf = (p) => Array.isArray(p.sayings) ? p.sayings : host.lines(p.handle) || [];
     const fill = (p) => {
       profile = p;
       const owner = !!host.mine() && host.mine().toLowerCase() === p.handle.toLowerCase();
       ui.title.textContent = owner ? "Your Ooga" : "Ooga profile";
       ui.canvas.setAttribute("aria-label", `${p.display}'s Ooga. Drag or use the arrow keys to look round it, and scroll, pinch or use + and - to zoom.`);
+      showCollection(p, owner);
       ui.name.textContent = p.display;
       ui.handleLine.textContent = p.handle.toLowerCase() === p.display.toLowerCase() ? "" : p.handle;
       ui.handleLine.hidden = !ui.handleLine.textContent;
@@ -575,6 +598,7 @@
       fields = null;
       ui.form.hidden = true; ui.form.replaceChildren();
       ui.title.textContent = "Ooga profile";
+      ui.collection.hidden = true;
       ui.name.textContent = "Loading…"; ui.handleLine.hidden = true; ui.bio.hidden = true;
       ui.sayingsBox.hidden = ui.linksBox.hidden = ui.tipsBox.hidden = true; ui.status.textContent = "";
       showNote(note);
