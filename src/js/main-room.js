@@ -18,7 +18,7 @@
       plate: { "74,51,25": [16, 13, 12], "143,101,56": [30, 25, 22], "156,112,64": [37, 31, 27], "58,42,24": [84, 84, 92] } }
   };
   const interiorOf = row => {
-    const own = INTERIORS[row.key];
+    const own = row.portable ? Object.values(INTERIORS).find(entry => entry.owner === row.owner) : INTERIORS[row.key];
     return own && row.owner === own.owner && row.layout && !row.layout.palette && !row.expiresAt && !row.daysAway ? own : null;
   };
   // Metres to start and stop readying an interior, and the milliseconds of a frame it may take outside and inside.
@@ -241,6 +241,28 @@
       button.type = "button"; actions.append(button); buttons.push(button);
     }
     actions.hidden = true; card.append(actions);
+    let editor = null, editingRoom = null;
+    const arrange = target => {
+      if (editor || !claim?.library || !own || own.key !== claim.library.room || login !== BL.net.state.me?.login) return;
+      editingRoom = own.room;
+      const user = login, key = own.key;
+      const closed = () => { editor = editingRoom = null; };
+      const write = async data => {
+        if (!active || !editor || user !== BL.net.state.me?.login || key !== own?.key) throw new Error("Room unavailable");
+        const reply = await fetch("/api/characters/repo/room", { method: "PUT", signal: AbortSignal.timeout(10000),
+          headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
+        if (!reply.ok) throw new Error("Room changed");
+        const { library } = await reply.json();
+        if (!active || user !== BL.net.state.me?.login || key !== own?.key) throw new Error("Room changed");
+        refresh();
+        return library;
+      };
+      if (target) {
+        const state = claim.library, slot = state.slots[state.active];
+        editor = BL.roomEditor.open({ room: target, rendererKind: renderer.kind, label: labelOf(target) + " · Private move preview",
+          row: { owner: user, layout: slot.base, placements: slot.placements }, closed });
+      } else editor = BL.roomEditor.library({ room: own.room, rendererKind: renderer.kind, owner: user, label: labelOf(own.room), state: claim.library, write, closed });
+    };
     let review = null, selected = null, presented = null, count = 0;
     const choice = (label, run) => {
       const button = buttons[count++];
@@ -264,7 +286,8 @@
       if (mine && index < 0) index = Math.max(0, offers.findIndex(incoming));
       const item = offers[index], other = item?.other || site?.owner;
       const target = item ? labelOf(doors.get(item.outgoing ? item.target : item.source).room) : here;
-      const copy = () => choice("Copy update prompt", () => act("update"));
+      const copy = () => claim.library ? choice(claim.library.conflict ? "Review room update" : "Edit room", () => arrange()) :
+        choice("Copy update prompt", () => act("update"));
       const payload = item ? { source: item.source, room: item.target, token: item.token, other } :
         { source: own.key, room: key, other };
       const action = mine ? item && !item.outgoing ? "accept" : null : site ? "offer" : "move";
@@ -280,12 +303,13 @@
         const moving = action === "move", sending = action === "offer";
         const question = moving ? "Move to " + target + "? " + home + " will be open to everyone immediately." :
           (sending ? "Offer " : "Trade ") + home + " for " + other + "’s " + target + "?" + (sending ? " They have 24 hours to accept." : "");
-        message(question + " Personal decor follows you. Built-in interiors stay at their doors. " +
+        message(question + (claim.library ? " Your designs follow you. " : " Personal decor follows you. Built-in interiors stay at their doors. ") +
           (moving ? "Moving" : "Swapping") + " cancels pending offers and starts a 24-hour cooldown" + (moving ? "." : " for both owners."));
         choice(moving ? "Confirm move" : sending ? "Send offer" : "Confirm swap", () => act(action, payload));
         choice("Cancel", cancel);
+        if (claim.library && !claim.library.retained) choice("Preview my room here", () => arrange(doors.get(mine ? item.source : key).room));
       } else if (wait) {
-        message("You can move or swap again in " + wait + "." + (mine ? " Update your room file to publish at " + home + "." : ""));
+        message("You can move or swap again in " + wait + "." + (mine && !claim.library ? " Update your room file to publish at " + home + "." : ""));
         if (mine) copy();
       } else if (mine && item) {
         selected = item.token;
@@ -547,6 +571,7 @@
           if (site.owner === login || site.occupant && site.occupant === login) own = site;
           sites.set(room, site); visible.push(site);
         }
+        if (editor && (editingRoom !== own?.room || !claim?.library || own?.owner !== login)) editor();
         assignBeds(sites);
         clearInterval(interval);
         if (timed) { interval = setInterval(tick, 1000); tick(); }
@@ -556,6 +581,7 @@
     const step = (now, p, feet) => {
       const underground = feet < -4 && BL.net.state.characterRepos;
       if (login && login !== BL.net.state.me?.login) {
+        editor?.();
         login = claimOf = claim = own = backup = selected = review = null;
         ready = custom = false; next = 0; ++request; render();
       }
@@ -571,6 +597,7 @@
       }
       if (BL.petPresence?.home) BL.petPresence.visit(root, sites.get(closest), closest && viewed(closest) && holds(closest, p.x, feet, p.z, 0));
       if (closest !== near) {
+        editor?.();
         near = closest; review = selected = null;
         const home = !!own && !own.expiresAt && own.room === near;
         folded = home && !claim?.offers?.some(incoming);
@@ -591,6 +618,7 @@
     };
     const dispose = () => {
       active = false;
+      editor?.();
       if (displayed === sites) displayed = null;
       document.removeEventListener("keydown", escape, true);
       clearInterval(interval); card.remove(); reopen.remove();

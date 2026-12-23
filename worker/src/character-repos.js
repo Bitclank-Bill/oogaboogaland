@@ -20,6 +20,7 @@
 
 import { visibleFile, visibleRevisions } from "./appearance-revisions.js";
 import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows, roomAccount, changeRoom } from "./main-room.js";
+import { editing, ownerLayouts, editLayout, publication } from "./bedroom-layouts.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
@@ -513,8 +514,12 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
       sync, BLOCKED, "Publishing is paused on the island for now; your newest is read once it resumes", decoration ? 0 : 1, committed);
   const key = decoration?.room;
   const replacing = key && !link.room_key ? (await inactiveRooms(env, key, playerId)).get(key) : null;
-  const room = decoration !== undefined && repoId ? publishRoom(env.DB, playerId, repoId, decoration, replacing?.id, committed) : [];
-  const result = await env.DB.batch([update, ...room,
+  // An established assignment wins over the file's key. Recheck the
+  // assignment in the same batch as the generation that read this file.
+  const following = editing(env) && link.room_key && decoration && repoId === link.repo_id;
+  const room = following ? await publication(env.DB, playerId, repoId, link.room_key, decoration, committed) :
+    decoration !== undefined && repoId ? publishRoom(env.DB, playerId, repoId, decoration, replacing?.id, committed) : [];
+  const result = await env.DB.batch([update, ...(room || []),
     env.DB.prepare("SELECT error, head FROM character_repos WHERE player_id = ?").bind(playerId)]);
   // Earlier handle transactions stand even when another read finished
   // the link. Still invalidate lists and send their revision hints.
@@ -528,9 +533,10 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
       change.digest = latest?.digest ?? null;
     }
   } else ({ error, head } = result.at(-1).results[0]);
-  if (!superseded && decoration && !error && !result[2].meta.changes && !result[4].meta.changes) {
-    error = "This door is taken or you already have a room or a pending claim.";
-    await env.DB.prepare("UPDATE character_repos SET error = ? WHERE player_id = ? AND sync_id = ?").bind(error, playerId, committed).run();
+  if (!superseded && decoration && !error && (following ? !room || !result[1].meta.changes : !result[2].meta.changes && !result[4].meta.changes)) {
+    error = following ? "Room changed during publication. Check again." : "This door is taken or you already have a room or a pending claim.";
+    await env.DB.prepare("UPDATE character_repos SET error = ?, head = CASE WHEN ? THEN NULL ELSE head END WHERE player_id = ? AND sync_id = ?")
+      .bind(error, following ? 1 : 0, playerId, committed).run();
   }
   if (changes.length) await clearLists();
   await tell(env, changes);
@@ -1008,7 +1014,11 @@ const handleRepo = async (request, env, url) => {
   }
   const room = url.pathname === "/api/characters/repo/room";
   const custom = room && CAST.get(castHandleOf(player.login)?.toLowerCase())?.custom_character === true;
-  if (room && request.method === "GET") return json(await roomAccount(env.DB, player.id, custom));
+  if (room && request.method === "GET") {
+    const account = await roomAccount(env.DB, player.id, custom);
+    if (editing(env) && account.home) account.library = await ownerLayouts(env.DB, player.id);
+    return json(account);
+  }
   if (!room && url.pathname !== "/api/characters/repo/sync" && url.pathname !== "/api/characters/repo/save") return json({ error: "not found" }, 404);
   const release = room && request.method === "DELETE";
   const changing = room && request.method === "PUT";
@@ -1017,10 +1027,14 @@ const handleRepo = async (request, env, url) => {
   if (room) {
     if (!await allowed(env.ROOM_LIMITER, "reserve:" + player.id)) return json({ error: "Try again in a minute." }, 429);
     let body;
-    try { body = JSON.parse(await readBody(request, changing ? 256 : 128)); } catch { /* checked below */ }
+    try { body = JSON.parse(await readBody(request, changing ? editing(env) ? 512 : 256 : 128)); } catch { /* checked below */ }
     const key = body?.room;
     if (!roomKeys.includes(key)) return json({ error: "Choose an open bedroom." }, 400);
     if (changing) {
+      if (editing(env) && body.action === "layout") {
+        const library = await editLayout(env.DB, player.id, { ...body, action: body.operation });
+        return library ? json({ library }) : json({ error: "Room changed or placement unavailable." }, 409);
+      }
       if (!await changeRoom(env, player.id, body))
         return json({ error: "Room or offer unavailable. Check both rooms and cooldowns, then try again." }, 409);
       return json({ changed: true });
@@ -1068,6 +1082,11 @@ const roomList = async (env, ctx, revisions) => {
   for (const row of results) if (row.login) {
     const shown = byDoor.get(row.room_key);
     const entry = { key: row.room_key, owner: row.login, layout: shown?.layout ? JSON.parse(shown.layout) : null };
+    if (entry.layout?.placements) {
+      entry.placements = entry.layout.placements;
+      delete entry.layout.placements;
+    }
+    if (editing(env)) entry.portable = true;
     if (revisions && shown) {
       entry.revision = shown.revision;
       entry.ownerKey = shown.token;

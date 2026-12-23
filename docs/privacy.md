@@ -65,6 +65,16 @@ move times to limit repeat requests and enforce the shared 24-hour cooldown.
 Expired limits are cleared with expired offers. Account deletion removes
 that player's limits and offers. There is no public list or move history.
 
+**Saved bedrooms (local editor only).** With the [local editor](character-repos.md#local-bedroom-editor)
+enabled, D1 stores a private library by numeric account ID. It includes layout
+names, the repository design, furniture placements, unresolved updates, the
+selection and a version used to reject stale edits. Only the signed-in owner
+can read that library while they hold a permanent room. The room feed and
+appearance moderation see the active decor and placement, never the library
+or a pending preview. Undo history lasts only for the editing session.
+Moving, swapping or losing a room keeps the library with its owner. Deleting
+the account deletes the library. The editor writes nothing to GitHub.
+
 **Pet presence.** A signed-in owner can send their selected pet away or recall it. D1 keeps the latest signed equipment revision in `player_equipment.pet_trip` until replaced or the account is deleted. Its sign tells the game whether the pet follows. Players who can see the owner receive the same visual state, with no destination. Signed-in island clients also receive the roster handles whose followers are away, including offline owners. This list carries no wardrobe, address, account ID or room status. The public wardrobe feed is unchanged. The Room uses existing claims and accepted positions to show a resting pet only inside its owner's eligible bedroom. That message carries the owner login, character, pet choice and revisions, with no room key or travel history. Public profile and room lists carry no pet location.
 
 The [personal wardrobe](character-repos.md#personal-wardrobe) is opt-in. Outfit names and catalog choices are public in the player's GitHub repository. The Worker caches the last valid set in the repository link’s `outfits` column until replaced, withdrawn or deleted with the account. Studio returns the presets only to their owner. The public hub feed shows the contributor handle and worn choices for opted-in characters, cached for 15 seconds. It omits account IDs, declined upgrades and preset names. Removing the manifest flag stops the feed entry after sync and cache expiry. Deleting an island account leaves the player's GitHub files alone.

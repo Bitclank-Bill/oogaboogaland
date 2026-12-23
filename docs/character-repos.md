@@ -710,6 +710,30 @@ get help changing just the `room` key in `main-room/room.json` before you
 publish more changes. The island leaves your repository untouched. A file
 that still names your old door cannot undo the move or replace its new owner.
 
+### Local bedroom editor
+
+This draft is available only on a loopback Worker with `BEDROOM_EDITOR=1`
+and migration `0052`. Public islands keep the rules above. The signed-in
+owner opens **Edit room** on their permanent room card. Drag to move the
+selected item, or use **Precision** for a private preview, optional snapping
+and an explicit confirmation. Reset returns an item to its source position.
+Undo and redo last for the current editing session.
+
+**Layouts** manages three named designs. Duplicate a layout under a new name,
+preview an inactive design or confirm a switch. Switch away before deleting a
+design. The first slot follows verified repository updates. A duplicate keeps
+a snapshot. A conflicting update keeps the last valid design until the owner
+reviews the new position. Restoring a layout replaces it with the repository
+design. A move preview uses the owner's own decor at the new door. The
+repository key starts a claim. Subsequent updates on the same verified link
+follow the current assignment, even when the file still names an old door.
+
+The desk or console has the stable ID `worktop`. Its local metres and yaw in
+degrees also position the chair, drawer travel, interaction targets and
+standing point when the interactive interior is integrated. That builder
+must replace the corresponding static parts. Keep shared editing disabled
+until occupancy, relocation and access checks cover the same changes.
+
 ## Personal wardrobe
 
 For a standard 2 repository, add `"wardrobe": true` beside `"characters"` in

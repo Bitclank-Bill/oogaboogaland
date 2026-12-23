@@ -37,3 +37,8 @@
   .room-editor section { padding: 12px; gap: 8px; }
   .room-editor canvas { height: clamp(220px, 100dvh - 506px, 48dvh); }
 }
+.room-editor header .room-designs { width: auto; margin-left: auto; font-size: 14px; }
+.room-editor.room-library { width: min(430px, 96vw); }
+.room-library input[type=text] { cursor: text; width: 100%; font-size: 16px; }
+.room-editor.view-only canvas { height: min(68dvh, 610px); cursor: default; }
+.room-editor small { display: block; overflow-wrap: anywhere; }
