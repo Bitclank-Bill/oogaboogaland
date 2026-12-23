@@ -8680,6 +8680,25 @@
     const p = player.root.position, feet = p.y - player.baseY;
     return feet < island.surfaceAt(p.x, p.z) - STEP_MAX && !mempoolIsland.coveredAt(p.x, feet + 0.5, p.z);
   };
+  // On an outlook the ordinary orbit can put the eye in the roof or behind
+  // the rock at a bend. Shorten only the displayed boom, along the chosen ray.
+  const clampOutlookOrbit = (p, player) => {
+    const body = player.root.position, feet = body.y - player.baseY, hq = island.headquarters;
+    if (feet > hq.ceiling || feet < hq.basement.floor) return;
+    const level = feet < hq.floor ? hq.basement : hq, radius = Math.hypot(body.x, body.z);
+    if (radius < level.room.radius) return;
+    const angle = Math.atan2(body.x, -body.z);
+    for (const bay of level.outlooks) {
+      if (feet < bay.floor || feet >= bay.floor + (level.ceiling - level.balconyFloor) || radius > bay.radius ||
+          angle < bay.startAngle || angle > bay.endAngle || radius < bay.turn && Math.abs(angle) < bay.throat) continue;
+      const { tx, ty, tz } = pilot.orbit;
+      // The follow target can lag behind a player rounding the corner. Never collapse the eye onto it.
+      if (!cameraClearAt(tx, ty, tz)) return;
+      setVec(CAMERA_VOLUME_FROM, tx, ty, tz);
+      sweepCameraVolume(CAMERA_VOLUME_FROM, p, false);
+      return;
+    }
+  };
   const clampCamera = (p, closeMix = 0, closeClearance = CLEARANCE, smoothStep = false, dt = 0, resetSmooth = false, directView = false, freeMove = false, preserveExitAngle = false) => {
     if (architectCave?.active) {
       setCameraCave(0); cameraPreviousValid = false; cameraTerrainValid = false;
@@ -8704,7 +8723,7 @@
       CAMERA_TRAIL[0] = CAMERA_VOLUME_FROM.x; CAMERA_TRAIL[1] = CAMERA_VOLUME_FROM.y; CAMERA_TRAIL[2] = CAMERA_VOLUME_FROM.z;
       cameraTrailPlayer = player; cameraTrailCount = cameraTrailNext = 1; cameraTrailSleeping = crew.sleeping;
     }
-    // Orbit views retain their chosen pose everywhere.
+    if (player && closeMix === 0 && pilot.view === "orbit" && !pilot.birdsEyeMix) clampOutlookOrbit(p, player);
     // A close-view dolly starting in rock keeps its authored path to the final head position.
     if (combatClose || pilot?.birdsEyeMix > 0 || preserveExitAngle || closeMix === 0 || cameraReentering && closeMix < 1) {
       if (pilot?.birdsEyeMix > 0 || preserveExitAngle || closeMix === 0) { cameraUnrestricted = true; cameraReentering = false; }
