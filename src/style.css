@@ -20250,6 +20250,24 @@ body:has(.fb-table[open]) .dsb-menu-shade, .fb-table[open]::backdrop { backgroun
 #poker #htlc-pay .htlc-tablet { background:var(--vr-dark); border:1px solid var(--vr-edge); }
 #poker #htlc-pay .htlc-tablet .sign { color:var(--vr-gold); }
 #poker #htlc-lock .htlc-hash { user-select:all; background:var(--vr-dark); color:var(--vr-blue); }
+/* The EntropyLab hall's inspection clipboard and its questions (cleanroom-sweep.js). */
+.sweep-reader ol { list-style:none; margin:14px 0 0; padding:0; display:grid; gap:8px; }
+.sweep-reader ol button { width:100%; text-align:left; font-size:15px; }
+.sweep-reader h3 { margin-top:16px; font-size:clamp(19px,3.4vw,24px); }
+.sweep-top { display:flex; align-items:center; gap:16px; }
+.sweep-top h3 { margin:0; }
+.sweep-top p { margin-top:4px; }
+.sweep-badge { flex:none; width:68px; height:68px; }
+.sweep-clues li { display:grid; gap:2px; padding:10px 13px; background:var(--vr-dark); border:1px solid #31536b; border-radius:10px; }
+.sweep-clues span { color:var(--vr-muted); font-size:14px; }
+.sweep-clues .sweep-done { border-color:#3f9d63; }
+.sweep-clues .sweep-done strong::before { content:"✓ "; color:#6fe39a; }
+.sweep-seen { margin:12px 0 0; padding:10px 13px; background:var(--vr-dark); border:1px solid #31536b; border-radius:10px; }
+.sweep-seen dd { margin:0 0 6px; color:#f9edc7; font:600 15px/1.45 ui-monospace,Menlo,monospace; overflow-wrap:anywhere; }
+.sweep-said:not(:empty) { padding:10px 13px; border-left:4px solid #ffb35c; background:#2b2413; border-radius:4px; }
+.sweep-said[data-right="1"] { border-color:#6fe39a; background:#10301f; }
+.sweep-reader .sweep-go { display:block; width:100%; margin-top:16px; background:linear-gradient(#ffda93,#ebb064); color:#182638; border-color:#ffe5aa; font-size:16px; }
+.board-reader .sweep-reader .sweep-go:enabled:hover { background:#ffe3ad; color:#182638; }
 @media (max-width:670px) {
   .vault-reader { padding:12px; font-size:14px; }
   .board-reader .panel-head { padding:7px 12px; }
