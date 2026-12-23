@@ -12,6 +12,10 @@ The auditorium has 40 chairs in rows A through E and six chairs marked L and R a
 
 Walk left behind the final row to find the lift beside the poster passage. At any door, use the two destination buttons or press **1** for the rear lounge, **2** for the lower gallery or **3** for the upper gallery. Up and Down select the next floor in that direction. Both galleries are open for walking. Return to the lounge for the theater stairs, bar or exit.
 
+### Standing walkthrough
+
+Open `?scene=dsb&debug=1&nosim=1&net=0&chain=0&pos=0&interior=maxis-club&view=maxis-gallery` to start by the lower lift. The 46 chairs fill with local extras. Nineteen more guests roam and take turns using the lift. You are the twentieth standing visitor. The rear lounge is open to the stair edge and the exit remains accessible. Outside this walkthrough the stairs stay open for ordinary visits. This preview has no live standing tickets or shared movement.
+
 In regular visits the screen shows the club artwork. The popcorn machine, eating poses, tomato impacts, sound cues and splashes are local. The previous provider player was removed because it loaded remote scripts in a same-origin frame. The rehearsal uses local files and adds no provider SDK, upload or URL input.
 
 ## Ticketed local screening
@@ -28,7 +32,7 @@ The preview server keeps reservations in memory and relays short microphone pack
 
 ### Rehearse a full house
 
-Run `node scripts/maxis-rehearsal.mjs`. It opens a separate temporary loopback server without extras. Fifty clients race for one chair, then take the remaining seats. Groups of ten disconnect and return until every guest has rejoined. The run checks agreement across all seat maps, rejection of expired tickets and removal of voice links. It reports local timings and shuts down. This measures the ticket protocol on one machine. It does not simulate rendering, microphone traffic or a production network.
+Run `node scripts/maxis-rehearsal.mjs`. It opens a separate temporary loopback server without extras. Forty-six clients race for one chair, then take the remaining seats. Groups of up to ten disconnect and return until every guest has rejoined. The run checks agreement across all seat maps, rejection of expired tickets and removal of voice links. It reports local timings and shuts down. This measures the ticket protocol on one machine. It does not simulate rendering, microphone traffic or a production network.
 
 ## Offline screening
 

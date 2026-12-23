@@ -119,10 +119,13 @@
     for(const side of [-1,1])surface(side*8.15,-13.96,2.47,.74,.52,7.61);
     surface(6,17.65,10.6,.3,2.4,4.6);
     surface(-5.6,17.8,2.1,.13,2.4,3);
+    // Bake static trim by area so the raised room stays inside the geometry budget.
+    const trim=[],board=(color,x,y,z,w,h,d)=>trim.push(BL.models.box({color,w,h,d,offset:{x,y,z}}));
+    const finishTrim=()=>{addChild(root,createNode({geometry:BL.models.merge(...trim)}));trim.length=0;};
     // Low proscenium and dominating 16:9 screen, below a visible black lighting truss.
-    block(root,"#75482a",0,.22,-13.3,17,.44,3.4);
-    for(const side of [-1,1])block(root,"#131b15",side*7.03,4.23,-14.51,.65,7.26,.35);
-    for(const y of [.63,7.88])block(root,"#131b15",0,y,-14.51,14.7,.16,.35);
+    board("#75482a",0,.22,-13.3,17,.44,3.4);
+    for(const side of [-1,1])board("#131b15",side*7.03,4.23,-14.51,.65,7.26,.35);
+    for(const y of [.63,7.88])board("#131b15",0,y,-14.51,14.7,.16,.35);
     // Small screen facets preserve the artwork's ordering in Canvas 2D, including oblique views.
     const screenParts=[];
     for(let row=0;row<14;row++)for(let col=0;col<20;col++)screenParts.push(BL.models.box({w:13.4/20,h:7.05/14,d:.05,color:"#213d27",emissive:.38,offset:{x:-6.7+(col+.5)*13.4/20,y:-3.525+(row+.5)*7.05/14,z:0}}));
@@ -135,13 +138,14 @@
     const playing=createNode({visible:false});addChild(root,playing);
     sign(playing,"MAXIS MEDIA",0,4.8,-14.13,.93,"#d8d385");sign(playing,"LOCAL SCREENING",0,3.72,-14.13,.52,"#7bca89");
     sign(playing,"PLAYER OPEN ON YOUR DEVICE",0,2.8,-14.13,.34,"#d8c3a1");
-    block(root,"#76292f",0,8.44,-14.05,18.7,.65,.6);
+    board("#76292f",0,8.44,-14.05,18.7,.65,.6);
     for(const side of [-1,1]){
-      for(let i=0;i<8;i++)block(root,i%2?"#542026":"#862c31",side*(7.1+i*.3),4.35,-14.04+(i%2)*.15,.36,7.6,.6);
-      block(root,"#b78b40",side*8.1,1.6,-13.72,1.45,.2,.24);
+      for(let i=0;i<8;i++)board(i%2?"#542026":"#862c31",side*(7.1+i*.3),4.35,-14.04+(i%2)*.15,.36,7.6,.6);
+      board("#b78b40",side*8.1,1.6,-13.72,1.45,.2,.24);
       const speaker=createNode({geometry:BL.dressing.studio("speaker"),position:{x:side*8,y:.44,z:-12.9}});addChild(root,speaker);
       prop("plant",side*11.5,0,-12.6); // Decorative wing: blocked from the raised side gallery.
     }
+    finishTrim();
     for(const z of [-12,-5,3]){
       for(const y of [13.35,13.7])block(root,"#242421",0,y,z,25,.09,.13);
       for(let x=-12;x<=12;x+=1.2){const n=block(root,"#40372d",x,13.5,z,.06,.5,.06);n.rotation.z=x%2?.8:-.8;}
@@ -156,16 +160,17 @@
     }
     // Rear-right social lounge: open floor, patterned rug, bottles and low timber bar.
     rug(5.6,2.4,10.8,11.7,7.2);
-    block(root,"#654126",6,2.86,14.3,10,.92,1.12);block(root,"#b98748",6,3.39,14.3,10.4,.13,1.4);solid(6,14.3,10.4,1.4,1.055);
+    board("#654126",6,2.86,14.3,10,.92,1.12);board("#b98748",6,3.39,14.3,10.4,.13,1.4);solid(6,14.3,10.4,1.4,1.055);
     for(const x of [1.6,3.8,6,8.2,10.4]){prop("stool",x,2.4,12.85);solid(x,12.85,.72,.72,.68);}
-    block(root,"#422c20",6,4.7,17.65,10.6,4.6,.3);
+    board("#422c20",6,4.7,17.65,10.6,4.6,.3);
     for(const y of [3.1,4,4.9]){
-      block(root,"#ad8047",6,y,17.25,10.2,.12,.72);
+      board("#ad8047",6,y,17.25,10.2,.12,.72);
       for(let i=0;i<20;i++)prop(i%3?"bottle":"amber-bottle",1.3+i*.49,y+.06,17.14);
-      block(root,"#bc8d52",6,y-.1,17.13,10,.045,.05);
+      board("#bc8d52",6,y-.1,17.13,10,.045,.05);
     }
-    for(let x=.8;x<=11.2;x+=.8)block(root,"#8e653b",x,2.89,15.02,.06,.8,.045);
-    for(let x=-2;x<12.9;x+=.55)block(root,"#281e18",x,2.413,11.8,.022,.015,11.8);
+    for(let x=.8;x<=11.2;x+=.8)board("#8e653b",x,2.89,15.02,.06,.8,.045);
+    for(let x=-2;x<12.9;x+=.55)board("#281e18",x,2.413,11.8,.022,.015,11.8);
+    finishTrim();
     sign(root,"LIQUID MEMES",6,5.88,17.05,.32,"#c6a271").rotation.y=Math.PI;
     sign(root,"MAXIS CLUB",6,6.28,17.05,.72,"#df7854").rotation.y=Math.PI;
     for(const x of [2,6,10])prop("lamp",x,3.47,14.3);

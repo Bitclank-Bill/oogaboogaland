@@ -58540,8 +58540,17 @@ const maxisChecks = BL => {
     }
   }
   const reachable=(x,z)=>{const i=index(x,z),ix=i%w,iz=Math.floor(i/w);for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++){const nx=ix+dx,nz=iz+dz;if(nx>=0&&nx<w&&nz>=0&&nz<h&&seen[nz*w+nx]&&clear(-12.5+nx*step,-13.5+nz*step,x,z))return true;}return false;};
-  const goals=[R.mediaAt,{x:0,z:-10},{x:0,z:-12.3},{x:-10.3,z:-8.25},{x:10.3,z:-8.25},{x:6,z:11},...R.seats.map(s=>s.walkAt)];
+  const goals=[R.mediaAt,R.exit,{x:-11.47,z:11.94},{x:0,z:-10},{x:0,z:-12.3},{x:-10.3,z:-8.25},{x:10.3,z:-8.25},{x:6,z:11},...R.seats.map(s=>s.walkAt)];
   record("Maxis: lobby reaches screen, stairs, both galleries, bar and every seat",goals.every(p=>reachable(p.x,p.z)),JSON.stringify(goals.filter(p=>!reachable(p.x,p.z))));
+  // Rule: both landings reach the whole gallery, but never the stairs or the shaft through a rail.
+  const cross=(x,z,bx,bz,y)=>I.walkable(x,z,bx,bz,y,A.bodyHeight,A);
+  R.gallery.standing=A;
+  const rear=cross(-10,6,10,6,2.4)&&!cross(0,6,0,4,2.4)&&!cross(-11.47,12,-11.47,14,2.4);
+  R.gallery.standing=null;
+  const decks=[[7.15,11.79,7.65],[10.4,16.62,12.9]].every(([y,z,edge])=>
+    I.groundAt(-11.47,z,y,y,A)===y&&cross(-11.47,z,11,z,y)&&cross(11,z,11,edge+1,y)
+    &&!cross(11,z,11,edge-.1,y)&&!cross(-11.47,z,-11.47,14.5,y));
+  record("Maxis: the lift reaches both decks and standing guests stay behind the stairs",rear&&decks&&cross(0,6,0,4,2.4));
   const geometries=new Set();let nodes=0,finite=true;S.updateWorld(R.root);const visit=n=>{nodes++;if(n.geometry){geometries.add(n.geometry);finite&&=n.geometry.verts.every(Number.isFinite);}n.children.forEach(visit);};visit(R.root);
   record("Maxis: shared geometry, finite transforms and five authored lights",finite&&geometries.size<90&&nodes<2200&&R.lighting.lightCount===5,JSON.stringify({nodes,geometries:geometries.size}));
   record("Maxis: main theater gain exceeds lobby and physical screen changes state",R.gainAt(0,0)>R.gainAt(-5.6,16)&&R.gainAt(-5.6,16)>0&&typeof R.setMedia==="function");

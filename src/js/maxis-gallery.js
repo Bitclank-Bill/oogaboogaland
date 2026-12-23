@@ -17,7 +17,7 @@
       const n=BL.dsbModels.sign(group,text,x,y,z,size,color);
       if(reverse)n.rotation.y=Math.PI;
     };
-    const brass="#cf9145",wine="#6c242c",green="#173d33",wood="#412419",gold="#ffbb55",mint="#7dffcc";
+    const brass="#cf9145",wine="#6c242c",green="#173d33",wood="#412419",gold="#ffbb55";
     for(const d of [-1,1]){
       for(let z=-12;z<18;z+=3.5){
         b("#593726",d*12.76,10.82,z,.18,6.2,.27);b(brass,12.66*d,10.74,z,.03,5.6,.045,.25);
@@ -139,7 +139,7 @@
     // Feet select the surface. Jumping or walking toward a rail cannot change decks.
     const groundAt=(x,z,y)=>level(y)?floors[level(y)]:floor(x,z);
     const ceilingAt=(x,z,y)=>level(y)===2?13.85:level(y)===1?10.06:
-      z>=7.5&&z<=13.5?6.81: z>13.5?10.06:13.85;
+      z>=7.5&&z<=13.5?6.81:z>13.5?10.06:13.85;
     const clear=(x,z,i,r)=>{
       if(x<bounds.minX+r||x>bounds.maxX-r||z<bounds.minZ+r||z>bounds.maxZ-r)return false;
       if(i===1)return z>=7.65+r&&z<=12.7-r;
@@ -168,12 +168,13 @@
   };
   const names=["Rear lounge","Lower gallery","Upper gallery"];
   const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
-  const create=({room,avatar,pilot,camera,input})=>{
+  const create=({room,avatar,pilot,camera,input,preview})=>{
     const lift=room.gallery,p=avatar.root.position;
     const panel=document.createElement("div"),buttons=[],label=document.createElement("span");
     panel.className="mx-lift";panel.hidden=true;panel.append(label);label.setAttribute("role","status");
     document.body.append(panel);
-    const guests=null;
+    const guests=preview?rehearsal(room,avatar):null;
+    if(preview)lift.standing=avatar;
     let near=-1,requested=-1,last=1,from=1,to=1,elapsed=0,delay=0,sx=0,sz=0,rider=null;
     const landing=()=>{
       const feet=p.y-avatar.baseY,i=level(feet);
@@ -181,7 +182,7 @@
       return i===2?p.z>=16.1?i:-1:p.z>=11.35&&p.z<13.4?i:-1;
     };
     const call=i=>{
-      if(near<0||near!==landing()||i===near||requested>=0||rider===avatar)return;
+      if(near<0||pilot.player!==avatar||near!==landing()||i===near||requested>=0||rider===avatar)return;
       requested=i;label.textContent="Lift called · "+names[i];
       for(const b of buttons)b.hidden=true;
       pilot.endLook();pilot.setActive(false);input.reset();
@@ -191,8 +192,8 @@
       buttons.push(b);panel.append(b);
     }
     const onKey=e=>{
-      if(near<0||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return false;
-      const i=e.key==="ArrowUp"?near+1:e.key==="ArrowDown"?near-1:/^[123]$/.test(e.key)?Number(e.key)-1:-1;
+      if(near<0||requested>=0||rider===avatar||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return false;
+      const i=e.key==="ArrowUp"?near+1:e.key==="ArrowDown"?near-1:"123".indexOf(e.key);
       if(i<0||i>2||i===near)return false;
       e.preventDefault();if(!e.repeat)call(i);return true;
     };
@@ -231,6 +232,7 @@
         p.x=x;p.z=z;p.y=y+avatar.baseY;
         const angle=(from===2?Math.PI:0)+(from!==2&&to!==2?Math.PI*rise:0);
         avatar.root.rotation.y=angle;
+        camera.up=null;
         const eye=camera.position,target=camera.target;
         eye.x=x;eye.y=y+Math.min(2.05,avatar.bodyHeight*.95);eye.z=z;
         target.x=x+Math.sin(angle);target.y=eye.y-.08;target.z=z+Math.cos(angle);
@@ -239,7 +241,7 @@
       last=to;
       if(rider===avatar){
         pilot.setActive(true);input.reset();
-        pilot.navigate({position:{x:cx,y,z:pads[to]},yaw:-Math.PI/2,pitch:.12,dist:3,framed:true});
+        pilot.navigate({position:{x:cx,y,z:pads[to]},yaw:to===0?0:-Math.PI/2,pitch:.12,dist:3,framed:true});
         prompt(-1);
       }else guests.arrive(rider,to);
       rider=null;
@@ -257,6 +259,91 @@
       panel.remove();guests?.dispose();lift.standing=null;
       lift.door(from,0);lift.door(to,0);lift.car.position.y=floors[1];
     }};
+  };
+  // The optional offline crowd shares one car. Send one visitor at a time along
+  // the rear runner, leaving the player priority at either end of the trip.
+  const rehearsal=(room,avatar)=>{
+    const audience=BL.maxisShow.audience(room),guests=[],group=S.createNode();
+    const lounge=[[cx,7.41],[-3.72,6.47],[2.7,6.52],[5.88,11.51],[8.74,11.5],[5.15,8.92],[-1.46,7.45],[-6.46,7.53],[cx,7.52],[cx,11.94]];
+    let seed=718392,passenger=null,next=2,departures=0;
+    const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+    S.addChild(room.root,group);
+    for(let i=0;i<19;i++){
+      const {root,parts,traits}=BL.models.caveman(BL.contributors.traitsFor("maxis-extra-"+i%11));
+      parts.club.visible=parts.gun.visible=false;S.addChild(group,root);
+      const body={root,parts,traits,armRZ:parts.armR.rotation.z,armLZ:parts.armL.rotation.z,baseY:root.position.y};
+      const stop=i<10?1:2,x=-8.6+(i%10)*2.09,z=(stop===1?8.65:13.9)+random()*1.9;
+      guests.push({body,x,z,tx:x,tz:z,y:floors[stop],stop,to:0,phase:i,yaw:Math.PI,rest:random()*4,
+        speed:1.2+.64*random(),rides:0,leg:0,age:0,stage:"roam"});
+    }
+    const move=(g,x,y,z,dt)=>{
+      const dx=x-g.x,dz=z-g.z,d=Math.hypot(dx,dz),walk=d>dt*.2;
+      g.x=x;g.y=y;g.z=z;g.phase+=d*4.35;
+      const a=(walk?Math.atan2(dx,dz):Math.PI+Math.atan2(x,z+14.25))-g.yaw;
+      g.yaw+=Math.atan2(Math.sin(a),Math.cos(a))*Math.min(1,dt*8);
+      const {root,baseY}=g.body;
+      BL.crew.poseGait(g.body,walk?BL.crew.GAIT.walk:BL.crew.GAIT.stand,g.phase,.04);
+      root.rotation.y=g.yaw;root.position.x=x;root.position.y=y+baseY+.048;root.position.z=z;
+    };
+    const toward=(g,x,z,dt,speed=2.6)=>{
+      const d=Math.hypot(x-g.x,z-g.z),k=d<.001?1:Math.min(1,speed*dt/d);
+      move(g,lerp(g.x,x,k),g.y,lerp(g.z,z,k),dt);
+      return k===1;
+    };
+    const roam=(g,dt)=>{
+      const front=g.stop===1?7.65:12.9;
+      if((g.rest-=dt)<=0&&(Math.hypot(g.x-g.tx,g.z-g.tz)<.18||g.age>7)){
+        g.tx=-8.8+random()*19.5;g.tz=front+.96+random()*2.35;g.age=0;g.rest=.65+random()*2.4;
+      }
+      g.age+=dt;
+      let dx=g.tx-g.x,dz=g.tz-g.z;
+      const k=g.rest>0?0:Math.min(1,g.speed*dt/Math.max(.001,Math.hypot(dx,dz)));
+      dx*=k;dz*=k;
+      // Separate neighbours, including the driven Ooga, without blocking the player's path.
+      for(let i=0;i<=guests.length;i++){
+        const h=i===guests.length?avatar.root.position:guests[i];
+        if(g===h||Math.abs((i===guests.length?h.y-avatar.baseY:h.y)-g.y)>.6)continue;
+        const rx=g.x-h.x,rz=g.z-h.z,d=Math.hypot(rx,rz);
+        if(d>1.56||d<.001)continue;
+        const push=(1.56-d)*Math.min(.45,dt*4)/d;
+        dx+=rx*push;dz+=rz*push;
+      }
+      move(g,clamp(g.x+dx,-9.05,11.45),g.y,clamp(g.z+dz,front+.94,front+3.64),dt);
+    };
+    const arrive=(g,i)=>{
+      g.stop=i;g.rides++;g.leg=0;
+      if(i)g.stage="exit";
+      else {g.stage="lounge";g.to=2;}
+    };
+    const update=(dt,rider,near)=>{
+      audience.update(dt);
+      if(!passenger&&(next-=dt)<=0){
+        let score=Infinity;
+        for(const g of guests){
+          const cost=g.rides*32+g.x+Math.abs(g.z-pads[g.stop]);
+          if(cost<score){score=cost;passenger=g;}
+        }
+        passenger.to=++departures%6===0?0:3-passenger.stop;
+        passenger.stage="approach";
+      }
+      for(const g of guests){
+        if(g===rider)continue;
+        if(g.stage==="roam")roam(g,dt);
+        else if(g.stage==="approach"){
+          if(toward(g,-9.4,pads[g.stop]-.95,dt))g.stage="door";
+        }else if(g.stage==="door"){
+          if(near===g.stop)move(g,g.x,g.y,g.z,dt);
+          else if(toward(g,cx,pads[g.stop],dt))g.stage="wait";
+        }else if(g.stage==="lounge"){
+          const point=lounge[g.leg];
+          if(toward(g,point[0],point[1],dt,2.2)&&++g.leg===lounge.length)g.stage="wait";
+        }else if(g.stage==="exit"&&toward(g,-8.6,pads[g.stop],dt)){
+          g.stage="roam";g.age=8;g.rest=0;passenger=null;next=1.6;
+        }
+      }
+    };
+    return {update,move,arrive,get waiting(){return passenger?.stage==="wait"?passenger:null;},
+      dispose(){audience.dispose();S.removeChild(room.root,group);}};
   };
   BL.maxisGallery={build,create};
 })();

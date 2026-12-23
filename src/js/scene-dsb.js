@@ -25,7 +25,7 @@
   let svrnMenu,svrnPick=null,svrnReview=false;
   let rescue=null,exitPick=null,program=null,show=null,snacks=null,lift=null,aimButton=null,studioProgram=null;
   const throwTomato=()=>{
-    if(interiors.transitioning||leaving)return;
+    if(interiors.transitioning||leaving||lift?.busy)return;
     if(snacks)snacks.toss();else if(seatRoom())crew.throwTomato();
   };
   const leaveSnacks=()=>{
@@ -320,7 +320,7 @@
     return null;
   };
   const sit=seat=>{
-    if(!seat||toss)return false;
+    if(!seat||toss||lift?.busy)return false;
     if(studioRoom()&&stageClosed()&&seat.studioId>=36){hud.toast("ON AIR · Stage reserved for Yellow");return false;}
     if(pilot.player!==avatar)pilot.possess(avatar);
     input.reset();
@@ -671,7 +671,8 @@
             },room:maxisRoom(),audio:interiors.audio,reels:BL.maxisReels,pilot,avatar,
               onOpen:on=>{pilot.setActive(!on&&!interiors.transitioning);pilot.controls.reset();input.reset();}});
           }
-          if(!show?.ticket)lift=BL.maxisGallery.create({room:maxisRoom(),avatar,pilot,camera,input});
+          if(!show?.ticket)lift=BL.maxisGallery.create({room:maxisRoom(),avatar,pilot,camera,input,
+            preview:DEBUG&&!program&&params.get("net")==="0"&&params.get("view")==="maxis-gallery"});
           snacks=BL.maxisSnacks.create({room:maxisRoom(),renderer:ctx.renderer,avatar,camera,crew,wallets,hud,fx,audio:interiors.audio,remotes,show});
           input.add(snacks.popper,{kind:"popper"});
           aimButton.hidden=false;aimButton.disabled=false;aimButton.setAttribute("aria-pressed","false");aimButton.textContent="Aim tomatoes";
@@ -822,7 +823,10 @@
     }
     if(DEBUG&&!maxisReview&&maxisRoom()&&!interiors.transitioning){
       maxisReview=true;const room=maxisRoom(),view=params.get("view");
-      if(view==="maxis-seat")sit(room.seats[show?32:34]);
+      if(room.gallery.standing){
+        pilot.navigate({position:{x:-11.47,y:7.15,z:11.79},yaw:-.78,pitch:.14,dist:3,framed:true});
+        pilot.enterClose();
+      }else if(view==="maxis-seat")sit(room.seats[show?32:34]);
       else if(show&&view==="maxis-host"){
         pilot.navigate({position:{x:-1.6,y:2.4,z:6.25},yaw:0,pitch:.13,dist:3});
         show.screenView();
