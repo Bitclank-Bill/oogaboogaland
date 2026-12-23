@@ -69868,7 +69868,10 @@ const dsbRadioTvCorrection = { name:"dsb radio TV correction", why:"regression: 
   await b.evaluate('__ooga.go("dsb",null,true);__ooga.advance(.05)');
   await dsbArrived(b);await step();
   record("DSB radio correction: re-entry creates one fresh station",await b.evaluate('__ooga.dsb.noderunner.audio.stats.starts===1&&__ooga.dsb.noderunner.audio.stats.sources===1'));
-  record("DSB dance: a request on air invites the visitor into the circle",await untilPage(b,'__ooga.dsb.tv.requested&&document.getElementById("dsb-dance").textContent==="Join the circle"',5000));
+  // A return through Bifrost starts in the entrance tunnel, away from the dance floor.
+  await b.evaluate('__ooga.dsb.entrance.skip()');
+  await dsbApproach(b,"tv");
+  record("DSB dance: a request on air invites the visitor into the circle",await untilPage(b,'B.dsb.tv.requested&&!document.getElementById("dsb-dance").hidden&&document.getElementById("dsb-dance").textContent==="Join the circle"'));
   record("DSB radio correction: console remains clean",b.logs.length===0,b.logs.join(" | "));
 }};
 scene("dsb",{label:"radio TV correction",query:"&view=noderunner&weather=clear&time=1200",steps:[dsbRadioTvCorrection]});
