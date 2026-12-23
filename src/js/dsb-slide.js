@@ -81,8 +81,8 @@
     const stop=()=>{strike?.disconnect();strike=null;siren(-1);rush(0,400);};
     return {cue,rush,glide,arm,slap,siren,stop,dispose:()=>{stop();horn.stop();alarm.disconnect();hit.disconnect();noise.stop();tone.stop();wash.disconnect();wind.disconnect();note.disconnect();}};
   };
-  const create=({root,land,olympus,structures,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer})=>{
-    const sheet=olympus.sheets[1],models=BL.dsbSlideModels.create({root,land,sheet,structures});
+  const create=({models,land,olympus,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer})=>{
+    const sheet=olympus.sheets[1];
     const {track,ambulance,spray,plume}=models,{boat,pad}=ambulance,{start,end}=track,body=avatar.root,p=body.position,parts=avatar.parts;
     const west=land.harborDecks.find(d=>d.id==="west"),east=land.harborDecks.find(d=>d.id==="east");
     const quay=land.harborDecks.find(d=>d.id==="quay");

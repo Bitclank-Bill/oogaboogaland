@@ -506,9 +506,10 @@
     yield* BL.buildTasks.pause(slice);
     olympus=BL.dsbOlympus.create({root:exterior,land,nature,detail,enrichment,renderer:ctx.renderer});
     vacancies=BL.dsbVacancies.create({root:exterior,land,olympus});
+    const slideModels=BL.dsbSlideModels.create({root:exterior,land,sheet:olympus.sheets[1],structures});
     waterInteraction=BL.dsbWaterInteraction.create({root:exterior,land,water,olympus,enrichment,renderer:ctx.renderer,camera,fx});
     yield* BL.buildTasks.pause(slice);
-    slide=BL.dsbSlide.create({root:exterior,land,olympus,structures,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer:ctx.renderer});
+    slide=BL.dsbSlide.create({models:slideModels,land,olympus,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer:ctx.renderer});
     slideButton=document.getElementById("dsb-slide");
     collision=BL.dsbCollision.create({land,nature,detail,enrichment,town,olympus,noderunner,vacancies,structures});
     shared.shoulderObstacleActive=collision.solids.isActive;

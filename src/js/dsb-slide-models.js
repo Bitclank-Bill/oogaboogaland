@@ -128,7 +128,8 @@
     const {marks,rows}=track,quay=marks.at(-3),kick=marks.at(-1)+3;
     const parts=[];
     // Place the outer piers clear of the inner spiral and both sides of the underpass.
-    const supports=[7,12,14,16,18,19,21,23,25,27,29,31,34,37,38,39].map(i=>marks[i]);
+    // Move the west return support three samples seaward to clear the existing dog trail.
+    const supports=[7,12,14,16,18,19,21,23,25,27,29,31,34,37,38,39].map(i=>marks[i]+(i===23?3:0));
     supports.push(quay,kick);
     for(const i of supports){
       const p=rows[i],base=land.heightAt(p.x,p.z)-.75,y=p.y-.52-Math.abs(Math.tan(p.pitch))*.82;
