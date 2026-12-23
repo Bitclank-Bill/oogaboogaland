@@ -295,9 +295,9 @@ On the beach in the Chora's lower row, **Free Hardware Wallets** (VAC 2) gives a
 
 ### Olympus Bellyflop Classic
 
-Choose **Ride Slide** outdoors in DSB. The Olympus Express lifts you to the top automatically. Tap **Skip lift** or press **Enter** to go straight to the plunge.
+Follow the river up Olympus to the spring. Tap the water at its source and choose **Ride Slide**, or press **Space** beside the spring to dive straight in. The full slide appears when you board and disappears when you leave the ride.
 
-On foot, look for the turquoise **Olympus Slide** sign on the waterfront path east of the harbour. Press **Space** or tap **Ride Slide** there, beside the second waterfall or at the top of the tower. You can also tap the slide itself and choose **Ride Slide**.
+For a lift to the top, look for the turquoise **Olympus Slide** sign on the waterfront path east of the harbour. Tap the sign and confirm **Ride Slide**. On foot, press **Space** or tap **Ride Slide** near the platform or the second waterfall. Tap **Skip lift** or press **Enter** to go straight to the plunge. Reduced motion skips the lift automatically.
 
 Hold **W**, **↑** or push the left stick forward for turbo. The 437-metre ride takes about 12 seconds at full turbo, starting with a first-person plunge from 94 metres above the bay.
 

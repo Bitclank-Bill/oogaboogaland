@@ -61107,15 +61107,16 @@ const persistentSlotChecks = async BL => {
 // Online Oogas columns: every row, built by the real players.js on a small DOM, holds its cells in one order, and the
 // stylesheet puts each icon in a column of fixed width (lock, voice, distance as wide as "999 m", crosshair), so they
 // line up down the whole tab, in every group and on the visitor's own row.
-const playersColumnChecks = async () => {
-  const rowsOf = async (chatPeople = []) => {
+const playersColumnChecks = async BL => {
+  const rowsOf = async (chatPeople = [], live = null) => {
     const ids = new Map(), handlers = {};
     let top = null;
     const make = (tag = "div") => {
       const n = { tagName: tag, children: [], parentNode: null, dataset: {}, attrs: {}, hidden: false, disabled: false, textContent: "", className: "", title: "", value: "",
         get isConnected() { let p = this; while (p.parentNode) p = p.parentNode; return p === top; },
         get firstChild() { return this.children[0] || null; },
-        addEventListener() {}, removeEventListener() {}, focus() {}, closest() { return null; },
+        addEventListener(k, fn) { if (k === "click") this.click = fn; }, removeEventListener() {}, focus() {}, blur() {},
+        closest(sel) { return sel === this.tagName || sel === "." + this.className ? this : this.parentNode?.closest(sel); },
         get classList() { const names = () => this.className.split(" ").filter(Boolean); return { add: (c) => { if (!names().includes(c)) this.className = [...names(), c].join(" "); }, remove: (c) => { this.className = names().filter((x) => x !== c).join(" "); }, toggle: (c, on) => { if (on) this.classList.add(c); else this.classList.remove(c); } }; },
         querySelector(sel) { const c = sel.slice(1), find = (n) => { for (const k of n.children || []) { if (k.className && k.className.split(" ").includes(c)) return k; const f = find(k); if (f) return f; } return null; }; return find(this); },
         setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }, removeAttribute(k) { delete this.attrs[k]; },
@@ -61142,6 +61143,7 @@ const playersColumnChecks = async () => {
       hud: { voiceIcon: make("svg"), voiceWords: () => "In voice", toast() {} },
       voice: { stats: { enabled: true, muted: false, speaking: false, radius: 0 }, fades: false, RADIUS_MIN: 5, RADIUS_MAX: 60, VOLUME_MAX: 2, subscribe() {}, subscribeLevels() {}, level: () => 0, ownLevel: () => 0, speaking: () => false, inEarshot: () => true, mutedLocally: () => false, mutedByDuel: () => false, duel() {}, setMuteDuels() {}, volumeOf: () => 1, setVolume() {}, setRadius() {} },
       sheet: { visible: () => true, setBadge() {}, watchViews() {}, attending: () => true }, sound: { muted: false, subscribe() {} }, pilot: { turnToward() {} } });
+    if (live) window.BL.net = live;
     runInNewContext(await readFile(join(root, "src/js/players.js"), "utf8"), context);
     handlers.sheetchange();
     const list = ids.get("players-list");
@@ -61152,8 +61154,55 @@ const playersColumnChecks = async () => {
     // Each row's name, the heading of its group and its presence dot.
     const label = (li) => li.querySelector(".roster-label")?.textContent || "";
     const where = lis.map((li) => [label(li), li.parentNode?.parentNode?.children[0]?.textContent || "", li.querySelector(".roster-presence")?.dataset.online || ""]);
-    return { rows: lis.length, shapes: lis.map(shape), where };
+    const bea = lis.find(li => label(li) === "Bea");
+    const viewOnly = bea?.querySelector(".players-name-toggle").disabled && bea.querySelector(".players-look").hidden &&
+      bea.querySelector(".players-link").hidden && bea.querySelector(".roster-voice").hidden;
+    const display = () => ({ chip: ids.get("players-count").textContent, hidden: list.hidden, inert: list.inert,
+      heading: list.firstChild?.firstChild?.textContent, peer: bea?.isConnected });
+    const linked = () => {
+      const link = bea.querySelector(".players-link");
+      if (link.hidden || link.dataset.link !== "linked") return false;
+      list.click({ target: link });
+      return true;
+    };
+    return { rows: lis.length, shapes: lis.map(shape), where, viewOnly, chip: display().chip, display, linked };
   };
+  // Regression #1483. A hidden panel misses the lift, then opens after the source Room removed the body.
+  const f = netFixture(BL, () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ player: { id: 71, login: "Tester" } }) }), 0);
+  runInNewContext(await readFile(join(root, "src/js/site-roster.js"), "utf8"), { BL: f.BL });
+  await f.net.start();
+  const message = v => f.sockets[0].onmessage({ data: JSON.stringify(v) });
+  const notices = [], peer = { id: 2, generation: 1, display: "Bea", zone: "emberden" };
+  f.net.subscribePresence((p, joined) => notices.push([p.id, joined]), true);
+  message({ t: "welcome", you: { id: 71 }, now: Date.now(), features: ["site-roster-v1", "vlink-v1"], players: [{ ...peer, login: "bea" }],
+    siteRoster: { revision: 1, full: true, changes: [peer] } });
+  message({ t: "leave", id: 2 });
+  const during = f.net.state.online;
+  message({ t: "site-roster", revision: 2, changes: [{ ...peer, generation: 2, zone: "emberden-aquarium" }] });
+  const below = await rowsOf([], f.net), bodies = f.net.remotes.size;
+  message({ t: "links", wants: [2], linked: [2], app: [{ id: 2, login: "bea", display: "Bea" }] });
+  const linked = await rowsOf([], f.net);
+  const unlinked = linked.rows === 2 && linked.linked();
+  const sent = f.sent.at(-1);
+  record("Online Oogas keeps the app unlink control on the partner’s aquarium row without site voice",
+    unlinked && sent?.t === "link" && sent.to === 2 && !sent.on, JSON.stringify({ unlinked, sent }));
+  // Now take the lift ourselves. The destination replaces the list, and
+  // a real socket failure on the way back must release the read-only view.
+  f.net.setZone("emberden-aquarium");
+  const moving = below.display();
+  f.sockets.at(-1).onmessage({ data: JSON.stringify({ t: "welcome", you: { id: 71 }, now: Date.now(),
+    features: ["site-roster-v1"], players: [], siteRoster: { revision: 3, full: true, changes: [] } }) });
+  const arrived = below.display();
+  f.net.setZone("outside");
+  f.sockets.at(-1).onclose({ code: 1006 });
+  const failed = below.display();
+  record("Online Oogas: a lift keeps the count, opens under the aquarium and creates neither a body nor a sign-out",
+    during === 2 && below.chip === "2 online" && below.rows === 2 && below.viewOnly && !notices.length && !bodies &&
+      below.where.some(([name, group]) => name === "Bea" && group === "Ember Den Aquarium") &&
+      moving.chip === "2 online" && moving.peer && moving.inert && !moving.hidden &&
+      arrived.chip === "1 online" && !arrived.peer && !arrived.inert && !arrived.hidden && arrived.heading === "Ember Den Aquarium" &&
+      failed.chip === "Offline" && failed.hidden && !failed.inert, JSON.stringify({ during, below, notices, moving, arrived, failed }));
+  f.net.dispose();
   const cells = await rowsOf();
   const inChats = await rowsOf([{ id: "gh:2", login: "bea", display: "Bea", speaking: false }, { id: "gh:9", login: "zed", display: "Zed", speaking: true }, { id: "x:5", login: "xo", display: "Xo", speaking: false }]);
   const app = inChats.where.filter(([, group]) => group === "Ooga Chat");
@@ -68124,7 +68173,7 @@ const unitChecks = async () => {
   await chatMembersNetChecks(BL);
   await cloudPanelChecks(BL);
   await privatePadChecks();
-  await playersColumnChecks();
+  await playersColumnChecks(BL);
   await reactionWireChecks(BL);
   await renameWireChecks(BL);
   await persistentSlotChecks(BL);
@@ -69929,7 +69978,8 @@ scene("dsb",{label:"shoreline beach service",query:"&weather=clear&time=1200",op
       const stood=!!A.jet&&!A.camp.seat,second=sit(free[free.length-1]);step(.3);B.pilot.action();step(.3);
       const canceled=!C.order&&!A.camp.seat&&!C.hand.visible&&!!A.jet;
       const seated=sit(free[0]);
-      document.querySelector('[data-action="dsb-slide"]').click();step(.3);
+      D.slide.invite("lift");
+      document.querySelector('[data-action="dsb-board"]').click();step(.3);
       const boarded=seated&&D.slide.active&&!A.camp.seat&&!C.order&&!A.jet;
       document.querySelector('[data-action="dsb-stop-slide"]').click();step(.2);
       return {samples,early,cue,best:C.ball.best,chairs:free.length,guests:C.beds.length-free.length,ordered,carrying,served,stood,second,
@@ -70010,16 +70060,26 @@ scene("dsb",{label:"shoreline checkpoint reentry",query:"&view=water-dry&weather
 
 scene("dsb",{label:"shoreline slide phone",query:"&weather=clear&time=1200",opts:{w:390,h:844,mobile:true},steps:[{
   name:"dsb shoreline slide phone",why:"playthrough: tap the sign, confirm boarding and bypass the lift with reduced motion",run:async b=>{
+    const tap=async p=>{
+      await b.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:p.x,y:p.y}]});
+      await b.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    };
+    const spring=await b.evaluate(`(()=>{
+      const B=__ooga,D=B.dsb,p=D.olympus.stream[0];
+      B.pilot.look({target:p,yaw:.4,pitch:1.15,dist:8});__shoreline.advance(.6);
+      return B.project(p.x,p.ground+.1,p.z,{});
+    })()`);
+    await tap(spring);
+    record("DSB slide: tapping the spring offers the plunge while the course stays hidden",await b.evaluate(
+      '__ooga.dsb.slide.offered&&!__ooga.dsb.slide.rideRoot.visible&&document.querySelector("#dsb-ticket p").textContent.includes("spring")'),JSON.stringify(spring));
     const sign=await b.evaluate(`(()=>{
       const B=__ooga,D=B.dsb,L=D.slide.lift,s=Math.sin(L.yaw),c=Math.cos(L.yaw),x=L.x+6*s,z=L.z+6*c;
       B.pilot.navigate({position:{x,y:D.land.heightAt(x,z),z},yaw:L.yaw,pitch:.14,dist:5});
       __shoreline.advance(.6);
       return B.project(L.x-1.16*s,L.y+3.31,L.z-1.16*c,{});
     })()`);
-    const tap=async p=>{
-      await b.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:p.x,y:p.y}]});
-      await b.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-    };
+    record("DSB slide: leaving an entrance clears the offer and the outdoor shortcut",await b.evaluate(
+      '!__ooga.dsb.slide.offered&&!document.querySelector("#dsb-slide:not([hidden]),#dsb-context.slide-board:not([hidden])")'));
     await tap(sign);
     const offer=await b.evaluate(`(()=>{
       const S=__ooga.dsb.slide,b=document.querySelector('[data-action="dsb-board"]'),r=b.getBoundingClientRect();
@@ -70036,7 +70096,7 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
   name:"dsb shoreline Bellyflop Classic",why:"playthrough: a turbo dive scores completed tricks for ten seconds and returns the same player by ambulance to the radio",run:async b=>{
     const ride=await b.evaluate(`(()=>{
       const B=__ooga,D=B.dsb,A=D.avatar,S=D.slide,P=__shoreline,p=A.root.position,jet=!!A.jet;
-      const button=document.querySelector('[data-action="dsb-slide"]'),panel=document.getElementById("dsb-dive");
+      const panel=document.getElementById("dsb-dive");
       const key=(key,on)=>window.dispatchEvent(new KeyboardEvent(on?"keydown":"keyup",{key}));
       const eye=B.camera.position,head=A.parts.head;
       const distance=()=>Math.hypot(eye.x-p.x,eye.y-p.y,eye.z-p.z);
@@ -70048,14 +70108,17 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const context=document.getElementById("dsb-context"),boarding=!context.hidden&&context.textContent.includes("Ride Slide");
       BL.crew.poseGait(A,BL.crew.GAIT.walk,1.2);
       context.click();P.advance(1.2);
-      const rising=S.state.phase==="lift"&&!skipButton.hidden&&p.y>dock.y+20&&dock.jet.visible&&!head.cameraHidden;
+      const rising=S.rideRoot.visible&&S.state.phase==="lift"&&!skipButton.hidden&&p.y>dock.y+20&&dock.jet.visible&&!head.cameraHidden;
       skipButton.click();P.advance(1.5);
       const riding=A.gait===BL.crew.GAIT.stand&&S.state.phase==="slide"&&head.cameraHidden&&distance()<A.bodyHeight;
       const slow=[sprayCount(-1),sprayCount(1)];
       key("Escape",true);key("Escape",false);
       const dryExit=!S.spray.visible;
-      const restored=!S.active&&!head.cameraHidden&&B.pilot.player===A;
-      button.click();P.advance(2.7);
+      P.advance(.1);
+      const restored=!S.active&&!S.rideRoot.visible&&!head.cameraHidden&&B.pilot.player===A&&!context.classList.contains("slide-board");
+      const fall=D.olympus.sheets[1];
+      B.pilot.navigate({position:{x:fall.x,y:fall.top-1.8,z:fall.z},yaw:Math.PI,pitch:.3,dist:5});
+      key(" ",true);key(" ",false);P.advance(2.7);
       const arrival=S.state.phase==="slide"&&skipButton.hidden&&!dock.jet.visible&&Math.abs(p.y-S.track.start.y)<3;
       const coast=P.until(()=>S.state.phase==="splash",30);
       let obstruction=null;
@@ -70069,8 +70132,8 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       };
       const idle={...S.state};P.advance(9.5,checkHull);key("Escape",true);key("Escape",false);
       const stopped=!S.active&&panel.hidden&&!S.boat.visible&&B.pilot.player===A;
-      const q=S.track.start;
-      B.pilot.navigate({position:q,yaw:Math.PI,pitch:.3,dist:5});
+      B.pilot.navigate(S.topView);P.advance(.3);
+      const spring=!context.hidden&&context.textContent.includes("Ride Slide")&&!S.rideRoot.visible;
       key(" ",true);key(" ",false);key("w",true);
       let lastSlide=false,firstAir=null,rideFrames=0,steepFrames=0;
       const watch=()=>{
@@ -70115,22 +70178,22 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
         peak=Math.max(peak,p.y);
         if(Math.hypot(p.x-S.bank.x,p.z-S.bank.z)<1&&Math.abs(p.y-S.bank.y)<1.5)sand=true;
       });
-      const returned=!S.active&&panel.hidden&&!S.boat.visible&&!A.root.quaternion&&B.pilot.player===A&&jet===!!A.jet&&D.noderunner.near(p)&&Math.abs(p.y-A.baseY-D.land.groundAt(p.x,p.z))<.05;
+      const returned=!S.active&&!S.rideRoot.visible&&panel.hidden&&!S.boat.visible&&!A.root.quaternion&&B.pilot.player===A&&jet===!!A.jet&&D.noderunner.near(p)&&Math.abs(p.y-A.baseY-D.land.groundAt(p.x,p.z))<.05;
       const replay=ticket.querySelector("button");
       const results=!ticket.hidden&&ticket.textContent.includes(flying.score+"/10")&&ticket.textContent.includes(impact.range+" m")&&replay.textContent==="Ride Again";
       replay.click();P.advance(.4);
-      const again=S.state.phase==="lift"&&ticket.hidden&&!S.state.moves&&S.state.score===1;
+      const again=S.rideRoot.visible&&S.state.phase==="lift"&&ticket.hidden&&!S.state.moves&&S.state.score===1;
       key("Escape",true);key("Escape",false);P.advance(.1);
-      const canceled=!S.active&&panel.hidden&&ticket.hidden&&!dock.jet.visible&&jet===!!A.jet&&B.pilot.player===A;
-      return {boarding,rising,arrival,results,again,canceled,approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
+      const canceled=!S.active&&!S.rideRoot.visible&&panel.hidden&&ticket.hidden&&!dock.jet.visible&&jet===!!A.jet&&B.pilot.player===A;
+      return {spring,boarding,rising,arrival,results,again,canceled,approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
     })()`);
     const {idle,stopped,launched,flying,impact,aboard,returned,obstruction}=ride;
-    record("DSB slide: waterfront prompt, skippable ascent and full lift from the toolbar",ride.boarding&&ride.rising&&ride.arrival,JSON.stringify(ride));
+    record("DSB slide: waterfront prompt, skippable ascent and full lift from the waterfall",ride.boarding&&ride.rising&&ride.arrival,JSON.stringify(ride));
     record("DSB slide: results match, replay resets tricks and canceling the lift restores control",ride.results&&ride.again&&ride.canceled,JSON.stringify(ride));
     record("DSB slide: ride at eye level through the ramp and reveal the rider on launch or early exit",ride.riding&&ride.restored&&ride.lastSlide&&ride.firstAir,JSON.stringify(ride));
     record("DSB slide: turbo still gives a sustained first-person plunge and ten seconds on the chute",ride.rideFrames>=600&&ride.steepFrames>=90&&ride.coast>ride.rideFrames/60+10,JSON.stringify(ride));
     record("DSB slide: both sides throw more spray at speed and clear on launch or exit",ride.slow.every((n,i)=>n>0&&ride.fast[i]>n)&&ride.dryExit&&ride.dryLaunch,JSON.stringify(ride));
-    record("DSB slide: a hands-off dive scores one, cancellation restores control and the waterfall relaunches faster with turbo",idle.score===1&&!idle.moves&&stopped&&launched&&impact.range>idle.range&&impact.range>=200,JSON.stringify(ride));
+    record("DSB slide: a hands-off dive scores one, cancellation restores control and the spring relaunches faster with turbo",ride.spring&&idle.score===1&&!idle.moves&&stopped&&launched&&impact.range>idle.range&&impact.range>=200,JSON.stringify(ride));
     record("DSB slide: varied tricks score in the air, lock at ten seconds and trigger a deep water rescue",flying.phase==="air"&&flying.moves>=8&&impact.phase==="splash"&&impact.airTicks===1200&&impact.score===10&&impact.shown.includes("10/10")&&impact.boat&&impact.depth>4,JSON.stringify(ride));
     record("DSB slide: camera pulls back on a thirty-metre splash that clears before the ambulance leaves",!flying.plume&&impact.crest>=30&&impact.wide>35&&impact.settled,JSON.stringify(impact));
     record("DSB slide: the boat jumps its wake, scoops the swimmer and catapults them onto sand",ride.approach>55&&ride.skip>1&&ride.lifted&&ride.peak>10&&ride.sand,JSON.stringify(ride));
