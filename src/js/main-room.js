@@ -197,7 +197,6 @@
   };
   // `showBed` redraws a bed after its `dressed` bedding is set or cleared.
   const create = (root, hq, viewed, holds, assignBeds, { renderer, camera, showBed, previewDoors }) => {
-    const unmount = previewDoors && BL.bedroomSession.mount();
     const doors = new Map(), sites = new Map(), visible = [], eligible = new Set();
     displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
@@ -221,6 +220,7 @@
     for (const type of ["pointerdown", "mousedown", "touchstart", "keydown"])
       for (const node of [card, reopen]) node.addEventListener(type, e => e.stopPropagation());
     document.body.append(card, reopen);
+    const controls = previewDoors ? BL.bedroomSession.mount(card, () => near) : null;
     const open = room => eligible.has(room) && (!sites.has(room) || !!sites.get(room).daysAway);
     const left = site => Math.max(0, Math.ceil((site.expiresAt * 1000 - (Date.now() + offset)) / 1000));
     // Keep the original reservation controls separate. These buttons are
@@ -576,6 +576,7 @@
       if (BL.petPresence?.home) BL.petPresence.visit(root, sites.get(closest), closest && viewed(closest) && holds(closest, p.x, feet, p.z, 0));
       if (closest !== near) {
         near = closest; review = selected = null;
+        controls?.render();
         const home = !!own && !own.expiresAt && own.room === near;
         folded = home && !claim?.offers?.some(incoming);
         render();
@@ -705,7 +706,7 @@
     const dispose = () => {
       active = false;
       if (displayed === sites) displayed = null;
-      if (unmount) unmount();
+      controls?.dispose();
       for (const space of spaces) if (space.roof) removeChild(root, space.roof);
       if (BL.mainRoom.transmission === transmission) BL.mainRoom.transmission = BL.mainRoom.cameraClear = BL.mainRoom.privateAt = BL.mainRoom.labelsVisible = BL.mainRoom.protectView = BL.mainRoom.spaceAt = null;
       document.removeEventListener("keydown", escape, true);

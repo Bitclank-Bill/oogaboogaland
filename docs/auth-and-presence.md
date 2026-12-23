@@ -200,10 +200,13 @@ out before structural changes and omitting the IDs clears the room.
 After a transfer, await `refreshBedrooms()` before sending the new layout.
 Keep this preview local pending integration.
 
-Use `?debug=1&bedrooms=1` with the local Worker to see the controls.
+Use `?debug=1&bedrooms=1` with the local Worker for the owner controls
+in the existing room card. When My Room supplies them the card defers to it.
 The island's admission decisions apply even without the preview controls.
 Only the local Worker supplies owner settings and a secured channel.
-The page clears unsent text on channel change. Connection loss closes
+The Commons offers Room alongside Island and any Private conversation,
+without switching on entry. Room has its own log and draft. Both clear
+whenever membership changes or ends. Connection loss closes
 the controls and allows exit without retaining permission to enter. A
 held bedroom socket loses its Room token and both directions of voice,
 including links. The media sessions can survive the hold. A fresh accepted

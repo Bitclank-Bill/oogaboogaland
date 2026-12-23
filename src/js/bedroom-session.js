@@ -1,9 +1,9 @@
 // One island socket, no local permission cache and no private outbox.
-// The optional panel is mounted by the hub only in the bedroom preview.
+// The hub mounts owner controls in the door card. The Commons owns chat.
 (() => {
   "use strict";
   const BL = window.BL, gates = new Map();
-  let state = null, panel = null, correction = null, offlineExit = null;
+  let state = null, chat = null, correction = null, offlineExit = null;
   const receive = msg => {
     if (msg.t === "bedroom-return") { correction = msg; return; }
     if (msg.t === "bedroom-away") {
@@ -11,10 +11,10 @@
       return;
     }
     if (msg.t === "bedroom-line") {
-      if (state?.token && msg.token === state.token) panel?.line(msg.line);
+      if (state?.token && msg.token === state.token) chat?.line(msg.line);
       return;
     }
-    if (state?.token !== msg.token) panel?.clear();
+    const newVisit = state?.token !== msg.token;
     offlineExit = null;
     const changed = !state || state.manual !== msg.manual || state.auto !== msg.auto || state.quiet !== msg.quiet;
     state = msg;
@@ -22,7 +22,7 @@
     for (const [key, mask, enter, pane, held] of msg.gates)
       gates.set(key, { mask, enter, pane, held, inside: msg.inside === key });
     if (changed) BL.players?.refresh();
-    panel?.render();
+    if (newVisit) chat?.reset();
     window.dispatchEvent(new Event("bedroom-privacy"));
   };
   const disconnect = solo => {
@@ -36,19 +36,66 @@
       }
     }
     state = correction = null;
-    panel?.clear();
-    panel?.render();
+    chat?.reset();
     window.dispatchEvent(new Event("bedroom-privacy"));
   };
-  const mount = () => {
-    const root = document.createElement("details");
-    root.className = "bedroom-preview";
-    root.innerHTML = '<summary></summary><div class="bedroom-body"><section><h3>Access</h3></section>' +
-      '<form><h3></h3><div role="log"></div><label>Message room<input maxlength="160" autocomplete="off"></label>' +
-      '<button type="submit">Send</button></form></div>';
-    const summary = root.querySelector("summary"), section = root.querySelector("section");
-    const form = root.querySelector("form"), heading = form.querySelector("h3"), log = form.querySelector("div");
-    const input = form.querySelector("input"), controls = new Map();
+  // This form never shares a draft, a send path or a history with Island or Private.
+  const conversation = (panel, changed) => {
+    const form = document.getElementById("bedroom-form"), input = document.getElementById("bedroom-input");
+    const title = document.getElementById("bedroom-title"), log = document.getElementById("bedroom-log");
+    const left = document.getElementById("bedroom-left"), send = form.querySelector("button");
+    const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+    const update = () => {
+      left.textContent = String(input.maxLength - input.value.length);
+      send.disabled = !state?.token || !!BL.chatPolicy.error(input.value);
+    };
+    BL.chat.fitInput(input);
+    input.addEventListener("input", update);
+    input.addEventListener("keydown", e => {
+      e.stopPropagation();
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Escape") { e.preventDefault(); panel.querySelector('[data-pm-view="room"]').focus({ preventScroll: true }); }
+    });
+    form.onsubmit = e => {
+      e.preventDefault();
+      if (panel.dataset.view !== "room" || !state?.token || BL.chatPolicy.error(input.value)) return;
+      BL.net.bedroomCommand({ op: "say", token: state.token, text: input.value.trim() });
+      input.value = "";
+      update();
+      input.focus({ preventScroll: true });
+    };
+    const line = message => {
+      const item = document.createElement("li");
+      item.className = "chat-row";
+      item.dataset.own = String(message.login === BL.net.state.me.login);
+      item.innerHTML = '<span class="chat-name"></span><span class="chat-login-name"></span><time class="chat-time"></time><span class="chat-text"></span>';
+      const [name, login, stamp, text] = item.children;
+      name.textContent = message.name || message.login;
+      if (message.name && message.name !== message.login) login.textContent = "@" + message.login;
+      stamp.textContent = time.format(message.at);
+      text.textContent = message.text;
+      const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
+      if (log.childElementCount >= 40) log.firstChild.remove();
+      log.append(item);
+      if (follow) log.scrollTop = log.scrollHeight;
+    };
+    const reset = () => {
+      const active = !!state?.token;
+      const focused = form.contains(document.activeElement) || document.activeElement === log;
+      input.value = "";
+      input.disabled = !active;
+      log.replaceChildren();
+      title.textContent = active ? state.name + "’s room · " + state.inside : "";
+      update();
+      changed(active, focused);
+    };
+    chat = { line, reset };
+    reset();
+  };
+  const mount = (card, nearby) => {
+    const section = document.createElement("div"), controls = new Map();
+    section.className = "bedroom-controls";
+    card.querySelector("section").append(section);
     for (const [op, title] of [["locked", "Lock bedroom"], ["held", "Leave door open"],
       ["pane", "Leave window open"], ["dnd", "Do Not Disturb"], ["suspend", "Suspend guests during DND"],
       ["away", "Allow guests while I’m away"]]) {
@@ -62,48 +109,23 @@
         if (own) BL.net.bedroomCommand({ op, key: own.key, on: !own[op] });
       };
     }
-    form.onsubmit = e => {
-      e.preventDefault();
-      const text = input.value.trim();
-      if (state?.token && text) BL.net.bedroomCommand({ op: "say", token: state.token, text });
-      input.value = "";
-    };
-    for (const type of ["pointerdown", "mousedown", "touchstart", "keydown", "keyup", "wheel"])
-      root.addEventListener(type, e => {
-        e.stopPropagation();
-        if (e.key === "Escape") { root.open = false; summary.focus(); }
-      });
     const render = () => {
-      const own = !BL.bedroomAccess?.privacy && state?.own, chat = !!state?.token;
-      root.hidden = !own && !chat;
-      if (root.hidden) root.open = false;
-      summary.textContent = own ? "My bedroom" : "Room chat";
-      section.hidden = !own;
-      if (own) for (const [op, button] of controls) {
+      const own = !BL.bedroomAccess?.privacy && state?.own;
+      section.hidden = !own || own.key !== nearby()?.roomKey;
+      if (section.hidden) return;
+      for (const [op, button] of controls) {
         button.hidden = op === "pane" && !own.window || op === "suspend" && !own.dnd;
         button.disabled = own.dnd && (op === "locked" || op === "held" || op === "pane") || op === "held" && !own.inside;
         const pressed = own.dnd && op === "locked" || !(own.dnd && op === "pane") && own[op];
         button.setAttribute("aria-pressed", String(pressed));
       }
-      form.hidden = !chat;
-      heading.textContent = chat ? "🔒 " + state.name + " · Room" : "";
     };
-    const line = message => {
-      const p = document.createElement("p"), who = document.createElement("strong");
-      who.textContent = message.name || message.login;
-      p.append(who, "  ", message.text);
-      if (log.childElementCount >= 40) log.firstChild.remove();
-      log.append(p);
-      log.scrollTop = log.scrollHeight;
-    };
-    const clear = () => { input.value = ""; log.replaceChildren(); };
+    window.addEventListener("bedroom-privacy", render);
     render();
-    document.body.append(root);
-    const view = panel = { render, line, clear };
-    return () => { if (panel === view) panel = null; root.remove(); };
+    return { render, dispose() { window.removeEventListener("bedroom-privacy", render); } };
   };
   BL.bedroomSession = {
-    receive, disconnect, mount, gates,
+    receive, disconnect, mount, conversation, gates,
     paused(id) { return state && (state.quiet || state.paused?.includes(id)); },
     get manual() { return !!state?.manual; },
     get automatic() { return !!state?.auto; },

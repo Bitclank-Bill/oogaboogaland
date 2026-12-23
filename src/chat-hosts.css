@@ -381,7 +381,7 @@ body[data-ui="next"] .hc-transfer { max-height: calc(100dvh - 92px - var(--safe-
 :is(#cloud-panel, #chat-panel, .profile-dialog) { --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif; }
 body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f5; }
 #cloud-panel :is(.cloud-name, .cloud-role, .hc-chat-row, .hc-room-titles),
-#chat-panel .chat-identity, #cloud-messages, #chat-log { font-family: var(--ui-font); }
+#chat-panel .chat-identity, #cloud-messages, #chat-log, #bedroom-chat { font-family: var(--ui-font); }
 #cloud-panel .hc-chats { padding: 4px; gap: 10px; border: 0; box-shadow: none; background: none; }
 #cloud-panel .hc-chats-head .section-head { font: 700 16px var(--ui-font); text-transform: none; letter-spacing: normal; }
 #cloud-panel .hc-chat-row-title { font-size: 15px; }
@@ -515,7 +515,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 #cloud-messages:not([hidden]) { flex: 1 1 auto; min-height: min-content; display: flex; flex-direction: column; gap: 6px; }
 .cloud-scope { flex: none; margin: 0; padding: 0 4px; color: var(--ui-muted); font: 12px var(--ui-font); }
 #cloud-messages .oc-latest { flex: none; min-height: 32px; border: 0; border-radius: 8px; color: var(--ui-gold); background: #dfbe771a; font: 600 13px var(--ui-font); cursor: pointer; }
-#chat-panel:not([data-view="private"]) #chat-name-toggle:not([hidden]) {
+#chat-panel:not([data-view]) #chat-name-toggle:not([hidden]) {
   display: grid; place-items: center; min-width: 32px; min-height: 32px; border-radius: 7px;
   color: var(--paper); border: 1px solid var(--ui-face-edge); background: var(--ui-face); cursor: pointer;
 }
@@ -524,22 +524,22 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
   min-height: 0; flex: 1 1 0; padding: 0 6px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   border: 0; background: none; box-shadow: none; border-radius: 0;
 }
-:is(#chat-log, #cloud-messages) .chat-row[data-own="true"] { margin-left: 0; padding-left: 8px; }
+:is(#chat-log, #bedroom-log, #cloud-messages) .chat-row[data-own="true"] { margin-left: 0; padding-left: 8px; }
 #cloud-messages .chat-log { min-height: 96px; }
-:is(#chat-log, #cloud-messages) :is(.chat-login-name, .chat-time) { color: var(--ui-muted); font: 11px var(--ui-font); }
-:is(#chat-log, #cloud-messages) .chat-text { font: 14px/1.4 var(--ui-font); }
-:is(#chat-panel, #cloud-messages) > .chat-form { container: composer / inline-size; border-top: 1px solid var(--ui-edge); padding-top: 8px; }
-:is(#chat-panel, #cloud-messages) > .chat-form input { min-height: 44px; font: 14px var(--ui-font); }
+:is(#chat-log, #bedroom-log, #cloud-messages) :is(.chat-login-name, .chat-time) { color: var(--ui-muted); font: 11px var(--ui-font); }
+:is(#chat-log, #bedroom-log, #cloud-messages) .chat-text { font: 14px/1.4 var(--ui-font); }
+:is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form { container: composer / inline-size; border-top: 1px solid var(--ui-edge); padding-top: 8px; }
+:is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form input { min-height: 44px; font: 14px var(--ui-font); }
 @container composer (max-width: 359px) {
-  :is(#chat-panel, #cloud-messages) > .chat-form input:placeholder-shown { padding-inline: 6px; }
-  :is(#chat-panel, #cloud-messages) > .chat-form input:placeholder-shown + .chat-left { display: none; }
+  :is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form input:placeholder-shown { padding-inline: 6px; }
+  :is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form input:placeholder-shown + .chat-left { display: none; }
 }
-:is(#chat-panel, #cloud-messages) > .chat-form input:focus { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
-:is(#chat-panel, #cloud-messages) > .chat-form .chat-send {
+:is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form input:focus { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
+:is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form .chat-send {
   min-height: 44px; font: 650 13px var(--ui-font); border-radius: var(--ui-r-btn); letter-spacing: normal;
   text-transform: none; text-shadow: none; box-shadow: none; background: var(--ui-gold); color: var(--ui-gold-ink);
 }
-:is(#chat-panel, #cloud-messages) > .chat-form .chat-send:disabled { opacity: 1; background: var(--ui-face); color: var(--ui-muted); border: 1px solid var(--ui-edge); }
+:is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form .chat-send:disabled { opacity: 1; background: var(--ui-face); color: var(--ui-muted); border: 1px solid var(--ui-edge); }
 @media (pointer: coarse) {
   #cloud-panel .cloud-views button,
   :is(.oc, [data-panel="cloud"]) :is(.hc-open-switch, .hc-pop .hc-queue-row .foot-button.hc-allow) { min-height: 44px; }
@@ -547,7 +547,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
   #cloud-panel[data-space="on"] > .panel-title > :is(.hc-room-settings, .hc-share, .hc-requests),
   :is(.oc, [data-panel="cloud"]) :is(.hc-pop-close, .hc-pop .hc-queue-row .foot-button.hc-round) { width: 44px; height: 44px; }
   #account { --action-size: 44px; }
-  :is(#chat-panel, #cloud-messages) > .chat-form input { font-size: 16px; }
+  :is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form input { font-size: 16px; }
 }
 
 /* A short drawer can still have a full grid above it. Fit the picker to the viewport,
@@ -556,7 +556,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
   @position-try --island-short-grid { max-height: 254px; }
   @position-try --island-fit-grid { inset: 16px anchor(right) auto auto; }
   @media (min-width: 760px) and (min-height: 480px) {
-    :is(#chat-panel, #cloud-messages) > .chat-form:has(.commons-emoji[aria-expanded="true"]) { anchor-name: --island-composer; }
+    :is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form:has(.commons-emoji[aria-expanded="true"]) { anchor-name: --island-composer; }
     body:has(:is(#chat-panel, #cloud-messages) .commons-emoji[aria-expanded="true"]) .reaction-picker {
       position-anchor: --island-composer; inset: auto anchor(right) anchor(top) auto; transform: none;
       width: anchor-size(width); max-height: 390px;

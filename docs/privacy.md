@@ -57,7 +57,9 @@ or account deletion clears them. The island holds automatic openings,
 a door held open, departure grace and current channel membership in memory.
 It sends each player their own passage decisions and the physical openings.
 Only the owner receives the preferences. Secured room text goes directly
-to the current occupants. The Worker records no bedroom text or visitor
+to the current occupants. The Commons keeps a separate Room draft and
+up to 40 messages in page memory until membership changes or ends.
+The Worker records no bedroom text or visitor
 history. Voice-link pauses are kept on the connection, including its
 hibernation attachment. Only mutual partners receive the paused status.
 Neither the reason nor a bedroom location is included. Ordinary movement

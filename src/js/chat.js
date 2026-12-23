@@ -12,7 +12,7 @@
 // Unread lines (#430): a line from someone else that this page had not had, heard while the visitor is not in the
 // panel, counts on the tab and the banner's bell until they look at the tab or open the bell (`sheet.watchViews`). The first lines the room hands over on arrival
 // do not count; on a rejoin (a reconnect, a tab back from the background), only lines newer than any this page had.
-// While the panel shows its private view (#188), the island's lines are out of sight and still count.
+// While the panel shows Private or Room, the island's lines are out of sight and still count.
 // On a phone the drawer folds the name editor behind the title's pencil, and the title's full-screen button turns the
 // whole screen over to the conversation, for a visitor who would rather chat than walk (sheet `data-chat-full`). It
 // lets go when the panel leaves the screen, the scene changes (the director's `body[data-active-scene]`) or the screen
@@ -80,7 +80,7 @@
   // hides the island's lines, so they still count there.
   const heard = (list, joined, receipt) => {
     const fresh = conversation.heard(list, joined, receipt);
-    if (fresh && (!BL.sheet.attending(panel) || panel.dataset.view === "private")) setUnread(unread + fresh);
+    if (fresh && (!BL.sheet.attending(panel) || panel.dataset.view)) setUnread(unread + fresh);
   };
 
   // The phone's full-screen chat: the drawer that holds the panel covers the screen, with no tabs, sticks or scene
@@ -93,10 +93,10 @@
     if (fullSheet) delete fullSheet.dataset.chatFull;
     fullSheet = on ? panel.closest(".sheet") : null;
     if (fullSheet) fullSheet.dataset.chatFull = "true";
-    const label = on ? "Back to the game" : "Chat full screen";
+    const label = on ? "Back to game" : "Chat full screen";
     fullButton.setAttribute("aria-pressed", String(on));
     fullButton.setAttribute("aria-label", label); fullButton.title = label;
-    if (viewport && (document.activeElement === input || document.activeElement === displayInput)) fit();
+    if (viewport && keyboardSheet) fit();
   };
   const setNaming = (on) => {
     if (on) panel.dataset.naming = "true"; else delete panel.dataset.naming;
@@ -104,14 +104,14 @@
   };
   const updateShowing = () => {
     showing = BL.sheet.visible(panel);
-    conversation.show(showing);
+    conversation.show(showing && !panel.dataset.view);
     if (!showing) {
       if (emojiButton.getAttribute("aria-expanded") === "true") BL.reactions.close(false);
       setFull(false);
     }
   };
   const watch = new MutationObserver(updateShowing);
-  watch.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+  watch.observe(panel, { attributes: true, attributeFilter: ["hidden", "data-view"] });
   watch.observe(sheet, { attributes: true, attributeFilter: ["data-open", "hidden"] });
 
   const account = ({ me: player, room, online = 0, logoutEpoch: epoch = logoutEpoch }) => {
@@ -175,7 +175,10 @@
   document.addEventListener("click", (e) => {
     if (!e.target.closest || !e.target.closest(".sheet [data-tab='chat']")) return;
     updateShowing();
-    if (showing && conversation.stats.live && fine.matches) input.focus({ preventScroll: true });
+    if (showing && conversation.stats.live && fine.matches) {
+      const field = panel.dataset.view === "room" ? $("bedroom-input") : panel.dataset.view === "private" ? $("pm-input") : input;
+      field.focus({ preventScroll: true });
+    }
   });
   fullButton.addEventListener("click", () => { setFull(!full); fullButton.blur(); });
   phone.addEventListener("change", () => { if (!phone.matches) setFull(false); });
@@ -227,9 +230,9 @@
     if (viewport && keyboardSheet) fit();
   });
 
-  BL.sheet.watchViews(panel, () => { if (unread && panel.dataset.view !== "private") setUnread(0); });
-  // Turning back from the private view to the island's lines, with the panel up, is looking at them.
-  new MutationObserver(() => { if (unread && panel.dataset.view !== "private" && BL.sheet.visible(panel)) setUnread(0); })
+  BL.sheet.watchViews(panel, () => { if (unread && !panel.dataset.view) setUnread(0); });
+  // Turning back from another conversation to the island's lines, with the panel up, is looking at them.
+  new MutationObserver(() => { if (unread && !panel.dataset.view && BL.sheet.visible(panel)) setUnread(0); })
     .observe(panel, { attributes: true, attributeFilter: ["data-view"] });
   net.subscribe(account);
   net.subscribeChat(heard);
