@@ -50,13 +50,16 @@
     }else if(kind==="shade"){
       for(let i=0;i<7;i++)box((i-3)*.52,3.22,0,.5,.045,2.8,i%2?"#e9dbb9":"#c4ae83");
     }else if(kind==="parasol"){
-      box(0,1.13,0,.1,2.26,.1,wood);
-      for(let j=0;j<4;j++){const size=2.9-j*.6;for(let x=0;x<4;x++)for(let z=0;z<4;z++)box((x-1.5)*size/4,2.1+j*.15,(z-1.5)*size/4,size/4,.12,size/4,["#bda371","#cfb584","#d8c290","#ead4a2"][j]);}
-      for(let i=0;i<8;i++){const a=i*Math.PI/4;beam([0,2.66,0],[Math.cos(a)*1.35,2.06,Math.sin(a)*1.35],.055,"#92754c");}
+      box(0,1.35,0,.1,2.7,.1,wood);
+      const canopy=M.lathe({profile:[[.06,2.64],[1.5,2.13],[1.5,2.27],[.8,2.59],[.06,2.76]],segments:24,color:"#fff0bf"});
+      const coral=BL.math.hexToRgb("#f54b55");
+      for(let i=0;i<canopy.faces.length;i++)if(i%4<2)canopy.faces[i].color=coral;
+      parts.push(canopy,M.lathe({profile:[[.09,2.65],[.09,2.81],[0,2.9]],color:"#ffbf38"}));
+      for(let i=0;i<12;i++){const a=i*Math.PI/6;beam([0,2.62,0],[Math.cos(a)*1.48,2.1,Math.sin(a)*1.48],.04,"#985331");}
     }else if(kind==="lounger"){
       for(const x of [-.35,.35])for(const z of [-.72,.72])box(x,.18,z,.09,.36,.09,wood);
       box(0,.4,0,.85,.15,1.85,wood);box(0,.51,.1,.73,.09,1.44,blue);
-      const back=M.box({w:.74,h:.12,d:.66,color:"#e5d6b2"});M.turnedX(back,-.48);parts.push(M.moved(back,0,.66,-.7));
+      const back=M.box({w:.74,h:.12,d:.66,color:"#e5d6b2"});M.turnedX(back,.48);parts.push(M.moved(back,0,.66,-.7));
       for(const x of [-.4,.4])box(x,.61,.05,.075,.06,.9,wood);
       box(0,.57,.35,.74,.035,.16,"#e7dabe");
     }else if(kind==="ropepost"){
@@ -81,11 +84,26 @@
     }else if(kind==="fender"){
       box(0,.48,0,.25,.96,.23,"#e9ddbc");box(0,.96,0,.14,.12,.14,blue);
     }else if(kind==="boat"){
-      // Moored decorative caique only: no movement, collision or boarding system.
-      for(let i=0;i<5;i++){const z=(i-2)*.66,w=[.6,1.25,1.6,1.55,1.1][i];box(0,.12,z,w,.3,.67,"#e7ddc3");for(const side of [-1,1]){box(side*w*.46,.38,z,.13,.45,.67,blue);box(side*w*.46,.63,z,.16,.08,.69,"#d8c7a0");}}
-      box(0,.43,.32,1.3,.1,1.8,wood);box(0,.8,.45,.85,.65,.8,stone);box(0,1.15,.45,1.05,.1,1,blue);
-      box(0,.89,.87,.55,.29,.03,"#305566");box(0,1.5,-.52,.075,1.5,.075,wood);
-      for(const x of [-.5,.5])box(x,.65,-.8,.14,.22,.14,"#c59253");
+      // Carvel hull with a rising sheer, painted strakes and a varnished gunwale.
+      const hull=M.geometry(),stations=[[-1.95,.04,.22],[-1.45,.56,.1],[-.81,.83,.03],[0,.91,0],[.93,.85,.02],[1.72,.64,.09]];
+      const rails=stations.map(([z,w,rise])=>[[-.62,-.21],[.62,-.21],[.98,.23],[1,.32],[1,.6],[1.04,.64],[1.04,.72],[-1.04,.72],[-1.04,.64],[-1,.6],[-1,.32],[-.98,.23]].map(([k,y])=>M.pushVert(hull,w*k,y+rise,z)));
+      const paint=["#623328","#f0e5c9","#bf5733","#285c8c","#e7c692","#bc8049","#bd8b53","#bc8049","#e7c692","#285c8c","#bf5733","#f0e5c9"].map(BL.math.hexToRgb);
+      for(let i=1;i<rails.length;i++)for(let j=0;j<paint.length;j++){
+        const a=rails[i-1],b=rails[i],k=(j+1)%paint.length;
+        M.face(hull,[a[j],a[k],b[k],b[j]],paint[j]);
+      }
+      M.face(hull,rails[0].slice().reverse(),paint[3]);M.face(hull,rails.at(-1),paint[3]);parts.push(hull);
+      box(0,.99,.58,1.02,.54,.93,stone);box(0,1.18,.58,1.045,.29,.95,"#254759");
+      for(const side of [-1,1]){
+        for(const z of [.115,.58,1.045])box(side*.515,1.18,z,.06,.34,.065,stone);
+        box(0,1.18,.58+side*.47,.055,.34,.055,stone);
+        box(side*.66,.839,-.81,.19,.15,.27,wood);
+      }
+      parts.push(M.bevelBox({w:1.33,h:.15,d:1.23,bevel:.05,color:blue,offset:{y:1.39,z:.58}}));
+      box(0,1.58,-.49,.074,1.75,.074,wood);box(0,2.43,-.49,.11,.1,.11,"#cb943f");
+      beam([0,2.32,-.49],[0,.94,-1.9],.025,rope);
+      for(let i=0;i<2;i++)parts.push(M.moved(M.torus(.21+i*.047,.026,rope,0,12,4),0,.825,-1.14));
+      for(const part of parts)for(const f of part.faces)f.emissive=.26;
     }else if(kind==="wall"){
       for(let j=0;j<3;j++)for(let i=0;i<3;i++)box((i-1)*.55+(j%2)*.08,.13+j*.25,0,.52,.24,.43,j%2?"#c7bda5":stone);
       box(0,.8,0,1.85,.14,.53,"#ece1c7");

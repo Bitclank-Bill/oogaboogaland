@@ -7,7 +7,7 @@
   const STEP = 1.5, MIN = -99, N = 133, C = BL.dsbCoast;
   // Authored marine decks share their exact footprints/top with rendering and walking support.
   // heightAt remains the terrain/seabed query, including beneath these structures.
-  const HARBOR_DECKS=[{id:"quay",x:-39,z:41.5,w:22,d:3,top:1.35},{id:"west",x:-43,z:49,w:2.4,d:19,top:1.35},{id:"east",x:-34,z:49,w:2.4,d:19,top:1.35}];
+  const HARBOR_DECKS=BL.dsbHarbor.decks;
   const coast = [[-89,-70],[-72,-80],[-54,-88],[-31,-83],[-15,-73],[1,-69],[14,-55],[32,-53],[39,-40],[55,-45],[69,-30],[65,-12],[82,-5],[87,14],[77,25],[78,39],[69,49],[57,70],[42,74],[31,70],[20,76],[3,70],[-2,63],[-20,60],[-30,43],[-47,43],[-56,61],[-68,59],[-77,46],[-73,31],[-86,18],[-82,1],[-94,-19],[-88,-39]];
   // Start five metres in front of Portara; descend the inhabited face, then
   // round only its eastern shoulder. The trail stops at the side clearing.
@@ -252,11 +252,10 @@
     place(["Harbor workshop",-35,26,8,6,4.5],[waterfront]);
     place(["Harbor office",-68,38,6,6,4],[waterfront]);
     for(const row of hillside){ yield* pause(slice); place(row,[HILL_LANES[row[6]]]); }
-    // The existing quay and two piers: geometry is unchanged; support is separate from the seabed.
-    for(const d of HARBOR_DECKS){ put("#b7a98d",d.x,d.top-.35,d.z,d.w,.7,d.d); }
+    const harbor=yield* BL.dsbHarbor.createSteps(root,slice);
     const groundAt=(x,z)=>{
       let h=heightAt(x,z);
-      for(const d of HARBOR_DECKS)if(Math.abs(x-d.x)<=d.w/2&&Math.abs(z-d.z)<=d.d/2)h=Math.max(h,d.top);
+      if(z>=40&&x<0)for(const d of HARBOR_DECKS)if(Math.abs(x-d.x)<=d.w/2&&Math.abs(z-d.z)<=d.d/2)h=Math.max(h,d.top);
       return h;
     };
     const marks={summit:{x:-45,z:-48},clearing:{x:-13,z:5},chora:{x:32,z:40},harbor:{x:-39,z:51},berth:{x:-38,z:54},choraSign:{x:-10,z:7}};
@@ -295,7 +294,7 @@
         if(Math.abs(h-last)>.55)return false;last=h;
       }return true;
     };
-    return {root,sea,heightAt,supportAt:groundAt,groundAt,clearAt,walkable,harborDecks:HARBOR_DECKS,buildings,marks,trail,waterfront,lanes,coast};
+    return {root,sea,heightAt,supportAt:groundAt,groundAt,clearAt,walkable,harbor,harborDecks:HARBOR_DECKS,buildings,marks,trail,waterfront,lanes,coast};
   };
   const build = () => {
     const steps = buildSteps();
