@@ -41424,6 +41424,37 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
     && p.vial.up === 1 && p.vial.after === 0 && p.safe.stage === 0 && !p.safe.open
     && p.coin.flips.length === 6 && p.coin.flips.every((f) => f.off === 0 && (f.says === "heads" ? f.up > 0.999 : f.says === "tails" && f.up < -0.999)) && Math.abs(p.coin.staff) > 0.999, JSON.stringify({ deck: p.deck, app: p.app, vial: p.vial, safe: p.safe, coin: p.coin }));
 } };
+const cleanroomSweep = { name: "cleanroom sweep", why: "playthrough: a sweep of the hall started at its clipboard is played to its end by Space and the number keys, a wrong answer explained before the next try and each problem put right by hand, every place a problem can turn up being one an Ooga reaches, and signed out nothing is sent toward its badge", run: async (b) => {
+  const r = await b.evaluate(`(async () => { const B = __ooga, Q = B.cleanroom.sweep, S = B.cleanroom.stations, W = BL.cleanroomSweep, CM = BL.cleanroomModels, L = CM.LAYOUT, out = { asked: 0, wrong: [], right: [], acts: [], fine: [] };
+    const real = window.fetch; window.fetch = (...a) => { if (String(a[0]).includes("/api/achievements")) out.asked++; return real(...a); };
+    // Every sweep has four problems, no two props in a bay, and over many sweeps each problem turns up.
+    const draws = Array.from({ length: 200 }, W.draw);
+    out.draws = { four: draws.every((d) => d.filter((p) => p.wrong).length === W.WRONG), apart: draws.every((d) => new Set(d.map((p) => p.spot.bay)).size === d.length), kinds: new Set(draws.flatMap((d) => d.filter((p) => p.wrong).map((p) => p.id))).size };
+    // With something standing in every place at once, a walk from the air shower still comes within reach of each, and to every spot a station is worked from.
+    CM.furnish([...BL.cleanroomStations.blocks(), ...W.everywhere()]); CM.floorOf();
+    const seen = new Map(), queue = [[0, L.LOCK.z0 - 1.5]], key = (x, z) => Math.round(x * 4) + "," + Math.round(z * 4); seen.set(key(...queue[0]), queue[0]);
+    while (queue.length) { const [x, z] = queue.pop(); for (const [dx, dz] of [[0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]]) { const at = [x + dx, z + dz], k = key(...at); if (seen.has(k) || !CM.walkable(x, z, ...at, 0, 0.35)) continue; seen.set(k, at); queue.push(at); } }
+    const near = (p, d) => { for (const [x, z] of seen.values()) if (Math.hypot(x - p.x, z - p.z) < d) return true; return false; };
+    out.places = Object.entries(W.SPOTS).flatMap(([id, list]) => list.filter((p) => !near(p, 1.3)).map((p) => id + "/" + p.bay)); out.shut = S.spots.filter((s) => !near(s, 0.5)).map((s) => s.id + "/" + s.label);
+    CM.furnish([...BL.cleanroomStations.blocks(), ...W.blocks()]); CM.floorOf();
+    // The sweep, by the page's own keys: the lobby's clipboard first.
+    const go = (x, y, z) => { B.pilot.navigate({ position: { x, y, z }, yaw: 0, pitch: 0.3, dist: 5 }); B.advance(0.3, 1 / 30); return document.getElementById("act").textContent; };
+    const space = () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true })); B.advance(0.1, 1 / 30); window.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true })); B.advance(0.1, 1 / 30); };
+    const modal = document.getElementById("board-modal"), press = (k) => modal.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })), told = () => document.querySelector(".sweep-top").textContent;
+    out.clip = go(8.4, L.DECK.y, L.DECK.lobby + 1.7); space(); out.before = told(); document.querySelector(".sweep-go").click(); out.started = told(); B.hud.closeBoard();
+    for (const p of Q.props) {
+      const a = p.spot.turn + 0.7, was = Q.fixed; out.acts.push(go(p.x + Math.sin(a) * 1.15, 0, p.z + Math.cos(a) * 1.15)); space();
+      if (!p.wrong) { out.fine.push(Q.fixed === was && !document.querySelector(".sweep-answers")?.isConnected); continue; }
+      press(String(p.answers.findIndex((x) => !x[2]) + 1)); out.wrong.push([document.querySelector(".sweep-said").textContent, p.known]);
+      press(String(p.answers.findIndex((x) => x[2]) + 1)); const known = p.known; document.querySelector(".sweep-go").click(); B.advance(0.2, 1 / 30);
+      const act = document.getElementById("act").textContent; space(); B.advance(1, 1 / 30); out.right.push([known, act, Q.fixed - was, p.fixed]); }
+    B.advance(2, 1 / 30); out.after = told(); out.fixed = Q.fixed; out.counts = Q.counts; out.earned = BL.achievementSync.earnedAt("clean-sweep"); B.hud.closeBoard(); window.fetch = real;
+    return out; })()`);
+  record("cleanroom sweep: every sweep has four problems in bays of their own, and with all their places filled each is in reach of a walk from the air shower and no station is cut off", r.draws.four && r.draws.apart && r.draws.kinds === 8 && !r.places.length && !r.shut.length, JSON.stringify([r.draws, r.places, r.shut]));
+  record("cleanroom sweep: from the lobby's clipboard each problem is inspected, a wrong answer explained and tried again, and put right by the next press, and what is in good order is left alone", r.clip === "OPEN" && /^0 of 4/.test(r.started) && r.acts.every((a) => a === "INSPECT") && r.fine.every(Boolean) &&
+    r.wrong.length === 4 && r.wrong.every(([said, known]) => /^Not that\. ./.test(said) && !known) && r.right.length === 4 && r.right.every(([known, act, n, fixed]) => known && act !== "INSPECT" && n === 1 && fixed), JSON.stringify(r));
+  record("cleanroom sweep: finished signed out, it says it was practice, sends nothing and earns nothing", r.fixed === 4 && /^All four put right/.test(r.after) && /practice/.test(r.after) && !r.counts && r.earned === null && r.asked === 0, JSON.stringify([r.after, r.counts, r.earned, r.asked]));
+} };
 const cleanroomStaff = { name: "cleanroom staff", why: "rule: the lab's staff work their bays' equipment in the suit: each walks to a piece, stands where it is worked from and works it, never through equipment or out of its bay, and the visitor's Ooga walks through them", run: async (b) => {
   const r = await b.evaluate(`(() => { const B = __ooga, C = B.cleanroom, S = C.stations, CM = BL.cleanroomModels, list = C.staff.list, out = { n: list.length, strayed: 0, inside: 0, off: 0, far: 0 };
     B.pilot.navigate({ position: { x: 0, y: CM.LAYOUT.DECK.y, z: CM.LAYOUT.HALL.z1 - 4 }, yaw: 0, pitch: 0.3, dist: 5 }); B.advance(0.3, 1 / 30);
@@ -41497,6 +41528,7 @@ const cleanroomCanvas = { name: "cleanroom canvas2d", why: "contract: the Canvas
 } };
 scene("cleanroom", { query: CLEAN_QUERY, opts: { motion: true }, steps: [cleanroomWalking, cleanroomAirlock, cleanroomSealed, cleanroomStations, trip("cleanroom")] });
 scene("cleanroom", { label: "staff", query: CLEAN_QUERY, opts: { motion: true }, steps: [cleanroomStaff] });
+scene("cleanroom", { label: "sweep", query: CLEAN_QUERY, opts: { motion: true }, steps: [cleanroomSweep] });
 scene("cleanroom", { label: "doors", url: hubPage(src, `solo=1&character=${CLEAN_OOGA}&pos=0`), opts: { motion: true }, steps: [cleanroomDoors] });
 scene("cleanroom", { label: "canvas2d", query: `canvas2d=1&${CLEAN_QUERY}`, steps: [cleanroomCanvas] });
 scene("factory", { label: "canvas2d", query: "canvas2d=1&character=portlandhodl", steps: [factoryCanvas, factoryGreeter] });
