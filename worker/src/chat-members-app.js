@@ -57,6 +57,8 @@ const readMembers = async get => {
     const next = pageNumber(res.headers.get("link"), "next");
     if (next !== (ids.size < total ? page + 1 : null)) return null;
   }
+  // A join or departure during a multi-page read can move the page boundaries.
+  if (total > PAGE && await count(get, "members") !== total) return null;
   return [...ids];
 };
 
@@ -64,7 +66,8 @@ export const readAppRoster = async (env, fetcher) => {
   const config = env.CHAT_MEMBERS_APP;
   const { environment, appId, installationId, privateKey } = JSON.parse(config);
   if ((environment !== "production" && environment !== "staging") || environment !== env.ENVIRONMENT ||
-      !validId(appId) || !validId(installationId) || !privateKey || String(appId) === env.CHARACTER_APP_ID) return null;
+      !validId(appId) || !validId(installationId) || typeof privateKey !== "string" || !privateKey ||
+      String(appId) === String(env.CHARACTER_APP_ID)) return null;
 
   const signal = AbortSignal.timeout(30000);
   const jwt = await signAppJwt(appId, privateKey);
@@ -77,7 +80,7 @@ export const readAppRoster = async (env, fetcher) => {
     if (cached?.config !== config || cached.expires <= Date.now() + RENEW_MS) {
       const body = JSON.stringify({ permissions: { members: "read" } });
       const made = await (await request(fetcher, signal, path + "/access_tokens", jwt, body)).json();
-      const expires = Date.parse(made?.expires_at);
+      const expires = typeof made?.expires_at === "string" ? Date.parse(made.expires_at) : NaN;
       if (!readOnly(made?.permissions) || typeof made.token !== "string" || !made.token.trim() ||
           !Number.isFinite(expires) || expires <= Date.now() + RENEW_MS) return null;
       cached = { config, token: made.token, expires };
