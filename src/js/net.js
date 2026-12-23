@@ -96,10 +96,10 @@
 // `subscribePresence` hears `fn(rec, true)` for a player who joins the room while this page is in it, never for those
 // already there on this page's (re)join, and `fn(rec, false)` when one leaves (players.js names the joins, #430).
 // Voice links: a room whose `features` hold LINK_FEATURE (`state.voiceLinks`) keeps asks to hear another player in any
-// zone. `voiceLink(id)` is where this page stands with them ("none", "asked" or "linked"), from the room's `links` alone
-// (`state.linkWants`, `state.linked`), and `toggleVoiceLink(id)` asks or takes this page's ask back. `linkEveryone()`
+// zone. `voiceLink(id)` is where this page stands with them ("none", "asked", "incoming" or "linked"), from the room's `links` alone
+// (`state.linkWants`, `state.linkIncoming`, `state.linked`), and `toggleVoiceLink(id)` asks or takes this page's ask back. `linkEveryone()`
 // (the L key) has the room link this page with everyone here who has asked it or, with nobody waiting, take back all of
-// its asks; only the room knows who has asked. Moving to another place lets go of every voice but the linked ones, which
+// its asks. Moving to another place lets go of every voice but the linked ones, which
 // never drop.
 // Ooga Chat's outdoor bridge (outdoor-voice.js, #661): a room whose `features` hold OUTDOOR_FEATURE (`state.outdoorVoice`)
 // takes `sendOutdoor(msg)`, one `outdoor` frame of the handshake in docs/auth-and-presence.md (Outdoor voice bridge), and
@@ -321,7 +321,7 @@
     resolved: offline.has("nosim") || offline.get("net") === "0" || location.protocol !== "http:" && location.protocol !== "https:",
     room: "off", pauseReason: "", selfId: 0, online: 0, released: null, loopEpoch: 0, zone: "outside", body: null, bodyKind: null, bodyName: null, hostId: 0, followers: 0, crewFollowers: 0, hostEpoch: 0, props: false, npcVersion: 0, catalogRequired: false, catalogMatch: false, catalog: null, doorway: false, pokerVoice: null, rail: new Set(), tableVoices: new Set(), tableOf: new Map(), tableListeners: 0,
     self: { x: NaN, y: NaN, z: NaN, zone: "" }, chatUnicode: false, privateChat: false, chalk: null, blendTo: null, blendT: 0, reactions: false, customHand: false, hand: false, handTone: 0, handEmoji: "",
-    voiceLinks: false, linkWants: new Set(), linked: new Set(), linkApp: Object.freeze([]), outdoorVoice: false, duel: false, placed: 0, audience: false, chats: false, call: false, clouds: NO_CLOUDS, chatMembers: new Map(), chatOnline: 0, chatPeople: Object.freeze([]),
+    voiceLinks: false, linkWants: new Set(), linkIncoming: new Set(), linked: new Set(), linkApp: Object.freeze([]), outdoorVoice: false, duel: false, placed: 0, audience: false, chats: false, call: false, clouds: NO_CLOUDS, chatMembers: new Map(), chatOnline: 0, chatPeople: Object.freeze([]),
     // Voice on another device (voice-handoff.js): `voiceElsewhere` while the account speaks from Ooga Chat somewhere
     // else, as the room's welcome and its `voice-elsewhere` say; `voiceMoved` counts the times Ooga Chat took this
     // page's voice on the visitor's word there (`voice-moved`, which leaves voice here).
@@ -337,7 +337,9 @@
   if (cloudSeed) state.clouds = cloudSeed;
   const REACT_FEATURE = "react-v1", LINK_FEATURE = "vlink-v1", LINK_MAX = 64, OUTDOOR_FEATURE = "outdoor-voice-v1", CALL_FEATURE = "call-v1";
   let travelling = false;
-  const linkIds = (list) => new Set(Array.isArray(list) ? list.filter((id) => Number.isSafeInteger(id) && id > 0).slice(0, LINK_MAX) : []);
+  // Each account can ask 64 others, but every account in the paged link store can ask the same player.
+  const LINK_ACCOUNTS_MAX = 2048;
+  const linkIds = (list, max = LINK_MAX) => new Set(Array.isArray(list) ? list.slice(0, max).filter((id) => Number.isSafeInteger(id) && id > 0) : []);
   // Linked partners in Ooga Chat (`links`' `app`), who can hear this page wherever it is: `{ id, login, display }` each.
   const LINK_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
   const linkApp = (list) => Object.freeze(Array.isArray(list) ? list.slice(0, LINK_MAX).filter((q) => q && Number.isSafeInteger(q.id) && q.id > 0
@@ -345,6 +347,21 @@
     display: typeof q.display === "string" && q.display.length <= 50 && !/[\u0000-\u001f\u007f]/.test(q.display) && q.display.trim() ? q.display : q.login })) : []);
   // The room's last word on whom to hear, for what a move to another place keeps.
   let peersHeard = [], gensHeard = null, waitingVoice = null;
+  // A public venue shares publication changes on this ordered socket. A
+  // listener's additional grants are replaced on each message, never cached
+  // in the common list or applied to another socket.
+  let commonVoice = null;
+  const expandVoices = msg => {
+    if (msg.reset === true) commonVoice = new Map();
+    if (!commonVoice) return null;
+    for (const id of msg.drop || []) commonVoice.delete(id);
+    for (let i = 0; i < msg.put.length; i += 2)
+      if (msg.put[i] !== state.selfId) commonVoice.set(msg.put[i], msg.put[i + 1]);
+    const more = new Map(msg.more), peers = [...commonVoice.keys()];
+    for (const id of more.keys()) if (id !== state.selfId && !commonVoice.has(id)) peers.push(id);
+    peers.sort((a, b) => a - b);
+    return { ...msg, peers, gens: peers.map(id => more.get(id) ?? commonVoice.get(id)) };
+  };
   let ws = null, retry = 0, retryTimer = 0, pingTimer = 0, unanswered = 0, hiddenTimer = 0, stopped = false;
   let probeTimer = 0, heardCount = 0, openingAt = 0;
   // The Durable Object inspector (worker/src/inspect-report.js), only while the room's welcome names its feature: why
@@ -521,8 +538,9 @@
     if (room !== "live") { cabinetSeats.clear(); cabinetSeat = null; state.cabinets = false; finishCabinetRequest("Connection to the arcade was lost"); }
     if (room !== "live") state.tessGuide = null;
     if (room !== "live") state.chatUnicode = state.privateChat = state.audience = state.chats = false;
-    if (room !== "live") { state.voiceLinks = false; state.linkWants.clear(); state.linked.clear(); state.linkApp = linkApp(null); peersHeard = []; gensHeard = null; waitingVoice = null; }
+    if (room !== "live") { state.voiceLinks = false; state.linkWants.clear(); state.linkIncoming.clear(); state.linked.clear(); state.linkApp = linkApp(null); peersHeard = []; gensHeard = null; waitingVoice = null; }
     if (room !== "live") state.outdoorVoice = false;
+    if (room !== "live") commonVoice = null;
     if (room !== "live") { chatMembersOn = false; if (state.chatMembers.size || state.chatOnline || state.chatPeople.length) { state.chatMembers.clear(); state.chatOnline = 0; state.chatPeople = NO_PEOPLE; chatMembersChanged(); } }
     if (lost) privateHeard({ op: "lost" });
     if (lost) outdoorHeard({ op: "lost" });
@@ -879,6 +897,7 @@
       clockSample(msg.now);
       // Before voice is put back below: it stays out while the account speaks from another device.
       state.voiceElsewhere = msg.voiceElsewhere === true;
+      state.voiceTransfer = msg.voiceTransfer === true;
       state.loopEpoch = typeof msg.loopEpoch === "number" ? msg.loopEpoch : 0;
       state.hostId = Number.isSafeInteger(msg.host) ? msg.host : 0;
       state.followers = Number.isSafeInteger(msg.followers) ? msg.followers : 0;
@@ -1164,14 +1183,17 @@
       if (transit && transit.actor !== state.selfId) doorHeard(transit);
     } else if (msg.t === "transit-end") {
       if (chatIdValid(msg.cycle)) doorHeard({ t: "transit-end", cycle: msg.cycle });
-    } else if (msg.t === "voice") {
-      if (Array.isArray(msg.peers)) {
+    } else if (msg.t === "voice" || msg.t === "voice-shared") {
+      if (msg.t === "voice") commonVoice = null;
+      const list = msg.t === "voice" ? msg : expandVoices(msg);
+      if (Array.isArray(list?.peers)) {
         // Revocation can move the listener before the scene returns them to the door.
-        waitingVoice = msg.zone && msg.zone !== zone ? msg : null;
-        if (!waitingVoice) hearVoice(msg);
+        waitingVoice = list.zone && list.zone !== zone ? list : null;
+        if (!waitingVoice) hearVoice(list);
       }
     } else if (msg.t === "links") {
-      state.linkWants = linkIds(msg.wants); state.linked = linkIds(msg.linked); state.linkApp = linkApp(msg.app);
+      state.linkWants = linkIds(msg.wants); state.linked = linkIds(msg.linked);
+      state.linkIncoming = linkIds(msg.incoming, LINK_ACCOUNTS_MAX); state.linkApp = linkApp(msg.app);
       if (msg.refused === "full") BL.hud.toast("Too many voice links: break one first");
       else if (msg.all === "linked" && msg.n > 0) BL.hud.toast(`Voices linked with ${msg.n} ${msg.n === 1 ? "player" : "players"}`);
       else if (msg.all === "unlinked") BL.hud.toast("Unlinked everyone");
@@ -1770,8 +1792,8 @@
     return true;
   };
 
-  // Where this page stands with player `id`: "linked", "asked" (this page's ask waits) or "none".
-  const voiceLink = (id) => state.linked.has(id) ? "linked" : state.linkWants.has(id) ? "asked" : "none";
+  // An incoming request never counts as our own ask or grants audio.
+  const voiceLink = (id) => state.linked.has(id) ? "linked" : state.linkWants.has(id) ? "asked" : state.linkIncoming.has(id) ? "incoming" : "none";
   // Asks for a voice link with player `id`, or takes this page's ask back; false when the room cannot take it. Nothing
   // changes here until the room answers.
   const toggleVoiceLink = (id) => {
