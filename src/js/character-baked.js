@@ -52,6 +52,44 @@
     return new Type(bytes.buffer);
   };
 
+  // The icon renderer projects the builder's doubles. Rounding them to
+  // Float32 can change both the portrait bounds and which face wins a tie.
+  // For migration only, keep distinct coordinates once. Their indices fit
+  // exactly in the existing Float32 stream (at most 3 * LIMITS.verts).
+  const writePositions = (out, verts, exact) => {
+    if (!exact || verts.every(v => v === Math.fround(v))) {
+      out.verts = toBase64(Float32Array.from(verts));
+      return;
+    }
+    const values = [], ids = new Map();
+    const indices = Float32Array.from(verts, v => {
+      const key = Object.is(v, -0) ? "-0" : v;
+      let id = ids.get(key);
+      if (id === undefined) {
+        id = values.length;
+        ids.set(key, id);
+        values.push(v);
+      }
+      return id;
+    });
+    out.verts = toBase64(indices);
+    out.coordinates = toBase64(Float64Array.from(values));
+  };
+  const positionsOf = x => {
+    const v = fromBase64(x.verts, Float32Array);
+    if (!v || x.coordinates === undefined) return v;
+    if (v.length > LIMITS.verts * 3 || v.length % 3) return null;
+    const values = fromBase64(x.coordinates, Float64Array);
+    if (!values || !values.length || values.length > v.length
+      || !values.every(n => Math.abs(n) <= LIMITS.reach)) return null;
+    let count = 0;
+    for (const id of v) {
+      if (!Number.isInteger(id) || id < 0 || id > count || id >= values.length) return null;
+      if (id === count) count++;
+    }
+    return count === values.length ? Float64Array.from(v, id => values[id]) : null;
+  };
+
   // ---- packing: the same file in a tenth of the bytes, for the wire only (docs/character-repos.md, The packed copy) ----
   // Exact: `unpack(pack(data))` is `data` to the byte, or `pack` answers null and the JSON is served as it is. The JSON
   // stays the record: what owners publish, what is checked and what a digest names. Layout: a varint length, the file as
@@ -516,8 +554,8 @@
     let verts = 0, faces = 0;
     for (let g = 0; g < G.length; g++) {
       const x = G[g], where = "geometry " + g;
-      if (!plain(x) || !only(x, ["verts", "sizes", "index", "colors", "emissive", "normals", "voxel", "pointing", "tinted", ...GEO_NUMBERS, ...GEO_FLAGS])) return fail(where + " fields");
-      const v = fromBase64(x.verts, Float32Array), sizes = fromBase64(x.sizes, Uint8Array), index = fromBase64(x.index, Uint32Array), colors = fromBase64(x.colors, Uint8Array);
+      if (!plain(x) || !only(x, ["verts", "coordinates", "sizes", "index", "colors", "emissive", "normals", "voxel", "pointing", "tinted", ...GEO_NUMBERS, ...GEO_FLAGS])) return fail(where + " fields");
+      const v = positionsOf(x), sizes = fromBase64(x.sizes, Uint8Array), index = fromBase64(x.index, Uint32Array), colors = fromBase64(x.colors, Uint8Array);
       if (!v || v.length % 3 || !sizes || !index || !colors || colors.length !== sizes.length * 3) return fail(where + " arrays");
       for (let i = 0; i < v.length; i++) if (!(Math.abs(v[i]) <= LIMITS.reach)) return fail(where + " reaches too far");
       for (let i = 0; i < v.length; i += 3) radius[g] = Math.max(radius[g], Math.hypot(v[i], v[i + 1], v[i + 2]));
@@ -638,7 +676,7 @@
   };
 
   // ---- baking (page only) ----
-  const bake = (template, bare, character, worn) => {
+  const bake = (template, bare, character, worn, exact = false) => {
     const geos = new Map(), G = [], nodes = new Map(), N = [];
     const geoId = (g) => {
       if (!g) return undefined;
@@ -654,7 +692,8 @@
       const index = new Uint32Array(count);
       let at = 0;
       for (const f of faces) for (const k of f.i) index[at++] = k;
-      out.verts = toBase64(Float32Array.from(g.verts)); out.sizes = toBase64(sizes); out.index = toBase64(index); out.colors = toBase64(colors);
+      writePositions(out, g.verts, exact);
+      out.sizes = toBase64(sizes); out.index = toBase64(index); out.colors = toBase64(colors);
       if (glow) out.emissive = toBase64(emissive);
       if (g.normals) out.normals = toBase64(Float32Array.from(g.normals));
       if (g.voxel) out.voxel = Array.from(g.voxel);
@@ -718,7 +757,7 @@
     const { createNode, addChild } = BL.scene;
     const owner = BL.characterLive?.owner?.(traits.name, data);
     const G = data.geometries.map((x) => {
-      const v = fromBase64(x.verts, Float32Array), sizes = fromBase64(x.sizes, Uint8Array), index = fromBase64(x.index, Uint32Array), colors = fromBase64(x.colors, Uint8Array);
+      const v = positionsOf(x), sizes = fromBase64(x.sizes, Uint8Array), index = fromBase64(x.index, Uint32Array), colors = fromBase64(x.colors, Uint8Array);
       const emissive = x.emissive ? fromBase64(x.emissive, Float64Array) : null, faces = new Array(sizes.length);
       let at = 0;
       for (let f = 0; f < sizes.length; f++) {
