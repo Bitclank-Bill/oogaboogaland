@@ -50,6 +50,7 @@
   const NAVIGATION = { position: { x: 0, y: 0, z: 0 }, target: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, dist: 6 };
   const PILE_ARRIVAL_SEARCH = { next: 0, angle: 0 };
   const NAVIGATION_OFFSETS = [0, -0.75, 0.75, -1.5, 1.5];
+  const BEDROOM_DEPTHS = [0, 1.5, -1.5, 3, -3];
   const NAVIGATION_SIDES = [0, -0.75, 0.75, -1.5, 1.5, -2.25, 2.25, -3, 3];
   const NAVIGATION_DEPTHS = [0, 1.5, -1.5, 3, -3, 4.5, -4.5], NAVIGATION_SAME_DEPTH = [0];
   // The menu's Leave off a bridged land or out of HQ stands this far on past the bridge's end or the mouth.
@@ -8141,7 +8142,7 @@
   // `look`: the map's and the views' buttons. With an Ooga driven they only look at the place (pilot.js `look`): the Ooga
   // stays where it stands, driven, and a movement brings the view back to it. Arrivals and respawns travel. `outward`:
   // the menu's Leave, out of a cave or up a level, where the view may end in rock; it starts at the body.
-  const navigate = (name, respawn = false, preserveActor = !respawn, look = false, outward = false) => {
+  const navigate = (name, respawn = false, preserveActor = !respawn, look = false, outward = false, bedroom = null) => {
     // The Observatory (its route, /observatory): stand before the mirror, then the chamber takes the Ooga in through it
     // on its next frame, as a crossing would (architect-cave.js `admit`).
     if (name === "observatory") {
@@ -8251,6 +8252,9 @@
       x = LEAVE_NEAR.x + Math.sin(yaw) * LEAVE_STEP; z = LEAVE_NEAR.z + Math.cos(yaw) * LEAVE_STEP;
       const look = m ? 3 : -LEAVE_STEP;
       setVec(target, x + Math.sin(yaw) * look, island.surfaceAt(x, z) + 1.4, z + Math.cos(yaw) * look);
+    } else if (bedroom) {
+      x = bedroom.x; z = bedroom.z; yaw = -bedroom.angle;
+      setVec(target, bedroom.back.x, bedroom.floor + 1, bedroom.back.z);
     } else if (underground) {
       z = disc ? 10.08 : hallLandingZ(hall, balcony);
       setVec(target, 0, landingY + 0.8, balcony ? z - 3 : 0);
@@ -8260,7 +8264,7 @@
     BL.scene.updateWorld(root);
     let found = false;
     // A whole arrival row can be blocked, including by the palms and bushes in front of the pile.
-    const depths = name === "pile" || name === "lab" || name === "mirror" || name === "factory" || name === "bca" || name === "bifrost" || name.startsWith("leave-") ? NAVIGATION_DEPTHS : NAVIGATION_SAME_DEPTH;
+    const depths = bedroom ? BEDROOM_DEPTHS : name === "pile" || name === "lab" || name === "mirror" || name === "factory" || name === "bca" || name === "bifrost" || name.startsWith("leave-") ? NAVIGATION_DEPTHS : NAVIGATION_SAME_DEPTH;
     if (randomPile) { PILE_ARRIVAL_SEARCH.next = 0; PILE_ARRIVAL_SEARCH.angle = Math.random() * Math.PI * 2; }
     const arrivals = randomPile ? 192 : depths.length * NAVIGATION_SIDES.length;
     for (let arrival = 0; arrival < arrivals; arrival++) {
@@ -8304,11 +8308,11 @@
         if (occupied) continue;
       }
       destination.yaw = Math.atan2(p.x - target.x, p.z - target.z);
-      destination.pitch = !travel && close ? Math.atan2(p.y + (player ? player.headOffset * CLOSE_VIEW.eyeRatio : CLOSE_VIEW.eyeHeight) - target.y, Math.hypot(p.x - target.x, p.z - target.z)) : pitch;
-      const arrivalDist = dist + depth;
+      destination.pitch = (!travel || bedroom) && close ? Math.atan2(p.y + (player ? player.headOffset * CLOSE_VIEW.eyeRatio : CLOSE_VIEW.eyeHeight) - target.y, Math.hypot(p.x - target.x, p.z - target.z)) : pitch;
+      const arrivalDist = bedroom ? 3 : dist + depth;
       destination.dist = arrivalDist;
       let eyeX, eyeY, eyeZ;
-      if (travel) {
+      if (travel && !bedroom) {
         const from = player.root.position;
         eyeX = camera.position.x + p.x - from.x;
         eyeY = camera.position.y + p.y - from.y + (gorilla ? 0 : player.baseY);
@@ -8330,7 +8334,7 @@
         eyeX = p.x; eyeY = p.y + FOLLOW.y; eyeZ = p.z;
       }
       if (!viewing) setVec(CAMERA_PREVIOUS, eyeX, eyeY, eyeZ);
-      if (!travel && !viewing) setVec(camera.position, eyeX, eyeY, eyeZ);
+      if ((!travel || bedroom) && !viewing) setVec(camera.position, eyeX, eyeY, eyeZ);
       found = true;
       break;
     }
@@ -8345,7 +8349,7 @@
       hud.tooltip.hide();
       return true;
     }
-    if (travel && !controller.travel(p)) return "That character cannot travel right now.";
+    if (travel && !bedroom && !controller.travel(p)) return "That character cannot travel right now.";
     if (!travel && clankerPlay.active) clankerPlay.release();
     entering = false;
     cameraPreviousValid = cameraTerrainValid = cameraTerrainRecovering = cameraManualContact = false;
@@ -8358,7 +8362,7 @@
     setCameraCave(index);
     setVec(PLAYER_PREVIOUS, p.x, p.y, p.z);
     setVec(PLAYER_POSITION, p.x, p.y, p.z);
-    if (!travel) pilot.navigate(destination);
+    if (!travel || bedroom) pilot.navigate(destination);
     if (ooga && ooga.jet && !jetpackAllowed(ooga)) {
       crew.removeJetpack(ooga);
       pilot.showAct();
@@ -9341,6 +9345,7 @@
     // is the host it goes on sending the crew as the world moves it, so pages without the world see the same crew.
     if (!cloudPlaying() && (!islandWorld || BL.net.state.room === "live" && BL.net.state.hostId === BL.net.state.selfId)) npcSync.update(dt);
     if (!cloudPlaying()) npcStatusBeams?.update(dt);
+    if (homeTrip) stepHomeTrip(dt);
     if (!deepCrossing) shareDrivenActor(dt);
     hideSeatGlows();
     if (cloudsCopied) copyBenchesPlain();
@@ -12319,6 +12324,7 @@
     if (islandWorld) { islandWorld.dispose(); islandWorld = null; }
     npcSync.dispose(true);
     propSync.suspend();
+    homeTrip = null; homeBeam?.clear();
     npcStatusBeams?.clear();
     pilot.suspend();
     input.suspend();
@@ -13940,6 +13946,7 @@
     remotes.dispose();
     muteHammockShots();
     pile.dispose();
+    homeTrip = null; homeBeam?.dispose(); homeBeam = null;
     npcStatusBeams?.dispose(); npcStatusBeams = null;
     for (const entry of clankers.list) returnLabEquipment(entry);
     clankers.dispose();
@@ -14089,6 +14096,7 @@
     mempoolIsland.water.liveGeometry(set);
     pile.liveGeometry(set);
     clankers.liveGeometry(set);
+    homeBeam?.liveGeometry(set);
     npcStatusBeams?.liveGeometry(set);
     npcGhosts?.liveGeometry(set);
     entropyLab.phase.liveGeometry(set);
@@ -14299,6 +14307,38 @@
     };
   };
   const LANDINGS = new Set(["pile", "underground", "hq-balcony", "basement", "b1-balcony", "disc"]);
+  hubScene.bedroom = key => headquarters.roomSigns.find(sign => sign.room.roomKey === key)?.room;
+  // A profile action gets its key from a fresh private home read. It
+  // never adds a bedroom landing to the public navigation registry.
+  let homeBeam = null, homeTrip = null;
+  hubScene.travelHome = key => {
+    const actor = pilot.player, room = key && hubScene.bedroom(key);
+    if (homeTrip || !actor || clankerPlay.active || !hubScene.navigationReady || key && !room)
+      return "Finish your current interaction first.";
+    const refusal = pilot.travelRefusal();
+    if (refusal) return refusal;
+    pilot.endLook();
+    homeBeam ||= BL.sleepBeam.create({ root, capacity: 1 });
+    const name = !room ? "pile" : room.basement ? room.balcony ? "b1-balcony" : "basement" :
+      room.balcony ? "hq-balcony" : "underground";
+    homeTrip = { actor, name, room, account: BL.net.state.me.id, time: 0, incoming: false };
+    return true;
+  };
+  const stepHomeTrip = dt => {
+    const trip = homeTrip, actor = trip.actor, r = actor.root, p = r.position;
+    trip.time += dt;
+    if (pilot.player !== actor || BL.net.state.me?.id !== trip.account || clankerPlay.active || !hubScene.navigationReady) {
+      homeBeam.hide(0); homeTrip = null; return;
+    }
+    if (homeBeam.still || trip.time >= 0.55) {
+      homeBeam.hide(0);
+      if (trip.incoming || navigate(trip.name, false, true, false, false, trip.room) !== true || homeBeam.still) {
+        homeTrip = null; return;
+      }
+      trip.incoming = true; trip.time = 0;
+    }
+    homeBeam.show(0, p.x, p.y - actor.baseY, p.z, r.rotation.y, trip.time / 0.55, trip.incoming, r);
+  };
   hubScene.navigationTravel = name => {
     if (!LANDINGS.has(name) || !pilot?.player || clankerPlay?.active) return "Choose a landing while driving an Ooga.";
     const refusal = hubScene.navigationStatus(name);

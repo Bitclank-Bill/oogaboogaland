@@ -61,7 +61,10 @@ built-in bedrooms by numeric GitHub ID. An owner can search signed-in island acc
 by login or display name even when they are offline. The owner alone receives the
 private roster with those names and account IDs. D1 keeps each pair of IDs until
 removal or deletion of either account. Grants follow the owner across moves and
-are inactive without a bedroom. Neither public profiles nor repository files
+are deleted when the owner loses the assignment. Each new grant adds a private
+bell receipt for the guest with the account IDs, creation time and seen status.
+It shares the bell's retention and dismissal rules. Removal silently deletes
+that receipt too. A map request checks the live assignment again. Neither public profiles nor repository files
 contain this list. Granting access has no effect on voice links.
 
 **Bedroom moves and swaps.** D1 keeps a private offer with both account IDs,

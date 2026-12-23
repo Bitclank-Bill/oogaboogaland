@@ -1,0 +1,66 @@
+// Real claim and transfer triggers, private Worker requests and bell receipts.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { memoryD1 } from "./cloudflare-host.mjs";
+import { routeFixture } from "./routes.mjs";
+import { createSession } from "../src/db.js";
+
+const origin = "https://site.test";
+const setup = async t => {
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  t.after(() => DB.raw.close());
+  const cast = ["owner", "guest", "other"].map(handle => ({ handle, joined_at: "2026-01-01", last_commit_at: "2026-02-01" }));
+  const { handleApi, bedroomAccess, handleReviews } = routeFixture({ cast });
+  const env = { DB, BEDROOM_ACCESS: "1", SITE_ORIGIN: origin };
+  const tokens = [null];
+  for (const { handle } of cast) {
+    const id = tokens.length;
+    DB.raw.prepare("INSERT INTO players(id, login, created_at, last_login_at) VALUES(?,?,1,1)").run(id, handle);
+    DB.raw.prepare("INSERT INTO character_repos(player_id, repo_id) VALUES(?,?)").run(id, id);
+    tokens.push(await createSession(DB, id, "fixture"));
+  }
+  DB.raw.exec("INSERT INTO main_room_claims VALUES ('HQ-21',1,1,NULL), ('HQ-33',3,3,NULL)");
+  const call = (id, action, fields) => {
+    const url = new URL(action ? "/api/bedroom" : "/api/reviews", origin);
+    const headers = { origin, cookie: "obl_session=" + tokens[id] };
+    return (action ? handleApi : handleReviews)(new Request(url, action ? {
+      method: "POST", headers, body: JSON.stringify({ account: id, action, ...fields })
+    } : { headers }), env, url);
+  };
+  return { DB, call, access: (key, player) => bedroomAccess(DB, key, player) };
+};
+
+test("contract: an offline grant is private, follows a swap and disappears silently on removal", async t => {
+  const { DB, call, access } = await setup(t);
+  assert.equal((await call(2, "grant", { account: 1, guest: 3 })).status, 403);
+  assert.equal((await call(2, "grant", { guest: 3 })).status, 409);
+  assert.equal((await call(1, "grant", { guest: 2 })).status, 200);
+  assert.equal((await call(1, "grant", { guest: 2 })).status, 409);
+  assert.deepEqual(await (await call(2, "profile")).json(), { room: null });
+  assert.deepEqual(await access("HQ-21", 3), { owner: 1, guest: 0 });
+  const { reviews } = await (await call(2)).json();
+  assert.equal(reviews.length, 1);
+  const notice = reviews[0].id;
+  DB.raw.exec("UPDATE players SET login = 'renamed' WHERE id = 2");
+  DB.raw.exec("INSERT INTO main_room_transfers VALUES ('HQ-21','HQ-33',1,1,NULL)");
+  assert.deepEqual(await access("HQ-21", 2), { owner: 3, guest: 0 });
+  assert.deepEqual(await access("HQ-33", 2), { owner: 1, guest: 1 });
+  assert.deepEqual(await (await call(2, "locate", { notice })).json(), { room: "HQ-33" });
+  assert.deepEqual(await (await call(3, "locate", { notice })).json(), { room: null });
+  assert.equal((await call(1, "remove", { guest: 2 })).status, 200);
+  assert.deepEqual(await (await call(2)).json(), { reviews: [] });
+  assert.deepEqual(await (await call(2, "locate", { notice })).json(), { room: null });
+});
+
+test("rule: moves retain guests but withdrawal and inactive replacement destroy them before reclaim", async t => {
+  const { DB, call, access } = await setup(t);
+  await call(1, "grant", { guest: 2 });
+  DB.raw.exec("INSERT INTO main_room_transfers VALUES ('HQ-21','HQ-20',1,1,NULL)");
+  assert.equal((await access("HQ-20", 2)).guest, 1);
+  DB.raw.exec("DELETE FROM main_room_claims WHERE player_id = 1; INSERT INTO main_room_claims VALUES ('HQ-20',1,1,NULL)");
+  assert.equal((await access("HQ-20", 2)).guest, 0);
+  await call(1, "grant", { guest: 2 });
+  DB.raw.exec("UPDATE main_room_claims SET player_id = 2, repo_id = 2 WHERE player_id = 1");
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_guests").get().n, 0);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_notices").get().n, 0);
+});

@@ -50,6 +50,25 @@
     const search = make("input", "profile-input");
     search.type = "search"; search.placeholder = "Search by name or GitHub login"; search.maxLength = 50;
     search.setAttribute("aria-label", "Search Oogas");
+    const go = button("", async () => {
+      const dialog = BL.profileIsland.dialog;
+      if (busy || !current()) return;
+      busy = go.disabled = true;
+      try {
+        const data = await request(account, "home");
+        if (!current()) return;
+        if (dialog.dirty()) status.textContent = "Save or discard your profile changes before travelling.";
+        else if (!hub()) status.textContent = "Return to the main island to travel.";
+        else if (data.room !== room) status.textContent = "Your room changed. Reopen your profile.";
+        else {
+          const result = hub().travelHome(room);
+          if (result === true) dialog.close();
+          else status.textContent = result;
+        }
+      } catch { status.textContent = "Couldn't confirm your destination."; }
+      busy = go.disabled = false;
+    });
+    go.className = "panel-primary";
     const list = make("div", "bedroom-list");
     const details = make("details", "bedroom-guests"), summary = make("summary", "");
     const head = make("h3", "profile-section-head", "My Room");
@@ -57,7 +76,7 @@
     head.append(place);
     details.append(summary, search, list);
     details.open = !!expanded;
-    let serial = 0, busy = false;
+    let serial = 0, busy = false, room = null;
     const change = async row => {
       if (!current() || busy) return;
       busy = search.disabled = true;
@@ -82,7 +101,14 @@
       try {
         const data = await request(account, "profile", term ? { search: term } : lookup);
         if (!current() || ask !== serial) return;
-        if (!data.room || !self && (!data.target || player && data.target.id !== player)) return clear();
+        if (!self && (!data.target || player && data.target.id !== player)) return clear();
+        room = data.room;
+        go.textContent = room ? "Go to My Room" : "Go to Banana Pile";
+        if (!room) {
+          panel.replaceChildren(go, status);
+          panel.hidden = false;
+          return;
+        }
         place.textContent = label(data.room);
         list.replaceChildren();
         if (self) {
@@ -102,7 +128,7 @@
           list.append(button(row.granted ? "Remove Room Access" : "Give Room Access", () => change(row)));
         }
         if (panel.hidden) {
-          panel.replaceChildren(head, self ? details : list, status);
+          panel.replaceChildren(head, ...(self ? [go, details] : [list]), status);
           panel.hidden = false;
         }
       } catch {
@@ -119,5 +145,8 @@
     };
     await load();
   };
-  BL.bedroomAccess = { panel, show, clear, request, label };
+  let hub, map;
+  const bind = (current, minimap) => { hub = current; map = minimap; };
+  const locate = key => map.openBedroom(hub()?.bedroom(key));
+  BL.bedroomAccess = { panel, show, clear, request, label, bind, locate };
 })();

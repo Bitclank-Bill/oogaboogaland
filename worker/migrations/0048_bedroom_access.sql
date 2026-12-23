@@ -1,9 +1,16 @@
 -- GitHub user IDs verified for the built-in rooms in scene-hub.js. Keep the
--- assignment across a rename. A prior repository claim takes precedence.
+-- assignment across a rename. Stop for reconciliation if any assignment overlaps.
 CREATE TABLE bedroom_legacy (
   player_id INTEGER PRIMARY KEY,
   room_key TEXT NOT NULL UNIQUE
 );
+CREATE TRIGGER check_bedroom_legacy BEFORE INSERT ON bedroom_legacy
+WHEN EXISTS (SELECT 1 FROM main_room_claims WHERE player_id = NEW.player_id OR room_key = NEW.room_key)
+  OR EXISTS (SELECT 1 FROM main_room_holds WHERE player_id = NEW.player_id OR room_key = NEW.room_key)
+  OR EXISTS (SELECT 1 FROM main_room_backups WHERE player_id = NEW.player_id OR room_key = NEW.room_key)
+BEGIN
+  SELECT RAISE(ABORT, 'Resolve the overlapping legacy bedroom assignment before migration');
+END;
 INSERT INTO bedroom_legacy VALUES
   (289396684, '0,-7,23.25'),              -- HQ 4
   (185141343, '10.065472,-12.5,14.922676'), -- B1 6
@@ -13,8 +20,21 @@ CREATE VIEW bedroom_owners AS
   SELECT m.player_id, m.room_key FROM main_room_claims m
     WHERE NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = m.room_key)
   UNION ALL
-  SELECT l.player_id, l.room_key FROM bedroom_legacy l
-    WHERE NOT EXISTS (SELECT 1 FROM main_room_claims WHERE player_id = l.player_id);
+  SELECT player_id, room_key FROM bedroom_legacy;
+
+-- Include older Workers finishing a claim during rollout.
+CREATE TRIGGER legacy_claim BEFORE INSERT ON main_room_claims
+WHEN EXISTS (SELECT 1 FROM bedroom_legacy WHERE player_id = NEW.player_id OR room_key = NEW.room_key)
+BEGIN SELECT RAISE(IGNORE); END;
+CREATE TRIGGER legacy_replace BEFORE UPDATE OF player_id, room_key ON main_room_claims
+WHEN EXISTS (SELECT 1 FROM bedroom_legacy WHERE player_id = NEW.player_id OR room_key = NEW.room_key)
+BEGIN SELECT RAISE(ABORT, 'Conflicting bedroom assignment'); END;
+CREATE TRIGGER legacy_hold BEFORE INSERT ON main_room_holds
+WHEN EXISTS (SELECT 1 FROM bedroom_legacy WHERE player_id = NEW.player_id OR room_key = NEW.room_key)
+BEGIN SELECT RAISE(IGNORE); END;
+CREATE TRIGGER legacy_backup BEFORE INSERT ON main_room_backups
+WHEN EXISTS (SELECT 1 FROM bedroom_legacy WHERE player_id = NEW.player_id OR room_key = NEW.room_key)
+BEGIN SELECT RAISE(IGNORE); END;
 
 -- A move can delete and reinsert a claim in one statement. The grant
 -- belongs to the two accounts, independent of either current door.
@@ -25,3 +45,30 @@ CREATE TABLE bedroom_guests (
   CHECK (owner <> guest)
 );
 CREATE INDEX bedroom_guest ON bedroom_guests(guest);
+
+-- A transfer holds its source in main_room_transfers until both owners
+-- are back in place. A true withdrawal or inactive handoff has no such row.
+CREATE TRIGGER bedroom_withdraw AFTER DELETE ON main_room_claims
+WHEN NOT EXISTS (SELECT 1 FROM main_room_transfers WHERE source = OLD.room_key AND player_id = OLD.player_id)
+BEGIN DELETE FROM bedroom_guests WHERE owner = OLD.player_id; END;
+CREATE TRIGGER bedroom_replace AFTER UPDATE OF player_id ON main_room_claims
+WHEN NEW.player_id <> OLD.player_id
+BEGIN DELETE FROM bedroom_guests WHERE owner = OLD.player_id; END;
+CREATE TRIGGER bedroom_retire AFTER DELETE ON bedroom_legacy
+BEGIN DELETE FROM bedroom_guests WHERE owner = OLD.player_id; END;
+
+-- Only a new grant gets a receipt. Deleting the receipt leaves the grant
+-- alone. Removing the grant also removes the map link, even on re-grant.
+CREATE TABLE bedroom_notices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner INTEGER NOT NULL,
+  player_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  seen INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(owner, player_id),
+  FOREIGN KEY(owner, player_id) REFERENCES bedroom_guests(owner, guest) ON DELETE CASCADE
+);
+CREATE INDEX bedroom_inbox ON bedroom_notices(player_id, created_at);
+CREATE TRIGGER bedroom_granted AFTER INSERT ON bedroom_guests BEGIN
+  INSERT INTO bedroom_notices(owner, player_id) VALUES(NEW.owner, NEW.guest);
+END;

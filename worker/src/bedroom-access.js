@@ -2,6 +2,8 @@
 // authorize a change. A standing grant alone never changes a door or voice.
 import { allowed, fromSite, json, readBody, serviceSession } from "./http.js";
 
+import { bedroomNotice, pushNoticeToRoom, retainNoticeStatements, RETAIN } from "./review-notices.js";
+
 const LIMIT = 64;
 const active = `p.banned_at IS NULL AND p.last_login_at > 0
   AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = p.id)`;
@@ -47,10 +49,13 @@ export const changeGuest = async (db, id, guest, grant) => {
           AND (SELECT count(*) FROM bedroom_guests WHERE owner = ?1) < ${LIMIT}`)
     : db.prepare(`DELETE FROM bedroom_guests WHERE owner = ?1 AND guest = ?2
         AND EXISTS (SELECT 1 FROM (${homes}) WHERE player_id = ?1)`);
-  return !!(await statement.bind(id, guest).run()).meta.changes;
+  const write = statement.bind(id, guest);
+  if (!grant) return !!(await write.run()).meta.changes;
+  const [result] = await db.batch([write, ...retainNoticeStatements(db, guest, Math.floor(Date.now() / 1000))]);
+  return !!result.meta.changes;
 };
 
-export const handleBedroom = async (request, env) => {
+export const handleBedroom = async (request, env, ctx) => {
   if (env.BEDROOM_ACCESS !== "1" || !env.DB) return json({}, 404);
   if (request.method !== "POST") return json({}, 405, { allow: "POST" });
   if (!fromSite(request, env.SITE_ORIGIN)) return json({}, 403);
@@ -66,9 +71,20 @@ export const handleBedroom = async (request, env) => {
   // Reject a stale tab after a different player signs in.
   if (body?.account !== id) return json({}, 403);
   try {
+    if (body.action === "home") return json({ room: (await bedroomOf(env.DB, id))?.room_key || null });
+    if (body.action === "locate" && Number.isSafeInteger(body.notice) && body.notice < -(2 ** 52)) {
+      const row = await env.DB.prepare(`SELECT h.room_key AS room FROM bedroom_notices n
+        JOIN (${homes}) h ON h.player_id = n.owner WHERE n.id = ?1 AND n.player_id = ?2 AND n.created_at >= ?3`)
+        .bind(-(2 ** 52) - body.notice, id, Math.floor(Date.now() / 1000) - RETAIN).first();
+      return json({ room: row?.room || null });
+    }
     if (body.action === "profile") return await profile(env.DB, id, body);
     if ((body.action === "grant" || body.action === "remove") && Number.isSafeInteger(body.guest) && body.guest > 0) {
       const changed = await changeGuest(env.DB, id, body.guest, body.action === "grant");
+      if (changed && body.action === "grant" && env.ROOM) {
+        ctx.waitUntil(bedroomNotice(env.DB, body.guest, id)
+          .then(n => n && pushNoticeToRoom(env, body.guest, n)).catch(() => {}));
+      }
       return json({ changed }, changed ? 200 : 409);
     }
     return json({}, 400);

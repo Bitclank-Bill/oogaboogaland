@@ -96,7 +96,7 @@ const me = async (request, env, ctx) => {
 
 export const handleApi = (request, env, url, ctx) => {
   if (url.pathname.startsWith("/api/merchants/")) return handleMerchant(request, env, url);
-  if (url.pathname === "/api/bedroom") return handleBedroom(request, env);
+  if (url.pathname === "/api/bedroom") return handleBedroom(request, env, ctx);
   if (url.pathname === "/api/me") return me(request, env, ctx);
   if (url.pathname === "/api/health") return text("ok", 200);
   return json({ error: "not found" }, 404);

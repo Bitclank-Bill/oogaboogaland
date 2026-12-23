@@ -24,7 +24,7 @@
   const NO_SIGN_IN = "Notifications come with signing in, which this copy of the page can't do.";
   let desktop = null;
   const popsUp = () => document.body.dataset.ui === "next" && (desktop = desktop || window.matchMedia("(min-width: 721px) and (pointer: fine)")).matches;
-  const STATES = new Set(["approved", "changes", "commented", "watchtower", "merged", "character", "room"]);
+  const STATES = new Set(["approved", "changes", "commented", "watchtower", "merged", "character", "room", "bedroom"]);
   const HEARD = { approved: "approved", changes: "asked for changes", commented: "commented", merged: "merged" };
   const CHIP = { approved: "Approved", changes: "Changes requested", commented: "Commented", merged: "Merged" };
   // Watchtower's mark: a lookout tower, drawn in the banner's stroke.
@@ -37,6 +37,12 @@
   // A review from the Worker, checked at the boundary; null when it is not one.
   const accept = (n) => {
     if (!object(n) || !noticeId(n.id) || !STATES.has(n.state) || !Number.isSafeInteger(n.reviewerId) || !Number.isSafeInteger(n.at)) return null;
+    if (n.state === "bedroom") {
+      if (n.id >= -(2 ** 52) || !BL.net.state.bedroomAccess || typeof n.title !== "string" || !n.title || n.title.length > 40) return null;
+      const reviewer = words(n.reviewer, 39);
+      return { id: n.id, state: n.state, reviewer, reviewerId: 0, at: n.at, seen: n.seen === true,
+        title: reviewer + " has given you access to " + BL.bedroomAccess.label(n.title) + "." };
+    }
     if (typeof n.url !== "string" || !n.url.startsWith("https://github.com/") || n.url.length > 300) return null;
     if (n.state === "room") {
       if (n.id !== -(2 ** 52) || n.number !== 1764 || n.url !== "https://github.com/OogaBoogaX/oogaboogaland/issues/1764") return null;
@@ -50,6 +56,7 @@
   // The chip's words and tone: Watchtower's verdict as it wrote it, a reviewer's state otherwise.
   const chipOf = (n) => {
     // (a merge says into which branch, its `verdict`)
+    if (n.state === "bedroom") return { text: "Show on map", tone: "good" };
     if (n.state === "room") return { text: "Mainland update", tone: "good" };
     if (n.state === "character") return { text: "Published", tone: "good" };
     if (n.state === "merged") return { text: n.verdict ? `Merged into ${n.verdict}` : CHIP.merged, tone: "good" };
@@ -64,7 +71,7 @@
     return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
   };
   const where = (n) => `${n.repo && n.repo !== "oogaboogaland" ? n.repo : ""}#${n.number}`;
-  const heading = (n) => n.state === "room" ? "Your room just got bigger!" : n.state === "character" ? "Character updated" : n.state === "watchtower" ? "Watchtower reviewed" : `${n.reviewer} ${HEARD[n.state]}`;
+  const heading = (n) => n.state === "bedroom" ? "Room access" : n.state === "room" ? "Your room just got bigger!" : n.state === "character" ? "Character updated" : n.state === "watchtower" ? "Watchtower reviewed" : `${n.reviewer} ${HEARD[n.state]}`;
   const sample = (now) => [
     { id: 9001, repo: "oogaboogaland", number: 1125, title: "Ember Den table rules and live clock", reviewer: "watchtower", reviewerId: 0, state: "watchtower", verdict: "10 required fixes", url: "https://github.com/OogaBoogaX/oogaboogaland/pull/1125", at: now - 120, seen: false },
     { id: 9005, repo: "oogaboogaland", number: 1119, title: "Merged notices under the bell", reviewer: "cave-maintainer", reviewerId: 0, state: "merged", verdict: "rock", url: "https://github.com/OogaBoogaX/oogaboogaland/pull/1119", at: now - 900, seen: false },
@@ -129,11 +136,24 @@
       return li;
     };
     const reviewRow = (n, now) => {
-      const li = document.createElement("li"), link = document.createElement("a"), face = document.createElement("span");
+      const li = document.createElement("li"), link = document.createElement(n.state === "bedroom" ? "button" : "a"), face = document.createElement("span");
       const body = document.createElement("span"), top = document.createElement("span"), who = document.createElement("span"), when = document.createElement("time");
       const title = document.createElement("span"), chip = document.createElement("span"), drop = document.createElement("button");
       li.className = "notification-row notification-review"; li.dataset.seen = String(n.seen && !fresh.has(n.id)); li.dataset.state = n.state;
-      link.className = "notification-link"; link.href = n.url; link.target = "_blank"; link.rel = "noopener noreferrer";
+      link.className = "notification-link";
+      if (n.state === "bedroom") {
+        link.type = "button";
+        link.onclick = async () => {
+          const user = account;
+          close();
+          try {
+            const data = await BL.bedroomAccess.request(user, "locate", { notice: n.id });
+            if (user !== account) return;
+            if (!data.room) { read(); BL.hud.toast("This room link is no longer available."); }
+            else if (!BL.bedroomAccess.locate(data.room)) BL.hud.toast("Open this notice on the main island to see the room.");
+          } catch { BL.hud.toast("Couldn't check this room. Try again."); }
+        };
+      } else { link.href = n.url; link.target = "_blank"; link.rel = "noopener noreferrer"; }
       face.className = "notification-face"; face.setAttribute("aria-hidden", "true");
       if (n.state === "watchtower") { face.dataset.watchtower = "true"; face.innerHTML = TOWER; }
       else if (n.reviewerId > 0) {
@@ -144,13 +164,13 @@
       } else face.textContent = n.state === "character" ? "✓" : (n.reviewer[0] || "?").toUpperCase();
       body.className = "notification-body"; top.className = "notification-top"; who.className = "notification-who"; who.textContent = heading(n);
       when.className = "notification-when"; when.dateTime = new Date(n.at * 1000).toISOString(); when.textContent = ago(n.at, now);
-      title.className = "notification-title"; title.textContent = n.state === "character" || n.state === "room" ? n.title : `${where(n)} ${n.title}`;
+      title.className = "notification-title"; title.textContent = n.state === "bedroom" || n.state === "character" || n.state === "room" ? n.title : `${where(n)} ${n.title}`;
       const c = chipOf(n);
       chip.className = "notification-chip"; chip.dataset.tone = c.tone; chip.textContent = c.text;
       top.append(who, when); body.append(top, title, chip); link.append(face, body);
-      link.setAttribute("aria-label", n.state === "room" ? `${heading(n)} ${n.title} Opens on GitHub` : n.state === "character" ? `Character updated: ${n.title}. Opens the accepted commit on GitHub` : `${heading(n)} ${where(n)}, ${n.title}: ${c.text}. Opens on GitHub`);
+      link.setAttribute("aria-label", n.state === "bedroom" ? n.title + " Show on map" : n.state === "room" ? `${heading(n)} ${n.title} Opens on GitHub` : n.state === "character" ? `Character updated: ${n.title}. Opens the accepted commit on GitHub` : `${heading(n)} ${where(n)}, ${n.title}: ${c.text}. Opens on GitHub`);
       drop.type = "button"; drop.className = "notification-drop"; drop.textContent = "×"; drop.dataset.id = String(n.id);
-      drop.setAttribute("aria-label", n.state === "room" ? "Remove the room update notice" : n.state === "character" ? `Remove the character update notice for ${n.title}` : `Remove the ${n.state === "merged" ? "merge" : "review"} notice on ${where(n)}`);
+      drop.setAttribute("aria-label", n.state === "bedroom" ? "Dismiss room access notice" : n.state === "room" ? "Remove the room update notice" : n.state === "character" ? `Remove the character update notice for ${n.title}` : `Remove the ${n.state === "merged" ? "merge" : "review"} notice on ${where(n)}`);
       li.append(link, drop);
       return li;
     };
@@ -279,7 +299,7 @@
       if (!panel.hidden) readAll();
       else if (!quiet) {
         ring(); chime();
-        live.textContent = n.state === "room" ? heading(n) : n.state === "character" ? "Character updated" : n.state === "merged" ? `${where(n)} merged by ${n.reviewer}` : `New review on ${where(n)}: ${n.state === "watchtower" ? chipOf(n).text : `${n.reviewer} ${HEARD[n.state]}`}`;
+        live.textContent = n.state === "bedroom" ? n.title : n.state === "room" ? heading(n) : n.state === "character" ? "Character updated" : n.state === "merged" ? `${where(n)} merged by ${n.reviewer}` : `New review on ${where(n)}: ${n.state === "watchtower" ? chipOf(n).text : `${n.reviewer} ${HEARD[n.state]}`}`;
         pop(`review${n.id}`, reviewRow(n, Math.floor(Date.now() / 1000)), n.id);
       }
       paintButton(); render();
@@ -306,6 +326,7 @@
     const onOutside = (e) => { if (!panel.contains(e.target) && !button.contains(e.target)) close(); };
     const open = () => {
       if (!panel.hidden || button.hidden) return;
+      if (net.state.bedroomAccess) read();
       place(); unpopAll();
       panel.hidden = false;
       button.setAttribute("aria-expanded", "true");
@@ -406,7 +427,7 @@
       if (e.target.closest(".notification-pop-close")) { unpop(card); return; }
       const tab = e.target.closest("[data-tab]");
       if (tab) { unpop(card); sheet.selectTab(tab.dataset.tab); return; }
-      if (!e.target.closest("a.notification-link")) return;
+      if (!e.target.closest(".notification-link")) return;
       unpop(card);
       const n = reviews.find((x) => x.id === card.review);
       if (!n || n.seen) return;
