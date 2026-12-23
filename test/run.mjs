@@ -39110,7 +39110,8 @@ scene("hub", { label: "gorilla rooftop hop", query: "status=chillin", steps: [{ 
     B.pilot.release(true); C.release(); C.cancelDebugMove(e);
     for (const other of C.list) if (other !== e) { other.owner.override = other.owner.state = "away"; other.active = other.root.visible = false; }
     for (const cave of B.cavemen.values()) cave.root.visible = false;
-    const roofs = ["c1", "c2"].map(id => {
+    // The half-hour cave now lies between the one and two o’clock roofs.
+    const roofs = ["c1", "c130"].map(id => {
       const m = B.mouths.find(m => m.id === id), x = m.x - Math.sin(m.ry) * 4.8, z = m.z - Math.cos(m.ry) * 4.8;
       return { id, x, z, y: B.island.surfaceAt(x, z) };
     });
@@ -39118,8 +39119,7 @@ scene("hub", { label: "gorilla rooftop hop", query: "status=chillin", steps: [{ 
     for (let direction = 0; direction < 2; direction++) {
       const from = roofs[direction], to = roofs[1 - direction], heading = Math.atan2(to.x - from.x, to.z - from.z);
       const sx = Math.sin(heading), sz = Math.cos(heading), outside = direction ? -2 : 2;
-      // The roof centres' direct line intersects a tree. Use its clear outer
-      // saddle, with both endpoints on measured upper-level support.
+      // Use the clear outer saddle, with both endpoints on measured upper-level support.
       const x = from.x + sz * outside, z = from.z - sx * outside, y = B.island.surfaceAt(x, z);
       const tx = to.x - sx * 3.5 + sz * outside, tz = to.z - sz * 3.5 - sx * outside, ty = B.island.surfaceAt(tx, tz);
       Object.assign(e.root.position, { x, y, z });
@@ -39128,7 +39128,7 @@ scene("hub", { label: "gorilla rooftop hop", query: "status=chillin", steps: [{ 
         goalX: tx, goalY: ty, goalZ: tz });
       e.owner.override = e.owner.state = "chilling"; e.root.visible = true;
       Object.assign(e.roam, { count: 0, index: 0, wall: false, nextChoice: Infinity, departPending: false, propDeparture: false, transition: 0,
-        runUp: 0, jumpRetry: 0, progressTime: 0, progressDistance: Infinity, pose: "sit", lastPose: "", riseAdmitted: false });
+        viaCount: 0, viaIndex: 0, viaStages: 0, viaGoalX: NaN, detour: false, runUp: 0, jumpRetry: 0, progressTime: 0, progressDistance: Infinity, pose: "sit", lastPose: "", riseAdmitted: false });
       Object.assign(e.climb, { active: false, free: false, mountPending: false, openingStagePending: false, handoffDirection: 0, retry: 0,
         searchPending: false, searchDeferred: false, claimPending: false, crestPending: false, debugStuck: false });
       Object.assign(e.drive, { airborne: false, passiveFall: false, resume: false, grounded: true, vx: 0, vy: 0, vz: 0 });
@@ -39141,7 +39141,8 @@ scene("hub", { label: "gorilla rooftop hop", query: "status=chillin", steps: [{ 
         B.advance(1 / 60, 1 / 60); const p = e.root.position;
         minY = Math.min(minY, p.y); climbed ||= e.climb.active;
         if (frame % 12 === 0 || previousJump !== e.jump.active) trace.push({ t: frame / 60, x: p.x, y: p.y, z: p.z,
-          jump: e.jump.active, climb: e.climb.active, runUp: e.roam.runUp, jumps: e.jumps - beforeJumps });
+          jump: e.jump.active, climb: e.climb.active, runUp: e.roam.runUp, jumps: e.jumps - beforeJumps,
+          via: e.roam.viaCount, goal: [e.goalX, e.goalY, e.goalZ] });
         previousJump = e.jump.active;
         if (e.jumps > beforeJumps && !e.jump.active && !e.climb.active && !e.drive.airborne
           && Math.hypot(p.x - tx, p.z - tz) < 0.2 && Math.abs(p.y - ty) < 0.1) { landed = true; break; }
@@ -40339,7 +40340,8 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
     for (const cave of B.cavemen.values()) cave.root.visible = false;
     for (const prop of B.props) prop.node.visible = false;
     const mouth = B.island.mouths.find(m => m.id === "c3"), cr = Math.cos(mouth.ry), sr = Math.sin(mouth.ry);
-    const start = { x: mouth.x - cr * 2 - sr * 4.8, y: 0, z: mouth.z + sr * 2 - cr * 4.8 };
+    // Start on the lip above the Arcade, clear of the quarter-metre step behind it.
+    const start = { x: mouth.x - cr * 2 - sr, y: 0, z: mouth.z + sr * 2 - cr };
     start.y = B.island.surfaceAt(start.x, start.z);
     // The target comes from the real cave face, independently of its navigation
     // graph: a horizontal ray at a lower height and farther across the wall.
@@ -40486,11 +40488,18 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
         start: { ...start }, wall: { x: third.end.x, y: third.end.y, z: third.end.z }, trail: [] };
       if (mount.taken) {
         for (let i = 0; i < 480 && !(g.climb.active && !g.climb.mountPending); i++) {
-          C.control({ x: ox, z: oz, heading: outward, climbAxis: 1 }); B.advance(1 / 60, 1 / 60); mount.seconds += 1 / 60;
-          if (!(i % 30)) mount.trail.push([+g.root.position.x.toFixed(2), +g.root.position.y.toFixed(2), +g.root.position.z.toFixed(2), g.climb.active, g.climb.mountPending]);
+          // Mount above the nearer of the two proven grips, then traverse to the far one.
+          const p = g.root.position, side = (second.end.x - p.x) * oz - (second.end.z - p.z) * ox;
+          if (g.climb.active) C.control({ x: 0, z: 0, climbAxis: -1 });
+          else if (Math.abs(side) > 0.2) {
+            const x = Math.sign(side) * oz, z = -Math.sign(side) * ox;
+            C.control({ x, z, heading: Math.atan2(x, z) });
+          } else C.control({ x: ox, z: oz, heading: outward, climbAxis: 1 });
+          B.advance(1 / 60, 1 / 60); mount.seconds += 1 / 60;
+          if (!(i % 30)) mount.trail.push([+g.root.position.x.toFixed(2), +g.root.position.y.toFixed(2), +g.root.position.z.toFixed(2), g.climb.active, g.climb.mountPending, g.climb.freeTargetX, g.climb.freeTargetY, g.climb.freeTargetZ]);
         }
         for (let i = 0; i < 120 && g.climb.active && (g.climb.mountPending || g.gorilla.debug.climbing < 0.98); i++) { C.control({ x: 0, z: 0, climbAxis: 0 }); B.advance(1 / 60, 1 / 60); }
-        mount.climbing = g.climb.active;
+        mount.climbing = g.climb.active && !g.climb.mountPending;
         if (mount.climbing) approach = moveTo(target, 1 / 60, true, third.end, g);
         if (approach && approach.status === "arrived" && approach.hanging) {
           controlled.push(moveTo(sideways, 1 / 60, true, second.end, g));
