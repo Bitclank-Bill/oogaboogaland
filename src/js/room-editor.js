@@ -6,6 +6,24 @@
   const { createNode, createCamera, addChild } = BL.scene;
   const { home, position, same, obstruction } = BL.roomPlacement;
   const HISTORY = 21;
+  // Keep selection out of the room's resource count and the shared scene.
+  const corners = new Map();
+  const outline = (id, blocked) => {
+    const key = id + (blocked ? "-blocked" : "");
+    if (corners.has(key)) return corners.get(key);
+    const rug = id === "rug", w = rug ? 1.54 : 0.48, d = rug ? 1.74 : 1.3;
+    const y = rug ? 0.055 : 0.96, color = blocked ? "#ff593d" : "#ffdb77", parts = [];
+    for (const x of [-1, 1]) for (const z of [-1, 1]) {
+      parts.push(BL.models.box({ w: 0.34, h: 0.035, d: 0.08, color, emissive: 0.85,
+        offset: { x: (w - 0.13) * x, y, z: d * z } }));
+      parts.push(BL.models.box({ w: 0.08, h: 0.035, d: 0.32, color, emissive: 0.85,
+        offset: { x: w * x, y, z: (d - 0.2) * z } }));
+    }
+    const geometry = BL.models.merge(...parts);
+    geometry.castShadow = false;
+    corners.set(key, geometry);
+    return geometry;
+  };
   const shell = (room, row, pieces, camera, size, opts) => {
     const local = { ...room, x: 0, floor: 0, z: 0, ceiling: room.height, angle: Math.PI };
     const design = row.layout?.architecture;
@@ -120,8 +138,17 @@
         BL.scene.traverseVisible(root, node => { if (node.geometry) count++; });
         const lights = opts.lightCount || 0;
         caption.textContent = "Private preview · " + count + " meshes · " + lights + (lights === 1 ? " light" : " lights");
+        if (state) addChild(root, pieces.marker = createNode());
       }
-      if (id && Number.isFinite(draft.x + draft.z + draft.yaw)) position(pieces, id, draft);
+      if (state) {
+        const marker = pieces.marker;
+        marker.visible = !items.hidden && Number.isFinite(draft.x + draft.z + draft.yaw);
+        if (marker.visible) {
+          position(pieces, id, draft);
+          marker.geometry = outline(id, note.classList.contains("blocked"));
+          BL.roomPlacement.place(marker, draft);
+        }
+      }
       if (!renderer.render(root, camera, opts)) {
         if (renderer.failure) dispose();
         else redraw();
@@ -178,7 +205,7 @@
       note.classList.toggle("blocked", !!reason);
       redraw();
     };
-    const show = (next, message = "") => {
+    const show = (next, message = "", keepManaging = false) => {
       release();
       index = next;
       const slot = state.slots[index];
@@ -196,7 +223,7 @@
       id = reviewing ? design.item : furniture.value;
       furniture.value = id;
       draft = id && saved(id);
-      managing = active() && !id;
+      managing = !reviewing && (keepManaging || active() && !id);
       action = ""; history = null;
       refresh(message);
     };
@@ -235,7 +262,8 @@
         refresh("Saved · " + past.length + " of " + HISTORY + " undo steps");
       } else {
         if (["restore", "resolve", "select"].includes(operation)) past.length = future.length = 0;
-        show(operation === "duplicate" ? state.slots.length - 1 : operation === "rename" ? index : state.active, "Saved");
+        show(operation === "duplicate" ? state.slots.length - 1 : operation === "rename" ? index : state.active,
+          "Saved", managing && operation !== "select");
       }
     };
     const previewStep = from => {
@@ -245,7 +273,7 @@
       draft = from === past ? historyStep.before : historyStep.after;
       refresh(from === past ? "Undo this change?" : "Redo this change?");
     };
-    layouts.onchange = () => show(layouts.selectedIndex);
+    layouts.onchange = () => show(layouts.selectedIndex, "", managing);
     manage.onclick = () => { action = ""; managing = !managing; name.value = state.slots[index].name; refresh(); };
     name.oninput = () => { action = ""; refresh(); };
     rename.onclick = () => submit("rename");
