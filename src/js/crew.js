@@ -1476,6 +1476,30 @@
     const p = cave.root.position;
     return setVec(out, p.x, p.y - cave.baseY + PLAY_BODY.shoulder, p.z);
   };
+  // At the roof the shared cylinder still decides where everyone can fly. Fit the
+  // drawing to it with the current head pose, including the hat and any leg lift.
+  // The standing pitch envelope would leave a gap even with the head level.
+  const crownY = node => {
+    if (!node.visible) return -Infinity;
+    let top = -Infinity;
+    if (node.geometry) {
+      const m = node.world, v = node.geometry.verts;
+      for (let i = 0; i < v.length; i += 3) top = Math.max(top, m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13]);
+    }
+    for (let i = 0; i < node.children.length; i++) top = Math.max(top, crownY(node.children[i]));
+    return top;
+  };
+  const flightLift = (cave, ceiling, feet, height, air) => {
+    const gap = ceiling - feet - height;
+    if (air <= 0 || gap > 1 && !cave.power && ceiling > feet + (cave.visualHeight ?? height)) return 0;
+    BL.scene.updateLocal(cave.root);
+    BL.scene.updateWorld(cave.parts.head, cave.root.local);
+    const top = crownY(cave.parts.head);
+    // A tall head meets the roof early. A shorter one closes the remaining
+    // distance over the final metre. Never lower the feet through the floor.
+    const room = ceiling - top - 0.005;
+    return room < 0 ? Math.max(-air, room) : Math.max(0, room - gap) * clamp(1 - gap, 0, 1);
+  };
   // Cache the head's full pitch envelope for fitting and presentation.
   const bodyHeightOf = (cave) => {
     BL.scene.updateWorld(cave.root);
@@ -4148,6 +4172,7 @@
         camp: { seat: null, burning: false, rolling: false, burnAge: 0, reactionDelay: 0, ignitions: 0, contactBurning: false, contactBounds: new Float64Array(6), panic: { active: false, threat: null, remembered: false, memory: new Float64Array(contributors.roster.length * 4), gorillaMemory: new Float64Array(contributors.roster.length * 4), speed: 0, heading: 0, turnAt: 0, phase: 0, escapeX: 0, escapeZ: 0, resumeSleep: false, resumeWalk: null, rand: math.mulberry32(math.fnv1a(contributor.name + "/panic")) }, rollTime: 0, soot: 0, fadeTime: 0, puff: 0, smokeTime: 0, cooldown: 0, spread: new Float32Array(BODY_PARTS.length), burnTime: new Float32Array(BODY_PARTS.length), scorch: new Float32Array(BODY_PARTS.length), rollScorch: new Float32Array(BODY_PARTS.length), x: 0, z: 0, floor: 0, heading: 0, rotation: math.quat.create(), base: math.quat.create(), turn: math.quat.create() },
         bodyHeight: PLAY_BODY.height, bodyRadius: PLAY_BODY.radius,
         visualHeight: bodyHeightOf(cave), visualRadius: bodyRadiusOf(cave),
+        flightOffset: { x: 0, y: 0, z: 0 }, flightCeiling: Infinity,
         shoulder: { phase: 0, other: null, outside: null, outsideId: null, rear: false, prop: false, side: 1, dodge: 1, amount: 0, yaw: 0, targetYaw: 0, attempted: false, originX: 0, originZ: 0, forwardX: 0, forwardZ: 1, heading: 0, snapX: 0, snapZ: 0, motionX: 0, motionZ: 0, snapVX: 0, snapVZ: 0, propOffset: 0, obstacle: { node: null, minAlong: 0, maxAlong: 0, minAcross: 0, maxAcross: 0, minContactAcross: 0, maxContactAcross: 0 } },
         state: "away",
         humanControlled: false,
@@ -8757,9 +8782,26 @@
         if (!flying && cave.hop === 0) p.y = groundY(cave);
       }
     };
+    const clearFlight = cave => {
+      if (cave.root.poseOffset === cave.flightOffset) cave.root.poseOffset = null;
+    };
+    const fitFlight = cave => {
+      clearFlight(cave);
+      if (!ctx.ceilingAt || !cave.jet || cave.root.poseOffset || cave.pet?.mount || cave.grabbedBy || !cave.root.visible) return;
+      const local = cave === player, p = cave.root.position, feet = p.y - cave.baseY;
+      const ceiling = local ? cave.flightCeiling : ctx.ceilingAt(p.x, p.z, feet, cave, false);
+      if (ceiling === Infinity) return;
+      const air = local ? cave.hop : feet - groundAt(p.x, p.z, feet, feet, cave);
+      const lift = flightLift(cave, ceiling, feet, cave.bodyHeight, air);
+      if (lift) {
+        cave.flightOffset.y = lift;
+        cave.root.poseOffset = cave.flightOffset;
+      }
+    };
     const clampPlayerCeiling = (cave, ground, feet = cave.root.position.y - cave.baseY) => {
       if (!ctx.ceilingAt) return;
       const p = cave.root.position, ceiling = ctx.ceilingAt(p.x, p.z, feet, cave);
+      cave.flightCeiling = ceiling;
       const m = cave.pet?.mount;
       const height = m ? m.clearance + (m.t < 1 || m.off ? PLAY_BODY.radius : 0) : cave.bodyHeight;
       const limit = Math.max(0, ceiling - (ground - cave.baseY) - height);
@@ -9556,6 +9598,7 @@
     };
     const removeJetpack = (cave) => {
       if (!cave.jet) return false;
+      clearFlight(cave);
       if (builtInJetpack(cave)) {
         cutJet(cave);
         cave.parts.jetpack.visible = false;
@@ -9781,8 +9824,9 @@
     const release = () => {
       player?.pet?.stopControl?.();
       if (player?.grabbedBy && ctx.releaseGrabbed) ctx.releaseGrabbed(player);
-      if (player) clearHeadLook(player);
       if (!player) return;
+      clearHeadLook(player);
+      clearFlight(player);
       const cave = player;
       if (cave.legForm || cave.legDirection) BL.appleLegs.set(cave, false);
       BL.equipment?.clear(cave);
@@ -9888,6 +9932,8 @@
     const relocatePlayer = (position, heading) => {
       const cave = player;
       if (!cave) return;
+      clearFlight(cave);
+      cave.flightCeiling = Infinity;
       cave.pet?.stopControl?.();
       if (cave.grabbedBy && ctx.releaseGrabbed) ctx.releaseGrabbed(cave);
       if (cave.ladder) { cave.ladder.plane = null; cave.ladder.mix = 0; cave.ladder.cooldown = 0; }
@@ -9968,6 +10014,7 @@
       head.rotation.x += (pitch - head.rotation.x) * mix;
       nodHead(player, headNod(player));
       head.rotation.y = 0;
+      if (player.jet && player.hop > 0) fitFlight(player);
     };
     // Shift the visible body while its root stays on the exact collision surface.
     // Scaling each leg about its hip keeps the feet on that same voxel step.
@@ -10340,7 +10387,11 @@
       elapsed = now;
       if (renewed.size) renewNamed();
       tellModels();
-      if (player?.legDirection) BL.appleLegs.step(player, dt);
+      if (player) {
+        clearFlight(player);
+        player.flightCeiling = Infinity;
+        if (player.legDirection) BL.appleLegs.step(player, dt);
+      }
       // Solo island games retain their roster, but only the driven Ooga advances.
       const npcPaused = !!(ctx.npcPaused && ctx.npcPaused());
       if (!npcPaused) {
@@ -10386,6 +10437,7 @@
         // Only its player powers an Ooga up; left to itself it goes back to its own size.
         if (cave.traits.power || cave.power) BL.characterPower.update(cave, cave === player && poweredUp(cave), dt, headCeiling(cave));
       }
+      if (player?.jet && player.hop > 0) fitFlight(player);
       // A paused NPC's companion waits too; the driven Ooga's pet still follows.
       for (let i = 0; i < members.length; i++) if (members[i].pet && (!npcPaused || members[i] === player)) updatePet(members[i], dt);
       if (!npcPaused && combatEnabled) updateStunGear(dt);
@@ -10511,7 +10563,7 @@
       get weaponsEnabled() { return weaponsEnabled; },
       cavemen, list: crewList, fanSlots, stateOf, stateCounts, workingCavemen, refreshStates, embody, readyBody, resumeFromHost, sleepDiagnostics, refreshRosterRow, updateFan, rush, pokeCave, idleSay, drawDrops,
       throwTomato, clearProjectiles, control, release, relocatePlayer, assignRooms, mayUseBed, sleepPlayer, wakePlayer, poseSleeper, wakeSleeper, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
-      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, puff, signature, headCeiling, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
+      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, puff, signature, headCeiling, fitFlight, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
       get sleeping() { return !!(player && player.bedTravel.manual && player.state === "sleeping"); },
       // The driven Ooga's steering as last set, the world direction in `x` and `z`; live, not a copy.
       get steering() { return steer; },
@@ -10520,5 +10572,5 @@
       }
     };
   };
-  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, reseatPet, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, reseatPet, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, flightLift, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();
