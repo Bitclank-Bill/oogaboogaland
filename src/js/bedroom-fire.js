@@ -4,14 +4,14 @@
   "use strict";
   const BL = window.BL, { box, merge, noShadow } = BL.models;
   const smoke = BL.models.cached(() => noShadow(box({ w: .13, h: .10, d: .13, color: "#b0a596" })));
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   // Two reusable voices, one for the coals and one for nearby mechanisms.
   // The preview stops at the room walls. The doors stage owns transmission
   // to listeners on the other side of an opening.
   const sound = camera => {
     let ctx, channel, coals, mechanism, listener = null, gate;
-    const voice = () => {
+    const voice = wood => {
       const source = ctx.createBufferSource(), gain = ctx.createGain(), pan = ctx.createStereoPanner();
       const buffer = ctx.createBuffer(1, 3 * ctx.sampleRate, ctx.sampleRate);
       const data = buffer.getChannelData(0), random = BL.math.mulberry32(1758);
@@ -20,7 +20,8 @@
         const n = random() * 2 - 1;
         low += .04 * (n - low);
         spark = random() < .00034 ? .82 : spark * .993;
-        data[i] = low + spark * n;
+        const t = i / ctx.sampleRate;
+        data[i] = wood ? .5 * low + .09 * Math.sin(2 * Math.PI * 193 * t + 4 * Math.sin(2 * Math.PI * 9 * t)) : low + spark * n;
       }
       source.buffer = buffer;
       source.loop = true;
@@ -36,21 +37,25 @@
       output.pan.value = BL.math.clamp((dz * fx - dx * fz) / Math.max(.01, distance * Math.hypot(fx, fz)), -1, 1);
       return 1 / (1 + .45 * distance * distance);
     };
-    const update = (ear, fire) => {
-      listener = ear;
-      if (!ctx && ear && !BL.sound.muted && typeof AudioContext !== "undefined" && navigator.userActivation?.hasBeenActive) {
+    const open = () => {
+      if (!ctx && listener && !BL.sound.muted && typeof AudioContext !== "undefined" && navigator.userActivation?.hasBeenActive) {
         ctx = new AudioContext();
         channel = BL.sound.channel("room");
         gate = ctx.createGain();
         gate.connect(channel.node(ctx));
-        coals = voice();
-        mechanism = voice();
+        coals = voice(false);
+        mechanism = voice(true);
       }
+    };
+    const update = (ear, fire) => {
+      listener = ear;
+      if (!ctx && fire.on) open();
       if (!ctx) return;
       gate.gain.value = ear ? 1 : 0;
       coals.gain.value = ear && fire.on ? .25 * place(coals, fire) : 0;
     };
     const cue = item => {
+      if (!ctx) open();
       if (!ctx || !listener) return;
       const gain = mechanism.gain, time = ctx.currentTime;
       gain.cancelScheduledValues(time);

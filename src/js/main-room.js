@@ -555,7 +555,7 @@
     };
     const nearby = (x, feet, z, reach) => {
       for (let i = 0; i < visible.length; i++) {
-        const action = visible[i].group?.interiors?.nearby(x, feet, z, reach, camera);
+        const action = visible[i].group?.interiors?.nearby(x, feet, z, reach);
         if (action) return action;
       }
       return null;

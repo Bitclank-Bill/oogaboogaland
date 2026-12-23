@@ -8,7 +8,11 @@
     (location.protocol === "file:" || location.hostname === "localhost" || location.hostname === "127.0.0.1");
   const fixture = () => {
     const key = "HQ-12";
-    return { keys: [key], rooms: [{ key, owner: "sample", layout: { format: 1, room: key,
+    // With the full local cast a second roster body can come home to
+    // sleep. The solo fixture leaves both positions free.
+    const other = BL.contributors.activeRoster.find(entry => entry.name.toLowerCase() !== params.get("character")?.toLowerCase());
+    const owner = other ? BL.characters.ownerOf(other.name) : "sample";
+    return { keys: [key], rooms: [{ key, owner, layout: { format: 1, room: key,
       palette: "lagoon", welcome: "The reading room", furniture: "writing-desk", art: "orchard",
       rug: "diamond", shelf: ["plant", "books", "apple"], lighting: "amber" } }] };
   };
@@ -84,7 +88,7 @@
         g.fillStyle = "#ffefc7";
         for (const left of [14, 294]) g.fillRect(left, 14, 272, 352);
         g.fillStyle = dark; g.font = "bold 33px serif";
-        g.fillText("The ledger", 40, 75); g.fillText("Block one", 317, 75);
+        g.fillText("The ledger", 40, 75); g.fillText("Genesis", 317, 75);
         g.font = "26px serif";
         g.fillText("Each block points", 40, 138); g.fillText("to the previous", 40, 178);
         g.fillText("block by its hash.", 40, 218);
@@ -100,23 +104,108 @@
       });
     }
 
+    // Keep the central path from the entrance to the ladder clear. Both
+    // cushions are separate seats, with their own exits in front of them.
+    const sofa = [
+      slab(0, .26, 0, 2.04, .37, .96, dark), slab(0, .77, -.41, 2.14, 1.16, .17, wood)
+    ];
+    for (const sign of [-1, 1]) {
+      sofa.push(slab(sign * .49, .47, .07, .95, .18, .83, cloth),
+        slab(sign * .49, .96, -.25, .95, .76, .23, cloth),
+        slab(sign * .49, 1.19, -.13, .95, .048, .04, trim),
+        slab(sign * 1.02, .54, 0, .15, .7, 1, wood));
+      const x = -2.42 + sign * .49;
+      const cushion = register(x, .75, -3.68, "on sofa", "Sit");
+      cushion.seat = { kind: "bench", ...at(x, -3.68), floor: room.floor, y: room.floor + .56,
+        ry: group.rotation.y, seatFront: .39, walkAt: at(x, -2.72), sitter: null };
+    }
+    node(noShadow(merge(...sofa)), -2.42, 0, -3.75);
+
+    const rails = [slab(0, .43, 0, .93, .12, .84, wood), slab(0, .53, 0, .92, .1, .82, cloth),
+      slab(0, 1.32, -.39, 1.06, .12, .16, wood)];
+    for (let j = -2; j <= 2; j++) rails.push(slab(j * .19, .92, -.39, .09, .84, .1, wood));
+    for (const sign of [-1, 1]) {
+      rails.push(slab(sign * .46, .76, 0, .1, .1, .94, trim));
+      for (const end of [-1, 1]) rails.push(slab(sign * .43, .43, end * .29, .09, .71, .1, wood));
+      for (let j = -3; j <= 3; j++) rails.push(slab(sign * .43, .061 + .014 * j * j, j * .17, .11, .12, .18, wood));
+    }
+    const rocker = node(noShadow(merge(...rails)), 1.89, 0, -3.57);
+    rocker.rotation.y = .36;
+    const rock = register(1.89, .78, -3.57, "in rocking chair", "Sit");
+    rock.seat = { kind: "bench", ...at(1.89, -3.57), floor: room.floor, y: room.floor + .58,
+      ry: group.rotation.y + rocker.rotation.y, seatFront: .42, walkAt: at(2.18, -2.59), sitter: null };
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let phase = 0;
+    const sway = dt => {
+      if (rock.seat.sitter && !reduced.matches) {
+        phase += dt * 2.55;
+        if (phase >= Math.PI * 2) { phase -= Math.PI * 2; fire.cue(rock); }
+      } else phase = 0;
+      rocker.rotation.x = rock.seat.recline = .068 * Math.sin(phase);
+    };
+
+    // The lower cabinet doors swing about their outer stiles.
+    const front = -side + .48;
+    node(noShadow(merge(slab(0, .43, 0, .08, .85, 1.78, dark),
+      slab(.2, .07, 0, .45, .12, 1.78, wood), slab(.2, .42, 0, .45, .06, 1.78, wood),
+      slab(.2, .54, 0, .28, .18, .48, trim))), -side, 0, -1.55);
+    for (const sign of [-1, 1]) {
+      const door = node(noShadow(merge(slab(0, 0, -.43 * sign, .08, .66, .85, wood),
+        slab(.05, 0, -.43 * sign, .04, .52, .70, cloth), slab(.09, 0, -.71 * sign, .08, .07, .08, trim))),
+        front, .46, -1.55 + .87 * sign);
+      register(front, .46, -1.55 + .37 * sign, "cabinet", "Open", "Close", k => {
+        door.rotation.y = -sign * k * 1.55;
+      });
+    }
+
+    // The local sample illustrates both types of cover. An architecture
+    // instance can instead take the normalized closure with the window slide.
+    const back = room.depth / 2 - .47, halves = [], slats = [];
+    const pleats = [];
+    for (let j = 0; j < 12; j++) pleats.push(slab((j - 5.5) / 12, 0, (j % 2) * .04,
+      .085, 2.17, .08, j % 2 ? cloth : dark));
+    const fabric = noShadow(merge(...pleats));
+    const slat = noShadow(slab(0, 0, 0, 3.47, .135, .06, wood));
+    for (const sign of [-1, 1]) halves.push(node(fabric, 1.68 * sign, 1.94, back));
+    for (let i = 0; i < 16; i++) slats.push(node(slat, 0, 2.94, back + .14));
+    const drape = k => {
+      const width = .24 + 1.57 * k;
+      for (let i = 0; i < halves.length; i++) {
+        halves[i].scale.x = width;
+        halves[i].position.x = (i ? 1 : -1) * (1.81 - width / 2);
+      }
+    };
+    const blind = k => {
+      for (let i = 0; i < slats.length; i++) {
+        slats[i].position.y = 2.94 - i * .127 * k;
+        slats[i].visible = k > 0;
+      }
+    };
+    drape(0); blind(0);
+    register(-1.52, 1.75, back, "curtains", "Close", "Open", drape);
+    register(.65, 2.16, back, "blinds", "Close", "Open", blind);
+
     const fire = BL.bedroomFire.create(room, camera, side, node, slab, register);
-    const inside = (p, feet) => {
-      const dx = p.x - room.x, dz = p.z - room.z;
+    const holds = (x, feet, z) => {
+      const dx = x - room.x, dz = z - room.z;
       return feet >= room.floor - .5 && feet < room.ceiling &&
         Math.abs(c * dx - s * dz) <= room.width / 2 && Math.abs(s * dx + c * dz) <= room.depth / 2;
     };
+    const inside = (p, feet) => holds(p.x, feet, p.z);
+    let seatedCrew = null;
     function use(item, crew) {
+      if (!preview) return;
       if (item.seat) {
         if (!crew.sitPlayer(item.seat)) return;
+        seatedCrew = crew;
       } else item.on = !item.on;
       fire.cue(item);
     }
 
     // Score against the viewing ray from the player's eye, including pitch
     // so stacked drawers can be targeted independently from one spot.
-    const nearby = (x, feet, z, reach, camera) => {
-      if (!group.visible || Math.abs(feet - room.floor) > .35) return null;
+    const nearby = (x, feet, z, reach) => {
+      if (!group.visible || !holds(x, feet, z) || Math.abs(feet - room.floor) > .35) return null;
       const p = camera.position, t = camera.target;
       const fx = t.x - p.x, fy = t.y - p.y, fz = t.z - p.z;
       const length = Math.hypot(fx, fy, fz);
@@ -133,6 +222,7 @@
       const active = group.visible && inside(p, feet);
       fire.step(dt, active ? p : null);
       if (!active) return;
+      sway(dt);
       for (let i = 0; i < items.length; i++) {
         const item = items[i], goal = item.on ? 1 : 0;
         if (!item.pose || item.t === goal) continue;
@@ -140,7 +230,12 @@
         item.pose(item.t * item.t * (3 - 2 * item.t));
       }
     };
-    return { nearby, step, bunk: true, fire, inside, dispose: fire.dispose };
+    const dispose = () => {
+      for (const item of items) if (item.seat?.sitter) seatedCrew.standPlayer(item.seat.sitter);
+      seatedCrew = null;
+      fire.dispose();
+    };
+    return { nearby, step, bunk: true, fire, inside, dispose };
   };
   BL.bedroomInteriors = { preview, fixture, create };
 })();
