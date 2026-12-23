@@ -25,22 +25,35 @@ const nearby = (p, key) => {
     Math.abs(p.x * f.sin - p.z * f.cos - f.radius) < 15;
 };
 
-// Match the room-local handles and desk placement. Only an upper mattress
-// approach can reach the upper bunk. The lower is entered from the aisle.
+// Inverse of the editor's room-local yaw. Handles retain the same offsets
+// from their parent on either side of the socket, including both cushions.
+const furniture = i => i < 6 || i === 16 ? "worktop" : i < 8 || i >= 13 && i <= 15 ? "cabinet" :
+  i === 10 || i === 11 ? "fireplace" : i === 17 || i === 18 ? "sofa" : i === 19 ? "rocker" : i >= 20 ? "bed" : null;
+const anchors = {
+  worktop: { x: -3.12, z: 1.5, yaw: 0 }, cabinet: { x: -3.5, z: -1.55, yaw: 0 },
+  fireplace: { x: 3.12, z: -1.05, yaw: 0 }, sofa: { x: -2.42, z: -3.75, yaw: 0 },
+  rocker: { x: 1.89, z: -3.57, yaw: .36 * 180 / Math.PI }, bed: { x: 2.375, z: 2.625, yaw: 0 }
+};
+const placement = (layout, key, id) => layout.placements?.[id] ||
+  globalThis.BL?.roomPlacement?.defaults?.(layout, key)?.[id] || anchors[id];
 const reachable = (p, key, layout, i) => {
   if (!present(p) || !insideBedroom(key, p)) return false;
   const f = bedroomFrame(key), y = p.y - f.floor;
-  const x = -p.x * f.cos - p.z * f.sin, z = p.x * f.sin - p.z * f.cos - f.radius;
-  if (i === 21) return Math.abs(y - 1.745) < .13 && Math.abs(x - 2.375) < .8 && Math.abs(z - 2.625) < 1.3;
+  let x = -p.x * f.cos - p.z * f.sin, z = p.x * f.sin - p.z * f.cos - f.radius;
+  const id = furniture(i);
+  if (id) {
+    const point = placement(layout, key, id), a = point.yaw * Math.PI / 180;
+    const c = Math.cos(a), s = Math.sin(a), dx = x - point.x, dz = z - point.z;
+    x = dx * c - dz * s;
+    z = dx * s + dz * c;
+  }
+  if (i === 21) return Math.abs(y - 1.745) < .13 && Math.abs(x) < .8 && Math.abs(z) < 1.3;
   if (y > .35) return false;
-  if (i === 20) return Math.hypot(x - 1.15, z - 2.625) < 1.1;
-  if (i < 6 || i === 16) {
+  if (i === 20) return Math.hypot(x + 1.225, z) < 1.1;
+  if (id === "worktop") {
     const writing = layout.furniture === "writing-desk";
     if (layout.furniture === "none" || (i === 16 ? !writing : writing && i < 3)) return false;
-    const desk = layout.placements?.worktop || { x: -3.12, z: 1.5, yaw: 0 };
-    const a = desk.yaw * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-    return Math.hypot((x - desk.x) * c - (z - desk.z) * s - (i === 16 ? 1.12 : .35),
-      (x - desk.x) * s + (z - desk.z) * c - (i === 16 ? -.27 : i < 3 ? -.73 : .73)) <= 2.3;
+    return Math.hypot(x - (i === 16 ? 1.12 : .35), z - (i === 16 ? -.27 : i < 3 ? -.73 : .73)) <= 2.3;
   }
   if ((i === 8 || i === 9) && layout.architecture?.window) {
     const { material, cover } = layout.architecture.window;
@@ -51,10 +64,10 @@ const reachable = (p, key, layout, i) => {
   return Math.hypot(tx - x, tz - z) <= 2.3;
 };
 const positions = {
-  6: [-3.02,-1.92], 7: [-3.02,-1.18], 8: [-1.52,4.03], 9: [.65,4.03],
-  10: [2.87,-1.05], 11: [2.84,-.17], 12: [3.12,-3.26],
-  13: [-3.28,-2.35], 14: [-3.28,-1.55], 15: [-3.28,-.75],
-  17: [-2.91,-3.68], 18: [-1.93,-3.68], 19: [1.89,-3.57]
+  6: [.48,-.37], 7: [.48,.37], 8: [-1.52,4.03], 9: [.65,4.03],
+  10: [-.25,0], 11: [-.28,.88], 12: [3.12,-3.26],
+  13: [.22,-.8], 14: [.22,0], 15: [.22,.8],
+  17: [-.49,.07], 18: [.49,.07], 19: [0,0]
 };
 
 // Pin the same live publication, grant, layout slot and moderation status
@@ -83,8 +96,9 @@ const write = (env, p, m, row) => env.DB.prepare(`INSERT INTO bedroom_interiors 
   RETURNING bits, version`).bind(p.id, m.key, m.revision, 1 << m.i, m.on ? 1 << m.i : 0,
     m.version, m.slot, row.owner, row.token, row.layout).first();
 
-const affected = (id, i) => !id || id === "worktop" && i === 16;
+const affected = (id, i) => !id || furniture(i) === id;
 export const occupied = (room, key, id) => {
+  if ((!id || id === "bed") && atHome(room, key)) return true;
   for (const p of room.players.values()) {
     const seat = p.interior, pending = p.interiorBusy;
     if (seat?.key === key && seat.until > Date.now() && affected(id, seat.i)) return true;
@@ -196,8 +210,9 @@ export const command = async (room, p, m) => {
       room.saveAttachment(p);
     }
     const i = m.i;
+    const layout = i >= 0 && JSON.parse(row.layout);
     const granted = i >= 0 && !room.interiorEdits?.has(m.key) && admitted(room, p, m.key) && !p.interior && row.slot === m.slot && (row.operate || chair(i)) &&
-      reachable(p, m.key, JSON.parse(row.layout), i);
+      reachable(p, m.key, layout, i);
     let ok = false;
     if (granted && i < 13) {
       const result = await write(room.env, p, m, row);
@@ -213,8 +228,9 @@ export const command = async (room, p, m) => {
       if (!home && !occupancy(room, m.key, revision).some(([index]) => index === i)) {
         // No await between the vacancy check and this socket's reservation.
         const f = bedroomFrame(m.key);
-        const x = i >= 20 ? -2.375 * f.cos + (f.radius + 2.625) * f.sin : p.x;
-        const z = i >= 20 ? -2.375 * f.sin - (f.radius + 2.625) * f.cos : p.z;
+        const bed = rest && placement(layout, m.key, "bed");
+        const x = bed ? -bed.x * f.cos + (f.radius + bed.z) * f.sin : p.x;
+        const z = bed ? -bed.x * f.sin - (f.radius + bed.z) * f.cos : p.z;
         p.interior = { key: m.key, revision, slot: row.slot, i, rest, x, z, until: Date.now() + 20000 };
         room.saveAttachment(p);
         publish(room, m.key, revision, { cue: i });

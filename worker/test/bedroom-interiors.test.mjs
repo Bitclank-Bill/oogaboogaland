@@ -9,7 +9,7 @@ import { bedroomFrame } from "../src/main-room.js";
 import { parseClientMessage, interiors } from "../src/protocol.js";
 
 const key = "HQ-12";
-const fixture = async t => {
+const fixture = async (t, placements) => {
   const DB = equipmentDatabase(), { sql } = DB;
   t.after(() => sql.close());
   sql.exec(`CREATE TABLE main_room_claims(player_id INTEGER PRIMARY KEY, room_key TEXT, layout TEXT);
@@ -24,7 +24,7 @@ const fixture = async t => {
     INSERT INTO appearance_owners VALUES (1,'token');
     INSERT INTO bedroom_guests VALUES (1,2);`);
   sql.exec(readFileSync(new URL("../migrations/0051_bedroom_interiors.sql", import.meta.url), "utf8"));
-  const layout = JSON.stringify({ furniture: "writing-desk", shelf: ["plant","books","apple"] });
+  const layout = JSON.stringify({ furniture: "writing-desk", shelf: ["plant","books","apple"], placements });
   sql.prepare("INSERT INTO main_room_claims VALUES (1,?,?)").run(key, layout);
   const revision = await revisionOf({ kind: "room", subject: key, token: "token", layout });
   const room = { env: { DB, SITE_ORIGIN: "http://localhost:8787", BEDROOM_ACCESS: "1", BEDROOM_INTERIORS: "1" },
@@ -120,6 +120,36 @@ test("contract: concurrent lower bunk requests have one winner, the owner NPC on
   interiors.leave(room, bottom);
   interiors.leave(room, top);
   assert.equal(interiors.occupied(room, key), false);
+});
+
+test("contract: moved assemblies grant use at the new handles and lock only their own occupied parts", async t => {
+  const { room, move, guest, owner, act } = await fixture(t, {
+    bed: { x: -2, z: -2, yaw: 90 }, sofa: { x: 2.5, z: 2, yaw: -90 },
+    rocker: { x: -2, z: 2, yaw: 45 }, fireplace: { x: -3, z: 0, yaw: 180 },
+    cabinet: { x: 3, z: -2, yaw: 180 }
+  });
+  assert.equal((await act(guest, 20)).ok, false);
+  for (const [id, i, x, z, y] of [
+    ["sofa", 17, 2.43, 1.51], ["sofa", 18, 2.43, 2.49], ["rocker", 19, -2, 2],
+    ["cabinet", 14, 2.2, -2], ["bed", 20, -2, -.775], ["bed", 21, -2, -2, 1.745]
+  ]) {
+    move(guest, x, z, y);
+    assert.equal((await act(guest, i)).ok, true);
+    interiors.pose(room, guest);
+    assert.equal(interiors.occupied(room, key, id), true);
+    assert.equal(await interiors.withLayoutEdit(room, key, id, () => true), null);
+    assert.equal(interiors.occupied(room, key, "worktop"), false);
+    interiors.leave(room, guest);
+    assert.equal(interiors.occupied(room, key, id), false);
+  }
+  await interiors.command(room, owner, { npc: [34] });
+  assert.equal(interiors.occupied(room, key, "bed"), true);
+  move(guest, 2.87, -1.05);
+  assert.equal((await act(guest, 10)).ok, false);
+  move(guest, -2, 0);
+  assert.equal((await act(guest, 10)).ok, true);
+  assert.equal((await act(guest, 11, { version: 1 })).ok, true);
+  assert.equal((await act(guest, 12, { version: 2 })).ok, false);
 });
 
 test("rule: shared furniture honors the privacy controller and guest suspension", async t => {

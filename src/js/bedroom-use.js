@@ -118,7 +118,7 @@
       if (sessions.get(key) === api) sessions.delete(key);
     };
     const api = { step, allowed, request, receive, clear, dispose, release, taken,
-      get held() { return held; }, get ready() { return ready; } };
+      get home() { return home; }, get held() { return held; }, get ready() { return ready; } };
     sessions.set(key, api);
     return api;
   };

@@ -186,7 +186,10 @@ by owner NPCs. Each one displaces its player and never takes an upper bunk.
 The welcome flag `interiors` enables `interior` frames. A nearby client reads
 its own access and the latest state on approach and periodically while near.
 Every operation checks the authenticated account, zone, body, physical reach
-and current moderated claim. A public seat needs no guest grant. Reading,
+and current moderated claim. The island resolves reach from the saved
+placement or the room’s default, including the rotated ladder approach.
+An occupied seat, book or bunk blocks moving its parent assembly. The
+lower bed also stays fixed for a sleeping NPC. A public seat needs no guest grant. Reading,
 sleeping or changing a furnishing needs the owner or a Stage 1 guest.
 A mechanism command supplies its desired position and expected version.
 The write rechecks the publication, slot, grant and version. Nearby clients

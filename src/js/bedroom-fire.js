@@ -90,9 +90,8 @@
     return { update, cue, dispose };
   };
 
-  const create = (room, camera, side, node, slab, register) => {
+  const create = (room, camera, side, node, slab, register, mantel) => {
     const fires = [], audio = sound(camera), stone = "#604e4e", brass = "#edaf55";
-    const z = -1.05, x = side - .38;
     const surround = [
       slab(.28, 1, 0, .20, 1.86, 2.42, "#2a1b21"),
       slab(-.10, .12, 0, 1.08, .24, 2.68, stone),
@@ -106,35 +105,35 @@
     }
     for (let i = -2; i <= 2; i++)
       surround.push(slab(-.1, 1.55, i * .33, .8, .27, .316, i ? "#896b59" : brass));
-    node(noShadow(merge(...surround)), x, 0, z);
+    node(noShadow(merge(...surround)), 0, 0, 0, mantel);
     node(noShadow(merge(slab(0, 0, 0, .22, .05, .22, brass),
-      slab(0, .18, 0, .14, .34, .14, "#ffefa5"))), x - .28, 1.94, z + .88);
+      slab(0, .18, 0, .14, .34, .14, "#ffefa5"))), -.28, 1.94, .88, mantel);
     node(noShadow(merge(slab(.12, -.26, 0, .35, .12, .17, stone),
-      slab(0, -.27, 0, .13, .76, .13, "#824331"), slab(0, .04, 0, .25, .16, .25, brass))), x, 1.76, -3.26);
+      slab(0, -.27, 0, .13, .76, .13, "#824331"), slab(0, .04, 0, .25, .16, .25, brass))), side - .38, 1.76, -3.26);
 
-    const add = (name, x, y, z, scale, count, on) => {
+    const add = (name, x, y, z, scale, count, on, frame) => {
       const flames = [], wisps = [];
       for (let i = 0; i < count; i++) {
-        const flame = node(BL.blaze.smooth(), x, y, z + .24 * (i - (count - 1) / 2));
+        const flame = node(BL.blaze.smooth(), x, y, z + .24 * (i - (count - 1) / 2), frame);
         flame.visible = on;
         flame.scale.y = scale;
         flame.scale.x = flame.scale.z = scale * .74;
         flames.push(flame);
       }
       for (let i = 0; i < 4; i++) {
-        const puff = node(smoke(), x, y, z);
+        const puff = node(smoke(), x, y, z, frame);
         puff.visible = false;
         wisps.push(puff);
       }
-      const item = register(10 + fires.length, x, y + .2 * scale, z, name, "Light", "Extinguish", null);
+      const item = register(10 + fires.length, x, y + .2 * scale, z, name, "Light", "Extinguish", null, frame);
       item.on = on;
       item.fire = { flames, wisps, scale, age: 2, burning: on, strength: 1, y: room.floor + y };
       fires.push(item);
       return item;
     };
-    const hearth = add("fireplace", x - .25, .43, z, 1.65, 5, false);
-    add("candle", x - .28, 2.29, z + .88, .38, 1, true);
-    add("torch", x, 1.88, -3.26, .89, 1, true);
+    const hearth = add("fireplace", -.25, .43, 0, 1.65, 5, false, mantel);
+    add("candle", -.28, 2.29, .88, .38, 1, true, mantel);
+    add("torch", side - .38, 1.88, -3.26, .89, 1, true);
     let time = 0;
     const setBurning = (item, smoke) => {
       const f = item.fire;

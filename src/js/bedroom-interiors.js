@@ -25,33 +25,60 @@
     const [dark, wood, cloth, trim] = palette, items = [];
     const c = Math.cos(group.rotation.y), s = Math.sin(group.rotation.y);
     const at = (x, z) => ({ x: room.x + x * c + z * s, z: room.z - x * s + z * c });
-    // Stage 5 owns the worktop. Its local placement moves the chair,
-    // handles and exit with it, without moving the wall shelves.
     const side = room.width / 2 - .25;
-    let desk = row.placements?.worktop || layout.placements?.worktop || { x: -side + .38, z: 1.5, yaw: 0 };
-    let yaw = desk.yaw * Math.PI / 180, dc = Math.cos(yaw), ds = Math.sin(yaw);
-    const deskParts = [];
-    const deskAt = (x, z) => at(desk.x + dc * x + ds * z, desk.z - ds * x + dc * z);
-    const node = (geometry, x, y, z) => {
+    const defaults = BL.roomPlacement?.defaults(layout, row.key);
+    const furniture = Object.create(null);
+    const furnitureNodes = row.privatePreview ? { bed: [] } : null;
+    // Each assembly has one local frame. Its moving parts animate within
+    // that frame, while interaction points and seat exits are world-space.
+    const assembly = (id, x, z, yaw = 0) => {
+      const root = BL.scene.createNode({ sightHidden: true });
+      BL.scene.addChild(group, root);
+      const move = p => {
+        root.position.x = p.x;
+        root.position.z = p.z;
+        root.rotation.y = p.yaw * Math.PI / 180;
+      };
+      move(row.placements?.[id] || layout.placements?.[id] || defaults?.[id] || { x, z, yaw });
+      const world = (x, z) => {
+        const c = Math.cos(root.rotation.y), s = Math.sin(root.rotation.y);
+        return at(root.position.x + x * c + z * s, root.position.z - x * s + z * c);
+      };
+      if (furnitureNodes) furnitureNodes[id] = root.children;
+      return furniture[id] = { root, move, world };
+    };
+    const desk = assembly("worktop", -side + .38, 1.5);
+    const cabinet = assembly("cabinet", -side, -1.55);
+    const couch = assembly("sofa", -2.42, -3.75);
+    const chairFrame = assembly("rocker", 1.89, -3.57, .36 * 180 / Math.PI);
+    const mantel = assembly("fireplace", side - .38, -1.05);
+    const node = (geometry, x, y, z, frame) => {
       const part = BL.scene.createNode({ geometry, position: { x, y, z }, sightHidden: true });
-      BL.scene.addChild(group, part);
+      BL.scene.addChild(frame ? frame.root : group, part);
       return part;
     };
     const slab = (x, y, z, w, h, d, color) => box({ w, h, d, color, offset: { x, y, z }, emissive: .14 });
-    const register = (index, x, y, z, name, start, stop, pose, place = at) => {
-      const item = { index, ...place(x, z), y: room.floor + y, on: false, t: 0, pose };
+    const register = (index, x, y, z, name, start, stop, pose, frame) => {
+      const item = { index, ...(frame ? frame.world(x, z) : at(x, z)), y: room.floor + y, on: false, t: 0, pose };
       const action = verb => ({ kind: "bedroom", label: verb.toUpperCase(), hint: verb + " " + name, use: crew => use(item, crew) });
       item.start = action(start);
       item.stop = stop && action(stop);
-      if (place === deskAt) item.handle = { x, z };
+      if (frame) item.handle = { frame, x, z };
       items.push(item);
       return item;
     };
-    const deskPart = (geometry, x, y, z) => {
-      const part = node(geometry, desk.x + dc * x + ds * z, y, desk.z - ds * x + dc * z);
-      deskParts.push({ part, x, z });
-      part.rotation.y = yaw;
-      return part;
+    const placeSeat = item => {
+      const { frame } = item.handle, { dx, dz, angle } = item.exit;
+      Object.assign(item.seat, { x: item.x, z: item.z, ry: group.rotation.y + frame.root.rotation.y + angle,
+        walkAt: frame.world(dx, dz) });
+    };
+    const seat = (index, frame, x, y, z, name, dx, dz, angle = 0) => {
+      const item = register(index, x, y, z, name, "Sit", null, null, frame);
+      item.seat = { kind: "bench", floor: room.floor, y: room.floor + (index === 19 ? .58 : .56),
+        seatFront: index === 19 ? .42 : .39, sitter: null };
+      item.exit = { dx, dz, angle };
+      placeSeat(item);
+      return item;
     };
     if (layout.furniture !== "none") {
       for (const end of [-1, 1]) {
@@ -63,11 +90,10 @@
           slab(0, 0, -.25, .6, .2, .04, wood), slab(0, 0, .25, .6, .2, .04, wood),
           slab(.09, -.05, 0, .27, .05, .36, "#ffe7aa")));
         for (let j = 0; j < 3; j++) {
-          const y = .21 + j * .23, part = deskPart(drawer, 0, y, z);
+          const y = .21 + j * .23, part = node(drawer, 0, y, z, desk);
           register((end < 0 ? 0 : 3) + j, .35, y, z, "drawer", "Open", "Close", k => {
-            part.position.x = desk.x + ds * z + dc * .48 * k;
-            part.position.z = desk.z + dc * z - ds * .48 * k;
-          }, deskAt);
+            part.position.x = .48 * k;
+          }, desk);
         }
       }
       if (layout.furniture === "writing-desk") {
@@ -78,17 +104,15 @@
         ];
         for (const a of [-1, 1]) for (const b of [-1, 1])
           parts.push(slab(a * .32, .20, b * .32, .10, .40, .10, dark));
-        deskPart(noShadow(merge(...parts)), x, 0, z);
-        const chair = register(16, x, .72, z, "at desk", "Sit", null, null, deskAt);
-        chair.seat = { kind: "bench", ...deskAt(x, z), floor: room.floor, y: room.floor + .56,
-          ry: group.rotation.y + yaw - Math.PI / 2, seatFront: .39, walkAt: deskAt(x + .93, z), sitter: null };
+        node(noShadow(merge(...parts)), x, 0, z, desk);
+        seat(16, desk, x, .72, z, "at desk", x + .93, z, -Math.PI / 2);
       }
     }
     for (let i = 0; i < layout.shelf.length; i++) {
       if (layout.shelf[i] !== "books") continue;
-      const x = -side + .22, z = -1.55 + (i - 1) * .8;
+      const x = .22, z = (i - 1) * .8;
       const book = node(noShadow(merge(slab(0, 0, 0, .27, .63, .11, "#b14133"),
-        slab(.14, -.205, 0, .015, .035, .09, trim))), x, 1.555, z);
+        slab(.14, -.205, 0, .015, .035, .09, trim))), x, 1.555, z, cabinet);
       // A single page stays legible on a narrow screen. Keep the
       // centre clear of the first-person reticle.
       const pages = node(panel(.8, .96, 400, 480, g => {
@@ -101,17 +125,17 @@
         g.fillText("block’s hash.", 40, 181);
         g.fillText("The first block has", 40, 309); g.fillText("no parent. We call it", 40, 347);
         g.fillText("the genesis block.", 40, 385);
-      }), x + .65, 1.55, z);
+      }), x + .65, 1.55, z, cabinet);
       pages.rotation.y = Math.PI / 2;
       pages.visible = false;
       const volume = register(13 + i, x, 1.55, z, "book", "Inspect", "Return", k => {
         book.position.x = x + .48 * k;
         pages.visible = k > .75;
         book.visible = !pages.visible;
-      });
+      }, cabinet);
       volume.book = book;
       volume.pages = pages;
-      volume.centre = at(pages.position.x, z);
+      volume.centre = cabinet.world(pages.position.x, z);
     }
 
     // A book goes back when the reader leaves the shelf. Release only
@@ -145,12 +169,10 @@
         slab(sign * .49, .96, -.25, .95, .76, .23, cloth),
         slab(sign * .49, 1.19, -.13, .95, .048, .04, trim),
         slab(sign * 1.02, .54, 0, .15, .7, 1, wood));
-      const x = -2.42 + sign * .49;
-      const cushion = register(sign < 0 ? 17 : 18, x, .75, -3.68, "on sofa", "Sit");
-      cushion.seat = { kind: "bench", ...at(x, -3.68), floor: room.floor, y: room.floor + .56,
-        ry: group.rotation.y, seatFront: .39, walkAt: at(x, -2.72), sitter: null };
+      // Step away from the cabinet corner on the left.
+      seat(sign < 0 ? 17 : 18, couch, sign * .49, .75, .07, "on sofa", sign < 0 ? -.14 : .49, 1.03);
     }
-    node(noShadow(merge(...sofa)), -2.42, 0, -3.75);
+    node(noShadow(merge(...sofa)), 0, 0, 0, couch);
 
     const rails = [slab(0, .43, 0, .93, .12, .84, wood), slab(0, .53, 0, .92, .1, .82, cloth),
       slab(0, 1.32, -.39, 1.06, .12, .16, wood)];
@@ -160,11 +182,8 @@
       for (const end of [-1, 1]) rails.push(slab(sign * .43, .43, end * .29, .09, .71, .1, wood));
       for (let j = -3; j <= 3; j++) rails.push(slab(sign * .43, .061 + .014 * j * j, j * .17, .11, .12, .18, wood));
     }
-    const rocker = node(noShadow(merge(...rails)), 1.89, 0, -3.57);
-    rocker.rotation.y = .36;
-    const rock = register(19, 1.89, .78, -3.57, "in rocking chair", "Sit");
-    rock.seat = { kind: "bench", ...at(1.89, -3.57), floor: room.floor, y: room.floor + .58,
-      ry: group.rotation.y + rocker.rotation.y, seatFront: .42, walkAt: at(2.18, -2.59), sitter: null };
+    const rocker = node(noShadow(merge(...rails)), 0, 0, 0, chairFrame);
+    const rock = seat(19, chairFrame, 0, .78, 0, "in rocking chair", -.074, 1.017);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let phase = 0;
     const sway = dt => {
@@ -176,17 +195,17 @@
     };
 
     // The lower cabinet doors swing about their outer stiles.
-    const front = -side + .48;
+    const front = .48;
     node(noShadow(merge(slab(0, .43, 0, .08, .85, 1.78, dark),
       slab(.2, .07, 0, .45, .12, 1.78, wood), slab(.2, .42, 0, .45, .06, 1.78, wood),
-      slab(.2, .54, 0, .28, .18, .48, trim))), -side, 0, -1.55);
+      slab(.2, .54, 0, .28, .18, .48, trim))), 0, 0, 0, cabinet);
     for (const sign of [-1, 1]) {
       const door = node(noShadow(merge(slab(0, 0, -.43 * sign, .08, .66, .85, wood),
         slab(.05, 0, -.43 * sign, .04, .52, .70, cloth), slab(.09, 0, -.71 * sign, .08, .07, .08, trim))),
-        front, .46, -1.55 + .87 * sign);
-      register(sign < 0 ? 6 : 7, front, .46, -1.55 + .37 * sign, "cabinet", "Open", "Close", k => {
+        front, .46, .87 * sign, cabinet);
+      register(sign < 0 ? 6 : 7, front, .46, .37 * sign, "cabinet", "Open", "Close", k => {
         door.rotation.y = -sign * k * 1.55;
-      });
+      }, cabinet);
     }
 
     // An architectural window owns its own fabric or shutters. The
@@ -226,7 +245,7 @@
       register(9, .65, 2.16, back, "blinds", "Close", "Open", blind);
     }
 
-    const fire = BL.bedroomFire.create(room, camera, side, node, slab, register);
+    const fire = BL.bedroomFire.create(room, camera, side, node, slab, register, mantel);
     const holds = (x, feet, z) => {
       const dx = x - room.x, dz = z - room.z;
       return feet >= room.floor - .5 && feet < room.ceiling &&
@@ -277,16 +296,19 @@
     // Keep the upper sleeper's orbit inside the furnished room. Leave space
     // for the shelves, window dressing and the lens above the guard posts.
     const orbitSide = room.width / 2 - 1.1, orbitBack = room.depth / 2 - .9;
+    const bedPosition = row.placements?.bed || layout.placements?.bed || defaults?.bed;
+    const bedYaw = (bedPosition?.yaw || 0) * Math.PI / 180;
+    // Aim the orbit constraint away from the corner nearest the pillow.
+    const openX = bedPosition && bedPosition.x + .82 * Math.sin(bedYaw) < 0 ? -1 : 1;
+    const openZ = bedPosition && bedPosition.z + .82 * Math.cos(bedYaw) < 0 ? -1 : 1;
     const clampUpperOrbit = (eye, orbit) => {
       // Don't accumulate a long zoom behind a wall that would surface on wake.
       orbit.tDist = Math.min(orbit.tDist, 2 * orbitSide);
-      // The pillow sits in the +x,+z corner. Slide along a diagonal on
-      // the open side of the bed so neither wall can pin the eye to the head.
       const dx = eye.x - orbit.tx, dz = eye.z - orbit.tz;
-      const slide = Math.max(0, ((c + s) * dx + (c - s) * dz + 2 * Math.SQRT2) / 2);
+      const slide = Math.max(0, (openX * (c * dx - s * dz) + openZ * (s * dx + c * dz) + 2 * Math.SQRT2) / 2);
       const rx = eye.x - room.x, rz = eye.z - room.z;
-      const x = BL.math.clamp(c * rx - s * rz - slide, -orbitSide, orbitSide);
-      const z = BL.math.clamp(s * rx + c * rz - slide, -orbitBack, orbitBack);
+      const x = BL.math.clamp(c * rx - s * rz - openX * slide, -orbitSide, orbitSide);
+      const z = BL.math.clamp(s * rx + c * rz - openZ * slide, -orbitBack, orbitBack);
       eye.x = room.x + x * c + z * s;
       eye.z = room.z - x * s + z * c;
       eye.y = BL.math.clamp(eye.y, room.floor + BL.headquartersModels.BUNK.top + .1, room.ceiling - .5);
@@ -325,34 +347,41 @@
     };
     const session = preview || row.privatePreview ? null : BL.bedroomUse.create(row, apply, revoke, suspend);
     if (session) suspend();
-    const deskSeat = items.find(item => item.index === 16);
-    const occupied = id => id === "worktop" && (!!deskSeat?.seat.sitter || !!session?.taken[16]);
-    const placeWorktop = position => {
-      if (occupied("worktop")) return false;
-      desk = { ...position };
-      yaw = desk.yaw * Math.PI / 180;
-      dc = Math.cos(yaw);
-      ds = Math.sin(yaw);
-      for (const { part, x, z } of deskParts) {
-        part.position.x = desk.x + dc * x + ds * z;
-        part.position.z = desk.z - ds * x + dc * z;
-        part.rotation.y = yaw;
+    const occupied = id => {
+      if (id === "bed") return !!(mattress && mattress.sleeper || session?.home || session?.taken[20] || session?.taken[21]);
+      const frame = furniture[id];
+      if (!frame) return false;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.handle?.frame === frame && (item.seat?.sitter || reading === item || session?.taken[item.index])) return true;
       }
-      for (const item of items) if (item.handle) {
+      return false;
+    };
+    const placeFurniture = (id, position) => {
+      if (occupied(id)) return false;
+      if (id === "bed") return true; // The editor owns the mattress and ladder.
+      const frame = furniture[id];
+      if (!frame) return false;
+      frame.move(position);
+      for (const item of items) if (item.handle?.frame === frame) {
         const { x, z } = item.handle;
-        Object.assign(item, deskAt(x, z));
-        if (item.seat) Object.assign(item.seat, deskAt(x, z),
-          { ry: group.rotation.y + yaw - Math.PI / 2, walkAt: deskAt(x + .93, z) });
-        else item.pose(item.t * item.t * (3 - 2 * item.t));
+        Object.assign(item, frame.world(x, z));
+        if (item.seat) placeSeat(item);
+        if (item.pages) item.centre = frame.world(item.pages.position.x, z);
       }
-      if (deskSeat) fire.cue(deskSeat);
       return true;
     };
+    const placeWorktop = p => placeFurniture("worktop", p);
     const canSleep = bed => !session || session.held === (bed.bunk ? 21 : 20) || session.allowed(bed.bunk ? 21 : 20);
     const occupies = (bed, id) => session?.taken[bed.bunk ? 21 : 20] === id;
     const sleep = (bed, crew) => {
       const player = crew.player;
-      if (!session) return crew.sleepPlayer(bed);
+      if (!session) {
+        if (!crew.sleepPlayer(bed)) return false;
+        sleepingCrew = crew;
+        mattress = bed;
+        return true;
+      }
       const p = player.root.position, x = p.x, z = p.z, y = p.y;
       session.request(bed.bunk ? 21 : 20, true, () => {
         if (player !== crew.player || Math.hypot(x - p.x, y - p.y, z - p.z) > .2 || !crew.sleepPlayer(bed)) return false;
@@ -471,8 +500,8 @@
       fire.dispose();
     };
     // A pick on any drawer or the chair selects the whole desk in the cutaway.
-    const worktopNodes = row.privatePreview ? deskParts.map(({ part }) => part) : null;
-    return { nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes,
+    const worktopNodes = furnitureNodes?.worktop || null;
+    return { nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
       bunk: true, sleep, canSleep, occupies, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
   };
   BL.bedroomInteriors = { preview, fixture, create };
