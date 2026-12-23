@@ -2,7 +2,7 @@
 // the Chora's lanes, and the signed-in visitor's own dog, one a login (`rescue-dsb.js` keeps the adoptions). The own
 // dog follows its Ooga a step behind, through every door and back out, on its own floor: the ground is looked up at the
 // dog's height plus a step, never its Ooga's, so it climbs no roof and wades onto no seabed, and every step it takes
-// is a clear one (`strays.clearSegment`, the strays' own check). A step it can not take leaves it waiting; it turns up
+// is a clear one (`strays.clearSegment`). A step it can not take leaves it waiting; it turns up
 // beside its Ooga only when that Ooga is out of reach behind a wall or was moved (a door, the deep-water return).
 // The dog wears a small jetpack whenever its Ooga wears one. When its Ooga flies, the pack lights and it flies next
 // to its Ooga, as fast and as steep as a jetpack goes (`BL.crew.JET_SPEED`, `JET_RISE`), climbing over whatever stands
@@ -18,7 +18,7 @@
 // Hundreds of strays roam all of DSB Land whoever has adopted what: dogs nobody has taken in yet, each round a home the
 // scene seeds across the island's walkable ground and its lanes (`homesAcross`, `strays.homes`), as many as the quality
 // tier allows (`STRAY_TIER`, up to `STRAY_CAP`). A stray wanders a few metres from home along clear straight lines
-// (`strays.clearSegment`), sniffs, sits, poops into the same ring of piles wherever it is, sleeps at home by night and
+// (`patrolSegment`), sniffs, sits, poops into the same ring of piles wherever it is, sleeps at home by night and
 // now and then trots beside the Ooga walking by if it has no adopted dog, every step a clear one; strays never fly. A tap on one
 // opens the adoption with that very dog chosen; adopted, it follows its Ooga, and a newcomer takes its home
 // `STRAY_RESPAWN` seconds later.
@@ -30,7 +30,7 @@
 // swung about the hip) and the tails, `SHADOW_CAP` dogs in the batches that cast shadows and `DRAWN_CAP` in those that
 // do not; poop is one batch of `POOP_CAP` cartoon swirls kept oldest first, so a full DSB Land loses its oldest pile,
 // drawn within the same distance, with two flies over each of the nearest `FLY_PILES` in one more batch; the own dog's
-// jetpack and flame are two nodes on the Ooga's cached meshes. The frame loop writes `instanceData` in place and
+// jetpack, fuel and flame use the Ooga's cached meshes. The frame loop writes `instanceData` in place and
 // allocates nothing. The piles and the scoop count are `store`'s (`rescue-dsb.js` saves them). Pick targets are made
 // once a visit, one for each dog drawn and one a poop, shown only while in use and in view, and removed in `dispose`.
 (() => {
@@ -414,13 +414,15 @@
   // `feet`; `standable(x, y, z)` whether a dog may land or turn up there (dry open ground, no roof); `flyClear(ax, az,
   // bx, bz, y)` whether a dog flying at height y may cross that line. `strays` holds the strays' `homes` (x, y, z each,
   // in the order they are taken), the `renderer` whose tier sets how many roam and how far they are drawn, and
-  // `clearSegment(ax, az, bx, bz, y)`, whether a dog may walk that line; `camera` is the scene's, whose distance and
+  // `clearSegment(ax, az, bx, bz, y)`, whether a dog may walk that line. An optional `patrolSegment` further limits local
+  // strays without restricting followers or shared pose corrections. `camera` is the scene's, whose distance and
   // facing decide what is drawn and how often a stray thinks. `store` holds the piles (`poops`, x, y, z each, oldest
   // first) and the `scooped` count, and gets the piles back in `writeStore`; `onRelease(entry)` hears that the own dog
   // went back to the rescue. `pile.eat()` takes one banana.
   const create = ({ root, crew, pile, fx, hud, yard, door, ground, standable, flyClear, addTarget, removeTarget, pickGeometry, strays, camera, store, onRelease, onHungry }) => {
     const { createNode, addChild, removeChild, updateWorld } = BL.scene;
     const { JET_SPEED, JET_RISE, JET_SPARKS } = BL.crew;
+    const patrolSegment = strays.patrolSegment || strays.clearSegment;
     const batch = (geometry, cap) => createNode({ geometry, instanceData: new Float32Array(cap * 20), instanceCount: 0, instanceVersion: 0, visible: false, fixedInstanceCapacity: true });
     // Per breed, a batch of each part for the dogs that cast shadows, then one for those that do not: batch k of a set
     // is breed k % BREEDS.length, set k / BREEDS.length.
@@ -436,20 +438,23 @@
     // The own dog's jetpack, the Ooga's tanks and flame on a smaller scale.
     const jet = createNode({ geometry: BL.hubModels.jetpack(), visible: false }), flame = createNode({ geometry: BL.hubModels.jetFlame(), visible: false });
     addChild(jet, flame);
+    BL.crew.addJetGauge(jet);
     addChild(root, jet);
     // Only the adopted dog wears a tag; its cached breed geometry follows the body's pose.
     const tag = createNode({ visible: false }), tags = BREEDS.map((b, i) => geometryOf(i, "tag"));
     addChild(root, tag);
     // Private rescue companions share the same body/leg/tail batches. Tags and
     // flight equipment are bounded batches too, not another remote Ooga/pet rig.
-    const companionTags = [];
-    let companionJets = null, companionFlames = null;
+    const companionTags = [], companionBatches = [];
+    let companionJets = null, companionFuel = null, companionFlames = null;
     const prepareCompanions = () => {
       if (companionJets) return;
       for (let i = 0; i < BREEDS.length; i++) companionTags.push(batch(geometryOf(i, "tag", true), COMPANION_CAP));
       companionJets = batch(jet.geometry, COMPANION_CAP);
+      companionFuel = batch(jet.jetFuel.geometry, COMPANION_CAP);
       companionFlames = batch(flame.geometry, COMPANION_CAP);
-      for (const node of [...companionTags, companionJets, companionFlames]) { batches.push(node); addChild(root, node); }
+      companionBatches.push(...companionTags, companionJets, companionFuel, companionFlames);
+      for (const node of companionBatches) { batches.push(node); addChild(root, node); }
     };
     if (store.shared === 1) prepareCompanions();
     const food = createNode({ geometry: BL.models.bananaGeometry(), visible: false });
@@ -759,7 +764,8 @@
       if (d > 0.12) turn(i, Math.atan2(dx, dz), dt * FOLLOW_RULES.turn);
       if (speed[i] > 0.01) {
         const go = Math.min(speed[i] * dt, d), nx = px[i] + Math.sin(yaw[i]) * go, nz = pz[i] + Math.cos(yaw[i]) * go;
-        if (!strays.clearSegment(px[i], pz[i], nx, nz, py[i])) {
+        const clear = state[i] === STRAY ? patrolSegment : strays.clearSegment;
+        if (!clear(px[i], pz[i], nx, nz, py[i])) {
           speed[i] = 0;
           return BLOCKED;
         }
@@ -948,14 +954,14 @@
     const strayNext = (i) => {
       const h = homeOf[i], hy = homes[h * 3 + 1], a = Math.random() * 6.28, r = 1 + Math.random() * (STRAY_ROAM - 1);
       const gx = homes[h * 3] + Math.cos(a) * r, gz = homes[h * 3 + 2] + Math.sin(a) * r, gy = ground(gx, gz, hy);
-      if (Math.abs(gy - hy) < 0.8 && strays.clearSegment(px[i], pz[i], gx, gz, py[i])) { mood[i] = ROAM; goalX[i] = gx; goalZ[i] = gz; }
+      if (Math.abs(gy - hy) < 0.8 && patrolSegment(px[i], pz[i], gx, gz, py[i])) { mood[i] = ROAM; goalX[i] = gx; goalZ[i] = gz; }
       else { mood[i] = SNIFF; timer[i] = 1.5 + Math.random() * 2; }
     };
     // Back home from tagging along: along the line there when it is clear, else it is simply home again, popping in.
     const homeward = (i) => {
       const h = homeOf[i], hx = homes[h * 3], hz = homes[h * 3 + 2];
       tagged[i] = null; mood[i] = ROAM; goalX[i] = hx; goalZ[i] = hz;
-      if (strays.clearSegment(px[i], pz[i], hx, hz, py[i])) return;
+      if (patrolSegment(px[i], pz[i], hx, hz, py[i])) return;
       place(i, hx, hz, yaw[i], homes[h * 3 + 1]);
       grow[i] = 0;
     };
@@ -1099,11 +1105,27 @@
       if (remote) {
         const node = companionTags[b];
         writeInstance(node.instanceData, node.instanceCount++ * 20, yaw[i], pitch, s, x0, y, z0);
-        if (aloft) {
+        const row = companionRows[i - LOCAL_DOG_CAP], peer = owners[i];
+        let fuel = row.fuel == null ? null : row.fuel / 100;
+        if (peer && peer.zone === row.zone && peer.bodyKind === "ooga") {
+          // Even when the body pool is full the room still sends its fuel.
+          const body = BL.remotePlayers.body(peer.id);
+          fuel = peer.jet & 1 ? (body ? body.jetFuel : peer.jetFuel) : -1;
+        }
+        if (fuel == null ? aloft : fuel >= 0) {
           const top = (L.top + 1) * U, mid = (L.back + L.front) * U * 0.5, js = JET_SCALE * s;
           const jx = x0 + s * (sy * sp * top + sy * cp * mid), jy = y + s * (cp * top - sp * mid), jz = z0 + s * (cy * sp * top + cy * cp * mid);
           writeInstance(companionJets.instanceData, companionJets.instanceCount++ * 20, yaw[i], pitch + Math.PI / 2, js, jx, jy, jz);
-          if (powered) writeInstance(companionFlames.instanceData, companionFlames.instanceCount++ * 20, yaw[i], pitch + Math.PI / 2, js * (0.85 + Math.sin(elapsed * 40 + i) * 0.15), jx, jy, jz);
+          if (fuel > 0) {
+            // As on the local pack, shift to the base of the glass before scaling its local Y axis.
+            const data = companionFuel.instanceData, o = companionFuel.instanceCount++ * 20;
+            writeInstance(data, o, yaw[i], pitch + Math.PI / 2, js, jx, jy, jz);
+            for (let a = 0; a < 3; a++) {
+              data[o + 12 + a] += data[o + 4 + a] * jet.jetFuel.position.y;
+              data[o + 4 + a] *= fuel;
+            }
+          }
+          if (powered && fuel !== 0) writeInstance(companionFlames.instanceData, companionFlames.instanceCount++ * 20, yaw[i], pitch + Math.PI / 2, js * (0.85 + Math.sin(elapsed * 40 + i) * 0.15), jx, jy, jz);
         }
         // Other people's dogs are presentation, never a local adoption/feed pick.
         return;
@@ -1125,6 +1147,7 @@
       if (i === own && owners[i].jet) {
         const top = (L.top + 1) * U, mid = (L.back + L.front) * U * 0.5, js = JET_SCALE * s;
         jet.visible = true; flame.visible = powered;
+        BL.crew.showJetFuel(jet, owners[i].jetFuel);
         jet.position.x = x0 + s * (sy * sp * top + sy * cp * mid);
         jet.position.y = y + s * (cp * top - sp * mid);
         jet.position.z = z0 + s * (cy * sp * top + cy * cp * mid);
@@ -1148,6 +1171,24 @@
     };
     const sameCompanion = (a, b) => a.sessionId === b.sessionId && a.generation === b.generation
       && a.bodyId === b.bodyId && a.zone === b.zone && a.dog.id === b.dog.id && a.dog.name === b.dog.name && a.dog.breed === b.dog.breed;
+    // Resolve only on a new track or roster change. A rescue session number
+    // isn't a room player id. An ambiguous match keeps the pose's own reading.
+    const companionOwner = (row, epoch) => {
+      let match = null;
+      for (const peer of BL.net.remotes.values()) {
+        if (peer.zone !== row.zone || BL.rescueShared.companionBody(epoch, row.generation, peer.login) !== row.bodyId) continue;
+        if (match) return null;
+        match = peer;
+      }
+      return match;
+    };
+    const refreshOwners = () => {
+      for (let k = 0; k < COMPANION_CAP; k++) {
+        const row = companionRows[k];
+        if (row) owners[LOCAL_DOG_CAP + k] = companionOwner(row, companionFence.epoch);
+      }
+    };
+    const offRoster = BL.net?.subscribeRoster?.(refreshOwners);
     const dropCompanion = k => {
       const i = LOCAL_DOG_CAP + k;
       companionRows[k] = null; companionLife[k] = 0; state[i] = FREE; drawnAt[i] = 0;
@@ -1163,15 +1204,19 @@
         for (const node of bodies) { node.visible = false; node.instanceCount = 0; }
         for (const node of legs) { node.visible = false; node.instanceCount = 0; }
         for (const node of tails) { node.visible = false; node.instanceCount = 0; }
-        for (const node of companionTags) { node.visible = false; node.instanceCount = 0; }
-        companionJets.visible = companionFlames.visible = false;
-        companionJets.instanceCount = companionFlames.instanceCount = 0;
+        for (const node of companionBatches) { node.visible = false; node.instanceCount = 0; }
       }
       // Keep the scalar watermark, not private rows, to fence delayed callbacks.
     };
-    const acceptCompanions = (frame, context) => {
+    const acceptCompanions = (frame, context, fuel) => {
       if (disposed || !validateCompanions(frame, context)
         || sharedFrame && (frame.world !== sharedFrame.world || frame.epoch !== sharedFrame.epoch || frame.rescueRevision < sharedFrame.revision)) return false;
+      // Bind each reading to its pose before applying sequence and identity checks.
+      if (fuel !== undefined) {
+        if (!Array.isArray(fuel) || fuel.length !== frame.companions.length) return false;
+        for (const n of fuel) if (n !== null && (!Number.isInteger(n) || n < -1 || n > 100)) return false;
+        frame = { ...frame, companions: frame.companions.map((row, k) => ({ ...row, fuel: fuel[k] })) };
+      }
       const before = companionFence, sameWorld = before?.world === frame.world;
       if (sameWorld && (frame.epoch < before.epoch || frame.at < before.at
         || frame.epoch === before.epoch && (frame.revision < before.revision || frame.rescueRevision < before.rescueRevision))) return false;
@@ -1191,7 +1236,7 @@
           // and strictly newer sample time can authorize that fresh stream.
           const freshStream = frame.revision > before.revision && row.at > previous.at;
           if (same && (row.at < previous.at || !freshStream && (row.pose.sequence < previous.pose.sequence
-            || row.pose.sequence === previous.pose.sequence && (row.at !== previous.at || JSON.stringify(row.pose) !== JSON.stringify(previous.pose))))) return false;
+            || row.pose.sequence === previous.pose.sequence && (row.at !== previous.at || row.fuel !== previous.fuel || JSON.stringify(row.pose) !== JSON.stringify(previous.pose))))) return false;
         }
         known.set(row.sessionId, row);
       }
@@ -1220,7 +1265,8 @@
         }
         companionRows[k] = row; companionSeen[k] = 1; companionLife[k] = (COMPANION_AGE - (frame.at - row.at)) / 1000;
         state[i] = COMPANION_POSE[p.activity]; space[i] = WITH; breedOf[i] = row.dog.breed; grow[i] = 1;
-        spotOf[i] = homeOf[i] = -1; owners[i] = entries[i] = tagged[i] = null;
+        spotOf[i] = homeOf[i] = -1; entries[i] = tagged[i] = null;
+        if (fresh && offRoster) owners[i] = companionOwner(row, frame.epoch);
         sharedX[i] = p.x; sharedY[i] = p.y; sharedZ[i] = p.z; sharedYaw[i] = p.yaw;
       }
       for (let k = 0; k < COMPANION_CAP; k++) if (!companionSeen[k]) dropCompanion(k);
@@ -1328,8 +1374,7 @@
       frame++;
       cursor.fill(0);
       drawnCount = pickCount = 0;
-      for (const node of companionTags) node.instanceCount = 0;
-      if (companionJets) companionJets.instanceCount = companionFlames.instanceCount = 0;
+      for (const node of companionBatches) node.instanceCount = 0;
       food.visible = tag.visible = jet.visible = flame.visible = false;
       let straysDrawn = 0;
       for (let i = 0; i < DOG_CAP; i++) {
@@ -1362,12 +1407,7 @@
         legs[k].instanceVersion++;
         tails[k].instanceVersion++;
       }
-      for (const node of companionTags) { node.visible = node.instanceCount > 0; if (node.visible) node.instanceVersion++; }
-      if (companionJets) {
-        companionJets.visible = companionJets.instanceCount > 0; companionFlames.visible = companionFlames.instanceCount > 0;
-        if (companionJets.visible) companionJets.instanceVersion++;
-        if (companionFlames.visible) companionFlames.instanceVersion++;
-      }
+      for (const node of companionBatches) { node.visible = node.instanceCount > 0; if (node.visible) node.instanceVersion++; }
       // Sparks under the jetpack, as under the Ooga's.
       if (flame.visible && (spark -= dt) <= 0) {
         spark = 0.08;
@@ -1421,6 +1461,7 @@
     const dispose = () => {
       if (disposed) return;
       disposed = true;
+      offRoster?.();
       clearCompanions(); companionFence = null;
       for (const node of batches) removeChild(root, node);
       removeChild(root, jet);

@@ -21,12 +21,13 @@
 // never shows them speaking, kept up as the slider moves. The slider is offered before any audio is active; Web Audio
 // supplies quieting and boost once the listener joins.
 // A voice link (`net.voiceLink`, `net.toggleVoiceLink`): the link on another player's row asks them for one, in any
-// zone. Pale with nothing asked, pulsing amber while this visitor's own ask waits, green once both have asked; the room
-// never tells the other player of an ask, so their link stays pale until they ask too. A click toggles this visitor's
-// ask. L (director.js, `net.linkEveryone`) links everyone waiting on them, or with nobody waiting unlinks everyone.
+// zone. Pale with nothing asked, pulsing blue for outgoing and orange for incoming, green once both have asked.
+// A click toggles this visitor's ask. L (director.js, `net.linkEveryone`) links everyone waiting on them, or with
+// nobody waiting unlinks everyone.
 // Hearing range and join-reading live together under the panel's Advanced settings disclosure.
 // The persistent slot (reactions.js, `rec.hand` and `net.state.hand`) shows in its own column after the player's name:
 // `handEmoji`, or the raised hand in their skin tone. Each transient reaction pops up there, over the persistent one.
+// The visitor's own is a button that lowers it, as the emoji bar's does.
 // Joins (#430, `net.subscribePresence`): a player who comes online while the visitor is in the room is named on screen
 // (`hud.toast`, read out by assistive technology) and counted on the tab and the banner's bell until the visitor looks at the
 // tab or opens the bell (`sheet.watchViews`), unless they are in the panel as it happens. Those already there when the visitor (re)joins are
@@ -130,7 +131,7 @@
   };
   const chatCounts = (c) => [c.speakers ? `${c.speakers} speaking` : "", c.listeners ? `${c.listeners} listening` : ""].filter(Boolean).join(" · ");
   const rowOf = (li) => li === selfRow.li ? selfRow : li.dataset.cloud ? cloudRows.get(li.dataset.cloud) : li.dataset.listener ? listenerRows.get(li.dataset.listener) : rows.get(Number(li.dataset.id));
-  const makeRow = () => {
+  const makeRow = (self = false) => {
     const li = document.createElement("li"), dots = document.createElement("span"), presence = document.createElement("span"), name = document.createElement("span");
     const label = document.createElement("span"), host = document.createElement("span"), marks = document.createElement("span");
     const voice = document.createElement("button"), look = document.createElement("button"), distance = document.createElement("span");
@@ -144,9 +145,10 @@
     name.className = "players-name"; label.className = "roster-label"; label.id = id;
     host.className = "roster-host"; host.hidden = true; host.setAttribute("role", "img");
     host.setAttribute("aria-label", "Host: keeps the island's props in step"); host.title = "Host: keeps the island's props in step";
-    const mark = document.createElement("span"), hand = document.createElement("span"), react = document.createElement("span");
+    const mark = document.createElement("span"), hand = document.createElement(self ? "button" : "span"), react = document.createElement("span");
     mark.className = "players-mark";
-    hand.className = "players-hand"; hand.hidden = true; hand.setAttribute("role", "img"); hand.setAttribute("aria-label", "Hand raised"); hand.title = "Hand raised";
+    hand.className = "players-hand"; hand.hidden = true;
+    if (self) hand.type = "button"; else hand.setAttribute("role", "img");
     react.className = "players-react"; react.hidden = true; react.setAttribute("aria-hidden", "true");
     mark.append(hand, react);
     toggle.append(label); name.append(toggle); dots.append(presence, host);
@@ -163,11 +165,10 @@
     note.className = "players-note"; note.textContent = ", last known location"; note.hidden = true;
     distance.append(note);
     li.append(dots, name, mark, marks, look, distance);
-    return { li, label, toggle, host, voice, call, callOn: false, link, linkShown: "", linkName: "", mark, hand, handShown: "", react, reacting: null, button: look, distance, note, id: 0, self: false, name: "", zone: "", group: "", seen: 0,
+    return { li, label, toggle, host, voice, call, callOn: false, link, linkShown: "", linkName: "", mark, hand, handShown: "", react, reacting: null, button: look, distance, note, id: 0, self, name: "", zone: "", group: "", seen: 0,
       aim: "", voiceLook: "", voiceLogin: "", voiceSelf: false, blocked: false, hostOn: false, metres: -1, lastKnown: false, far: false, faded: false };
   };
-  const selfRow = makeRow();
-  selfRow.self = true;
+  const selfRow = makeRow(true);
   selfRow.button.hidden = true;
   const groupFor = (key) => {
     let group = groups.get(key);
@@ -228,7 +229,7 @@
   const appLink = (id) => {
     if (!net.state.voiceLinks) return "";
     const state = net.voiceLink(id);
-    return state === "none" ? "" : state;
+    return state === "linked" || state === "asked" ? state : "";
   };
   // A row's link, offered where the room keeps them (`state` empty hides it), painted again only when it or the name moves.
   const paintLink = (row, state, name) => {
@@ -237,14 +238,14 @@
     if (!state) return;
     const words = LINK_WORDS[state](name);
     row.link.dataset.link = state;
-    row.link.setAttribute("aria-pressed", String(state !== "none"));
+    row.link.setAttribute("aria-pressed", String(state === "asked" || state === "linked"));
     row.link.title = words; row.link.setAttribute("aria-label", words);
   };
   const paintCall = (row, on) => { if (row.callOn !== on) { row.callOn = on; row.call.hidden = !on; } };
   const paintMark = (row, look, login, self, host, hand = "") => {
     if (row.handShown !== hand) {
       row.handShown = hand; BL.reactionPolicy.show(row.hand, hand); row.hand.hidden = !hand;
-      const words = hand && BL.reactionPolicy.HANDS.includes(hand) ? "Hand raised" : `Pinned emoji ${BL.reactionPolicy.name(hand)}`;
+      const words = row.self ? BL.reactionPolicy.lowerWords(hand) : BL.reactionPolicy.HANDS.includes(hand) ? "Hand raised" : `Pinned emoji ${BL.reactionPolicy.name(hand)}`;
       row.hand.title = words; row.hand.setAttribute("aria-label", words);
     }
     const blocked = !!login && BL.voice.mutedLocally(row.id), duelMuted = !self && V.mutedByDuel(row.id);
@@ -299,9 +300,7 @@
         if (rec.poseZone === rec.zone) {
           lastKnown = !rec.body;
           aim = lastKnown ? "known" : "player";
-          // Positions an area of a land reports from its own middle (zone-map.js `offsetOf`) have it added back.
-          const oa = Z.offsetOf(rec.zone), ob = Z.offsetOf(mine);
-          if (placed) { distance = Math.hypot(rec.x + oa.x - me.x - ob.x, rec.y - me.y, rec.z + oa.z - me.z - ob.z); metres = Math.round(distance); }
+          if (placed) { distance = Z.distance(me, rec, s.localOffset); metres = Math.round(distance); }
         } else aim = "nowhere";
       } else {
         const step = Z.next(mine, rec.zone);
@@ -473,8 +472,8 @@
     const rec = net.remotes.get(row.id);
     if (!rec || rec.zone !== row.zone) return;
     if (BL.voiceBlend.sameFrame(rec.zone, s.zone) || Z.sharedFrame(rec.zone, s.zone)) {
-      const o = Z.offsetOf(rec.zone);
-      if (rec.poseZone === rec.zone) BL.pilot.turnToward(rec.x + o.x, rec.y + BODY_Y, rec.z + o.z);
+      const o = Z.offsetOf(rec.zone), shift = s.localOffset?.(rec);
+      if (rec.poseZone === rec.zone) BL.pilot.turnToward(rec.x + o.x - (shift?.x ?? 0), rec.y + BODY_Y - (shift?.y ?? 0), rec.z + o.z - (shift?.z ?? 0));
       return;
     }
     const me = s.self, placed = me.zone === s.zone, step = Z.next(s.zone, rec.zone);
@@ -486,6 +485,11 @@
       link.blur();
       const li = link.closest("li"), key = li.dataset.cloud || li.dataset.listener || "";
       net.toggleVoiceLink(key.startsWith("gh:") ? Number(key.slice(3)) : Number(li.dataset.id));
+      return;
+    }
+    // The visitor's own raised hand comes down; from the keyboard the focus goes to their name, as the hand is gone.
+    if (e.target.closest("button.players-hand")) {
+      if (net.setHand(false) && !e.detail) selfRow.toggle.focus({ preventScroll: true });
       return;
     }
     const voice = e.target.closest(".roster-voice");

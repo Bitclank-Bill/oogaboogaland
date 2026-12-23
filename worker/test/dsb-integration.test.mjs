@@ -364,6 +364,53 @@ const studioRoom = () => {
   return { room, add, call, pending, storage };
 };
 
+test("ON AIR belongs to Yellow's authenticated account, independently of hosting and voice", () => {
+  const { room, add } = studioRoom(), owner = add(328493845), host = add(1, { login: "YellowBrokeIt", body: "YellowBrokeIt" });
+  const audience = add(2, { studioSeat: 0 }), guest = add(4, { ...studio.studioSeats[37], studioSeat: 37 });
+  const outside = add(5, { zone: "dsb-maxis", x: 0, y: 0, z: -12 });
+  const air = on => studio.parseStudioCommand({ t: "studio", action: "air", on });
+  assert.equal(air(1), null);
+  room.scheduleFlush = () => {};
+  room.studioCommand(host, { action: "claim" });
+  room.studioCommand(host, air(true));
+  assert.equal(room.studio.onAir, false);
+  owner.zone = "dsb-outside"; room.studioCommand(owner, air(true));
+  assert.equal(room.studio.onAir, false);
+  owner.zone = studio.STUDIO_ZONE; room.studioCommand(owner, air(true));
+  assert.equal(room.studio.onAir, true);
+  assert.equal(owner.ws.sent.at(-1).state.stageOwner, true);
+  assert.equal(host.ws.sent.at(-1).state.stageOwner, false);
+  assert.equal(room.studio.hostId, 1);
+  assert.equal(room.studio.mode, "discussion");
+  assert.equal(studio.studioCanSpeak(room.studio, audience), true);
+  assert.equal(guest.studioSeat, undefined);
+  assert.ok(guest.z >= 16 && guest.y === 1.4);
+  assert.equal(outside.z, -12);
+  for (const seat of [36, 37, 38]) {
+    Object.assign(host, studio.studioSeats[seat]);
+    room.studioCommand(host, { action: "seat", seat });
+    assert.equal(host.studioSeat, undefined);
+  }
+  Object.assign(owner, studio.studioSeats[36]);
+  room.studioCommand(owner, { action: "seat", seat: 36 });
+  assert.equal(owner.studioSeat, 36);
+  const move = (p, y, z) => room.webSocketMessage(p.ws, JSON.stringify({ t: "pose", x: 0, y, z, yaw: 0 }));
+  guest.ws.deserializeAttachment = () => ({ id: guest.id });
+  room.sockets.set(guest.ws, guest);
+  move(guest, .6, -10);
+  assert.ok(guest.z >= 16);
+  move(guest, 8.1, -22);
+  assert.equal(guest.z, -22, "private loft remains open");
+  room.studioCommand(owner, air(false));
+  move(guest, .6, -12);
+  assert.equal(guest.z, -12);
+  room.studioCommand(owner, air(true));
+  assert.ok(guest.z >= 16);
+  room.leaveStudio(owner);
+  assert.equal(room.studio.onAir, false);
+  clearTimeout(room.poseTimer);
+});
+
 test("Studio host, seat, playback and transfer permissions remain separate from NPC host", () => {
   const { room, add } = studioRoom(), host = add(1), attendee = add(2), next = add(3);
   room.hostId = 2;

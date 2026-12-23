@@ -12,10 +12,10 @@ export const json = (data, status = 200, headers = {}) =>
 export const text = (body, status, headers = {}) =>
   new Response(body, { status, headers: { ...BASE_HEADERS, "content-type": "text/plain; charset=utf-8", ...headers } });
 
-/** A request's body as text, read no further than `max` bytes; null past that, where `request.text()` would buffer it all. */
-export const readBody = async (request, max) => {
+/** A request's body as text or raw bytes for signature checks, read no further than `max` bytes; null past that, where `request.text()` would buffer it all. */
+export const readBody = async (request, max, raw = false) => {
   if (Number(request.headers.get("content-length") || 0) > max) return null;
-  if (!request.body) return "";
+  if (!request.body) return raw ? new Uint8Array(0) : "";
   const reader = request.body.getReader(), bytes = new Uint8Array(max);
   let used = 0;
   try {
@@ -25,7 +25,7 @@ export const readBody = async (request, max) => {
       if (used + value.byteLength > max) { await reader.cancel(); return null; }
       bytes.set(value, used); used += value.byteLength;
     }
-    return new TextDecoder().decode(bytes.subarray(0, used));
+    return raw ? bytes.subarray(0, used) : new TextDecoder().decode(bytes.subarray(0, used));
   } finally { reader.releaseLock(); }
 };
 

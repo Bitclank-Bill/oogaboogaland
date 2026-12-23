@@ -7,8 +7,9 @@ holds two kinds:
   (`players.js`), runs of new lines in The Commons (`chat.js`) and requests to speak in a hosted chat (`cloud-panel.js`).
   `sheet.js` keeps these lines for the page (`notices`, `subscribeNotices`).
 - **Your updates**: reviews and merges of the visitor’s pull requests, plus **Character updated** when a new baked
-  character revision (including a pet edit) is accepted from their own repository. The Worker keeps these for a week
-  and pushes them privately to the owner. Character receipts link to the accepted commit and confirm publication,
+  character revision (including a pet model edit) is accepted from their own repository, and the mainland expansion notice for custom-room owners.
+  Switching companions in a [pet collection](character-repos.md#personal-pets) alone sends no receipt. The Worker keeps these for a week
+  and delivers them privately to the owner. Character receipts link to the accepted commit and confirm publication,
   not on-screen rendering. An unchanged, invalid or withdrawn revision produces no receipt.
 
 The panels' own bells are gone. A closed tab still shows its own count.
@@ -16,15 +17,23 @@ The panels' own bells are gone. A closed tab still shows its own count.
 ## Moving your Ooga (`src/js/character-move.js`)
 
 A player whose Ooga is still in the island's own code gets a notice that stays until it lives in their own
-`ooga-characters` repository ([character-repos.md](character-repos.md)). It is pinned first in the bell's list and counts
+`ooga` repository ([character-repos.md](character-repos.md)). It is pinned first in the bell's list and counts
 on the bell. On a desktop it is also a card under the rail, which × puts away for that visit; on a phone one toast points
 at the bell. **Clear all** leaves it. The island knows from `GET /api/characters/repo`, asked once an account a page, so
-nobody is asked whose Ooga is already published.
+a player with an existing published look never has to download it again.
+
+For an Ooga published from `ooga-characters`, the bell instead offers **Rename your Ooga repo**.
+**Copy message for my clanker** asks the agent to check ownership and availability, rename the
+existing repository in place, and verify its ID and default branch head. No files change. The same
+sync loop clears the notice when the island sees the new name, even without a new commit.
+**Already renamed? Check now** refreshes the link by ID for players who did it themselves.
 
 **Copy message for my clanker** is the whole of it. It copies a message that asks the player's own agent to do the job
 (`promptOf`), and downloads `<handle>-ooga.json`: their Ooga baked in the page from the cast's own code, in the look
 saved with their account (`bakeOwn`), checked by the same validator. The agent makes the public repository and pushes
-that file and `ooga.json`. It needs `gh`, and no build, clone or GitHub App. While the tab shows, the page then asks
+that file and `ooga.json`. The message asks the agent to use `rock` as the default branch for a new or empty
+repository and verify the published commit on GitHub. Repositories with commits keep their default branch.
+It needs `gh`, and no build, clone or GitHub App. While the tab shows, the page then asks
 `POST /api/characters/repo/sync` every 20 s for up to 20 minutes, passes on anything the island refused, and drops the
 notice once the Ooga is published. The browser remembers for two days that this account copied the message
 (localStorage `oogaboogaland.move-asked.<id>`, gone once the Ooga has moved), so a page loaded meanwhile looks too.
@@ -32,7 +41,7 @@ notice once the Ooga is published. The browser remembers for two days that this 
 Folded under it, for a player with no agent, where the Worker can save to repositories:
 
 1. **Make your repository** opens GitHub's new repository page with the name, description and public already filled in.
-   The player turns on **Add README**, since the island cannot save to an empty one, and creates it.
+   Add a README, then create `ooga.json` containing `{"standard":2,"characters":[]}` to opt in.
 2. **Let the island save to it** opens the GitHub App's install page, for that one repository.
 3. **Move my Ooga** looks for the repository at once, says what is missing if it cannot be used yet, and otherwise
    opens the studio on their Ooga, where **Save my look** bakes it and writes it there.
@@ -92,12 +101,20 @@ Folded under it, for a player with no agent, where the Worker can save to reposi
 
 ## The Worker (`worker/src/review-notices.js`)
 
+### Mainland room update
+
+After the wider rooms go live, the release sends one bell entry per affected account.
+The entry links to [the layout change](https://github.com/OogaBoogaX/oogaboogaland/issues/1764).
+The page reads it on the usual bell refresh, including on the next sign-in. The Worker
+uses a reserved negative ID for this account-scoped entry. It shares the bell's retention,
+seen and dismissal rules.
+
 ### Character receipts
 
 The character publisher stores one receipt transactionally with an accepted revision, deduped by player, handle,
 commit and digest. Its signed-in owner can read, mark seen and dismiss it through the same bell endpoints; other
 accounts cannot. The numeric API ID is negative to keep it distinct from GitHub IDs. The most recent 30 total notices per account (reviews,
-merges and character updates together) stay for up to one week. Account deletion removes them.
+merges, room and character updates together) stay for up to one week. Account deletion removes them.
 
 ### Webhook: `POST /api/github/webhook`
 

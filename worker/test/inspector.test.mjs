@@ -13,7 +13,6 @@ import { listed, listedIds } from "../src/allowlist.js";
 import { inspectorAllowed, inspectorOn, inspectReporter, INSPECT_FEATURE } from "../src/inspect-report.js";
 import { roomMetrics, islandPressure } from "../src/inspect-room.js";
 import { canInspectOwners, deliverUsage, inspectOwners } from "../src/inspect-owners.js";
-import { AWAY_MS } from "../src/room-copy.js";
 import { absorb, cleanReport, KEEP_MS, LOG_KEEP, nextAlarm, expiredEvents, STALE_MS, sweep } from "../src/inspector-logic.js";
 import { routeFixture } from "./routes.mjs";
 
@@ -287,7 +286,7 @@ test("the room tells the inspector who joined, moved and dropped, with what the 
   assert.deepEqual([left.login, left.fields.code, left.fields.said, left.fields.clean], ["b", 1000, "paused", true]);
 });
 
-test("watching counts the Room's real state fan-out, held seats and unexpired travel seats without running a sweep", async () => {
+test("watching counts the Room's real state fan-out, held seats and pending arrivals without changing seats", async () => {
   const { room, join, INSPECTOR } = roomHost();
   const a = await join(1, "a"), b = await join(2, "b");
   await flush();
@@ -300,17 +299,16 @@ test("watching counts the Room's real state fan-out, held seats and unexpired tr
   const frames = [a, b].map((ws) => ws.sent.find((m) => m.t === "state"));
   b.closed = { code: 1006 };
   room.webSocketClose(b, 1006, "", false);
-  room.away.set(3, { at: 100000 - AWAY_MS });
-  room.away.set(4, { at: 100000 - AWAY_MS - 1 });
+  room.arrivals = new Set([2, 3]);
   await flush();
   const { sample, seats, rows } = cleanReport(INSPECTOR.reports.at(-1)).state;
   assert.equal(sample.bytes.visible, Buffer.byteLength(msg));
   assert.equal(sample.holds, 1);
   assert.equal(sample.snapshots, 2);
   assert.equal(sample.snapshotBytes, frames.reduce((n, frame) => n + Buffer.byteLength(JSON.stringify(frame)), 0));
-  assert.deepEqual([seats.connected, seats.held, seats.reserved, seats.expired, seats.occupied], [1, 1, 1, 1, 3]);
+  assert.deepEqual([seats.connected, seats.held, seats.reserved, seats.expired, seats.occupied], [1, 1, 0, 0, 3]);
   assert.equal(rows.find((r) => r.id === 2).held, true);
-  assert.equal(room.away.size, 2, "viewing must not release or persist any seat");
+  assert.deepEqual([...room.arrivals], [2, 3], "viewing must not release or persist any seat");
   assert.equal(room.inspect.meter, null, "the next answer ended the watch");
   assert.equal(room.inspectState(false).sample, undefined);
 });
@@ -318,8 +316,6 @@ test("watching counts the Room's real state fan-out, held seats and unexpired tr
 test("contract: private recovery totals count only new reservations and expose no keys or roster contents", async () => {
   const { room, join } = roomHost({ env: { ENVIRONMENT: "staging" } });
   await join(1, "a");
-  room.away.set(2, { at: 100000 - AWAY_MS });
-  room.away.set(3, { at: 100000 - AWAY_MS - 1 });
   room.arrivals = new Set([1, 2, 3, 4]);
   room.departures = new Map([[5, "private-departure"]]);
   room.crossings = { attempts: 6, recovered: 2, reconciled: 1, conflicts: 1, failed: 0, key: "private-arrival" };
@@ -328,9 +324,9 @@ test("contract: private recovery totals count only new reservations and expose n
   const state = cleanReport({ cls: "Room", name: "island", state: room.inspectState(false) }).state;
   assert.equal(state.seats.occupied, 4);
   assert.deepEqual(state.crossing, { attempts: 6, recovered: 2, reconciled: 1, conflicts: 1, failed: 0,
-    pending: 2, upgrading: 4, releasing: 1 });
+    pending: 3, upgrading: 4, releasing: 1 });
   assert.deepEqual(state.relay, { revision: 11, ready: true, checks: 2, repairs: 1, outages: 0 });
-  assert.equal(room.away.size, 2);
+  assert.deepEqual([...room.arrivals], [1, 2, 3, 4]);
   assert.doesNotMatch(JSON.stringify(state), /private|ticket|session|resumeKey/);
   room.env.ENVIRONMENT = "production";
   assert.equal(room.inspectState(false).crossing, undefined);
@@ -380,9 +376,9 @@ test("what the room relays to an Ooga Chat member's socket is counted too", asyn
 });
 
 test("nothing in the room's code writes to a socket but Room.send, so no send goes uncounted", () => {
-  // Other objects' sockets (the Audience, a game host, the Inspector, the World Map's WorldWatch) and the inspector's own
-  // browser page are not the room's.
-  const others = new Set(["audience.js", "audience-media.js", "game-host.js", "inspector.js", "inspect-page.js", "world-watch.js"]);
+  // Other objects' sockets (the Audience, a game host, the Inspector, the World Map's WorldWatch), the kick
+  // a closed venue answers with and the inspector's own browser page are not the room's.
+  const others = new Set(["audience.js", "audience-media.js", "game-host.js", "closed-game.js", "inspector.js", "inspect-page.js", "world-watch.js"]);
   const dir = new URL("../src/", import.meta.url), raw = [];
   for (const name of readdirSync(dir)) {
     if (!name.endsWith(".js") || others.has(name)) continue;

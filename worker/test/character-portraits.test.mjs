@@ -153,6 +153,7 @@ const portraitClient = () => {
   document.createElement = canvas;
   const window = { BL: { oogaChatFaces: { cells: { alice: 0, zoe: 1 }, size: 80, columns: 8, fallback: 2 } } };
   const context = { window, document, Image, Date: { now: () => clock.at }, AbortController };
+  runInNewContext(readFileSync(new URL("../../src/js/character-fits.js", import.meta.url), "utf8"), context);
   runInNewContext(readFileSync(new URL("../../src/ooga-chat/ooga-chat-portraits.js", import.meta.url), "utf8"), context);
   return { clock, images, canvas, context, document, BL: window.BL, portraits: window.BL.oogaChatPortraits };
 };
@@ -231,15 +232,24 @@ test("a quiet Listen view refreshes cached faces and stops its polling while hid
   let serial = 0, calls = 0, answer = clientBody();
   class Element extends EventTarget {
     constructor(tag) { super(); this.tagName = tag; this.children = []; this.dataset = {}; this.attributes = new Map(); this.hidden = false; this.ownerDocument = document; }
+    classList = { toggle: (name, on) => {
+      const names = new Set((this.className || "").split(" ").filter(Boolean));
+      if (on) names.add(name); else names.delete(name);
+      this.className = [...names].join(" ");
+      return on;
+    } };
     append(...children) { for (const child of children) if (child && typeof child === "object") { child.parentElement = this; this.children.push(child); } }
     setAttribute(key, value) { this.attributes.set(key, String(value)); }
     getAttribute(key) { return this.attributes.get(key) ?? null; }
     closest() { for (let node = this; node; node = node.parentElement) if (node.hidden) return node; return null; }
+    getClientRects() { return this.closest("[hidden]") ? [] : [{}]; }
     contains(node) { return node === this || this.children.some((child) => child.contains(node)); }
     remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((child) => child !== this); this.parentElement = null; }
     focus() { document.activeElement = this; }
   }
   document.createElement = (tag) => tag === "canvas" ? f.canvas() : new Element(tag);
+  document.createElementNS = (_, tag) => new Element(tag);
+  f.context.window = Object.assign(new EventTarget(), { BL });
   document.body = new Element("body"); document.hidden = false;
   Object.assign(f.context, {
     MutationObserver: class {
@@ -253,11 +263,13 @@ test("a quiet Listen view refreshes cached faces and stops its polling while hid
   const render = () => { for (const [id, fn] of [...frames]) { frames.delete(id); fn(); } };
   const noop = () => {};
   BL.signGlyphs = { letter: noop }; BL.oogaChatAuth = { gates: () => ({ joinVoice: false }) }; BL.nativeIcons = { label: (el, text) => { el.textContent = text; } };
-  BL.audienceTiles = { create: () => {
+  // Exercise the shared footer and volume controls. Only intercept the tiles to observe their cached portraits.
+  runInNewContext(readFileSync(new URL("../../src/js/audience-tiles.js", import.meta.url), "utf8"), f.context);
+  BL.audienceTiles.create = () => {
     let people = [];
     const paint = (describe) => { for (const person of people) { const tile = {}; describe(person, tile); drawn.set(person.id, tile); } };
     return { draw(list, describe) { people = list; paint(describe); }, repaint: paint, pop: noop, dispose: noop };
-  } };
+  };
   BL.oogaChatPortraits.configure(async () => { calls++; return answer; });
   runInNewContext(readFileSync(new URL("../../src/js/microphone-picker.js", import.meta.url), "utf8"), f.context);
   runInNewContext(readFileSync(new URL("../../src/ooga-chat/ooga-chat-views.js", import.meta.url), "utf8"), f.context);
@@ -272,6 +284,13 @@ test("a quiet Listen view refreshes cached faces and stops its polling while hid
   view.update(state); await drain(); render();
   f.images.at(-1).load(); render();
   const original = drawn.get("gh:2").face;
+  // A listener waiting for a roster row gets the apple by GitHub login alone.
+  const apple = { ...state.session.identity, login: "w-s-bitcoin", avatar: "/avatars/listener.png" };
+  view.update({ ...state, session: { identity: { ...apple, participant: "gh:3" } } }); render();
+  assert.equal(drawn.get("gh:3").face, "art/w-s-bitcoin.png");
+  view.update({ ...state, session: { identity: { ...apple, participant: "x:3" } } }); render();
+  assert.equal(drawn.get("x:3").face, apple.avatar);
+  view.update(state); render();
   assert.ok(original.includes(revision)); assert.equal(calls, 1); assert.equal(timers.size, 1);
   assert.equal([...timers.values()][0].ms, 120000);
   for (let i = 0; i < 50; i++) view.update(state);

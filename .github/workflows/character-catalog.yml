@@ -71,19 +71,19 @@ jobs:
         run: node -e 'if (!/^[a-f0-9]{40}$/.test(process.env.TOOLING_SHA || "")) throw new Error("Set an approved immutable CHARACTER_CATALOG_TOOLING_SHA first")'
         env:
           TOOLING_SHA: ${{ vars.CHARACTER_CATALOG_TOOLING_SHA }}
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ vars.CHARACTER_CATALOG_TOOLING_SHA }}
           path: tooling
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
       - name: Repository-scoped read-only inspection token
         if: vars.CHARACTER_APP_CLIENT_ID != ''
         id: app
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         with:
           client-id: ${{ vars.CHARACTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.CHARACTER_APP_PRIVATE_KEY }}
@@ -107,7 +107,7 @@ jobs:
       - name: Upload the canonical plan
         if: steps.plan.outputs.publish == 'true'
         id: artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: character-catalog-plan-${{ github.run_id }}-${{ github.run_attempt }}
           path: plan/
@@ -129,23 +129,23 @@ jobs:
         env:
           TOOLING_SHA: ${{ needs.plan.outputs.tooling }}
           BASELINE_SHA: ${{ needs.plan.outputs.baseline }}
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.plan.outputs.tooling }}
           path: tooling
           persist-credentials: false
       - name: Read the approved deployed renderer baseline
         if: needs.plan.outputs.reuse != 'true'
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.plan.outputs.baseline }}
           path: baseline
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           artifact-ids: ${{ needs.plan.outputs.artifact }}
           path: plan
@@ -162,7 +162,7 @@ jobs:
           CHROME: /usr/bin/google-chrome
       - name: Upload portrait data
         id: artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: character-catalog-portraits-${{ github.run_id }}-${{ github.run_attempt }}
           path: portraits/
@@ -184,21 +184,21 @@ jobs:
         env:
           TOOLING_SHA: ${{ vars.CHARACTER_CATALOG_TOOLING_SHA }}
           PLANNED_SHA: ${{ needs.plan.outputs.tooling }}
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.plan.outputs.tooling }}
           path: tooling
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           artifact-ids: ${{ needs.plan.outputs.artifact }}
           path: plan
           merge-multiple: true
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           artifact-ids: ${{ needs.render.outputs.artifact }}
           path: portraits
@@ -206,7 +206,7 @@ jobs:
       - name: Repository-scoped read-only inspection token
         if: vars.CHARACTER_APP_CLIENT_ID != ''
         id: app
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         with:
           client-id: ${{ vars.CHARACTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.CHARACTER_APP_PRIVATE_KEY }}

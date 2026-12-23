@@ -1,0 +1,171 @@
+// Compare the reviewed cast with a fresh publication in a disposable local
+// page. The browser never opens a personal repository or its author code.
+import { launch, dispose } from "../test/browser.mjs";
+import { bakeIn } from "./character-bake.mjs";
+import { checkCharacter, digestOf } from "../worker/src/character-repos.js";
+
+const preview = async (handle, text, digest) => {
+  const { crew, characterEquipment, characterWardrobe, characters } = window.BL;
+  // Keep the small contact sheet separate from the pixel and transform
+  // comparisons. Only the sheet and the names of differences leave Chrome.
+  const columns = ["portrait", "standing", "walking", "seated", "aim", "reloading"];
+  const sheet = document.createElement("canvas");
+  sheet.width = 180 * columns.length;
+  sheet.height = 480;
+  const capture = row => {
+    const cave = BL.models.caveman(BL.contributors.traitsFor(handle));
+    crew.preparePresentation(cave);
+    cave.baseY = cave.hip;
+    cave.bodyHeight = crew.bodyHeightOf(cave.template);
+    const views = {};
+    const pose = [];
+    const visit = node => {
+      pose.push(node.position, node.rotation, node.scale, node.quaternion, node.visible);
+      for (const child of node.children) visit(child);
+    };
+    const draw = name => {
+      const canvas = document.createElement("canvas");
+      if (name === "portrait") BL.hud.renderFaceIcon(canvas, cave, null, 128);
+      else BL.hud.renderBodyIcon(canvas, cave, 180, 240);
+      const blank = document.createElement("canvas");
+      blank.width = canvas.width;
+      blank.height = canvas.height;
+      views[name] = canvas.toDataURL();
+      if (views[name] === blank.toDataURL()) throw new Error(handle + " has an empty " + name + " preview");
+      const column = columns.indexOf(name);
+      if (column >= 0) sheet.getContext("2d").drawImage(canvas, column * 180 + (180 - canvas.width) / 2, row * 240 + (240 - canvas.height) / 2);
+      pose.length = 0;
+      visit(cave.root);
+      views[name + " pose"] = JSON.stringify(pose);
+    };
+    draw("portrait");
+    crew.poseGait(cave, crew.GAIT.stand);
+    crew.poseEquipment(cave, true, 0);
+    draw("standing");
+    crew.poseGait(cave, crew.GAIT.walk, 1.2, 0.4);
+    crew.poseEquipment(cave, true, 0);
+    draw("walking");
+    crew.poseGroundSit(cave);
+    draw("seated");
+    views.hats = characterEquipment.supports(cave);
+    views.wardrobe = JSON.stringify([...BL.equipmentWardrobe.SLOT.keys()].filter(id => characterWardrobe.supports(cave, id)));
+    crew.poseGait(cave, crew.GAIT.stand);
+    crew.poseEquipment(cave, true, 0);
+    for (const item of BL.equipmentHats.items) {
+      views["fits " + item.id] = characterEquipment.apply(cave, { item: item.id, version: item.current });
+      if (views.hats && !views["fits " + item.id]) throw new Error("Unable to preview hat " + item.id);
+      draw("hat " + item.id);
+    }
+    characterEquipment.clear(cave);
+    const weapon = cave.weapon;
+    const equip = name => {
+      crew.poseEquipment(cave, true, 0);
+      draw(name);
+    };
+    weapon.primaryEquipped = true;
+    equip("axe");
+    weapon.aiming = true;
+    weapon.aimPitch = 0.52;
+    for (const time of [0.18, 0.126, 0.07]) {
+      weapon.meleeTime = time;
+      crew.poseGait(cave, crew.GAIT.stand);
+      equip("chop " + time);
+    }
+    weapon.meleeTime = weapon.aimPitch = 0;
+    weapon.aiming = weapon.primaryEquipped = false;
+    weapon.equipped = true;
+    equip("rifle");
+    weapon.aiming = true;
+    equip("aim");
+    weapon.aiming = false;
+    weapon.reloading = true;
+    crew.poseReload(cave, 0.24);
+    equip("reloading");
+    weapon.spareAmmo.push(11, 7);
+    weapon.reloadSpare = true;
+    weapon.reloadMagazine = 1;
+    crew.poseReload(cave, 0.32);
+    equip("spare");
+    weapon.reloadHandoff = 1;
+    weapon.reloadHandoffTime = 0.1;
+    equip("handoff");
+    weapon.reloadHandoff = 0;
+    weapon.reloadSpare = weapon.reloading = false;
+    weapon.swapTime = 0.22;
+    equip("swap");
+    weapon.aiming = true;
+    equip("aim swap");
+    weapon.aiming = weapon.equipped = false;
+    weapon.swapTime = 0;
+    crew.poseEquipment(cave, true, 0);
+    crew.poseGait(cave, crew.GAIT.walk, 1.2, 0.4);
+    draw("walking after swap");
+    equip("stride");
+    crew.poseGait(cave, crew.GAIT.walk, 0.45, 1);
+    equip("running");
+    crew.poseGroundSit(cave);
+    draw("seated after run");
+    views.voice = JSON.stringify(characters.get(handle).voice);
+    return views;
+  };
+  const before = capture(0), fetch = window.fetch;
+  try {
+    // Return the JSON representation at the normal download boundary. The
+    // loader still checks ownership and content and applies its visual rules.
+    window.fetch = async (url, options) => String(url).endsWith("/" + digest)
+      ? new Response(text, { headers: { "Content-Type": "application/json" } }) : fetch(url, options);
+    await BL.characterLive.want(handle, digest);
+    if (characters.get(handle).digest !== digest) throw new Error("The live reader did not apply this bake");
+    const after = capture(1);
+    return { differences: Object.keys(before).filter(key => before[key] !== after[key]), sheet: sheet.toDataURL() };
+  } finally {
+    window.fetch = fetch;
+    await BL.characterLive.want(handle, null);
+  }
+};
+
+// A fresh bake rather than the source stamp establishes which bytes were
+// compared. Keep the same page for a batch, releasing each body in turn.
+export const compareCast = async (rows, report, exact = true) => {
+  const page = await launch({ w: 800, h: 640 });
+  try {
+    const url = new URL("../oogaboogaland.html", import.meta.url);
+    url.search = "debug=1&net=0&nosim=1&welcome=0&scene=lab&compactGeometry=0&hour=12&day=80";
+    await page.open(url.href);
+    const start = Date.now();
+    while (!await page.evaluate("!!window.__ooga?.scene")) {
+      if (Date.now() - start > 30000) throw new Error("Run npm run build before checking the cast");
+      await page.sleep(100);
+    }
+    if (!await page.evaluate("Promise.resolve(BL.deferred.load('hat-archives')).then(() => BL.characterEquipment.seeded && BL.equipmentHats.items.length)"))
+      throw new Error("Build the shared hat archives before comparing equipment");
+    for (const { handle, github_login: login, source, personal } of rows) {
+      const name = JSON.stringify(handle);
+      if (await page.evaluate(`!!BL.characters.get(${name})?.baked`)) {
+        report(handle, null);
+        continue;
+      }
+      const { text, hats, fixedMask } = JSON.parse(await page.evaluate(`(${bakeIn})(${name},${exact === true})`));
+      const checked = checkCharacter(text, handle, login || handle);
+      if (JSON.parse(checked.text).made?.source !== source)
+        throw new Error(handle + " has changed. Run npm run build before comparing");
+      if (!hats && !fixedMask) {
+        report(handle, ["no shared hat fits"]);
+        continue;
+      }
+      const compare = async body => {
+        const digest = await digestOf(body);
+        const result = await page.evaluate(`(${preview})(${name},${JSON.stringify(body)},"${digest}")`);
+        return { ...result, digest };
+      };
+      const result = await compare(checked.text);
+      // A second, independent pass against the cast after withdrawing the
+      // candidate. The owner's version can never become the export input.
+      const existing = personal && (personal === checked.text ? result : await compare(personal));
+      report(handle, result.differences, checked.text, result, existing);
+    }
+  } finally {
+    page.close();
+    await dispose();
+  }
+};

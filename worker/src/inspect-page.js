@@ -96,7 +96,7 @@ label { color: var(--soft); font-size: 13px; display: inline-flex; gap: 6px; ali
   <header><div class="head"><h1>Durable Objects · Ooga Booga Land</h1><span id="feed" class="pill mute">Connecting</span></div>
     <div class="theme" id="theme" role="radiogroup" aria-label="Appearance"><button type="button" role="radio" data-choice="system">System</button><button type="button" role="radio" data-choice="light">Light</button><button type="button" role="radio" data-choice="dark">Dark</button></div></header>
   <section class="tiles" id="tiles"></section>
-  <p class="sample">Counts use each object’s latest report and exclude stale samples. Room accounts include held players. Connected accounts exclude holds. Both count each ID once across Rooms. A dash means there’s too little detail to count. Admission includes seats held for travellers. A returning traveller can use their own seat.</p>
+  <p class="sample">Counts use each object’s latest report and exclude stale samples. Room accounts include held players. Connected accounts exclude holds. Both count each ID once across Rooms. A dash means there’s too little detail to count. Admission includes holds and extra seats reserved for incoming players.</p>
   <section id="authorities" hidden>
     <h2>Staging membership and seats</h2>
     <div class="controls"><button id="read-owners" type="button">Read owner counts</button><span id="read-age" class="sample"></span></div>
@@ -186,7 +186,7 @@ function roomCard(row) {
   var body = fields([["sockets", st.sockets],
     ["connected", seats && seats.connected + " players · " + seats.activeBodies + " driving"],
     ["other sockets", seats && seats.commons + " Commons · " + seats.otherSockets + " closing or pending"],
-    ["seats", seats && seats.held + " held · " + seats.reserved + " travellers · " + seats.expired + " expired"],
+    ["seats", seats && seats.held + " held · " + seats.occupied + " occupied"],
     ["routing joins", seats && seats.joiningAccounts], ["in hub", st.hub], ["hidden tabs", st.hidden], ["driving", st.driving],
     ["npc host", st.host ? st.host + " · " + st.followers + " following" : "none"], ["voice", (st.speaking || 0) + " speaking · " + (st.listening || 0) + " listening"],
     ["doors", st.doors], ["zones", zones || "—"], ["flush", st.flushPending ? "pending" : "idle"], ["next alarm", st.alarmAt ? "in " + dur(st.alarmAt - now()) : "none"],

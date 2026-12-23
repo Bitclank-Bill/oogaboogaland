@@ -2,6 +2,7 @@
   "name": "oogaboogaland-production",
   "main": "worker/src/index.js",
   "compatibility_date": "2026-10-02",
+  "compatibility_flags": ["fetch_redirect_error"],
   "account_id": "1e5c1e8f7c343bf6cabced151b1ae2c6",
   "workers_dev": false,
   "preview_urls": false,
@@ -43,7 +44,7 @@
     // it empty is the kill switch (docs/ooga-chat-backend.md).
     // Production: the bridge's operations, The Commons read and sent, island voices outdoors heard by Ooga Chat, and Ooga
     // Chat's speakers drawn on the island's clouds (#659).
-    "OOGA_CHAT_FEATURES": "bridge,commons,commons-send,chats,copies",
+    "OOGA_CHAT_FEATURES": "bridge,commons,commons-send,chats",
     // The audience's caps a zone (worker/src/audience.js `limitsOf`, docs/ooga-chat-operations.md): listeners (the release
     // runbook's first step, raised in documented steps), cloud speakers (one a cloud seat), and the reaction fan-out budget
     // in frames a second.
@@ -150,5 +151,7 @@
     { "name": "WORLD_LIMITER", "namespace_id": "1016", "simple": { "limit": 120, "period": 60 } }
   ],
   // Daily: purge expired sessions and Tess's questions not asked for 90 days.
-  "triggers": { "crons": ["0 4 * * *"] }
+  // Check one page of public personal Ooga installations every two minutes.
+  // Chat hosting uses this island's CHAT_MEMBERS_APP secret (docs/ooga-chat-operations.md).
+  "triggers": { "crons": ["0 4 * * *", "*/2 * * * *", "3,13,23,33,43,53 * * * *"] }
 }
