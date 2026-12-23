@@ -917,7 +917,9 @@
         // straight down, once a hop has got it past whatever it rose for.
         const met = fallY <= floor + 0.65;
         const onto = roof && (hop -= dt) <= 0 && (met || !ownerFalling) && Math.abs(roofSpot(p.x, ownerFloor, p.z, px[i], pz[i]) - floor) < 0.05;
-        landingHover = floor < -100 || !onto && (met && (roof || !standable(px[i], floor, pz[i]))
+        // With its Ooga down, a dog that has started flying to a safe spot flies until it can come down there: falling
+        // again each time it rose clear of a roof would bring it back to that roof for ever.
+        landingHover = floor < -100 || !onto && ((met || landingHover && !ownerFalling) && (roof || !standable(px[i], floor, pz[i]))
           || !ownerFalling && (roof || !standable(p.x, ownerFloor, p.z)));
         if (!landingHover) {
           speed[i] = 0; stuck[i] = 0;
@@ -1020,7 +1022,11 @@
         lookUp = above && d < LAND_REACH;
         if ((stuck[i] += dt) > FOLLOW_RULES.stuck) {
           stuck[i] = -ROOF_WAIT;
-          if (left || roofNear(p.x, p.z, ownerFloor, h, feet)) { state[i] = LAND; lag[i] = stuck[i] = fallSpeed = 0; landingHover = true; hop = HOP; return; }
+          // Already on the nearest spot there is, it stays there.
+          if (left || roofNear(p.x, p.z, ownerFloor, h, feet) && Math.hypot(landX - px[i], landZ - pz[i]) + Math.abs(landY - py[i]) > 0.3) {
+            state[i] = LAND; lag[i] = stuck[i] = fallSpeed = 0; landingHover = true; hop = HOP;
+            return;
+          }
         }
       } else if (step === BLOCKED) {
         if (above) lookUp = d < LAND_REACH;

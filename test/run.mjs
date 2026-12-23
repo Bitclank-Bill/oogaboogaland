@@ -59068,8 +59068,10 @@ const rescueRoofChecks = BL => {
   const box=(x0,x1,z0,z1,bottom,top)=>({x0,x1,z0,z1,bottom,top});
   // A house with a hut on its roof and an awning on its side; a taller neighbour across a gap; one roof wholly under a
   // canopy; a post too small for two; and in the sea a platform and another post, further than a landing from any shore.
+  // Then a garden wall too thin for a dog with a terrace at its end, and a roof with a parapet along one side.
   const boxes=[box(10,16,-3,3,.5,ROOF),box(12.5,13.5,1,3,ROOF,ROOF+2),box(16,17.5,-1,1,2.4,2.5),box(10,16,5,9,.5,7),
-    box(0,4,12,16,.5,3),box(-.5,4.5,11.5,16.5,4.6,4.7),box(-5.4,-4.6,-.4,.4,.5,3),box(34,38,-2,2,-3,2),box(44.6,45.4,-.4,.4,-3,3),box(-16,-12,-2,2,.5,1.6)];
+    box(0,4,12,16,.5,3),box(-.5,4.5,11.5,16.5,4.6,4.7),box(-5.4,-4.6,-.4,.4,.5,3),box(34,38,-2,2,-3,2),box(44.6,45.4,-.4,.4,-3,3),box(-16,-12,-2,2,.5,1.6),
+    box(-20,-14.3,-12.15,-11.85,.5,1.7),box(-14.3,-11,-13.5,-10.5,.5,1.7),box(-2,4,-20,-16,.5,ROOF),box(-4,6,-16.3,-16,.5,ROOF+1.8)];
   const sea=x=>x>26,terrain=x=>sea(x)?-3:.5,near=(b,x,z)=>Math.hypot(x-Math.max(b.x0,Math.min(b.x1,x)),z-Math.max(b.z0,Math.min(b.z1,z)));
   const ground=(x,z,feet,actor)=>{let y=terrain(x);for(const b of boxes)if(b.top<=feet+STEP+1e-7&&near(b,x,z)<=(actor?.bodyRadius||.3))y=Math.max(y,b.top);return y;};
   const roofSegment=(ax,az,bx,bz,y)=>{const f=ground(bx,bz,y),top=Math.max(y,f)+STEP;return !boxes.some(b=>b.bottom<=top&&b.top>top+1e-7&&near(b,bx,bz)<.3);};
@@ -59129,6 +59131,13 @@ const rescueRoofChecks = BL => {
   const low=settle(-8,0,-5,0);stand(36,0);wait(1);cave.jet.thrust=true;for(let n=0;n<60;n++)tick(()=>{p.y+=.1;});for(let n=0;n<90;n++)tick(()=>{p.x+=.1;});cave.jet.thrust=false;fall();wait(6);reset();
   const lone={dog:wait(12),states:[...log.states],bad:log.bad.length};
   record("Rescue roof: with no room up there the dog waits on the ground below, or where there is none at its Ooga's feet, without flickering or hanging in the air",low.dog.state==="follow"&&low.dog.y===.5&&low.states.length===1&&!low.bad&&lone.dog.state==="follow"&&lone.dog.y===buoy.top&&gap(lone.dog)<1&&lone.states.length===1&&!lone.bad,JSON.stringify({low,lone,post,p}));
+  // On the thin wall the nearest room is the terrace, further off than a dog likes to be: it sits there, not taking off for it.
+  const garden=settle(-20,-8,-16.5,-12),terrace=boxes[11];
+  record("Rescue roof: a dog on the nearest spot there is stays put, however far that is from its Ooga",on(garden.dog,terrace)&&gap(garden.dog)>2.5&&garden.states.length===1&&!garden.bad,JSON.stringify(garden));
+  // Over the parapet and down: the dog has to rise past it, clear of the roof, before it can come down.
+  fly(1,-24,1,-17);const perched=on(wait(3),boxes[12]);reset();
+  const dropped=[];for(const x of [1,-1,3]){fly(1,-24,x,-17);wait(3);for(let n=0;n<20;n++)tick(()=>{p.z+=.15;p.y=Math.max(p.y,ROOF+1.8+cave.baseY);});fall();dropped.push(wait(8));}
+  record("Rescue roof: the dog rises over a parapet after an Ooga that has gone down beyond it, and lands",perched&&dropped.every(d=>d.state==="follow"&&d.y===.5)&&gap(dropped.at(-1))<3&&!log.bad.length,JSON.stringify({perched,dropped,states:log.states.length,bad:log.bad}));
   // Adopted and restored up there, and given back up there: gone at once, never left standing on the roof.
   stand(13,-1);sys.setOwn(cave,entry);const adopted=wait(1),restored=on(adopted,house);sys.releaseOwn();sys.update(DT,0,1,D.CHORA);
   record("Rescue roof: a dog turns up beside an Ooga already on a roof, and one given back up there leaves",restored&&T.stats().dogs===6,JSON.stringify({adopted,stats:T.stats()}));
