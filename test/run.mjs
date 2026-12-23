@@ -25481,7 +25481,9 @@ const blockPoses = { name: "block modelled poses", why: "regression: old straigh
         const pack = actor.jet, cave = actor.cave, bounds = BL.scene.boundsOf(pack.geometry), front = new Float64Array(3), back = new Float64Array(3);
         const arm = cave.parts.armL, shoulder = arm.position.y + BL.scene.boundsOf(arm.geometry).max[1] * arm.scale.y;
         BL.math.mat4.transformPoint(front, pack.world, 0, bounds.max[1], bounds.max[2]);
-        BL.math.mat4.transformPoint(back, cave.root.world, 0, shoulder, -cave.back);
+        // A shell's published pack contact is relative to the ordinary back plane, in body heights.
+        const contact = (cave.traits.shell?.pack ?? 0) * cave.traits.height;
+        BL.math.mat4.transformPoint(back, cave.root.world, 0, shoulder, contact - cave.back);
         rows.push({ name, jet: true, gap: Math.hypot(...front.map((v, i) => v - back[i])), attached: pack.parent === cave.root, fuel: pack.jetFuel.visible && Math.abs(pack.jetFuel.scale.y - a.fuel / BL.blockSim.CONFIG.JET_FUEL) < .001, fit: [pack.scale.x, pack.scale.y, pack.scale.z].every(n => Math.abs(n - (cave.parts.shinR ? Math.min(1.08, cave.traits.height) : cave.traits.height)) < .001) });
         a.riding = true; a.crouch = true; update(0, 0); BL.scene.updateWorld(S.root);
         const ends = [-.3, .3].map(x => { const v = new Float64Array(3); BL.math.mat4.transformPoint(v, actor.trolley.world, x, -.15, 0); return v; });
