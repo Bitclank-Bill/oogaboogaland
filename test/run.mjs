@@ -50186,10 +50186,22 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   // The weather deck is sized by tier on each visit. Compare the same tier;
   // low is terminal, so the governor cannot change capacity during the soak.
   await b.evaluate('window.__ooga.renderer.setQuality("low")');
-  // Warm the new cached model builders before comparing retained memory.
+  // As in the Factory soak, finish the hub's idle work before the warm-up trip.
+  // Otherwise the Clankers' torso welds and outfits grow during the measured visits.
+  await b.evaluate("BL.clankerBody.prepareNow()");
   await travel("dsb"); await travel("hub"); await rendered(2);
   if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
-  const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches();
+  // Tess may be flying at one snapshot and scanning at the other. Prepare her
+  // fixed beam, glint, trail and three sparks at both ends, like the window batches.
+  // Keep every record in the measured totals and let her normal patrol continue.
+  const warmGuideEffects = () => b.evaluate(`(() => {
+    const effects = new Set(), renderer = __ooga.renderer;
+    BL.scenes.hub.debug.tess.liveGeometry(new Set(), effects);
+    for (const mesh of effects) if (!renderer.prepareGeometry(mesh)) return false;
+    const resident = new Set(renderer.geometryRecords());
+    return effects.size === 6 && [...effects].every(mesh => resident.has(mesh));
+  })()`);
+  const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), beforeGuide = await warmGuideEffects();
   // Charge all six trips, including fades, settling and driver calls, to one clock.
   // The session timer and watchdog still cover warmup and both full heap audits.
   const baselineStart = performance.now(), before = await snapshot(), travelStart = performance.now();
@@ -50200,7 +50212,7 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
     await travel("hub");
   }
   const travelMs = performance.now() - travelStart;
-  const afterWindows = await warmWindowBatches(), auditStart = performance.now(), after = await snapshot();
+  const afterWindows = await warmWindowBatches(), afterGuide = await warmGuideEffects(), auditStart = performance.now(), after = await snapshot();
   const auditMs = performance.now() - auditStart;
   const { tracked, retained } = await b.evaluate("({ tracked: __dsbVisits.length, retained: __dsbVisits.filter(ref => ref.deref()).length })");
   record("soak: dsb cycles: six faded round trips finish within the travel budget",
@@ -50208,7 +50220,7 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
     `travel ${travelMs.toFixed(1)} ms (limit ${SCENE_BUDGET_S} s), tracked ${tracked}/12, heap audits ${(travelStart - baselineStart).toFixed(1)} and ${auditMs.toFixed(1)} ms`);
   const same = (key) => before.stats[key] === after.stats[key];
   record("soak: dsb cycles: six round trips retain node, target, tween and DOM counts", same("allNodes") && same("targets") && same("tweens") && same("dom") && after.stats.tweens === 0, JSON.stringify({ before: before.stats, after: after.stats }));
-  const bounded = retained === 0 && hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
+  const bounded = beforeGuide && afterGuide && retained === 0 && hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
     && [beforeWindows, afterWindows].every(w => w.noRoof && w.batches === 9 && w.warmed && w.restored)
     && Math.abs(after.stats.gl.records - before.stats.gl.records) <= 3 && before.nodes === after.nodes && before.listeners === after.listeners && within(before, after, 0.1);
   record("soak: dsb cycles: GPU records, listeners and heap remain bounded", bounded, heapDetail(before, after) + `, retained visit objects ${retained}`
