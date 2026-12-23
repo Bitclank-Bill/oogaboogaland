@@ -535,14 +535,6 @@ export const parseClientMessage = (text) => {
   if (msg.t === "here") return { t: "here" };
   // A shared reading this page's copy of has grown old (room-feeds.js).
   if (msg.t === "feed") return roomFeeds.parse(msg);
-  if (msg.t === "furniture") {
-    const { key, item, position, version } = msg;
-    if (typeof key !== "string" || key.length > 48 || !["worktop", "rug"].includes(item) ||
-        typeof version !== "string" || version.length > 64 || !position) return null;
-    const { x, z, yaw } = position;
-    return Number.isFinite(x) && Number.isFinite(z) && Number.isFinite(yaw) ?
-      { t: msg.t, key, item, position: { x, z, yaw }, version } : null;
-  }
   if (msg.t === "hub") {
     if (typeof msg.on !== "boolean" || msg.roster !== undefined && (typeof msg.roster !== "string" || !/^[a-f0-9]{64}$/.test(msg.roster))) return null;
     return { t: "hub", on: msg.on, ...(msg.props === true ? { props: true } : {}), ...(msg.crew === true ? { crew: true } : {}), ...(msg.roster !== undefined ? { roster: msg.roster } : {}) };

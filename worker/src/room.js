@@ -1557,7 +1557,6 @@ export class Room extends DurableObject {
       if (!p.backSaid) { p.backSaid = true; this.inspect.event("back", p, { why: msg.why, code: msg.code, clean: msg.clean, down: msg.down }); }
       return;
     }
-    if (msg.t === "furniture") return bedroomMoves.motion(this, p, msg);
     if (msg.t === "outlook") return outlook.command(this, p, msg);
     if (msg.t === "cabinet") { this.cabinetMessage(p, msg); return; }
     // While playing, the room owns the floor pose and body, regardless of game-scene reports.

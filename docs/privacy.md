@@ -71,11 +71,9 @@ names, the repository design, furniture placements, unresolved updates, the
 selection and a version used to reject stale edits. Only the signed-in owner
 can read that library while they hold a permanent room. The room feed and
 appearance moderation see the active decor and placement, never the library
-or a pending precision preview. On a combined local island, physical moves
-send the furnishing ID and coordinates to other admitted occupants of the same
-room. The island checks the owner and caches the active design briefly in
-memory. Motion is never logged. Other clients revert an interrupted move
-after two seconds. Undo history lasts only for the editing session.
+or a pending preview. All furniture edits stay on the device until confirmed.
+After a successful save the island sends a refresh notice with the room key
+to admitted occupants. Undo history lasts only for the editing session.
 Moving, swapping or losing a room keeps the library with its owner. Deleting
 the account deletes the library. The editor writes nothing to GitHub.
 

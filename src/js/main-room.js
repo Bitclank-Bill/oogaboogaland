@@ -275,8 +275,8 @@
         const state = claim.library, slot = state.slots[state.active];
         editor = BL.roomEditor.open({ room: target, rendererKind: renderer.kind, label: labelOf(target) + " · Private move preview",
           row: { owner: user, layout: slot.base, placements: slot.placements }, closed });
-      } else editor = BL.roomEditor.library({ room: own.room, rendererKind: renderer.kind, owner: user,
-        label: labelOf(own.room), state: claim.library, write, closed, world: () => own?.pieces });
+      } else editor = BL.roomEditor.open({ room: own.room, rendererKind: renderer.kind, owner: user,
+        label: labelOf(own.room), state: claim.library, write, closed, occupied: id => own?.group?.interiors?.occupied?.(id) });
     };
     let review = null, selected = null, presented = null, count = 0;
     const choice = (label, run) => {
@@ -510,29 +510,11 @@
       site.group.visible = viewed(room) || holds(room, p.x, feet, p.z, 9);
       if (site.group.visible) site.animate(now, camera.position);
     };
-    // A transient update affects only the live furniture. The owner's
-    // precision scene and the authoritative room feed are separate objects.
-    const settle = site => {
-      clearTimeout(site.motionTimer);
-      const id = site.moving;
-      if (!id) return;
-      site.moving = null;
-      BL.roomPlacement.position(site.pieces, id, site.placements?.[id] || BL.roomPlacement.home[id]);
-    };
-    const receive = ({ key, item, position }) => {
-      const site = sites.get(doors.get(key)?.room);
-      if (!site?.portable || site.owner === login) return;
-      if (!item) { settle(site); refresh(); return; }
-      if (!BL.roomPlacement.present(site.layout, item) || BL.roomPlacement.obstruction(item, position, site.layout)) return;
-      if (site.moving !== item) settle(site);
-      BL.roomPlacement.position(site.pieces, item, position);
-      site.moving = item;
-      clearTimeout(site.motionTimer);
-      site.motionTimer = setTimeout(() => settle(site), 2000);
+    const receive = key => {
+      if (sites.has(doors.get(key)?.room)) refresh();
     };
     if (BL.roomPlacement) BL.roomPlacement.receive = receive;
     const remove = site => {
-      clearTimeout(site.motionTimer);
       site.group?.interiors?.dispose();
       if (site.ready) site.ready.reset();
       if (site.bed) { site.bed.dressed = null; showBed(site.bed); }
@@ -589,9 +571,8 @@
           const door = doors.get(row.key), room = door?.room;
           if (!room) continue;
           const signature = JSON.stringify(row), old = sites.get(room);
-          const pieces = row.portable || account?.library && account.home === row.key && row.owner === user ? {} : null;
-          const site = old?.signature === signature && !!old.pieces === !!pieces ? old : { ...row, signature, room, pieces, plate: nameplate(door, row),
-            group: row.layout?.palette ? dress(room, row, pieces, camera, renderer.size) : null, interior: renderer.kind === "webgl2" ? interiorOf(row) : null };
+          const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
+            group: row.layout?.palette ? dress(room, row, null, camera, renderer.size) : null, interior: renderer.kind === "webgl2" ? interiorOf(row) : null };
           if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
           if (row.expiresAt) timed = true;
           seen.set(room, site);

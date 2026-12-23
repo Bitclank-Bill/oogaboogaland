@@ -1,11 +1,10 @@
 // Binding-only commits run on the island. The privacy controller owns the
 // admitted set and the safe return to the hall. Never trust a client list.
 import { changeRoom, insideBedroom } from "./main-room.js";
-import { editing, editLayout, ownerLayouts } from "./bedroom-layouts.js";
+import { editing, editLayout } from "./bedroom-layouts.js";
 import * as protocol from "./protocol.js";
 
 const { interiors } = protocol;
-const { obstruction, present } = globalThis.BL.roomPlacement;
 const occupied = (room, key, item) => {
   if (interiors?.occupied(room, key, item)) return true;
   // A seat decision started before the input gate may still be awaiting D1.
@@ -15,28 +14,6 @@ const occupied = (room, key, item) => {
 };
 const admitted = (room, p, key) => p && p.body && p.inHub && !p.held && p.visible &&
   insideBedroom(key, p) && room.bedrooms?.rooms.get(key)?.owner === p.id && room.bedrooms.occupants(key).includes(p.id);
-
-// Transient physical motion, never a precision preview. No per-frame D1
-// lookup. Only the verified owner can start a short sequence for one item.
-export const motion = async (room, p, msg) => {
-  const { key, item, position, version } = msg;
-  const now = Date.now();
-  if (!editing(room.env) || now < p.furnitureNext || !admitted(room, p, key)) return;
-  p.furnitureNext = now + 70;
-  let current = p.furniture;
-  if (current?.version !== version || current.key !== key || now >= current.until) {
-    if (now < p.furnitureRead) return;
-    p.furnitureRead = now + 1000;
-    p.furniture = current = { key, version, until: now + 2000 };
-    const state = await ownerLayouts(room.env.DB, p.id);
-    if (p.furniture !== current || room.players.get(p.id) !== p || !admitted(room, p, key) ||
-        !state || state.room !== key || state.version !== version || state.retained || state.conflict) return;
-    current.layout = state.slots[state.active].base;
-  }
-  if (!present(current.layout, item) || obstruction(item, position, current.layout) || occupied(room, key, item)) return;
-  const frame = { t: "furniture", key, item, position };
-  for (const id of room.bedrooms.occupants(key)) if (id !== p.id) room.send(room.players.get(id).ws, frame);
-};
 
 const intersects = (r, p, position) => {
   const x = -p.x * r.cos - p.z * r.sin - position.x;
@@ -53,10 +30,9 @@ const clear = (room, key, ids) => {
   room.bedrooms?.evacuate(key, ids);
 };
 const changed = (room, key) => {
-  for (const p of room.players.values()) {
-    if (p.furniture?.key === key) p.furniture = null;
-    if (!p.held && p.inHub && insideBedroom(key, p)) room.send(p.ws, { t: "furniture", key });
-  }
+  // Announce a committed change, never the editor's draft or slot names.
+  for (const id of room.bedrooms?.occupants(key) || [])
+    room.send(room.players.get(id).ws, { t: "bedroom-changed", key });
   room.feeds?.delete("rooms");
 };
 
@@ -87,7 +63,6 @@ export const commit = async (room, id, body) => {
     if (gates && item === "worktop" && body.position) {
       const r = gates.rooms.get(key);
       affected = gates.occupants(key).filter(actor => intersects(r, room.players.get(actor), body.position));
-      if (affected.length && body.precision !== true) return null;
     }
   }
   const write = () => editLayout(room.env.DB, id, { ...body, action: operation });
