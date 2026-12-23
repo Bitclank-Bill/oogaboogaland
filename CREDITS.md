@@ -1,6 +1,6 @@
 # Credits
 
-Ooga Booga Land is public domain under [The Ooga Booga License](LICENSE). Third-party works retain their own licences or public-domain dedications, listed below; their notices travel with the files that carry them.
+Ooga Booga Land is public domain under [The Ooga Booga License](LICENSE). Third-party works retain their own licences or public-domain dedications, and some artwork is reserved by its owner, all listed below; their notices travel with the files that carry them.
 
 ## Aquarium Lounge slots
 
