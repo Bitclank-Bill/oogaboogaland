@@ -108,7 +108,7 @@ Setting up the App (once, by the maintainer):
 
 1. github.com → Settings → Developer settings → GitHub Apps → New GitHub App. Name it (its slug is the
    `CHARACTER_APP_SLUG`), homepage the site, no callback URL, webhook active with URL
-   `<site>/api/characters/push` (no secret: a push is only a nudge), and Repository permissions **Contents: Read and
+   `<site>/api/characters/push` (use the [delivery secret](#when-the-island-reads-it)), and Repository permissions **Contents: Read and
    write** (Metadata read-only comes with it); subscribe to **Push** events; installable on **Any account**.
 2. Generate a private key and put it in the Worker: `wrangler secret put CHARACTER_APP_KEY` (the .pem as GitHub gives
    it, PKCS#1 or PKCS#8). The App's id and slug are not secret: they are vars in the environment's Wrangler config
@@ -654,6 +654,31 @@ the contributor sees the validator's message in the studio.
 
 A plain repository webhook, which a contributor's agent adds with one `gh api` call, tells the Worker of a push at
 once. It carries no secret and is never believed: it only says which repository to read.
+
+For each environment separately, set a random webhook secret on the GitHub
+App, then put the same value in that Worker’s `CHARACTER_APP_WEBHOOK_SECRET`.
+Keep it separate from the App private key and repository hooks. With the
+binding present, App events require GitHub’s SHA-256 signature on the exact
+body. Signed repeats share a bounded one-day fingerprint record. Unsigned
+pushes can only nudge known signed-in links. Without the binding, legacy App
+hints still share the global discovery throttle. In either mode the Worker
+checks ownership, repository selection and the current head independently.
+A missed event is recovered by normal reads and installation sweeps.
+
+A newer read supersedes an older one for the same account. While Studio
+checks a save, background nudges yield to that check. A Studio edit requires
+the verified current head and available file checks. Already committed
+changes still reach the rooms when a later read takes over. Each successful
+write records a change. A read sends one final update per affected handle,
+even when it removes a pet and then the entire body. Withdrawing a
+body, pet or movement invalidates the stored head immediately, so resetting
+the branch to its earlier commit restores the declared files. Each changed
+body commits with its validated motion and pet settings, receipt and count.
+An extras-only change leaves the body receipt alone. A bad file keeps the last
+good version of that handle. Other valid handles can still advance. Outfits and
+room decor advance with the verified link after a clean pass. The door must
+still be available. Removing a declaration withdraws that content even during
+a pause or after a [daily limit](open-joining.md) is reached.
 
 ## Showing it to everyone
 

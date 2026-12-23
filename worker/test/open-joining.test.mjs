@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 
 const { deletePlayer } = await import("../src/db.js");
-const { syncRepository, forgetFiles, handleCharacterRepos, checkCharacter, dropRenamed, PUBLISH_PER_DAY } = await import("../src/character-repos.js");
+const { syncRepository, forgetFiles, handleCharacterRepos, checkCharacter, dropRenamed, PUBLISH_PER_DAY, CHECKS_PER_DAY } = await import("../src/character-repos.js");
 const SITE = "https://site.test", MIGRATIONS = new URL("../migrations/", import.meta.url);
 const CAST = [{ handle: "Cave-Name", github_login: "real-owner", display: "Grug", joined_at: "2026-09-01T00:00:00Z", last_commit_at: "2026-10-01T00:00:00Z" }];
 globalThis.caches = { default: { match: async () => undefined, put: async () => {}, delete: async () => false } };
@@ -978,4 +978,101 @@ test("rule: only a signed-in custom Ooga can reserve an eligible room from the i
   assert.equal((await release(who)).status, 409, "a stale card cannot give up the new hour");
   const fresh = (await call(who, env, "/api/characters/published?rooms=1")).body;
   assert.ok(fresh.rooms[0].expiresAt > expiresAt && Math.abs(fresh.rooms[0].expiresAt - fresh.now - 3600) < 3);
+});
+
+test("rule: a delayed sweep cannot replace a newer Studio read or spend a receipt or quota", async t => {
+  const { DB, env, state, files, told, me } = repository(t, { bucket: true });
+  const store = env.CHARACTERS.put;
+  let current;
+  env.CHARACTERS.put = async (key, data) => {
+    await store(key, data);
+    env.CHARACTERS.put = store;
+    state.head = 2;
+    state.text = character("newcomer", "newer");
+    current = await syncRepository(env, me, { force: true });
+  };
+  const older = await syncRepository(env, me);
+  assert.deepEqual(older.changes, []);
+  assert.equal(current.changes.length, 1);
+  assert.deepEqual(told.map(row => row.digest), [current.changes[0].digest, current.changes[0].digest]);
+  assert.equal(files.size, 1);
+  const result = DB.raw.prepare(`SELECT r.head, r.publish_count, r.check_count, p.digest, n.commit_sha,
+    (SELECT count(*) FROM character_update_notices) AS receipts FROM character_repos r
+    JOIN character_published p USING(player_id) JOIN character_update_notices n USING(player_id)`).get();
+  assert.deepEqual({ ...result }, { head: current.head, publish_count: 1, check_count: 2, digest: current.changes[0].digest,
+    commit_sha: current.head, receipts: 1 });
+});
+
+test("rule: a pause during upload leaves no object or receipt and the same commit can retry", async t => {
+  const { DB, env, files, me } = repository(t, { bucket: true });
+  const store = env.CHARACTERS.put;
+  env.CHARACTERS.put = async (key, data) => {
+    await store(key, data);
+    env.CHARACTERS.put = store;
+    DB.raw.exec("INSERT INTO island_pauses VALUES ('publishing', 900, unixepoch())");
+  };
+  assert.match((await syncRepository(env, me)).error, /paused/);
+  assert.equal(files.size, 0);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_update_notices").get().n, 0);
+  DB.raw.exec("DELETE FROM island_pauses");
+  assert.equal((await syncRepository(env, me)).changes.length, 1);
+});
+
+test("rule: rejected files spend validation allowance and exhaustion still permits withdrawal", async t => {
+  const { DB, env, me, state } = repository(t);
+  await syncRepository(env, me);
+  DB.raw.prepare("UPDATE character_repos SET check_count = ?").run(CHECKS_PER_DAY - 1);
+  state.head++;
+  state.text = "broken";
+  assert.match((await syncRepository(env, me)).error, /JSON/);
+  state.head++;
+  state.text = character("newcomer", "later");
+  assert.match((await syncRepository(env, me)).error, /file check limit/);
+  const quota = DB.raw.prepare("SELECT publish_count, check_count FROM character_repos").get();
+  assert.deepEqual([quota.publish_count, quota.check_count], [1, CHECKS_PER_DAY]);
+  state.names = [];
+  state.head++;
+  assert.equal((await syncRepository(env, me)).changes[0].digest, null);
+});
+
+test("regression: a superseded sweep still announces its committed body and receipt", async t => {
+  const { DB, env, me, told } = repository(t);
+  const batch = DB.batch, notices = [];
+  DB.batch = async statements => {
+    if (statements[0].sql.includes("UPDATE character_repos SET repo_id")) {
+      DB.batch = batch;
+      await syncRepository(env, me, { force: true });
+    }
+    return batch(statements);
+  };
+  const result = await syncRepository(env, me, { notify: (_env, _id, notice) => notices.push(notice) });
+  assert.equal(result.changes.length, 1);
+  assert.deepEqual(told.map(row => row.digest), [result.changes[0].digest, result.changes[0].digest]);
+  assert.equal(notices.length, 1);
+});
+
+test("regression: shared uploads survive a losing sweep and a push cannot supersede the forced read", async t => {
+  const { DB, env, me, files } = repository(t, { bucket: true });
+  const stored = [Promise.withResolvers(), Promise.withResolvers()];
+  const resume = [Promise.withResolvers(), Promise.withResolvers()];
+  let count = 0;
+  env.CHARACTERS.put = async (key, value) => {
+    const i = count++;
+    files.set(key, value);
+    stored[i].resolve();
+    await resume[i].promise;
+  };
+  const sweep = syncRepository(env, me);
+  await stored[0].promise;
+  const studio = syncRepository(env, me, { force: true });
+  await stored[1].promise;
+  await syncRepository(env, me);
+  resume[0].resolve();
+  await sweep;
+  assert.equal(files.size, 1);
+  resume[1].resolve();
+  const saved = await studio;
+  assert.equal(saved.error, null);
+  assert.equal(saved.changes.length, 1);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_file_work").get().n, 0);
 });

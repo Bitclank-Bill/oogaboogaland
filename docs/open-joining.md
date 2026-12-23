@@ -46,7 +46,8 @@ stranger who then took the old login before the cast followed. That stranger get
 | Limit | Value | Where |
 |---|---|---|
 | Sign-in attempts | 10 a minute an address | `AUTH_LIMITER` |
-| Revisions published | 20 a UTC day an account; the newest is read the day after | `PUBLISH_PER_DAY` |
+| Changed bodies or changes to active motion or pets | 20 per account per UTC day, counted once per changed handle | `PUBLISH_PER_DAY` |
+| File validation passes | 100 per account per UTC day, including rejected files, room edits and forced rechecks of declared files. Unchanged conditional reads and withdrawal-only manifests are free. | `CHECKS_PER_DAY` |
 | Detail of a character outside the cast | 40,000 vertices, 30,000 faces drawn (a mesh used twice counts twice, each node at the heaviest mesh it can show: its poses, colourway twin, heads, weapons), 1 MiB | `characterBaked.JOIN_LIMITS` |
 | How far any published character reaches from its root | 12 units, every scale counted, each part at the largest scale and heaviest mesh the page can give it, a pet at the 150% the wardrobe allows, with its jetpack, and the stock rifle where the page swaps it in; turns are restored at unit length (the cast's reach 3.2 at most) | `characterBaked.LIMITS.extent` |
 | What places a part (grip, sling, hip, a hanging charm's drop) | 3 units, a laid charm 0.5 | `characterBaked.LIMITS.measure`, `drop` |
