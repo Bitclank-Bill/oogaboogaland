@@ -50350,7 +50350,12 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   // The hub keeps building between visits. Its initial backing-store growth also occurs
   // without travelling. Give it three seconds of rendered frames at 60 Hz before baseline.
   if (await rendered(180, 15000) < 180) throw new Error("The hub did not complete its warm-up");
-  if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
+  // The hub's rock guides build in idle slices, independently of Merge Rock.
+  // Their buffers can arrive hundreds of frames after the first warm-up frames.
+  if (!await until(`(() => {
+    const s = BL.scenes.hub.debug.repoIsland?.stats();
+    return BL.rockGuides.built(B.island) && (!s || s.built >= s.chunks && !s.pending);
+  })()`, 60000)) throw new Error("Hub rock guides or Merge Rock construction did not finish");
   // Tess may be flying at one snapshot and scanning at the other. Prepare her
   // fixed beam, glint, trail and three sparks at both ends, like the window batches.
   // Keep every record in the measured totals and let her normal patrol continue.
@@ -50370,22 +50375,29 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   await b.evaluate("void (window.__dsbVisits = [])");
   for (let i = 0; i < 6; i++) {
     await travel("dsb");
-    await b.evaluate("void __dsbVisits.push(new WeakRef(__ooga.dsb.avatar), new WeakRef(__ooga.dsb.interiors))");
+    // A leaked mesh tree or backing store need not keep its controller alive.
+    await b.evaluate(`(() => {
+      const { avatar, interiors, islandLife, water } = __ooga.dsb;
+      const resources = { avatar, interiors, islandLife, scenery: islandLife.group,
+        heights: water.heights.buffer, pixels: water.pixels.buffer, depths: water.depths.buffer };
+      for (const [name, resource] of Object.entries(resources)) __dsbVisits.push({ name, ref: new WeakRef(resource) });
+    })()`);
     await travel("hub");
   }
   const travelMs = performance.now() - travelStart;
   const afterWindows = await warmWindowBatches(), afterGuide = await warmGuideEffects(), auditStart = performance.now(), after = await snapshot();
   const auditMs = performance.now() - auditStart;
-  const { tracked, retained } = await b.evaluate("({ tracked: __dsbVisits.length, retained: __dsbVisits.filter(ref => ref.deref()).length })");
+  const { tracked, retained } = await b.evaluate("({ tracked: __dsbVisits.length, retained: __dsbVisits.filter(v => v.ref.deref()).map(v => v.name) })");
   record("soak: dsb cycles: six faded round trips finish within the travel budget",
-    tracked === 12 && travelMs < SCENE_BUDGET_S * 1000,
-    `travel ${travelMs.toFixed(1)} ms (limit ${SCENE_BUDGET_S} s), tracked ${tracked}/12, heap audits ${(travelStart - baselineStart).toFixed(1)} and ${auditMs.toFixed(1)} ms`);
+    tracked === 42 && travelMs < SCENE_BUDGET_S * 1000,
+    `travel ${travelMs.toFixed(1)} ms (limit ${SCENE_BUDGET_S} s), tracked ${tracked}/42, heap audits ${(travelStart - baselineStart).toFixed(1)} and ${auditMs.toFixed(1)} ms`);
   const same = (key) => before.stats[key] === after.stats[key];
   record("soak: dsb cycles: six round trips retain node, target, tween and DOM counts", same("allNodes") && same("targets") && same("tweens") && same("dom") && after.stats.tweens === 0, JSON.stringify({ before: before.stats, after: after.stats }));
-  const bounded = beforeGuide && afterGuide && retained === 0 && hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
+  const bounded = beforeGuide && afterGuide && retained.length === 0 && hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
     && [beforeWindows, afterWindows].every(w => w.noRoof && w.batches === 9 && w.warmed && w.restored)
     && Math.abs(after.stats.gl.records - before.stats.gl.records) <= 3 && before.nodes === after.nodes && before.listeners === after.listeners && within(before, after, 0.1);
-  record("soak: dsb cycles: GPU records, listeners and heap remain bounded", bounded, heapDetail(before, after) + `, retained visit objects ${retained}`
+  record("soak: dsb cycles: GPU records, listeners and heap remain bounded", bounded, heapDetail(before, after) + `, retained visit objects ${retained.length}`
+    + (retained.length ? ` (${retained.join(", ")})` : "")
     + `, GPU ${before.stats.gl.records} -> ${after.stats.gl.records}, DOM ${before.nodes} -> ${after.nodes}, listeners ${before.listeners} -> ${after.listeners}`
     + (bounded ? "" : `, hub warmup ${JSON.stringify(hubWarm)}, geometry ${JSON.stringify(gpuGeometryDelta(before.geometry, after.geometry))}`));
 } }] });
