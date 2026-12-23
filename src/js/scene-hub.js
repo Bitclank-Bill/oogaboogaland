@@ -9001,10 +9001,15 @@
   // A bunk shares one print and one idle job. Both beds keep their room
   // metadata while the renderer switches back to the plain mesh at distance.
   const showBedding = (item) => {
-    const geometry = item.near ? item.geometry : headquartersModels.plainMattress();
+    const geometry = item.near ? item.bed.dressed || item.geometry : headquartersModels.plainMattress();
     item.bed.node.geometry = geometry;
     if (item.top) item.top.node.geometry = geometry;
     if (item.stone) item.stone.visible = item.near;
+  };
+  const showBed = (bed) => {
+    const item = headquarters.lazyBeds.find((item) => item.bed === bed);
+    if (!item) bed.node.geometry = bed.dressed || headquartersModels.mattress(bed.room);
+    else if (item.geometry) showBedding(item);
   };
   const updateLazyBedding = () => {
     if (!LAZY_BEDDING || !headquarters) return;
@@ -12331,7 +12336,7 @@
     hud.renew(ctx.signal);
     hud.restoreBoards(jumbotronBoard);
     hud.setDestinations(["pile", "lab", "mirror", "underground", "hq-balcony", "basement", "b1-balcony", "disc", "mempool", "factory", "arcade", "bca", "bifrost", "timechain", "repos"]);
-    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, sites => crew.assignRooms(sites));
+    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, sites => crew.assignRooms(sites), { renderer, camera, showBed });
     input.resume(); pilot.resume(); clankerPlay.resume(); chalkboard.resume();
     islandGuide.resume();
     startIslandWorld();
@@ -12673,7 +12678,7 @@
     yield* pause(slice);
     let cloudNodeStart = root.children.length;
     headquarters = buildHeadquarters();
-    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, sites => crew.assignRooms(sites));
+    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, sites => crew.assignRooms(sites), { renderer, camera, showBed });
     cloudRememberNodes(cloudNodeStart);
     yield* pause(slice);
     const bedrolls = headquarters.mattresses;
@@ -14100,7 +14105,7 @@
     // that route's place, so a reload of the new address stands them where they were.
     routed(place) { spotPlace = spotPlaceOf(place); },
     // Readying the hall takes a slice of frames that are otherwise the island's; the tier does not judge them.
-    get warming() { return factoryWalk.warming || !!arcadeMouth?.entrance.warming || !!headquarters?.denSites?.some((site) => site.warming) || !!labDoor?.entrance.warming; },
+    get warming() { return factoryWalk.warming || !!arcadeMouth?.entrance.warming || !!headquarters?.denSites?.some((site) => site.warming) || !!headquarters?.mainRooms?.warming || !!labDoor?.entrance.warming; },
     // The Lightning Factory's builders stay warm while the island runs, since its shield walks straight in.
     keeps: ["factory", "arcade"],
     root: null, camera: null, input: null, debug: null,

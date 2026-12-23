@@ -515,6 +515,11 @@ when you leave. The assigned Ooga sleeps on the flat pillow on the right
 side of the bed.
 Canvas and failed loads keep the ordinary room.
 
+HQ 33 also has a built-in interior on WebGL for its owner's active permanent
+claim without a preset: a black stone hall with torches, the owner's pictures
+and a night sky behind the back window. It changes no bed, seat or solid.
+Canvas and failed loads keep the ordinary room here too.
+
 Only when every eligible bedroom has a permanent claim can an inactive room
 reopen. More than 30 days must have passed since both the last signed-in visit
 and the latest activity across OogaBoogaX projects. OBL checks a fresh
