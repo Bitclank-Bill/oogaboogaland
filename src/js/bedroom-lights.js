@@ -110,6 +110,7 @@
       const changed = bits ^ state;
       bits = state;
       if (row?.group?.accents) row.group.accents.glow = bits & 1;
+      if (row?.group?.shelfAccent) row.group.shelfAccent.glow = bits & 1;
       lit = 0;
       spill.fill(0);
       for (let i = 0; i < switches.length; i++) {

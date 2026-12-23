@@ -133,18 +133,33 @@ test("contract: an admitted guest moves one reachable rocker for both sockets un
   assert.deepEqual(await readLighting(db, 1, 0), { bits: 13, version: 1 });
 });
 
-test("regression: copying keeps the lamps steady and same-design restore accepts a silent version zero", () => {
-  const page = createContext({ BL: {} });
+const bedroomPage = () => {
+  const page = createContext({});
   page.window = page;
-  runInContext(readFileSync(new URL("../../src/js/bedroom-power.js", import.meta.url), "utf8"), page);
-  const power = page.BL.bedroomPower, sent = [], poses = [];
-  const circuit = { apply: (bits, index) => poses.push([bits, index]) };
-  const row = { key: "HQ-12", revision: "unchanged", architecture: { circuit } };
-  const site = { power: power.create(row), room: { floor: 0, x: 0, z: 0 } };
-  page.BL.bedroomArchitecture = { nearest: () => site };
+  for (const name of ["math", "scene", "models", "daylight", "bedroom-design", "bedroom-lights",
+    "bedroom-power", "bedroom-architecture"]) {
+    const src = new URL(`../../src/js/${name}.js`, import.meta.url);
+    runInContext(readFileSync(src, "utf8"), page, { filename: name });
+  }
+  return page.BL;
+};
+const aperture = { x: 0, y: 2, z: -4, angle: 0, width: 3.5, height: 2, flare: { edge: 6 } };
+
+test("regression: copying keeps the lamps steady and same-design restore accepts a silent version zero", () => {
+  const { bedroomPower: power, bedroomArchitecture, scene } = bedroomPage();
+  const sent = [], group = { accents: scene.createNode(), shelfAccent: scene.createNode() };
+  const room = { floor: 0, x: 0, z: 0, width: 7.5, height: 4, depth: 9, angle: 0 };
+  const hq = { windows: [{ ...aperture, kind: "room" }], solids: {} };
+  const architecture = { master: "near", lights: [
+    { kind: "wall", at: "entry", switch: "entry", color: "#ffb75f", brightness: 1 }
+  ] };
+  const row = { key: "HQ-12", revision: "unchanged", room, group, layout: { architecture },
+    interiorActions: { cue: () => assert.fail("silent snapshot played a switch cue") } };
+  const site = bedroomArchitecture.fromLayout(scene.createNode(), hq, row);
+  const lights = () => [site.circuit.lit, group.accents.glow, group.shelfAccent.glow];
   power.connect(data => sent.push(JSON.parse(data)));
   const read = () => {
-    power.step({}, { x: 0, y: 2, z: 0 }, 0.1);
+    power.step(hq, { x: 0, y: 2, z: 0 }, 0.1);
     return sent.pop().watch;
   };
   const first = read();
@@ -152,31 +167,25 @@ test("regression: copying keeps the lamps steady and same-design restore accepts
   power.receive({ watch: first, reset: true, replacing: false });
   assert.equal(site.power.can(0), false);
   power.receive({ watch: first, bits: 15, version: 5, index: 1 });
-  assert.deepEqual(poses, [[13, undefined]]);
+  assert.deepEqual(lights(), [0, 1, 1]);
   const copy = read();
   power.receive({ watch: copy, bits: 13, version: 4, master: true });
   assert.equal(site.power.can(0), true);
   power.receive({ watch: copy, reset: true, replacing: true });
   assert.equal(site.power.can(0), false);
-  assert.deepEqual(poses.at(-1), [0, undefined]);
+  assert.deepEqual(lights(), [0, 0, 0]);
   const restored = read();
   power.receive({ watch: restored, bits: 15, version: 0, master: true });
   power.receive({ watch: copy, bits: 12, version: 5, index: 0 });
-  assert.deepEqual(poses.at(-1), [15, undefined]);
+  assert.deepEqual(lights(), [1, 1, 1]);
   site.power.set(0, false);
   assert.deepEqual(sent.pop(), { t: "lighting", watch: restored, index: 0, on: false, version: 0 });
+  site.dispose();
 });
 
 test("regression: a live window cannot leak daylight or hearth glow while its cover snapshot is pending", () => {
-  const page = createContext({});
-  page.window = page;
-  for (const name of ["math", "scene", "models", "daylight", "bedroom-design", "bedroom-architecture"]) {
-    const src = new URL(`../../src/js/${name}.js`, import.meta.url);
-    runInContext(readFileSync(src, "utf8"), page, { filename: name });
-  }
-  const { scene, daylight, bedroomArchitecture } = page.BL;
+  const { scene, daylight, bedroomArchitecture } = bedroomPage();
   const root = scene.createNode(), room = { x: 0, z: 0 };
-  const aperture = { x: 0, y: 2, z: -4, angle: 0, width: 3.5, height: 2, flare: { edge: 6 } };
   const hq = { windows: [{ ...aperture, kind: "room" }], solids: {} };
   const row = { room, revision: "live", layout: { architecture: { window: { material: "stained", cover: "curtains" } } } };
   const sample = (site, hour) => {

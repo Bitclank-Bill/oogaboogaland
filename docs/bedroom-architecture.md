@@ -130,7 +130,10 @@ The Worker checks the live player, admission, reach and rate. At commit D1
 rechecks the owner, active slot, library version, publication, moderation,
 guest grant and suspension. Bit zero is owner-only power. The other bits
 follow layout order. In live rooms with a circuit the supply also controls
-the preset shelf strip and window lanterns. The desk monitor stays on.
+the preset shelf strip and window lanterns. When the editor separates
+the cabinet, attach its strip to the cabinet and expose that node as
+`row.group.shelfAccent`. Keep the fixed lanterns in `row.group.accents`.
+The desk monitor stays on.
 Approved guests can use those switches with Do Not
 Disturb on unless the owner also suspends them.
 
