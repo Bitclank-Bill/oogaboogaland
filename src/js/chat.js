@@ -93,7 +93,7 @@
     if (fullSheet) delete fullSheet.dataset.chatFull;
     fullSheet = on ? panel.closest(".sheet") : null;
     if (fullSheet) fullSheet.dataset.chatFull = "true";
-    const label = on ? "Back to game" : "Chat full screen";
+    const label = on ? "Exit full screen" : "Chat full screen";
     fullButton.setAttribute("aria-pressed", String(on));
     fullButton.setAttribute("aria-label", label); fullButton.title = label;
     if (viewport && keyboardSheet) fit();
