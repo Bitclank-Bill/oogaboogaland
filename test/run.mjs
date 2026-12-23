@@ -35741,13 +35741,15 @@ const dsbRecordingChecks = async () => {
       createBufferSource: () => ({ ...node(), buffer: null, loop: false, onended: null }), close: async () => {},
       decodeAudioData: async (bytes) => { decodes.push(bytes.byteLength); return { duration: 1 }; } };
     const AudioContext = function () { contexts++; return audio; };
+    let renders = 0;
+    const OfflineAudioContext = function () { return { destination: {}, createGain: node, createOscillator: node, createBiquadFilter: node, startRendering: async () => { renders++; return { duration: 36 }; } }; };
     const connection = { saveData };
     const context = {
       window: { BL: {
         sound: { muted, output: () => audio.destination, subscribe: (fn) => { soundChanged = fn; return () => {}; },
           channel: () => ({ gain: 1, node: (ctx, to) => to || audio.destination, release() {} }) },
-        dsbAudioData: { external: true, voices: ["/voice-0", "/voice-1", "/voice-2", "/voice-3"], music: "/music" }
-      }, AudioContext, addEventListener(name, fn) { if (name === "pointerdown") pointer = fn; }, removeEventListener() {} },
+        dsbAudioData: { external: true, voices: ["/voice-0", "/voice-1", "/voice-2", "/voice-3"] }
+      }, AudioContext, OfflineAudioContext, addEventListener(name, fn) { if (name === "pointerdown") pointer = fn; }, removeEventListener() {} },
       navigator: { userActivation: { hasBeenActive: true }, connection }, AudioContext,
       fetch: async (url) => { requests.push(url); return { ok: true, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer }; },
       AbortController: class { constructor() { this.signal = { aborted: false }; } abort() { this.signal.aborted = true; } },
@@ -35762,7 +35764,7 @@ const dsbRecordingChecks = async () => {
     else player.gesture();
     await new Promise(setImmediate); await new Promise(setImmediate);
     player.gesture(); await new Promise(setImmediate);
-    const after = { requests: [...requests], decodes: decodes.length, contexts };
+    const after = { requests: [...requests], decodes: decodes.length, contexts, renders };
     player.update(startAt, 2);
     const firstCue = player.cue, skipped = [...player.fired];
     player.update(1, 3);
@@ -35772,9 +35774,8 @@ const dsbRecordingChecks = async () => {
   };
   const muted = await dsbCase(true, false, "unmute", .7), saver = await dsbCase(false, true, "gesture", 1);
   const lazy = (row) => row.initial.requests === 0 && row.initial.decodes === 0 && row.initial.contexts === 0
-    && row.after.requests.length === 5 && new Set(row.after.requests).size === 5
-    && row.after.requests.slice(0, 4).join() === "/voice-0,/voice-1,/voice-2,/voice-3" && row.after.requests[4] === "/music"
-    && row.after.decodes === 5 && row.after.contexts === 1;
+    && row.after.requests.join() === "/voice-0,/voice-1,/voice-2,/voice-3"
+    && row.after.decodes === 4 && row.after.renders === 1 && row.after.contexts === 1;
   record("lifecycle media: DSB recordings and decoding respect mute and data saver until sound is requested, then load once",
     lazy(muted) && lazy(saver), JSON.stringify({ muted, saver }));
   record("DSB narration: starting sound partway plays only the remaining cue, and starting on arrival plays none",
@@ -49526,7 +49527,7 @@ scene("dsb", { label: "dsb feeds and audio", url: hubPage(src, "scene=dsb"), ste
     // The passage is ready on the voices alone; the music decodes after them.
     await untilPage(b, "__entranceAudio.musicDuration > 0", 10000);
     const music = await b.evaluate(`({ duration: __entranceAudio.musicDuration, loops: __dsbSoundProbe.loops.filter((duration) => duration > 30), levels: __entranceAudio.levels })`);
-    record("dsb music: supplied track decodes into one quiet loop beneath full-level speech", music.duration > 30 && music.loops.length === 1 && music.loops[0] === music.duration && music.levels.music <= 0.1 && music.levels.speech === 1, JSON.stringify(music));
+    record("dsb music: the composed piece renders into one quiet loop beneath full-level speech", music.duration > 30 && music.loops.length === 1 && music.loops[0] === music.duration && music.levels.music <= 0.1 && music.levels.speech === 1, JSON.stringify(music));
     const footsteps = await b.evaluate(`(() => {
       const a = __entranceAudio, before = a.levels.steps;
       a.update(0, 100, true); const walking = a.levels.steps;
@@ -55663,7 +55664,7 @@ const ghostAudioChecks = async () => {
     decodeAudioData(){this.decodes++;return new Promise(r=>pending.push(()=>r({})));}
     resume(){return Promise.resolve();} close(){this.state="closed";return Promise.resolve();}}
   const clips={},music={};
-  for(const name of ["wave","kaboom","screech","freeze","apples","double","banana","ooga","landing","network","fiatRush","tessZap","tessScream","monkeyGet","choir","gameOver1","gameOver2","gameOver3","gameOver4","gameOverLast"])clips[name]="AA==";
+  for(const name of ["wave","kaboom","screech","freeze","apples","double","banana","ooga","landing","network","fiatRush","tessZap","tessScream"])clips[name]="AA==";
   for(const key of ["boss","colt","martial","nightmare","synthed","nr"])music[key]="AA==";
   let soundFn=null;
   const window={BL:{sound:{muted:false,subscribe:fn=>{soundFn=fn;return()=>{soundFn=null;};},output:context=>context.destination,channel:() => ({ gain: 1, level: 1, node: (context, to) => to || context.destination, subscribe: () => () => {}, show() {}, release() {} })},ghostAudioData:clips,ghostMusic:music,deferred:{load:g=>{loads.push(g);return null;}}},setTimeout:()=>0};
@@ -61676,10 +61677,9 @@ const distributionAudioChecks = async () => {
     runInNewContext(updated, context);
     const descriptor = context.window.BL.dsbAudioData, original = { window: {} };
     runInNewContext(source, original);
-    const encoded = [...original.window.BL.dsbAudioData.voices, original.window.BL.dsbAudioData.music];
-    const urls = [...descriptor.voices, descriptor.music];
+    const encoded = original.window.BL.dsbAudioData.voices, urls = descriptor.voices;
     record("distribution audio: exact MP3 assets replace embedded text and the final script retains its literal bytes and strict CSP hash",
-      descriptor.external && urls.length === 5 && urls.every((url, i) => /^\/audio\/dsb-[a-f0-9]{64}\.mp3$/.test(url) && readFileSync(join(out, url)).equals(Buffer.from(encoded[i], "base64")))
+      descriptor.external && urls.length === 4 && urls.every((url, i) => /^\/audio\/dsb-[a-f0-9]{64}\.mp3$/.test(url) && readFileSync(join(out, url)).equals(Buffer.from(encoded[i], "base64")))
       && staged.includes(`script-src 'sha256-${hash(updated)}'`) && updated.endsWith(script.slice(script.indexOf("const literal"))) && !updated.includes(encoded[0]), "staged recording/CSP mismatch");
     const track = "js/ghost-boss-audio-data.js", group = "halloween-track-boss";
     const module = `// ---- ${track} ----\n${readFileSync(join(root, "src", track), "utf8").trim()}`;
