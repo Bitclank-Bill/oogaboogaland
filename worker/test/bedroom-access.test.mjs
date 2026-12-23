@@ -12,7 +12,8 @@ const setup = async t => {
   const cast = ["owner", "guest", "other"].map(handle => ({ handle, github_login: handle,
     joined_at: "2026-01-01T00:00:00Z", last_commit_at: "2026-02-01T00:00:00Z" }));
   const { handleApi, bedroomAccess, handleReviews, knockRoom } = routeFixture({ cast });
-  const env = { DB, BEDROOM_ACCESS: "1", SITE_ORIGIN: origin };
+  // After a rename the guest still signs in with a default Ooga.
+  const env = { DB, OPEN_JOINING: "1", BEDROOM_ACCESS: "1", SITE_ORIGIN: origin };
   const tokens = [null];
   for (const { handle } of cast) {
     const id = tokens.length;
@@ -46,7 +47,9 @@ test("contract: an offline grant is private, follows a swap and disappears silen
   DB.raw.exec("INSERT INTO main_room_transfers VALUES ('HQ-21','HQ-33',1,1,NULL)");
   assert.deepEqual(await access("HQ-21", 2), { owner: 3, guest: 0 });
   assert.deepEqual(await access("HQ-33", 2), { owner: 1, guest: 1 });
-  assert.deepEqual(await (await call(2, "locate", { notice })).json(), { room: "HQ-33" });
+  const moved = await call(2, "locate", { notice });
+  assert.equal(moved.status, 200);
+  assert.deepEqual(await moved.json(), { room: "HQ-33" });
   assert.deepEqual(await (await call(3, "locate", { notice })).json(), { room: null });
   assert.equal((await call(1, "remove", { guest: 2 })).status, 200);
   assert.deepEqual(await (await call(2)).json(), { reviews: [] });
