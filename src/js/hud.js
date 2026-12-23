@@ -282,14 +282,24 @@
     renderer.render(root, camera);
     renderer.dispose();
   };
-  const copyPortraitNode = (source, portraitRoot, portraitGeometry, excluded = null) => {
+  // Frame only the root. Every visible part below it keeps the local pose
+  // used by scene.updateLocal, including the separate turns of hand and tool.
+  const copyPortraitNode = (source, excluded = null, framed = true) => {
     if (source.portraitHidden) return null;
-    const copy = createNode({ geometry: source === portraitRoot ? portraitGeometry : source.geometry });
-    Object.assign(copy.position, source.position);
-    Object.assign(copy.rotation, source.rotation);
+    const copy = createNode({ geometry: source.geometry });
+    if (!framed) {
+      Object.assign(copy.position, source.position);
+      Object.assign(copy.rotation, source.rotation);
+      if (source.quaternion) copy.quaternion = source.quaternion.slice();
+      if (source.poseOffset) copy.poseOffset = { ...source.poseOffset };
+      copy.poseYaw = source.poseYaw;
+      copy.poseLean = source.poseLean;
+      copy.poseLeanY = source.poseLeanY;
+      copy.poseTip = source.poseTip;
+    }
     Object.assign(copy.scale, source.scale);
     copy.visible = source.visible;
-    for (const child of source.children) if (child.visible && !child.portraitHidden && !excluded?.has(child)) addChild(copy, copyPortraitNode(child, portraitRoot, portraitGeometry, excluded));
+    for (const child of source.children) if (child.visible && !child.portraitHidden && !excluded?.has(child)) addChild(copy, copyPortraitNode(child, excluded, false));
     return copy;
   };
   // A shell's face is its body. Start with the standing template so a seat, a
@@ -363,14 +373,13 @@
     }
     const renderer = iconRendererMod.createRenderer(canvas, { width: px, height: px, transparent: true, unlit });
     const source = gorilla ? gorilla.visualHead || gorilla.parts.head : cave.parts.head, geometry = gorilla ? source.geometry : cave.portraitHead;
-    const root = createNode(), head = copyPortraitNode(source, source, geometry);
+    const root = createNode(), head = copyPortraitNode(source);
+    head.geometry = geometry;
     // A character can supply two opposite corners in head space. Fit the
     // button to those corners while still drawing the complete portrait.
     const box = frame?.verts.length === 6 ? boundsOf(frame) : null;
     const bounds = box && box.radius > 0 ? box : boundsOf(geometry);
     const fit = (!gorilla && cave.traits.gasMask ? 0.68 : 0.78) / Math.max(bounds.radius, 0.05);
-    head.position.x = head.position.y = head.position.z = 0;
-    head.rotation.x = head.rotation.y = head.rotation.z = 0;
     head.scale.x = head.scale.y = head.scale.z = fit;
     head.position.x = -bounds.center[0] * fit;
     head.position.y = -bounds.center[1] * fit;
@@ -385,23 +394,29 @@
     renderer.render(root, camera);
     renderer.dispose();
   };
+  const drawBody = (cave, camera, renderer, excluded) => {
+    // Sample personal movements through the game's reversible draw pass.
+    if (cave.root.drawPose) BL.scene.updateWorld(cave.root, cave.root.parent?.world);
+    const root = createNode(), body = copyPortraitNode(cave.root, excluded);
+    body.visible = true;
+    body.position.y = cave.baseY;
+    addChild(root, body);
+    renderer.render(root, camera);
+  };
   // An Ooga standing square to the view, whole, as it stands posed now: its built parts copied (hidden ones left out)
   // and turned to face the camera, `w` by `h` pixels. A podium's portraits (HALLOWEEN: the arcade's ghost hunt's winners).
   const renderBodyIcon = (canvas, cave, w, h, weapons = true) => {
     const renderer = iconRendererMod.createRenderer(canvas, { width: w, height: h, transparent: true });
     const excluded = weapons ? null : new Set([cave.parts.club, cave.parts.gun]);
-    const root = createNode(), body = copyPortraitNode(cave.root, null, null, excluded), tall = (cave.visualHeight ?? cave.bodyHeight);
-    body.visible = true;
-    body.position.x = body.position.z = 0;
-    body.position.y = cave.baseY;
-    body.rotation.x = body.rotation.y = body.rotation.z = 0;
-    addChild(root, body);
+    const tall = cave.visualHeight ?? cave.bodyHeight;
     // Back far enough that the view's 28 degrees take in 1.2 of its height, for room over its head and under its feet.
     const camera = createCamera({ fov: 28, near: 0.1, far: 40 }), fit = tall * 0.6 / Math.tan(14 * Math.PI / 180);
     camera.position.x = 0; camera.position.y = tall * 0.55; camera.position.z = fit;
     camera.target.x = 0; camera.target.y = tall * 0.5; camera.target.z = 0;
-    renderer.render(root, camera);
-    renderer.dispose();
+    try {
+      const draw = cave.root.drawPose ? BL.scene.withDrawPoses(drawBody) : drawBody;
+      draw(cave, camera, renderer, excluded);
+    } finally { renderer.dispose(); }
   };
   const create = ({ roster, healthEnabled = false, signal = null, escapeHeld = null }) => {
     const lifetime = signal ? null : new AbortController();
