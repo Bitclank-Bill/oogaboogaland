@@ -15080,6 +15080,11 @@ body.dsb-menu-open :is(.bottom-hud,.top-hud,#joy-move,#joy-look,#act,.weapon-hud
 @media (max-height:500px) and (pointer:coarse) {
   .dsb-active #dsb-dance, .dsb-active #dsb-dance:not([hidden]) + #dsb-context { bottom: max(70px,calc(env(safe-area-inset-bottom) + 60px)); width: min(126px,32vw); }
 }
+/* In landscape the thumb controls flank the player. Keep the centre prompt below their feet. */
+@media (orientation:landscape) and (max-height:500px) and (pointer:coarse) {
+  .dsb-active .dsb-context:not(.big-context):not(.ink-context-browse),
+  .dsb-active #dsb-context.sea-rose-action { bottom: max(14vh, var(--safe-bottom)); }
+}
 
 /* Stackchain's publication styling uses the existing shared viewport/focus shell. */
 .stackchain-menu { color: #eee2c9; background: #20272b; border: 1px solid #b08b52; border-radius: 8px; }
@@ -20556,6 +20561,9 @@ body.dsb-active #dsb-context.slide-board { bottom: calc(72px + var(--safe-bottom
 @media (max-height: 510px) {
   #dsb-ticket { bottom: 50%; transform: translate(-50%,50%); padding: 8px; }
   body.dsb-active #dsb-context.slide-board { bottom: calc(58px + var(--safe-bottom)); }
+}
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  body.dsb-active #dsb-context.slide-board { bottom: max(8vh, var(--safe-bottom)); }
 }
 body.dsb-riding #scene { pointer-events: none; }
 body.dsb-riding :is(#minimap,.topbar,.equipment-hud,.bottom-hud,#joy-look,.position-debug,.dsb-context,.sheet) { display: none; }
