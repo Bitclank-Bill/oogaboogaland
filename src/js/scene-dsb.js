@@ -111,7 +111,8 @@
     BL.net.setBody(driven?driven.traits.name:null);
     if(driven){
       const p=driven.root.position,offset=studioRoom()&&driven.camp.seat?.roomOffset;
-      BL.net.sendPose(p.x+(offset?.x??0),p.y-driven.baseY+(offset?.y??0),p.z+(offset?.z??0),driven.root.rotation.y,null,BL.crew.jetFlags(driven),BL.crew.weaponFlags(driven),BL.crew.visualState(driven));
+      if(toss)BL.net.sendPose(toss.to.x,toss.to.y,toss.to.z,Math.PI);
+      else BL.net.sendPose(p.x+(offset?.x??0),p.y-driven.baseY+(offset?.y??0),p.z+(offset?.z??0),driven.root.rotation.y,null,BL.crew.jetFlags(driven),BL.crew.weaponFlags(driven),BL.crew.visualState(driven));
       BL.net.setHealth(driven.health.value,driven.health.stunned);
     }
   };
@@ -174,6 +175,36 @@
   // full angle about its line of sight, generous for a wide frame; the station is asked for news only then (dsb-tv.js).
   const TV_SEEN_M=60;
   const tvSeen=()=>{if(interiors.active)return false;const w=noderunner.screen.world,c=camera.position,t=camera.target,vx=w[12]-c.x,vy=w[13]-c.y,vz=w[14]-c.z,fx=t.x-c.x,fy=t.y-c.y,fz=t.z-c.z,d=Math.hypot(vx,vy,vz);return d<TV_SEEN_M&&vx*fx+vy*fy+vz*fz>d*Math.hypot(fx,fy,fz)*Math.cos(camera.fov);};
+  // The Room enforces the deck independently. Animate the return locally, while
+  // publishing only the safe landing, never a path through the audience.
+  let toss=null;
+  const stageClosed=()=>BL.net.state.room==="live"&&BL.net.state.studio?.onAir&&!BL.net.state.studio.stageOwner;
+  const updateStage=(room,dt,time)=>{
+    const live=BL.net.state.room==="live"&&BL.net.state.studio?.onAir;
+    const p=avatar.root.position;
+    if(!toss&&stageClosed()&&crew.player===avatar&&BL.studioStage.restricted(p.x,p.y-avatar.baseY,p.z)){
+      const to=BL.studioStage.landing(BL.net.state.selfId,BL.net.remotes);
+      const x=Math.max(-9.6,Math.min(9.6,p.x));
+      input.reset();pilot.controls.reset();pilot.exitClose();
+      if(avatar.camp.seat)studioSession.seat(null);
+      const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+      pilot.navigate({position:still?to:{x,y:.6,z:-9.44},yaw:0,pitch:.22,dist:room.followDistance});
+      BL.net.poseNow();
+      hud.toast("ON AIR · Gorilla express to the back row!");
+      if(!still)toss={x,to,t:0};
+    }
+    room.security(dt,time,live,toss);
+    if(!toss)return false;
+    const u=Math.min(1,toss.t+=dt/1.25),v=1-u;
+    p.x=toss.x*v+toss.to.x*u;
+    p.z=-9.44*v+toss.to.z*u;
+    p.y=avatar.baseY+.6*v+toss.to.y*u+21*u*v;
+    if(u===1||!live){
+      pilot.navigate({position:toss.to,yaw:0,pitch:.22,dist:room.followDistance});
+      toss=null;
+    }else pilot.update(dt);
+    return true;
+  };
   const studioRoom=()=>interiors?.active?.room.id==="dsb-studio"?interiors.active.room:null;
   // Keep a third-person eye on the player's side of the walls, even when
   // the orbit ends beyond a whole house. Never move a detached or overhead view.
@@ -250,7 +281,8 @@
     return null;
   };
   const sit=seat=>{
-    if(!seat)return false;
+    if(!seat||toss)return false;
+    if(studioRoom()&&stageClosed()&&seat.studioId>=36){hud.toast("ON AIR · Stage reserved for Yellow");return false;}
     if(pilot.player!==avatar)pilot.possess(avatar);
     input.reset();
     if(seat===studioRoom()?.privateBed){
@@ -283,7 +315,7 @@
     if(interiors.target(avatar.root.position))return false;
     if(menuZone()){openVenue();return true;}return false;
   };
-  const act=()=>{if(menuOpen())return true;if(!interiors?.transitioning&&studioAct())return true;if(nearTv()){tv.open();return true;}if(!held&&interiors?.request(avatar.root.position,avatar.root.rotation.y))return true;if(interiors?.active)return false;if(nearGate()&&!held){gate.open();return true;}return false;};
+  const act=()=>{if(toss||menuOpen())return true;if(!interiors?.transitioning&&studioAct())return true;if(nearTv()){tv.open();return true;}if(!held&&interiors?.request(avatar.root.position,avatar.root.rotation.y))return true;if(interiors?.active)return false;if(nearGate()&&!held){gate.open();return true;}return false;};
   const mute=()=>{const on=weather.toggleMuted();interiors?.audio.update(on);};
   const modeAction=name=>!leaving&&!gate?.isOpen&&!interiors?.transitioning&&pilot.modeAction(name);
   const action=(name,value)=>{if(entrance?.action(name))return;if(menuOpen())return;if(modeAction(name))return;if(name==="dsb-mute")mute();else if(name==="jetpack-toggle")toggleJetpack();else if(interiors?.transitioning)return;else if(name==="mode-preset")return presetView(value);else if(name==="reset-view")pilot.resetCamera();else if(name==="dsb-context")act();else if(name==="act")pilot.action();else if(name==="leave")exitHint();};
@@ -344,7 +376,7 @@
       // A falling body's edge can meet a roof or stair while its centre is still outside the top face.
       return collision?Math.max(ground,collision.solids.supportAt(x,z,at,STEP,actor?.bodyRadius||0)):ground;
     };
-    pilot=BL.pilot.create({carry:true,renderer:ctx.renderer,canvas:ctx.canvas,camera,hud,mayPossess,jetpackStatus,presets:(navigationViews={...BL.dsbEnrichment.REVIEWS,...BL.dsbVacancies.REVIEWS,...BL.rescueRoom.VIEWS,...BL.walletsRoom.VIEWS,portara:{yaw:0,pitch:.08,dist:17,target:{x:-45,y:land.heightAt(-45,-48)+BL.dsbAtmosphere.portaraAperture.height/2,z:-48}},"water-falls":{yaw:-.65,pitch:.48,dist:37,target:{x:-37,y:25,z:-16}},"water-pool":{yaw:-.9,pitch:.75,dist:22,target:{x:-45,y:14,z:0}},overview:OVERVIEW,chora:{yaw:.62,pitch:.12,dist:18,target:{x:31,y:7,z:33}}}),landing:"overview",pitch:[.1,1.45],dist:[3,270],follow:{y:1,min:3,max:9,pitch:[.1,.8]},clampCamera:(p,close)=>{if(interiors){interiors.clampCamera(p,avatar?.root.position,avatar?avatar.root.position.y-avatar.baseY:undefined,avatar);if(!interiors.active&&!close)doorwayEye(p);}else p.y=Math.max(p.y,land.heightAt(p.x,p.z)+1);if(!interiors?.active&&land.heightAt(p.x,p.z)<BL.dsbCoast.LEVEL)p.y=Math.max(p.y,BL.dsbCoast.LEVEL+.12);},coarse:matchMedia("(pointer: coarse)").matches,onPlayerAction:act,close:{eyeHeight:1.7,eyeRatio:.95,eyeForward:.16,maxStep:.6,pitch:[-1.2,1.2],orbitDist:12,trailingDist:6,groundAt:(x,z)=>groundAt(x,z,avatar?avatar.root.position.y-avatar.baseY:undefined)}});
+    pilot=BL.pilot.create({carry:true,fixedFollow:()=>!!toss,renderer:ctx.renderer,canvas:ctx.canvas,camera,hud,mayPossess,jetpackStatus,presets:(navigationViews={...BL.dsbEnrichment.REVIEWS,...BL.dsbVacancies.REVIEWS,...BL.rescueRoom.VIEWS,...BL.walletsRoom.VIEWS,portara:{yaw:0,pitch:.08,dist:17,target:{x:-45,y:land.heightAt(-45,-48)+BL.dsbAtmosphere.portaraAperture.height/2,z:-48}},"water-falls":{yaw:-.65,pitch:.48,dist:37,target:{x:-37,y:25,z:-16}},"water-pool":{yaw:-.9,pitch:.75,dist:22,target:{x:-45,y:14,z:0}},overview:OVERVIEW,chora:{yaw:.62,pitch:.12,dist:18,target:{x:31,y:7,z:33}}}),landing:"overview",pitch:[.1,1.45],dist:[3,270],follow:{y:1,min:3,max:9,pitch:[.1,.8]},clampCamera:(p,close)=>{if(interiors){interiors.clampCamera(p,avatar?.root.position,avatar?avatar.root.position.y-avatar.baseY:undefined,avatar);if(!interiors.active&&!close)doorwayEye(p);}else p.y=Math.max(p.y,land.heightAt(p.x,p.z)+1);if(!interiors?.active&&land.heightAt(p.x,p.z)<BL.dsbCoast.LEVEL)p.y=Math.max(p.y,BL.dsbCoast.LEVEL+.12);},coarse:matchMedia("(pointer: coarse)").matches,onPlayerAction:act,close:{eyeHeight:1.7,eyeRatio:.95,eyeForward:.16,maxStep:.6,pitch:[-1.2,1.2],orbitDist:12,trailingDist:6,groundAt:(x,z)=>groundAt(x,z,avatar?avatar.root.position.y-avatar.baseY:undefined)}});
     fx=BL.fx.create({root,renderer:ctx.renderer,camera,overlay:ctx.overlay,hud,tickerAt:{x:-45,y:42,z:-44}});
     const splatGeometry=BL.models.particleGeometry("#e34d32",.12,0);
     const walkable=(ax,az,bx,bz,y,h=1.5,a)=>{
@@ -507,6 +539,7 @@
         if(!on){if(interiorFocused)pilot.focusAim();pilot.controls.takeMovement();interiorView=null;interiorFocused=false;}
       },
       onChange:(lighting,label)=>{
+        toss=null;
         if(exitPick){input.remove(exitPick);exitPick=null;}
         if(interiors.active?.room.exitDoor){exitPick=interiors.active.room.exitDoor;input.add(exitPick,{kind:"dsb-exit"});}
         document.body.classList.toggle("dsb-studio-active",!!studioRoom());document.body.classList.toggle("maxis-club-active",!!maxisRoom());
@@ -742,7 +775,8 @@
     studioSession.setMuted(weather.shared.state.muted);studioSession.update(dt);
     Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;
     snacks?.releasePose();wallets.releasePose();
-    if(!gate.isOpen&&!menuOpen()&&!interiors.transitioning){if(!show?.ticket)pilot.readInput(dt);steerWallet(dt);if(crew.player===avatar&&!interiors.transitioning)crew.update(dt,time);if(!interiors.active&&deepWaterReturn()){Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;}pilot.update(dt);}
+    const throwing=studioRoom()&&!interiors.transitioning&&updateStage(studioRoom(),dt,time);
+    if(!throwing&&!gate.isOpen&&!menuOpen()&&!interiors.transitioning){if(!show?.ticket)pilot.readInput(dt);steerWallet(dt);if(crew.player===avatar&&!interiors.transitioning)crew.update(dt,time);if(!interiors.active&&deepWaterReturn()){Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;}pilot.update(dt);}
     wallets.update(dt,time,walletSpace);showWalletLine();
     // A blast's flash leads the Chora's point lights for its moment (the lamp it displaces goes last); the store keeps
     // a slot for it after its own lamps.
@@ -802,7 +836,7 @@
     bigMenu.dispose();bigMenu=null;if(bigPick){input.remove(bigPick.screen);bigPick=null;}
     inkMenu.dispose();inkMenu=null;inkTools.remove();inkTools=null;if(inkPick){input.remove(inkPick.screen);inkPick=null;}
     shopMenu.dispose();shopMenu=null;shopTools.remove();shopTools=null;if(shopPick){input.remove(shopPick.screen);shopPick=null;}
-    if(studioScreen){input.remove(studioScreen);studioScreen=null;}studioSession.dispose();studioSession=null;studioTools.remove();studioTools=null;
+    if(studioScreen){input.remove(studioScreen);studioScreen=null;}toss=null;studioSession.dispose();studioSession=null;studioTools.remove();studioTools=null;
     if(exitPick){input.remove(exitPick);exitPick=null;}
     input.remove(noderunner.screenFace);tv.dispose();tv=null;interiors.dispose();interiors=null;collision.dispose();collision=null;exterior=null;scene.renderOpts=renderOpts;
     noderunner.dispose();noderunner=null;
