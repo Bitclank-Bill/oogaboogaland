@@ -33,7 +33,7 @@
 import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
 import {
-  outlook, rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
+  interiors, outlook, rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
   NPC_FRAME_MAX, NPC_HZ, PROP_MAGIC, PROP_FEATURE, PROP_FRAME_MAX, PROP_HZ, POSE_SAVE_MS, OUTSIDE, HP_HZ, VOICE_TRACK, CHAT_HZ, CHAT_BURST, CHAT_BUCKET_KEEP, CHAT_RETRY_KEEP, CHAT_FEATURE,
   DOOR_ZONE, DOOR_ROOM, DOOR_GRANT_MS, DOOR_TRANSIT_MS, DOOR_PASS_MS, DOOR_HZ, DOOR_BURST, ROOM_LOCK_FEATURE, PIN_PASS_MS, PIN_TRIES, PIN_WAIT_MS, CONTROL_FRAMES, CONTROL_HZ, CONTROL_BURST, SHOT_HZ, SHOT_BURST, SWING_HZ, SWING_BURST, REACT_FEATURE, HAND_EMOJI_FEATURE, REACT_HZ, REACT_BURST,
   GHOST_MAGIC, inGhostArena, watchesGhost, DANCE_FEATURE, lighting,
@@ -396,7 +396,8 @@ export class Room extends DurableObject {
 
   attachment(p) {
     const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null, bedroomPose: !!p.bedroomPose } : {};
-    return { ...(p.outlook ? { outlook: p.outlook } : {}), ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...equipment, ...duel.saved(p) };
+    const use = interiors.enabled(this.env) ? { interior: p.interior || null, bedroomPose: !!p.bedroomPose, homeBeds: p.homeBeds } : {};
+    return { ...use, ...(p.outlook ? { outlook: p.outlook } : {}), ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...equipment, ...duel.saved(p) };
   }
 
   playerStatus(p) {
@@ -1368,6 +1369,7 @@ export class Room extends DurableObject {
     const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.catalog.enabled ? ["character-catalog-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : []), ...(this.env?.ROOM_FEEDS === "1" ? [roomFeeds.FEATURE] : [])];
     if (this.roster) shared.push(ROSTER_FEATURE);
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
+      ...(interiors.enabled(this.env) && !this.aquarium ? { interiors: true } : {}),
       ...(this.chairs ? { outlook: this.chairs } : {}),
       ...(lighting.enabled(this.env) && !this.aquarium && this.bedrooms ? { lighting: true } : {}),
       ...(this.aquarium ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
@@ -1405,6 +1407,7 @@ export class Room extends DurableObject {
     // The resume key carries the same body and voice through HOLD_MS. Keep its suite
     // partition too. A revocation still reaches the held record, and expiry calls drop.
     this.exitRollers(p,true);
+    interiors.leave(this, p);
     outlook.leave(this, p, true);
     this.sockets.delete(p.ws);
     // A wake never rebuilds the player from the socket it lost (the constructor reads attachments).
@@ -1580,7 +1583,8 @@ export class Room extends DurableObject {
       if (msg.index !== undefined) p.hereAt = p.seenAt;
       return lighting.command(this, p, msg);
     }
-    p.seenAt = p.hereAt = Date.now();
+    p.seenAt = Date.now();
+    if (msg?.t !== "interior" || msg.i >= 0) p.hereAt = p.seenAt;
     if (!msg) return;
     // Kept now, so a room that sleeps until its next sweep still knows it.
     if (msg.t === "here") { ws.serializeAttachment(this.attachment(p)); return; }
@@ -1616,6 +1620,7 @@ export class Room extends DurableObject {
       if (!p.controlBucket) p.controlBucket = { tokens: CONTROL_BURST, at: p.seenAt };
       if (!takeToken(p.controlBucket, CONTROL_HZ, p.seenAt, CONTROL_BURST)) return;
     }
+    if (msg.t === "interior" && !this.aquarium) return interiors.command(this, p, msg);
     if (msg.t === "site-roster-resync") return this.roster?.resync(p);
     if (msg.t === "gallery-lift") return this.galleryCommand(p, msg);
     if(msg.t==="lift"){
@@ -1663,6 +1668,7 @@ export class Room extends DurableObject {
       if (this.petHomes) equipmentRoom.pose(this, p);
       if (p.duelRec) duel.pose(this, p);
       outlook.pose(this, p);
+      if (p.interior) interiors.pose(this, p);
       p.poseSeq = (p.poseSeq || 0) + 1;
       const seatLost = Number.isInteger(p.studioSeat) && !studioSeatAllowed(p, p.studioSeat, this.players.values());
       if (seatLost) { delete p.studioSeat; this.removeStudioSpeaker(p.id); this.studio.revision++; this.persistStudio(); this.enforceStudio(); }
@@ -1689,7 +1695,7 @@ export class Room extends DurableObject {
       if (msg.on === p.inHub && sameCrew && roster === p.catalogRoster) return;
       p.catalogRoster = roster;
       p.inHub = msg.on;
-      if (!msg.on) outlook.leave(this, p);
+      if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
       tessQueue.presence(this, p);
       this.electHost();
       // A page arriving on the island catches up with the NPCs at once rather than at the next frame.
@@ -1699,7 +1705,7 @@ export class Room extends DurableObject {
       if (msg.on === p.visible) return;
       p.visible = msg.on;
       if (this.petHomes) equipmentRoom.pose(this, p);
-      if (!msg.on) outlook.leave(this, p);
+      if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
       tessQueue.presence(this, p);
       this.inspect.event("visible", p, { visible: msg.on });
       block.visibility(this, p);
@@ -1715,6 +1721,7 @@ export class Room extends DurableObject {
       this.finishExhibit(p);
       this.releaseSuite(p,"leave");this.exitRollers(p,false);
       p.pet = undefined;
+      interiors.leave(this, p);
       p.bedroomPose = false;
       p.camera = null;
       p.zone = msg.name;
@@ -1852,6 +1859,7 @@ export class Room extends DurableObject {
       return;
     } else if (msg.t === "body") {
       if (msg.name === p.body) return;
+      interiors.leave(this, p);
       outlook.leave(this, p);
       this.releaseSuite(p,"leave");this.exitRollers(p,false);
       this.finishExhibit(p);
@@ -1983,6 +1991,7 @@ export class Room extends DurableObject {
   // often in the same helper that failed it, and so do a close and a socket error.
   drop(p, reason, detail = null) {
     if (this.players.get(p.id) !== p) return;
+    interiors.leave(this, p);
     outlook.leave(this, p, true);
     p.seen = null;
     for (const r of this.players.values()) r.seen?.delete(p.id);
@@ -2030,6 +2039,7 @@ export class Room extends DurableObject {
   }
 
   release(p, reason) {
+    interiors.leave(this, p);
     outlook.leave(this, p);
     this.releaseCabinet(p);
     hockey.leave(this, p.id);
@@ -2622,7 +2632,7 @@ export class Room extends DurableObject {
     const followers = npcFollowers(here, id, eligible), crew = npcFollowers(here, id, (p) => eligible(p) && p.crew);
     if (id === this.hostId && followers === this.followers && crew === this.crewFollowers) return;
     if (this.inspect.on && id !== this.hostId) this.inspect.event("host", null, { login: id ? this.players.get(id).login : "", followers });
-    if (id !== this.hostId) this.lastNpc = null;
+    if (id !== this.hostId) { this.lastNpc = null; if (id) this.players.get(id).homeBeds = null; }
     this.hostId = id;
     this.followers = followers;
     this.crewFollowers = crew;
@@ -3685,6 +3695,7 @@ export class Room extends DurableObject {
     const sweepDue = !this.sweepAt || now >= this.sweepAt;
     this.expireDoors(now);
     outlook.settle(this, now);
+    for (const p of this.players.values()) if (p.interior?.until <= now) interiors.leave(this, p);
     this.expireSuites(now);
     // A cancelled lease can leave its earlier alarm in place. Before the recorded sweep deadline that wake only
     // expires door state and reschedules; it must not turn account reads and stale checks into a high-frequency poll.

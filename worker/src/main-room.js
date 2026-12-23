@@ -60,6 +60,7 @@ tier("hq-basement", -23.5, 21, [
 ]);
 tier("hq-basement", -18, 28, [["B1-16", 169.95], ["B1-17", -169.95]]);
 export const roomKeys = [...bedrooms.keys()];
+export const bedroomFrame = key => bedrooms.get(key);
 // A bed reservation or the corridor outside the door grants no room presence.
 export const insideBedroom = (key, p) => {
   const room = bedrooms.get(key);
