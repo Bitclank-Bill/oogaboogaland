@@ -960,6 +960,12 @@ test("character repos: Save refuses a stale base, a push the island has not read
   // Pushed meanwhile: read first, and the page's base is no longer the newest.
   again();
   const pushed = revise(gh, 3);
+  DB.raw.exec("UPDATE character_repos SET check_count = 100");
+  const limited = await saving(env, me, { handle: "w-s-bitcoin", base: DIGEST, character: next });
+  assert.equal(limited.status, 429);
+  assert.equal(gh.writes.length, 0);
+  DB.raw.exec("UPDATE character_repos SET check_count = 1");
+  again();
   const stale = await saving(env, me, { handle: "w-s-bitcoin", base: DIGEST, character: next });
   assert.equal(stale.status, 409);
   assert.equal((await stale.json()).digest, pushed);

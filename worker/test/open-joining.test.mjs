@@ -1034,3 +1034,45 @@ test("rule: rejected files spend validation allowance and exhaustion still permi
   state.head++;
   assert.equal((await syncRepository(env, me)).changes[0].digest, null);
 });
+
+test("regression: a superseded sweep still announces its committed body and receipt", async t => {
+  const { DB, env, me, told } = repository(t);
+  const batch = DB.batch, notices = [];
+  DB.batch = async statements => {
+    if (statements[0].sql.includes("UPDATE character_repos SET repo_id")) {
+      DB.batch = batch;
+      await syncRepository(env, me, { force: true });
+    }
+    return batch(statements);
+  };
+  const result = await syncRepository(env, me, { notify: (_env, _id, notice) => notices.push(notice) });
+  assert.equal(result.changes.length, 1);
+  assert.deepEqual(told.map(row => row.digest), [result.changes[0].digest, result.changes[0].digest]);
+  assert.equal(notices.length, 1);
+});
+
+test("regression: shared uploads survive a losing sweep and a push cannot supersede the forced read", async t => {
+  const { DB, env, me, files } = repository(t, { bucket: true });
+  const stored = [Promise.withResolvers(), Promise.withResolvers()];
+  const resume = [Promise.withResolvers(), Promise.withResolvers()];
+  let count = 0;
+  env.CHARACTERS.put = async (key, value) => {
+    const i = count++;
+    files.set(key, value);
+    stored[i].resolve();
+    await resume[i].promise;
+  };
+  const sweep = syncRepository(env, me);
+  await stored[0].promise;
+  const studio = syncRepository(env, me, { force: true });
+  await stored[1].promise;
+  await syncRepository(env, me);
+  resume[0].resolve();
+  await sweep;
+  assert.equal(files.size, 1);
+  resume[1].resolve();
+  const saved = await studio;
+  assert.equal(saved.error, null);
+  assert.equal(saved.changes.length, 1);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_file_work").get().n, 0);
+});

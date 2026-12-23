@@ -26,3 +26,15 @@ CREATE TABLE character_app_deliveries (
   received_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 CREATE INDEX character_delivery_time ON character_app_deliveries(received_at);
+
+-- Keep background hints from superseding an interactive save. A crashed
+-- reader or interrupted bucket operation cannot hold off recovery forever.
+ALTER TABLE character_repos ADD COLUMN forced_until INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE character_file_work (
+  digest TEXT NOT NULL,
+  token TEXT NOT NULL,
+  removing INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  PRIMARY KEY(digest, token)
+);
+CREATE INDEX character_file_expiry ON character_file_work(expires_at);

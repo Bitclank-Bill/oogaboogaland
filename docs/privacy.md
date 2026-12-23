@@ -182,7 +182,11 @@ room owners count from creation until newer activity. Repository files and
 publications follow the same limits as signed-in players. Unrelated
 installations, webhook bodies and tokens are never stored. The repository
 link has a random value replaced on each read and daily file-check and
-publication counters. For signed App deliveries D1 stores only a payload
+publication counters. An interactive read takes priority over background
+checks for up to two minutes. Temporary upload and removal reservations
+use a digest, random token, operation and expiry. They end on completion or
+expire after five minutes, with expired records cleared by the installation
+sweep. For signed App deliveries D1 stores only a payload
 fingerprint and receipt time, up to 4,096 entries. The installation sweep
 clears entries at least a day old.
 

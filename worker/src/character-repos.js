@@ -72,9 +72,25 @@ const deleteFiles = async (env, digests) => {
 };
 // One left behind by a replacement or a withdrawal is never served again, so a failure there is let be.
 export const dropFiles = (env, digests) => deleteFiles(env, digests).catch(() => {});
-// One put for a row that was then not written (a block, an account deleted meanwhile), unless a row names it after all.
+// Uploads of identical bytes may overlap. Hold a short reservation from
+// before put through commit. Removal is exclusive and starts only if D1
+// names neither a current character nor an upload for this key.
+const fileWork = async (db, digest, token, removing) => {
+  const result = await db.prepare(`INSERT INTO character_file_work (digest, token, removing, expires_at)
+    SELECT ?1, ?2, ?3, unixepoch() + 300
+    WHERE NOT EXISTS (SELECT 1 FROM character_file_work WHERE digest = ?1 AND expires_at > unixepoch()
+      AND (?3 OR removing))
+    AND (NOT ?3 OR NOT EXISTS (SELECT 1 FROM character_published WHERE digest = ?1))`)
+    .bind(digest, token, removing ? 1 : 0).run();
+  return !!result.meta.changes;
+};
+const releaseFile = (db, digest, token) => db.prepare("DELETE FROM character_file_work WHERE digest = ? AND token = ?")
+  .bind(digest, token);
 const dropUnnamed = async (env, digest) => {
-  if (!await env.DB.prepare("SELECT 1 FROM character_published WHERE digest = ?").bind(digest).first()) await dropFiles(env, [digest]);
+  const token = crypto.randomUUID();
+  if (!await fileWork(env.DB, digest, token, true)) return;
+  try { await dropFiles(env, [digest]); }
+  finally { await releaseFile(env.DB, digest, token).run(); }
 };
 /** The statement that lists an account's files' digests. */
 export const publishedDigests = (env, playerId) => env.DB.prepare("SELECT handle, digest FROM character_published WHERE player_id = ?").bind(playerId);
@@ -199,9 +215,11 @@ const today = () => Math.floor(Date.now() / 86400000), BLOCKED = "A moderator ha
 const heldBack = async (env, playerId) => {
   if (await publishingBlocked(env, playerId)) return BLOCKED;
   if (await paused(env, "publishing")) return "Publishing is paused on the island for now; your newest is read once it resumes";
-  const row = await env.DB.prepare("SELECT publish_day, publish_count FROM character_repos WHERE player_id = ?").bind(playerId).first();
+  const row = await env.DB.prepare("SELECT publish_day, publish_count, check_day, check_count FROM character_repos WHERE player_id = ?").bind(playerId).first();
   if (row && row.publish_day === today() && row.publish_count >= PUBLISH_PER_DAY)
     return `Published ${PUBLISH_PER_DAY} times today, the most a day; your newest is read after midnight UTC`;
+  if (row && row.check_day === today() && row.check_count >= CHECKS_PER_DAY)
+    return "Daily file check limit reached; trying again after midnight UTC";
   return null;
 };
 
@@ -273,11 +291,12 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
     ((${app} IS NULL AND p.last_login_at > 0) OR EXISTS
       (SELECT 1 FROM character_installations WHERE player_id = p.id AND installation_id = ${app})))`;
   const [started, snapshot] = await env.DB.batch([
-    env.DB.prepare(`INSERT INTO character_repos (player_id, sync_id)
-      SELECT ?1, ?2 WHERE ${owns("?1", "?3")}
-      ON CONFLICT(player_id) DO UPDATE SET sync_id = excluded.sync_id
-      WHERE ?3 IS NULL OR ((repo_id IS NULL OR repo_id = ?4) AND sync_id IS ?5)`)
-      .bind(playerId, sync, grant, selected?.body.id ?? null, selected?.generation ?? null),
+    env.DB.prepare(`INSERT INTO character_repos (player_id, sync_id, forced_until)
+      SELECT ?1, ?2, ?6 WHERE ${owns("?1", "?3")}
+      ON CONFLICT(player_id) DO UPDATE SET sync_id = excluded.sync_id, forced_until = excluded.forced_until
+      WHERE (?6 > 0 OR forced_until <= unixepoch())
+        AND (?3 IS NULL OR ((repo_id IS NULL OR repo_id = ?4) AND sync_id IS ?5))`)
+      .bind(playerId, sync, grant, selected?.body.id ?? null, selected?.generation ?? null, force ? now + 120 : 0),
     env.DB.prepare(`SELECT r.repo_id, r.repo, r.head, r.verified_at, r.error, m.room_key
       FROM character_repos r LEFT JOIN main_room_claims m USING(player_id) WHERE r.player_id = ?`).bind(playerId),
   ]);
@@ -393,17 +412,23 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
               const packed = await gzip(text);
               const prior = old && env.CHARACTERS ? await env.CHARACTERS.get(fileKey(old.digest)) : null;
               const bytes = prior && new Uint8Array(await prior.arrayBuffer());
-              if (env.CHARACTERS) await env.CHARACTERS.put(fileKey(digest), packed);
+              if (env.CHARACTERS) {
+                if (!await fileWork(env.DB, digest, sync, false)) throw new Error("File cleanup in progress");
+                try { await env.CHARACTERS.put(fileKey(digest), packed); }
+                catch (e) { await releaseFile(env.DB, digest, sync).run(); throw e; }
+              }
               const url = `https://github.com/${repo.split("/").map(encodeURIComponent).join("/")}/commit/${sha}`;
+              const stored = (key, token) => env.CHARACTERS ? `AND EXISTS (SELECT 1 FROM character_file_work
+                WHERE digest = ${key} AND token = ${token} AND removing = 0 AND expires_at > unixepoch())` : "";
               const result = await env.DB.batch([
                 env.DB.prepare(`INSERT OR IGNORE INTO character_update_notices (player_id, created_at, handle, commit_sha, digest, url)
                   SELECT ?1, ?2, ?3, ?4, ?5, ?6
                   WHERE EXISTS (SELECT 1 FROM players WHERE id = ?1 AND last_login_at > 0 AND banned_at IS NULL)
                     AND NOT EXISTS (SELECT 1 FROM character_published WHERE handle = ?3 AND (player_id <> ?1 OR digest = ?5))
-                    AND ${publish("?1", "?7", "?8")}`)
+                    AND ${publish("?1", "?7", "?8")} ${stored("?5", "?8")}`)
                   .bind(playerId, now, handle, sha, digest, url, grant, sync),
                 env.DB.prepare(`INSERT INTO character_published (handle, player_id, digest, body, commit_sha, data, published_at, movements, pets) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?9, ?10
-                  WHERE ${publish("?2", "?8", "?11")}
+                  WHERE ${publish("?2", "?8", "?11")} ${stored("?3", "?11")}
                   ON CONFLICT(handle) DO UPDATE SET digest = excluded.digest, body = excluded.body, commit_sha = excluded.commit_sha, data = excluded.data, published_at = excluded.published_at, movements = excluded.movements, pets = excluded.pets
                   WHERE character_published.player_id = excluded.player_id AND character_published.digest <> excluded.digest`)
                   .bind(handle, playerId, digest, body, sha, env.CHARACTERS ? EMPTY : packed, now, grant, motion, collection, sync),
@@ -414,7 +439,12 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
                 ...(!bytes || bytes.length > 1900000 ? [] : [env.DB.prepare(`UPDATE appearance_previous SET data = ?1
                   WHERE kind = 'character' AND subject = ?2 AND player_id = ?3 AND digest = ?4 AND length(data) = 0`)
                   .bind(bytes, handle, playerId, old.digest)]),
-              ]).catch(async (e) => { await dropUnnamed(env, digest).catch(() => {}); throw e; });
+                ...(env.CHARACTERS ? [releaseFile(env.DB, digest, sync)] : []),
+              ]).catch(async e => {
+                if (env.CHARACTERS) await releaseFile(env.DB, digest, sync).run().catch(() => {});
+                await dropUnnamed(env, digest).catch(() => {});
+                throw e;
+              });
               if (result[1].meta.changes) {
                 // A withdrawal and a replacement body in one push need one notice.
                 const pending = changes.find(row => row.handle === handle);
@@ -461,7 +491,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   // the new token to the door writes so a failed comparison authorizes
   // neither a claim nor a withdrawal. An intervening pause allows removals.
   const committed = crypto.randomUUID(), permitted = allowedNow("?1");
-  const update = env.DB.prepare(`UPDATE character_repos SET repo_id = ?2, repo = ?3,
+  const update = env.DB.prepare(`UPDATE character_repos SET repo_id = ?2, repo = ?3, forced_until = 0,
     head = CASE WHEN ${permitted} THEN ?4 END, verified_at = ?5, checked_at = ?6,
     error = CASE WHEN EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1) THEN ?12
       WHEN NOT (${permitted}) AND ?7 IS NULL THEN ?13 ELSE ?7 END,
@@ -476,9 +506,12 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   const room = decoration !== undefined && repoId ? publishRoom(env.DB, playerId, repoId, decoration, replacing?.id, committed) : [];
   const result = await env.DB.batch([update, ...room,
     env.DB.prepare("SELECT error, head FROM character_repos WHERE player_id = ?").bind(playerId)]);
-  if (!result[0].meta.changes) return { error: "Repository changed during publication", changes: [] };
-  ({ error, head } = result.at(-1).results[0]);
-  if (decoration && !error && !result[2].meta.changes && !result[4].meta.changes) {
+  // Earlier handle transactions stand even when another read finished
+  // the link. Still invalidate lists and send their revision hints.
+  const superseded = !result[0].meta.changes;
+  if (superseded) error = "Repository changed during publication";
+  else ({ error, head } = result.at(-1).results[0]);
+  if (!superseded && decoration && !error && !result[2].meta.changes && !result[4].meta.changes) {
     error = "This door is taken or you already have a room or a pending claim.";
     await env.DB.prepare("UPDATE character_repos SET error = ? WHERE player_id = ? AND sync_id = ?").bind(error, playerId, committed).run();
   }
@@ -654,6 +687,7 @@ export const scanInstallations = async env => {
   if (!Array.isArray(list) || list.length > PAGE_SIZE) throw new Error("Invalid installation list");
   const stale = await db.prepare("SELECT installation_id FROM character_installations WHERE checked_at < unixepoch() - 600 ORDER BY checked_at LIMIT 1").first();
   await db.prepare("DELETE FROM character_detached_budget WHERE publish_day < unixepoch() / 86400").run();
+  await db.prepare("DELETE FROM character_file_work WHERE expires_at <= unixepoch()").run();
   await db.prepare("DELETE FROM character_detached_checks WHERE check_day < unixepoch() / 86400").run();
   await db.prepare("DELETE FROM character_app_deliveries WHERE received_at <= unixepoch() - 86400").run();
   const pending = await db.prepare("SELECT player_id, erased_at FROM character_pending_erasure ORDER BY checked_at LIMIT 1").first();
@@ -814,13 +848,23 @@ export const saveCharacter = async (request, env, player) => {
     // A push the island has not read yet is read first, so what the page was editing is compared with the newest.
     const head = (await headOf(env, link.repo_id, null)).sha;
     if (head !== link.head) await syncRepository(env, player, { force: true });
-    const current = await env.DB.prepare("SELECT digest, pets FROM character_published WHERE handle = ? AND player_id = ?").bind(handle, player.id).first();
+    const verified = await env.DB.prepare(`SELECT r.head, c.digest, c.pets FROM character_repos r
+      LEFT JOIN character_published c ON c.player_id = r.player_id AND c.handle = ?1
+      WHERE r.player_id = ?2 AND r.repo_id = ?3`).bind(handle, player.id, link.repo_id).first();
+    if (!verified) return json({ error: "Your repository changed. Check it again before saving." }, 409);
+    const current = verified.digest ? verified : null;
+    const stopped = await heldBack(env, player.id);
+    if (stopped) return json({ error: stopped }, 429, { "retry-after": "3600" });
     if (petEdit && (!current || head !== body.head)) return json({ error: "Your repository changed. Reload your pets before saving." }, 409);
     if (preset && (!current || head !== body.base)) return json({ error: "Your repository changed. Refresh the outfits and try again." }, 409);
     if (!preset && (current?.digest ?? null) !== body.base) return json({ error: "Your repository changed since you opened this; its newest look is shown now", digest: current?.digest ?? null }, 409);
     // Choose the path from this commit before writing either file. Never
     // repair a malformed or newer manifest by replacing the player's work.
     const manifest = await readFile(token, full, "ooga.json", head);
+    // A README-only legacy repository has no manifest to sync. Its first
+    // save creates both files exclusively. Never edit an unverified head.
+    if (verified.head !== head && (manifest || current || body.base !== null || !full.toLowerCase().endsWith("/ooga-characters")))
+      return json({ error: "Your repository changed. Check it again before saving." }, 409);
     let layout;
     if (manifest) {
       try { layout = parseManifest(manifest.text); }
