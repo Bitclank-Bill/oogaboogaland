@@ -46,6 +46,8 @@ import "../../src/js/game-wire.js";
 
 const WIRE = globalThis.BL.gameWire;
 const SAVE_MS = 5000, RESUME_MS = 10 * 60000, ACCOUNT = "account:", ACCOUNT_KEEP_MS = 30 * 86400000, RETRY_MS = 5000;
+// A socket whose page (game-net.js pings every 10 s) has said nothing this long is a lost one.
+const SILENT_MS = 25000;
 
 export class GameHost extends DurableObject {
   constructor(ctx, env) {
@@ -210,7 +212,7 @@ export class GameHost extends DurableObject {
   }
 
   record(ws, a) {
-    return { ws, id: a.id, login: a.login, display: a.display, watcher: !!a.watcher, debug: this.debugIds.has(a.id), mayHost: this.suiteIndex >= 0 && mayHost(this.env, a.id), buckets: Object.create(null) };
+    return { ws, at: Date.now(), id: a.id, login: a.login, display: a.display, watcher: !!a.watcher, debug: this.debugIds.has(a.id), mayHost: this.suiteIndex >= 0 && mayHost(this.env, a.id), buckets: Object.create(null) };
   }
 
   async fetch(request) {
@@ -456,6 +458,14 @@ export class GameHost extends DurableObject {
   ownedStack(name,id,sid) {
     if(!this.bind(name) || !this.game.ownedStack || !Number.isSafeInteger(id) || !sid)return null;
     return this.game.ownedStack(id,sid);
+  }
+
+  // Called by the Worker for /api/me (game-summaries.js `keptSeat`): until when this table keeps account `id`'s chair with
+  // their page gone, 0 for none. A page that has pinged within SILENT_MS is still there: another tab or device plays on.
+  seatKept(name, id) {
+    if (!this.bind(name) || !this.game.seatKept || !Number.isSafeInteger(id)) return 0;
+    const p = this.sockets.get(id), heard = p && this.ctx.getWebSocketAutoResponseTimestamp(p.ws);
+    return p && Date.now() - Math.max(p.at, heard ? +heard : 0) < SILENT_MS ? 0 : this.game.seatKept(id);
   }
 
   // (with the session itself once the room has unlocked: the aquarium Room keeps it again)

@@ -1398,6 +1398,9 @@
       state.equipment = data.equipment === true;
       state.characterRepos = data.characterRepos === true;
       state.openJoining = data.openJoining === true;
+      // The Ember Den table keeping their chair since their page went (`until` on this page's clock), for held-seat.js.
+      const seat = data.seat;
+      state.seat = seat && typeof seat === "object" && typeof seat.kind === "string" && typeof seat.venue === "string" && Number.isFinite(seat.left) ? { kind: seat.kind, venue: seat.venue, until: Date.now() + seat.left } : null;
       state.moderator = data.moderator === true;
       state.xLink = data.xLink === true;
       // The games the Worker hosts itself (worker/src/games.js), each followed over its own socket (game-net.js).
