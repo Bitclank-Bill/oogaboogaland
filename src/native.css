@@ -637,6 +637,8 @@ details:not(.chat-about) > summary::-webkit-details-marker { display: none; }
 .profile-side, .profile-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .profile-form[hidden], .profile-body[hidden] { display: none; }
 .profile-look { display: flex; flex-direction: column; gap: 10px; flex: none; min-width: 0; }
+/* A profile that would not load hides its viewer, and has nothing earned to show. */
+.profile-look:not(:has(> :not([hidden]))) { display: none; }
 .profile-collection { display: grid; gap: 12px; padding: 12px 14px; }
 .profile-collection[hidden] { display: none; }
 .profile-badges { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
