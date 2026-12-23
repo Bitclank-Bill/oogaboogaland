@@ -7,6 +7,7 @@ import * as crypto from "../src/crypto.js";
 import * as db from "../src/db.js";
 import * as revisions from "../src/appearance-revisions.js";
 import * as mainRoom from "../src/main-room.js";
+import * as bedroomLayouts from "../src/bedroom-layouts.js";
 import * as outfits from "../src/repository-outfits.js";
 import * as manifest from "../src/ooga-manifest.js";
 import * as highscoreStore from "../src/highscore-store.js";
@@ -56,7 +57,7 @@ anthropic = class { constructor() { throw new Error("Unexpected Claude call"); }
   const http = load("http", { ...cookies, ...db, ...joining }, ["json", "text", "redirect", "fromSite", "safeNext",
     "clientIp", "allowed", "sessionToken", "getSessionFromRequest", "getSessionForRemoval", "readBody", "serviceSession", "asPlayer", "asWatcher"]);
   const app = load("character-app", {}, ["appConfigured", "appJwt", "appRead", "branchOf", "installUrl", "readFile", "repositoryToken", "writeFile"]);
-  const repos = load("character-repos", { ...revisions, ...http, ...app, excludedContributor, ...manifest, ...outfits, ...mainRoom, ...joining, CAST_ROWS: cast }, ["handleCharacterRepos", "characterReposEnabled", "syncOnVisit", "dropRenamed", "dropFiles", "publishedDigests", "forgetFiles", "invalidateFiles", "announce", "withdrawAll"]);
+  const repos = load("character-repos", { ...revisions, ...http, ...app, excludedContributor, ...manifest, ...outfits, ...mainRoom, ...bedroomLayouts, ...joining, CAST_ROWS: cast }, ["handleCharacterRepos", "characterReposEnabled", "syncOnVisit", "dropRenamed", "dropFiles", "publishedDigests", "forgetFiles", "invalidateFiles", "announce", "withdrawAll"]);
   const auth = load("auth", { ...cookies, ...crypto, ...db, ...http, ...joining, ...repos, revokeChats, fetch: fetcher }, ["handleAuth"]);
   const moderation = load("character-moderation", { ...revisions, ...mainRoom, ...http, ...db, ...repos, ...joining, teamMember, revokeChats, CAST_ROWS: cast }, ["handleCharacterModeration", "pruneCharacterReports"]);
   const summaries = load("game-summaries", { ...http, GAME_KINDS, gameName }, ["handleGameSummaries", "createGameSummaries", "forgetGameAccounts", "keptSeat", "SUMMARY_MAX_AGE"]);
