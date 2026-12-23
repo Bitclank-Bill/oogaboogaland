@@ -714,9 +714,10 @@ that still names your old door cannot undo the move or replace its new owner.
 
 This draft is available only on a loopback Worker with `BEDROOM_EDITOR=1`
 and migration `0052`. Public islands keep the rules above. The signed-in
-owner opens **Edit room** on their permanent room card. Drag to move the
-selected item, or use **Precision** for a private preview, optional snapping
-and an explicit confirmation. Reset returns an item to its source position.
+owner opens **Edit room** on their permanent room card. Push toward the
+window, pull toward the entrance, slide sideways or turn the selected
+furnishing. **Release** saves it. **Precision** opens a private cutaway
+with drag controls, coordinates, optional snapping and explicit confirmation. Reset returns an item to its source position.
 Undo and redo last for the current editing session.
 
 **Layouts** manages three named designs. Duplicate a layout under a new name,

@@ -42,3 +42,26 @@
 .room-library input[type=text] { cursor: text; width: 100%; font-size: 16px; }
 .room-editor.view-only canvas { height: min(68dvh, 610px); cursor: default; }
 .room-editor small { display: block; overflow-wrap: anywhere; }
+.room-editor.on-floor { width: min(348px, 94vw); margin: auto 2vw 3dvh auto; }
+.room-editor.on-floor::backdrop { background: transparent; }
+.room-editor.on-floor article { display: block; }
+.room-editor.on-floor header { padding: 9px 12px; }
+.room-editor.on-floor h2 { font-size: 18px; }
+.room-editor.on-floor section { padding: 11px; gap: 8px; }
+.room-editor.on-floor .room-grab { display: grid; grid-template-columns: repeat(3, 1fr); }
+.room-editor.on-floor nav:last-child button:first-child { background: #ffb856; color: #221910; }
+@media (max-width: 740px) {
+  .room-editor.on-floor[open] {
+    margin: auto auto max(1dvh, env(safe-area-inset-bottom));
+    padding: 7px; display: grid; gap: 5px; grid-template-columns: 1fr 1fr 44px;
+  }
+  .room-editor.on-floor :is(header, article, section, nav:first-child) { display: contents; }
+  .room-editor.on-floor :is(header div, p, nav:first-child button:first-child) { display: none; }
+  .room-editor.on-floor header .room-designs { width: 100%; grid-column: 2; grid-row: 1; }
+  .room-editor.on-floor header button:last-child { grid-column: 3; grid-row: 1; }
+  .room-editor.on-floor nav:first-child button:last-child { grid-column: 1; grid-row: 1; }
+  .room-editor.on-floor :is(select, nav) { grid-column: 1 / -1; }
+  .room-editor.on-floor select { grid-column: 1 / 2; padding: 3px; min-width: 0; }
+  .room-editor.on-floor output { grid-column: 2 / -1; grid-row: 2; align-self: center; font-size: 13px; text-align: center; }
+  .room-editor.on-floor .room-grab { gap: 5px; }
+}

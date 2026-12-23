@@ -246,7 +246,11 @@
       if (editor || !claim?.library || !own || own.key !== claim.library.room || login !== BL.net.state.me?.login) return;
       editingRoom = own.room;
       const user = login, key = own.key;
-      const closed = () => { editor = editingRoom = null; };
+      const closed = () => {
+        editor = editingRoom = null;
+        if (active) render();
+      };
+      card.hidden = reopen.hidden = true;
       const write = async data => {
         if (!active || !editor || user !== BL.net.state.me?.login || key !== own?.key) throw new Error("Room unavailable");
         const reply = await fetch("/api/characters/repo/room", { method: "PUT", signal: AbortSignal.timeout(10000),
@@ -261,7 +265,8 @@
         const state = claim.library, slot = state.slots[state.active];
         editor = BL.roomEditor.open({ room: target, rendererKind: renderer.kind, label: labelOf(target) + " · Private move preview",
           row: { owner: user, layout: slot.base, placements: slot.placements }, closed });
-      } else editor = BL.roomEditor.library({ room: own.room, rendererKind: renderer.kind, owner: user, label: labelOf(own.room), state: claim.library, write, closed });
+      } else editor = BL.roomEditor.library({ room: own.room, rendererKind: renderer.kind, owner: user,
+        label: labelOf(own.room), state: claim.library, write, closed, world: () => own?.pieces });
     };
     let review = null, selected = null, presented = null, count = 0;
     const choice = (label, run) => {
@@ -345,6 +350,7 @@
       actions.hidden = !count;
     };
     const render = () => {
+      if (editor) { card.hidden = reopen.hidden = true; return; }
       const site = sites.get(near), mine = site && site.owner === login, held = site?.expiresAt;
       const owner = own && own.owner === login && !own.expiresAt && !own.daysAway && claim?.home === own.key &&
         Array.isArray(claim.offers) && !held && !site?.daysAway;
@@ -550,8 +556,9 @@
           const door = doors.get(row.key), room = door?.room;
           if (!room) continue;
           const signature = JSON.stringify(row), old = sites.get(room);
-          const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
-            group: row.layout?.palette ? dress(room, row) : null, interior: renderer.kind === "webgl2" ? interiorOf(row) : null };
+          const pieces = account?.library && account.home === row.key && row.owner === user ? {} : null;
+          const site = old?.signature === signature && !!old.pieces === !!pieces ? old : { ...row, signature, room, pieces, plate: nameplate(door, row),
+            group: row.layout?.palette ? dress(room, row, pieces) : null, interior: renderer.kind === "webgl2" ? interiorOf(row) : null };
           if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
           if (row.expiresAt) timed = true;
           seen.set(room, site);

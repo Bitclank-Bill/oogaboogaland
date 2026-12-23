@@ -37,8 +37,9 @@
 
   // save resolves only after the authority accepts the change. An interrupted
   // drag, failed write or cancelled preview never enters session history.
-  const open = ({ room, row, label, save, occupied, closed, manage, resolve, rendererKind }) => {
-    const pieces = {}, root = shell(room, row, pieces), ids = Object.keys(pieces);
+  const open = ({ room, row, label, save, occupied, closed, manage, resolve, rendererKind, world }) => {
+    const pieces = {}, ids = Object.keys(home).filter(key => BL.roomPlacement.present(row.layout, key));
+    let root;
     const positions = {}, undo = [], redo = [];
     for (const key of ids) positions[key] = row.placements?.[key] || home[key];
     let id = resolve || ids[0], draft = positions[id], drag = null, busy = false, disposed = false, frame = 0;
@@ -86,9 +87,20 @@
     Object.assign(camera.position, { x: 12 * s, y: 17.4, z: -12 * c });
     const opts = { clear: [0.072, 0.09, 0.103], ambientFloor: 0.52, shadowExtent: 7,
       light: { x: 0.4, y: 0.8, z: -0.447 }, shadowStrength: 0.48, bloomStrength: 0.22 };
-    let renderer;
+    const direct = !!(world && save && id && !resolve);
+    let renderer, precise = !!resolve;
+    const controls = document.createElement("nav");
+    controls.className = "room-grab";
+    controls.hidden = true;
+    hint.after(controls);
+    let held = null;
+    const restore = () => {
+      if (held) place(held, positions[id]);
+      held = null;
+    };
     const dispose = () => {
       if (disposed) return;
+      restore();
       disposed = true;
       cancelAnimationFrame(frame);
       observer.disconnect();
@@ -97,29 +109,57 @@
     };
     const draw = () => {
       frame = 0;
-      if (!renderer.render(root, camera, opts)) {
+      if (!canvas.hidden && renderer && !renderer.render(root, camera, opts)) {
         if (renderer.failure) dispose();
         else redraw();
       }
     };
     const redraw = () => { if (!frame && !disposed) frame = requestAnimationFrame(draw); };
     const observer = new ResizeObserver(() => {
+      if (canvas.hidden || !canvas.clientWidth) return;
+      if (!root) root = shell(room, { ...row, placements: positions }, pieces);
+      if (id && Number.isFinite(draft.x + draft.z + draft.yaw)) place(pieces[id], draft);
+      try { renderer ||= (rendererKind === "canvas2d" ? BL.canvasRenderer : BL.glRenderer).createRenderer(canvas, { quality: "medium" }); }
+      catch { dispose(); return; }
       renderer.resize();
       camera.orthoHeight = Math.max(12.8, 10.8 * canvas.clientHeight / canvas.clientWidth);
       redraw();
     });
-    try { renderer = (rendererKind === "canvas2d" ? BL.canvasRenderer : BL.glRenderer).createRenderer(canvas, { quality: "medium" }); }
-    catch (error) { dispose(); throw error; }
     observer.observe(canvas);
     dialog.oncancel = e => { e.preventDefault(); dispose(); };
     close.onclick = dispose;
     if (panel.hidden) return dispose;
 
-    let precise = !!resolve;
+    const release = document.createElement("button");
+    release.textContent = "Release";
+    cancel.before(release);
+    for (const [name, x, z, turn] of [["Left", 1, 0, 0], ["Push", 0, 1, 0], ["Right", -1, 0, 0],
+      ["↶ 15°", 0, 0, 15], ["Pull", 0, -1, 0], ["↷ 15°", 0, 0, -15]]) {
+      const button = document.createElement("button");
+      button.textContent = name;
+      button.onclick = () => {
+        const p = { x: Math.round(draft.x * 100 + x * 25) / 100, z: Math.round(draft.z * 100 + z * 25) / 100,
+          yaw: (draft.yaw + turn) % 360 };
+        const blocked = obstruction(id, p, row.layout);
+        if (!blocked) draft = p;
+        refresh(blocked);
+      };
+      controls.append(button);
+    }
     const available = () => !drag && !busy;
     const refresh = (message = "", typing = false) => {
       const reason = obstruction(id, draft, row.layout) || (occupied?.(id) ? "This item is occupied" : "");
-      const dirty = !same(draft, positions[id]);
+      const dirty = !same(draft, positions[id]), inRoom = direct && !precise;
+      dialog.classList.toggle("on-floor", inRoom);
+      axes.hidden = canvas.hidden = inRoom;
+      controls.hidden = release.hidden = !inRoom;
+      confirm.hidden = inRoom;
+      for (const button of controls.children) button.disabled = busy;
+      release.disabled = !dirty || busy || !!reason;
+      if (inRoom) {
+        held = world()?.[id];
+        if (held) place(held, draft);
+      }
       for (const key in fields) {
         fields[key].disabled = busy || !!drag;
         if (!typing) fields[key].value = draft[key];
@@ -133,14 +173,14 @@
       move.setAttribute("aria-pressed", !precise);
       precision.setAttribute("aria-pressed", precise);
       snap.parentNode.hidden = !precise;
-      confirm.parentNode.hidden = !precise;
+      confirm.parentNode.hidden = !precise && !inRoom;
       cancel.disabled = !available() || !dirty;
       confirm.disabled = !available() || !dirty || !!reason;
-      hint.textContent = resolve ? "Adjust this item to accept the update." : precise ? "Private preview · " + ids.length + " movable items" : "Drag to move. Release to save.";
+      hint.textContent = inRoom ? "Push toward the window. Release to save." : resolve ? "Adjust this item to accept the update." : precise ? "Private preview · " + ids.length + " movable items" : "Drag to move. Release to save.";
       note.textContent = busy ? "Saving…" : reason || message || (dirty ? "Preview only" : "Position clear");
-      note.classList.toggle("blocked", !!reason);
-      if (Number.isFinite(draft.x + draft.z + draft.yaw)) place(pieces[id], draft);
-      redraw();
+      note.classList.toggle("blocked", !!reason || !!message && !message.startsWith("Saved"));
+      if (root && Number.isFinite(draft.x + draft.z + draft.yaw)) place(pieces[id], draft);
+      if (!inRoom) redraw();
     };
     const commit = async (step, from, to) => {
       if (busy || drag) return;
@@ -158,6 +198,7 @@
         if (to.length === HISTORY) to.shift();
         to.push(step);
         positions[key] = target;
+        held = null;
         select.value = id = key;
         message = "Saved · " + undo.length + " of " + HISTORY + " undo steps";
       } catch { message = "Couldn’t save. Reopen to refresh."; }
@@ -167,11 +208,11 @@
     const apply = () => commit({ id, before: positions[id], after: draft }, null, undo);
     back.onclick = () => commit(undo.at(-1), undo, redo);
     forward.onclick = () => commit(redo.at(-1), redo, undo);
-    confirm.onclick = apply;
+    release.onclick = confirm.onclick = apply;
     cancel.onclick = () => { draft = positions[id]; refresh(); };
     reset.onclick = () => { draft = home[id]; if (precise) refresh(); else apply(); };
-    select.onchange = () => { id = select.value; draft = positions[id]; refresh(); };
-    move.onclick = precision.onclick = e => { precise = e.currentTarget === precision; refresh(); };
+    select.onchange = () => { restore(); id = select.value; draft = positions[id]; refresh(); };
+    move.onclick = precision.onclick = e => { restore(); precise = e.currentTarget === precision; refresh(); };
     const round = n => precise && snap.checked ? Math.round(n * 4) / 4 : Math.round(n * 100) / 100;
     const edit = () => {
       draft = { x: round(fields.x.valueAsNumber), z: round(fields.z.valueAsNumber), yaw: fields.yaw.valueAsNumber };
@@ -219,7 +260,7 @@
   };
   // Use a new preview root when switching slots. The public room stays
   // untouched until a confirmed selection succeeds on the Worker.
-  const library = ({ room, owner, label, state, write, closed, rendererKind }) => {
+  const library = ({ room, owner, label, state, write, closed, rendererKind, world }) => {
     let dismiss, ended = false, switching = false, busy = false;
     const end = () => { if (!switching && !ended) { ended = true; closed(); } };
     const clear = () => { switching = true; dismiss?.(); switching = false; };
@@ -237,7 +278,7 @@
         await change(resolving ? "resolve" : "place", index, { item, position });
         if (resolving && !ended) menu();
       };
-      dismiss = open({ room, rendererKind, label: label + " · " + (resolving ? "Repository update" : slot.name),
+      dismiss = open({ room, rendererKind, world, label: label + " · " + (resolving ? "Repository update" : slot.name),
         row: { owner, layout: slot.base, placements: slot.placements },
         save: resolving || !state.retained && index === state.active && (index || !state.conflict) ? save : null, resolve: resolving && slot.item, manage: menu, closed: end });
     };
