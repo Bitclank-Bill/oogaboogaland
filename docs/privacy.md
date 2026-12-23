@@ -73,7 +73,10 @@ can read that library while they hold a permanent room. The room feed and
 appearance moderation see the active decor and placement, never the library
 or a pending preview. All furniture edits stay on the device until confirmed.
 After a successful save the island sends a refresh notice with the room key
-to admitted occupants. Undo history lasts only for the editing session.
+to admitted occupants. When a layout changes or moves, nearby clients with
+interiors enabled can also receive a request to refresh that room's mechanisms.
+The request identifies the door and carries no layout name, slot or account ID.
+Undo history lasts only for the editing session.
 Moving, swapping or losing a room keeps the library with its owner. Deleting
 the account deletes the library. The editor writes nothing to GitHub.
 Migration `0053` also records the account and kind of each qualifying built-in

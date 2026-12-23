@@ -738,8 +738,11 @@ your placement, active layout and undo history alone.
 preview an inactive design or confirm a switch. Switch away before deleting a
 design. The first slot follows verified repository updates. A duplicate keeps
 a snapshot. A conflicting update keeps the last valid design until the owner
-reviews the new position. Restoring a layout replaces it with the repository
-design. A move preview uses the owner's own decor at the new door. The
+reviews the new position. With lighting and interiors enabled, a duplicate
+starts with the same switch and furnishing settings. They then change
+independently. Restoring the active layout returns it to the repository
+design and resets its settings to defaults, leaving other layouts alone.
+A move preview uses the owner's own decor at the new door. The
 repository key starts a claim. Subsequent updates on the same verified link
 follow the current assignment, even when the file still names an old door.
 

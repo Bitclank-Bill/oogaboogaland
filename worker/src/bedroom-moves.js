@@ -35,6 +35,13 @@ const changed = (room, key) => {
     room.send(room.players.get(id).ws, { t: "bedroom-changed", key });
   room.feeds?.delete("rooms");
 };
+// A different design can have identical public decor. Refresh its circuits
+// and mechanisms even after evacuation has emptied the admitted set.
+const replaced = (room, key) => {
+  room.refreshBedroomLighting?.(key, true);
+  interiors?.refreshLayout?.(room, key);
+  changed(room, key);
+};
 
 // The input gate covers the occupancy decision, conditional D1 commit,
 // relocation and admission refresh. A losing write never expels anyone.
@@ -52,9 +59,8 @@ export const commit = async (room, id, body) => {
     clear(room, source);
     clear(room, key);
     await gates?.refresh();
-    room.refreshBedroomLighting?.();
-    changed(room, source);
-    changed(room, key);
+    replaced(room, source);
+    replaced(room, key);
     return true;
   }
   if (action !== "layout") return null;
@@ -75,10 +81,16 @@ export const commit = async (room, id, body) => {
   if (replacing) {
     clear(room, key);
     await gates?.refresh();
-  } else if (affected?.length && state.active === body.index) clear(room, key, affected);
+    replaced(room, key);
+    return state;
+  }
+  if (affected?.length && state.active === body.index) clear(room, key, affected);
   // The circuit subscription is tied to the library version, even if only
   // an inactive slot was deleted and the visible design stayed the same.
-  room.refreshBedroomLighting?.();
-  if (replacing || placing && state.active === body.index) changed(room, key);
+  room.refreshBedroomLighting?.(key, false);
+  // Only deleting a slot before the active design shifts its index. Keep
+  // seats attached to that design without exposing its index in the feed.
+  if (operation === "delete" && body.index <= state.active) interiors?.refreshLayout?.(room, key, state.active);
+  if (placing && state.active === body.index) changed(room, key);
   return state;
 };

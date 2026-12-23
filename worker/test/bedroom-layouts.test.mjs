@@ -29,11 +29,11 @@ test("contract: a swap carries existing built-in rooms by account and never gran
   const island = {
     env: { ...env, ENVIRONMENT: "local", BEDROOM_ACCESS: "1", BEDROOM_PRIVACY: "1",
       ROOM: { getByName() { assert.fail("a transfer inside the island must not call its own RPC"); } } },
-    players: new Map(), refreshBedroomLighting: () => events.push("lighting"),
+    players: new Map(), refreshBedroomLighting: (key, replace) => events.push([key, replace]),
     bedrooms: { occupants: () => [], evacuate: key => events.push(key), refresh: () => events.push("access") }
   };
   assert.ok(await commit(island, stone, { action: "accept", source, room, other: "One", token }));
-  assert.deepEqual(events, [source, room, "access", "lighting"]);
+  assert.deepEqual(events, [source, room, "access", [source, true], [room, true]]);
   const swapped = await rooms();
   assert.equal(swapped.find(r => r.key === source).builtIn, "stone");
   assert.equal(swapped.find(r => r.key === room).builtIn, "hearth");
@@ -129,10 +129,13 @@ test("rule: only confirmed changes refresh admitted occupants and only affected 
 
 test("contract: repository alternatives stay private and preserve per-slot settings through rename, deletion and duplication", async () => {
   const { parseDesigns, provision } = await import("../src/bedroom-layouts.js");
+  const { commit } = await import("../src/bedroom-moves.js");
   const DB = memoryD1(new URL("../migrations/", import.meta.url));
   DB.raw.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (1, 'Studio', 1, 1);
     INSERT INTO character_repos(player_id, repo_id, checked_at, sync_id) VALUES (1, 101, 1, 'sync');
     CREATE TABLE IF NOT EXISTS bedroom_lighting(owner INTEGER, slot INTEGER, bits INTEGER, version INTEGER, PRIMARY KEY(owner,slot));
+    CREATE TABLE IF NOT EXISTS bedroom_interiors(owner INTEGER, slot INTEGER, bits INTEGER, version INTEGER, PRIMARY KEY(owner,slot));
+    INSERT INTO bedroom_interiors VALUES (1, 0, 31, 1), (1, 1, 23, 4), (1, 2, 17, 5);
     INSERT INTO bedroom_lighting VALUES (1, 0, 7, 1), (1, 1, 4, 3), (1, 2, 9, 2)`);
   const room = "HQ-22", base = { format: 1, room, palette: "lagoon", lighting: "amber", furniture: "writing-desk",
     art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Window study" };
@@ -143,7 +146,11 @@ test("contract: repository alternatives stay private and preserve per-slot setti
   await DB.batch([...publishRoom(DB, 1, 101, primary, null, "sync"), provision(DB, 1, 101, primary, alternatives, "sync")]);
   const active = () => JSON.parse(DB.raw.prepare("SELECT layout FROM main_room_claims WHERE player_id = 1").get().layout);
   assert.deepEqual(active(), base);
-  const edit = async (action, index, name) => editLayout(DB, 1, { room, version: (await ownerLayouts(DB, 1)).version, action, index, name });
+  const refreshes = [];
+  const island = { players: new Map(), env: { DB, BEDROOM_EDITOR: "1", SITE_ORIGIN: "http://localhost:8787" },
+    refreshBedroomLighting: (key, replace) => refreshes.push([key, replace]) };
+  const edit = async (operation, index, name) => commit(island, 1, {
+    room, version: (await ownerLayouts(DB, 1)).version, action: "layout", operation, index, name });
   await edit("rename", 2, "Reading nook");
   await edit("select", 2);
   await edit("delete", 1);
@@ -153,4 +160,15 @@ test("contract: repository alternatives stay private and preserve per-slot setti
   const library = await edit("duplicate", 1, "Copy");
   assert.equal(library.slots[1].name, "Reading nook");
   assert.deepEqual(DB.raw.prepare("SELECT bits FROM bedroom_lighting ORDER BY slot").all().map(r => r.bits), [7, 9, 9]);
+  const mechanisms = () => DB.raw.prepare("SELECT slot, bits, version FROM bedroom_interiors ORDER BY slot").all()
+    .map(r => [r.slot, r.bits, r.version]);
+  assert.deepEqual(mechanisms(), [[0, 31, 1], [1, 17, 6], [2, 17, 7]]);
+  // Restoring an unchanged linked preset resets only its own switches and
+  // mechanisms, even though the public room revision cannot signal a change.
+  const before = active();
+  assert.ok(await edit("restore", 1));
+  assert.deepEqual(active(), before);
+  assert.deepEqual(mechanisms(), [[0, 31, 1], [2, 17, 7]]);
+  assert.deepEqual(DB.raw.prepare("SELECT bits FROM bedroom_lighting ORDER BY slot").all().map(r => r.bits), [7, 9]);
+  assert.deepEqual(refreshes, [[room, false], [room, true], [room, false], [room, false], [room, true]]);
 });
