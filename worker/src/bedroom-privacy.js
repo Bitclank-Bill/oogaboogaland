@@ -1,6 +1,7 @@
 // One island authority. No D1 reads on movement. Private decisions never
 // come from a character, a displayed login, or a door's animation.
-import { bedroomBoundary } from "./main-room.js";
+import { bedroomBoundary, inactiveRooms } from "./main-room.js";
+import { visibleRevisions } from "./appearance-revisions.js";
 
 const along = (room, p) => p.x * room.sin - p.z * room.cos;
 const across = (room, p) => p.x * room.cos + p.z * room.sin;
@@ -34,6 +35,23 @@ const throughWindow = (r, p, next) => {
 const aperture = (leaf, now) => Math.min(1, Math.max(0, leaf.from +
   Math.max(0, now - leaf.at) * (leaf.open ? 0.0027 : -0.0019)));
 const claims = "(SELECT player_id, room_key FROM main_room_claims WHERE room_key NOT IN (SELECT room_key FROM main_room_holds))";
+// Match the editor feed. A suppressed build or a replacement occupant
+// must not inherit the painted window's sound and passage restrictions.
+const paintedWindow = async env => {
+  if (env.BEDROOM_EDITOR !== "1" || !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.SITE_ORIGIN)) return "HQ-33";
+  const db = env.DB;
+  if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bedroom_builds'").first()) return "HQ-33";
+  const row = await db.prepare(`SELECT 'room' AS kind, m.room_key AS subject, m.layout, o.token
+    FROM bedroom_builds b JOIN main_room_claims m USING(player_id)
+    JOIN appearance_owners o USING(player_id) JOIN character_repos r USING(player_id, repo_id)
+    JOIN players p ON p.id = b.player_id
+    WHERE b.kind = 'stone' AND m.layout IS NOT NULL AND p.banned_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = p.id)
+      AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = m.room_key)`).first();
+  if (!row || (await inactiveRooms(env)).has(row.subject)) return null;
+  const [shown] = await visibleRevisions(db, [row]);
+  return shown.revoked ? null : row.subject;
+};
 export class BedroomPrivacy {
   constructor(room, protocol = {}) {
     this.protocol = protocol;
@@ -48,19 +66,16 @@ export class BedroomPrivacy {
   // Called under the island input gate on wake, roster changes and writes.
   async refresh() {
     const db = this.room.env.DB;
-    const portable = this.room.env.BEDROOM_EDITOR === "1" &&
-      await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bedroom_builds'").first();
-    const builds = portable ? "LEFT JOIN bedroom_builds built ON built.player_id = b.player_id" : "";
+    const painted = await paintedWindow(this.room.env);
     const grants = this.owners === claims ? "NULL AS guest" : "g.guest";
     const join = this.owners === claims ? "" : "LEFT JOIN bedroom_guests g ON g.owner = b.player_id";
     const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login,
-      ${portable ? "built.kind" : "CASE WHEN b.room_key = 'HQ-33' THEN 'stone' END"} AS interior,
       CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.palette') END AS palette,
       CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.architecture') END AS architecture,
       v.locked, v.dnd, v.suspend, coalesce(v.away, 1) AS away, v.pane, ${grants}
       FROM ${this.owners} b JOIN players p ON p.id = b.player_id
       LEFT JOIN main_room_claims m ON m.room_key = b.room_key AND m.player_id = b.player_id
-      ${builds} LEFT JOIN bedroom_privacy v ON v.player_id = b.player_id ${join}`).all();
+      LEFT JOIN bedroom_privacy v ON v.player_id = b.player_id ${join}`).all();
     const rooms = new Map();
     for (const row of results) {
       const key = row.room_key, frame = bedroomBoundary(key);
@@ -72,7 +87,7 @@ export class BedroomPrivacy {
         Object.assign(r, { login: row.login, locked: !!row.locked, dnd: !!row.dnd, suspend: !!row.suspend,
           away: !!row.away, pane: !!row.pane, guests: new Set() });
         const design = row.architecture && JSON.parse(row.architecture);
-        r.window = (row.interior !== "stone" || !!row.palette) && design?.window?.material !== "wall";
+        r.window = (key !== painted || !!row.palette) && design?.window?.material !== "wall";
         // Same minimum vestibule as bedroomDesign.partitionDepth in Stage 3.
         r.inner = design?.partition?.door ? Math.max(r.radius - 4.02, r.door + 2.8) : 0;
         r.paired = !!(r.inner && design.partition.airlock);
@@ -427,7 +442,7 @@ export class BedroomPrivacy {
         const z = along(room, other);
         const inside = listener.bedroom ? listener : speaker;
         if (room.inner && inside.behind !== (z >= room.inner) && !(room.audible & 4)) return false;
-        return z >= room.back ? room.audible & 2 : z <= room.door && room.audible & 1;
+        return z >= room.back ? room.window && room.audible & 2 : z <= room.door && room.audible & 1;
       }));
     }
     return plan;

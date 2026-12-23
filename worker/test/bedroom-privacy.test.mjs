@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import { BedroomPrivacy } from "../src/bedroom-privacy.js";
+import { appearances } from "../src/appearance-revisions.js";
 
 const key = "HQ-34";
 const setup = async () => {
@@ -153,6 +154,31 @@ test("rule: manual and bedroom pauses preserve relationships and ordinary proxim
   assert.deepEqual(heard(), [3]);
   pause("pause", false);
   assert.ok(mutual(privacy.audibleLinks, 1, 3));
+});
+
+test("contract: a portable painted window blocks sound only while its build is visible in the local editor", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000000 });
+  const { privacy, DB, move, set, owner, other } = await setup();
+  DB.raw.exec(`CREATE TABLE IF NOT EXISTS bedroom_builds(player_id INTEGER PRIMARY KEY,kind TEXT);
+    INSERT INTO bedroom_builds VALUES (1,'stone');
+    UPDATE character_repos SET repo_id=123 WHERE player_id=1;
+    UPDATE main_room_claims SET repo_id=123, layout='{"room":"HQ-34","format":1}' WHERE player_id=1`);
+  const env = privacy.room.env;
+  env.BEDROOM_EDITOR = "1";
+  env.SITE_ORIGIN = "https://site.test";
+  move(owner, 37); move(other, 42);
+  const hear = () => privacy.filter(new Map([[3, [1]]]), () => false).get(3);
+  await set(owner, "pane", true);
+  assert.deepEqual(hear(), [1]);
+  env.SITE_ORIGIN = "http://127.0.0.1:8787";
+  await privacy.refresh();
+  assert.equal(privacy.rooms.get(key).window, false);
+  assert.deepEqual(hear(), []);
+  const [current] = await appearances(DB, "room", key);
+  DB.raw.prepare("INSERT INTO appearance_quarantine VALUES (?,1,'room',?,NULL,0)").run(current.revision, key);
+  await privacy.refresh();
+  assert.equal(privacy.rooms.get(key).window, true);
+  assert.deepEqual(hear(), [1]);
 });
 
 test("rule: the voice path survives a closing slide, then closes in both directions", async t => {
