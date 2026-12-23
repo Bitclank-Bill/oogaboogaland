@@ -6,6 +6,16 @@ The Studio screen and its accessible panel share one HTML video element. The rev
 
 Enter DSB Studio and enable Studio sound explicitly. Listening does not request microphone access. The personal sound choice takes priority over host program volume. Microphone publication requires a separate click and browser permission; a host cannot activate another person's microphone. Muting/leaving Studio sound stops voice and silences the program. Sound and mic failures remain visible in the panel. Readiness distinguishes a receive session ready with no speakers from actual connecting/connected media; requesting sound does not claim successful listening. The panel reports buffering, autoplay blocking and microphone permission, offers retry, and explains disabled speaking.
 
+### ON AIR
+
+Inside DSB Studio, Yellow opens **Studio screen / audio** and chooses **Go ON AIR**. The red tally replaces the small Studio lettering and a gorilla patrols the deck. Choosing **Go off air**, leaving the Studio, releasing the body or losing the connection reopens the stage.
+
+The Room accepts the `air` command with a boolean `on` only from YellowBrokeIt's authenticated GitHub ID (328493845) with a body in the Studio. Neither the avatar, a matching display name nor hosting gives control. The panel follows the Room's `onAir` and per-connection `stageOwner` flags. This switch starts no broadcast and changes no speaking or host rules.
+
+While live, the Room returns other stage occupants to the rear landing, checks incoming poses and refuses the three stage seats. Leaving a chair ends its existing seated privileges. The audience, galleries and upstairs loft stay accessible. Current clients animate a short toss unless reduced motion is requested. Older clients may show a different local position, but the Room corrects the shared one. Disconnected solo visits have no shared stage.
+
+### Program and microphone controls
+
 An approved host claims the session. **Present** permits only host speech, while **Open discussion** permits seated attendees who explicitly join conversation. Pausing a program does not change the speaking mode. Host controls play/pause, seek and program volume. Host source selection and Next choose only reviewed catalogue IDs; seek bounds and synchronization use that source’s declared duration. Captions can be toggled and the transcript is available in the panel. Native captions are displayed in that accessible panel; the in-world video texture does not rasterize them. Production content requires reviewed rights, durations and captions before adding an entry; arbitrary URLs are never accepted. Host transfer is limited to another approved account in the Studio and requires renewed microphone consent. Speaking revocation is separate from personal browser mute.
 
 `STUDIO_HOST_IDS` is a comma-separated list of stable numeric GitHub account IDs. It has no implicit default: missing, empty or malformed configuration authorizes nobody. It is independent of NPC simulation election and contributor/body ownership. Operators set it through the normal reviewed Worker configuration once a host is approved; no service configuration is changed by this PR.

@@ -1543,6 +1543,8 @@
     if (state.broadcast && BL.broadcastWire.scope(zone) !== BL.broadcastWire.scope(name)) {
       for (const rec of remotes.values()) rec.camera = null;
     }
+    // A return to the Studio needs a fresh stage and seat snapshot.
+    if (zone === "dsb-studio") state.studio = null;
     zone = state.zone = name;
     pokerVoice = state.pokerVoice = pokerNear = null;
     poseAt = 0; px = NaN;
