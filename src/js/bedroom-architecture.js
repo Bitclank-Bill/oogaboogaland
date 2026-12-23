@@ -75,7 +75,7 @@
   };
   const create = (root, room, aperture, design, controls) => {
     if (!BL.bedroomDesign.valid(design)) throw new Error("Invalid bedroom architecture");
-    const partition = design.partition && BL.bedroomPartition.create(root, room, design.partition);
+    const partition = design.partition && BL.bedroomPartition.create(root, room, design.partition, controls.solids);
     const circuit = design.lights && BL.bedroomLights.create(root, room, design, controls);
     const style = design.window || { material: "clear" }, wall = style.material === "wall";
     const { x, y, z, width, height, angle } = aperture;
@@ -148,11 +148,18 @@
       lights[at + 7] = 1;
     };
     const doorFace = design.door ? (w, h) => BL.bedroomPartition.face(design.door, w, h) : null;
-    return { room, doorFace, partition, operable: !wall, leaves, pose, wanted, light, circuit,
+    return { room, doorFace, partition, operable: !wall, leaves, pose, wanted, light, circuit, gates: null,
       get drawn() { return coverage; },
       cover: amount => pose(open, amount),
       firelight: level => { fire = level; },
-      dispose() { partition?.dispose(); circuit?.dispose(); removeChild(root, group); } };
+      dispose() {
+        if (this.gates && BL.mainRoom.cameraClear === this.gates.cameraClear)
+          BL.mainRoom.cameraClear = BL.mainRoom.transmission = null;
+        this.gates?.dispose();
+        partition?.dispose();
+        circuit?.dispose();
+        removeChild(root, group);
+      } };
   };
   // The fixture is an offline visit. Re-entering a new game resets the switch positions.
   const preview = (root, hq, pilot, preset) => {
@@ -163,10 +170,12 @@
       { kind: "ceiling", at: "centre", switch: "near", color: "#ffdc9e", brightness: 0.8 },
       { kind: "strip", at: "entry", switch: "entry", color: "#55cccc", brightness: 0.6 }
     ] };
-    const entrance = preset === "partition";
-    if (entrance) design.partition = { material: "timber", airlock: true,
+    const live = BL.bedroomGates && !BL.mainRoom.cameraClear && ["secondary", "airlock", "held"].includes(preset);
+    const entrance = preset === "partition" || live;
+    if (entrance) design.partition = { material: "timber", airlock: preset !== "secondary",
       door: { material: "bronze", pattern: "steps", studs: true } };
     const controls = {
+      solids: hq.solids.props,
       bits: BL.bedroomDesign.mask(design.lights.length),
       can: index => BL.bedroomDesign.permitted(index, design.lights.length, true, false),
       set(index, on) {
@@ -175,20 +184,25 @@
       }
     };
     const site = create(root, room, aperture, design, controls);
+    hq.architecture = site;
     if (entrance) {
-      // Static sample of the inner face, with a fictional identity and no live gate.
+      // Both faces use the same fictional identity. Never claim or change a bedroom.
       const panel = site.partition.panel;
       panel.geometry.roomLifehashSign = { stone: { x: 0, y: room.height / 2, z: 0, radius: 0.43, halfDepth: 0.17, relief: 0.17 } };
       BL.headquartersModels.roomStone(panel, BL.lifehash.make("obl/stone/v1/character:github:oogaguest"));
-      const view = room.radius + 2.75;
+      if (live) {
+        site.gates = BL.bedroomGates.create(root, hq, { room, owner: "OogaGuest", heldOpen: preset === "held" });
+        BL.mainRoom.cameraClear = site.gates.cameraClear;
+        BL.mainRoom.transmission = site.gates.transmission;
+      }
+      const view = room.radius + (live ? 0.8 : 2.75);
       pilot.navigate({ position: { x: view * Math.sin(room.angle), y: room.floor, z: -view * Math.cos(room.angle) },
         yaw: Math.PI - room.angle, pitch: -0.12, dist: 1.4, framed: true });
-      return site;
+      return;
     }
     const near = preset === "switch", a = room.angle, x = near ? -2.45 : -0.5, z = near ? 1.36 : -1.15;
     pilot.navigate({ position: { x: room.x - x * Math.cos(a) + z * Math.sin(a), y: room.floor,
       z: room.z - x * Math.sin(a) - z * Math.cos(a) }, yaw: -a - (near ? 0.75 : 0.12), pitch: 0.03, dist: 3.1, framed: true });
-    return site;
   };
   BL.bedroomArchitecture = { create, preview };
 })();

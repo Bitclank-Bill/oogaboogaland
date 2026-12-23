@@ -1,4 +1,4 @@
-// Fixed inner threshold. Stage 2 owns both gates' poses, collision, admission and sound.
+// Fixed inner threshold. The controller owns both moving gates' collision, admission and sound.
 // The centre stays clear of furniture. The two side walls and pockets fit the standard island frame.
 (() => {
   "use strict";
@@ -36,13 +36,14 @@
     }
     return noShadow(merge(...parts));
   };
-  const create = (root, room, partition) => {
+  const create = (root, room, partition, solids) => {
     const depth = room.depth / 2 - 0.48, half = room.corridorWidth / 2, height = room.height;
     const yaw = -room.angle, x = room.x + Math.sin(yaw) * depth, z = room.z + Math.cos(yaw) * depth;
     const group = createNode({ position: { x, y: room.floor, z }, rotation: { x: 0, y: yaw, z: 0 } });
-    const parts = [], span = room.width / 2 - half + 0.18, base = colors[partition.material];
+    const parts = [], sides = [], span = room.width / 2 - half + 0.18, base = colors[partition.material];
     for (const s of [-1, 1]) {
       const centre = s * (half + span / 2);
+      sides.push(piece(centre, height / 2, 0, span, height, 0.975, base));
       // Leave a hollow pocket between the two skins for the moving panel.
       for (const t of [-1, 1]) {
         parts.push(piece(centre, height / 2, t * 0.32, span, height, 0.12, base),
@@ -55,6 +56,7 @@
       }
     }
     const walls = createNode({ geometry: merge(...parts) });
+    walls.geometry.collisionGeometry = merge(...sides);
     addChild(group, walls);
     let panel = null;
     if (partition.door) {
@@ -66,13 +68,13 @@
       addChild(group, panel);
     }
     addChild(root, group);
-    // Wall spans and the threshold are server-owned constants. Supply both to the gate controller.
+    solids.add(walls);
     return { group, panel, depth, half, airlock: !!partition.airlock,
       pose(slide) {
         panel.position.x = -(room.corridorWidth + 0.19) * slide;
         panel.visible = slide < 1;
       },
-      dispose: () => removeChild(root, group) };
+      dispose() { solids.remove(walls); removeChild(root, group); } };
   };
   BL.bedroomPartition = { face, create };
 })();

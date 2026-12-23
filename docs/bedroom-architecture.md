@@ -42,9 +42,10 @@ values run from zero to one. Keep a wall permanently solid and exclude it
 from the window controls and acoustic openings.
 
 The partition leaves a corridor-width centre. Its depth runs from the room
-centre toward the hall. The controller must register the two fixed side walls
-and, if present, the inner panel, feeding its normalized slide to
-`partition.pose`. Both entrances inherit the room's permissions. Closed panels
+centre toward the hall. Pass the island prop registry as `controls.solids`.
+The partition registers its two fixed walls there and removes them on disposal.
+When there is a panel, the controller registers a separate threshold and
+feeds its normalized slide to `partition.pose`. Both entrances inherit the room's permissions. Closed panels
 and walls must obstruct the camera and sound. Never grant passage on the
 strength of a visual slide.
 
@@ -53,8 +54,13 @@ thresholds as OUTER and INNER bit masks to `BL.bedroomDesign.targets`.
 An empty mask asks both to close. The requested side waits for the other to
 close. Leave Door Open overrides pairing. The controller must detect a
 retreat to the hall, keep the exit available after a revocation or disconnect,
-and never close across a body. Integration and multiplayer acceptance are
-pending. A static inner panel in the preview has no access effect.
+and never close across a body.
+
+The [offline presets](debug.md) use the Stage 2 entrance controller when
+available. Create the architecture first so the controller can find the
+partition and window. The fixture steps one local player and installs the
+controller's camera sweep and sound filter until disposal. The standalone
+static inner panel has no access effect. Multiplayer acceptance is pending.
 
 ## Lighting
 

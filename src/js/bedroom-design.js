@@ -56,8 +56,8 @@
   const OUTER = 1, INNER = 2;
   const targets = (paired, heldOpen, requested, movingOrOpen, occupied, retreat) => {
     if (heldOpen) return OUTER | INNER;
-    if (retreat) requested = OUTER;
     if (!paired) return requested | occupied;
+    if (retreat) requested = OUTER;
     if (occupied) return occupied;
     if (requested === (OUTER | INNER)) requested = movingOrOpen === INNER ? INNER : OUTER;
     return movingOrOpen & ~requested ? 0 : requested;

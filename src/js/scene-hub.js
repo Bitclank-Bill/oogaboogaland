@@ -2591,6 +2591,7 @@
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
     headquarters.mainRooms.step(now, p, p.y - feet);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
+    headquarters.architecture?.gates?.step(dt, p, p.y - feet, camera.position);
     for (const site of headquarters.denSites) {
       const room = site.room;
       site.warming = false;
@@ -13693,7 +13694,7 @@
     });
     pilot.update(0);
     if (DEBUG && params.get("net") === "0" && params.has("bedroom") && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
-      headquarters.architecture = BL.bedroomArchitecture.preview(root, headquarters, pilot, params.get("bedroom"));
+      BL.bedroomArchitecture.preview(root, headquarters, pilot, params.get("bedroom"));
     }
     if (ctx.from === null && !signedInArrival && !initialGorilla) restorePositionDebug();
     if (initialGorilla) {
