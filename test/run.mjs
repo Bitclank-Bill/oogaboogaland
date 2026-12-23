@@ -54553,13 +54553,8 @@ function dryFingerprint(land) {
 function dsbIslandWadingChecks(BL) {
   // The unit tier is Node-only. Load the real shoreline modules into the suite's VM,
   // rather than relying on scene/browser globals which are not present here.
-  const triangle=()=>({verts:[0,0,0,1,0,0,0,0,1],faces:[{i:[0,1,2],color:[255,255,255]}]});
-  const context={window:{BL:{
-    math:{hexToRgb:()=>[255,255,255]},
-    scene:{createNode:(options={})=>({...options}),addChild(){}},
-    models:{track:()=>({use(){}}),box:triangle,bevelBox:triangle,lathe:triangle,moved:triangle,shaded:triangle,merge:triangle}
-  }}};
-  for(const name of ["dsb-coast.js","dsb-geography.js","dsb-water.js"]){
+  const context={window:{BL:{},location:{search:""}},URLSearchParams};
+  for(const name of ["math.js","scene.js","build-tasks.js","compact-geometry.js","terrain.js","models.js","sign-glyphs.js","hub-models.js","dsb-coast.js","dsb-harbor.js","dsb-geography.js","dsb-water.js"]){
     const file=readFileSync(new URL("../src/js/"+name,import.meta.url),"utf8");
     runGame(file,context,{filename:name,timeout:30000});
   }
@@ -54893,24 +54888,35 @@ const waterChecks = BL => {
   record("DSB waterfall: highlights move downward on the unchanged fall sheets",I.streaks[0].node.position.y<streakY);
   // Marine support never replaces heightAt: optics/immersion still see the original deep seabed.
   const bridge=BL.dsbInteriors.create({root:W.root,exterior:{visible:true},land:L,weather:{shared:{state:{muted:true}},setInterior(){}},relocate(){},lock(){},onChange(){}});
-  for(const d of L.harborDecks.filter(d=>d.id!=="quay")){
+  const piers=L.harborDecks.filter(d=>d.arms);
+  record("DSB harbor: two long piers, six fingers and two outward beacon landings",piers.length===2&&piers.every(d=>d.d===52&&d.arms.length===4&&d.arms[3].head&&d.arms.every(a=>a.x-d.side*a.w/2===d.x+d.side*d.w/2)));
+  for(const d of piers){
+    const tip=d.z+d.d/2;
     let left=d.x-d.w/2,right=d.x+d.w/2,props=0;
     const edgeProp=(v,m)=>{let lo=Infinity,hi=-Infinity,bottom=Infinity,top=-Infinity,z0=Infinity,z1=-Infinity;
       for(let j=0;j<v.length;j+=3){const x=m[0]*v[j]+m[8]*v[j+2]+m[12],y=m[1]*v[j]+m[5]*v[j+1]+m[9]*v[j+2]+m[13],z=m[2]*v[j]+m[10]*v[j+2]+m[14];lo=Math.min(lo,x);hi=Math.max(hi,x);bottom=Math.min(bottom,y);top=Math.max(top,y);z0=Math.min(z0,z);z1=Math.max(z1,z);}
-      if(z1<43||z0>58.5||top<=d.top||bottom>=d.top+A.bodyHeight||lo>d.x+2||hi<d.x-2)return;
+      if(z1<43||z0>tip||top<=d.top||bottom>=d.top+A.bodyHeight||lo>d.x+2||hi<d.x-2)return;
       props++;if((lo+hi)/2<d.x)left=Math.max(left,hi);else right=Math.min(right,lo);
     };
-    for(const f of W.enrichment.fields)for(let i=0;i<f.list.length;i++)if(f.list[i].region==="pier")edgeProp(f.geometry.verts,f.source.subarray(i*20,i*20+16));
-    for(const n of W.detail.group.children)if(n.geometry===BL.dressing.chora("bollard"))edgeProp(n.geometry.verts,[1,0,0,0,0,1,0,0,0,0,1,0,n.position.x,n.position.y,n.position.z,1]);
+    for(const n of L.harbor.fittings){
+      const c=Math.cos(n.rotation.y),s=Math.sin(n.rotation.y);
+      edgeProp(n.geometry.verts,[c,0,-s,0,0,1,0,0,s,0,c,0,n.position.x,n.position.y,n.position.z,1]);
+    }
     const spine=(left+right)/2;
-    record("DSB pier "+d.id+": existing posts, ropes, lamps and fenders leave a body-wide walking spine",props>10&&right-left>A.bodyRadius*2&&W.walkable(spine,43,spine,57,d.top,A.bodyHeight,A),JSON.stringify({left,right,width:right-left,body:A.bodyRadius*2,props}));
+    record("DSB pier "+d.id+": rope-wrapped posts, lamps and cleats leave a body-wide walking spine",props>10&&right-left>A.bodyRadius*2&&W.walkable(spine,43,spine,tip-1,d.top,A.bodyHeight,A),JSON.stringify({left,right,width:right-left,body:A.bodyRadius*2,props}));
     crew.relocatePlayer({x:d.x,y:W.ground(d.x,38),z:38},0);I.clear();let ticks=0,error=0,wet=false;
-    while(A.root.position.z<57.6&&ticks++<1200){step(1/60,0,1);if(A.root.position.z>43){error=Math.max(error,Math.abs(A.root.position.y-A.baseY-d.top));wet ||= I.stats.depth>0||I.speedAt(A)!==1;}}
+    while(A.root.position.z<tip-1&&ticks++<1200){step(1/60,0,1);if(A.root.position.z>43){error=Math.max(error,Math.abs(A.root.position.y-A.baseY-d.top));wet ||= I.stats.depth>0||I.speedAt(A)!==1;}}
     const end=A.root.position.z;step(2,0,1);const edge=A.root.position.z;
     const c={x:d.x,y:-3,z:51};bridge.clampCamera(c);
     const support=L.groundAt(d.x,51)===d.top&&L.supportAt(d.x,51)===d.top&&bridge.groundAt(d.x,51)===d.top&&c.y===d.top+1;
     ticks=0;while(A.root.position.z>38.1&&ticks++<1200)step(1/60,0,-1);
-    record("DSB pier "+d.id+": real Yellow walks from shore to deck end and back with dry, exact deck support",end>57.5&&edge<=58.5-A.bodyRadius+1e-6&&A.root.position.z<38.2&&error<1e-6&&!wet&&support,JSON.stringify({end,edge,returned:A.root.position.z,error,wet,support}));
+    record("DSB pier "+d.id+": real Yellow walks from shore to deck end and back with dry, exact deck support",end>=tip-1&&edge<=tip-A.bodyRadius+1e-6&&A.root.position.z<38.2&&error<1e-6&&!wet&&support,JSON.stringify({end,edge,returned:A.root.position.z,error,wet,support}));
+    for(const arm of d.arms){
+      const z=arm.z,x=arm.x+d.side*(arm.w/2-(arm.head?4:1)),side=z+arm.d/2+1;
+      record("DSB "+arm.id+": dry route both ways with deep water off the side",
+        W.walkable(d.x,z,x,z,d.top,A.bodyHeight,A)&&W.walkable(x,z,d.x,z,d.top,A.bodyHeight,A)&&
+        L.groundAt(x,z)===d.top&&L.heightAt(x,z)===-5&&L.groundAt(x,side)===-5&&!W.walkable(x,z,x,side,d.top,A.bodyHeight,A));
+    }
     record("DSB pier "+d.id+": deck edges retain deep nonwalkable harbor water and unchanged optics",L.heightAt(d.x,51)===-5&&water.depthAt(d.x,51)>=4.7&&L.groundAt(d.x+2,51)===-5&&!W.walkable(d.x,51,d.x+2,51,d.top,A.bodyHeight,A)&&!W.walkable(d.x+2,51,d.x+2,51,-5,A.bodyHeight,A));
   }
   bridge.dispose();
@@ -57621,7 +57627,7 @@ const exteriorEnrichmentChecks = BL => {
   for(let x=-90;x<90;x+=3)for(let z=-90;z<80;z+=3)heightSamples.push(land.heightAt(x,z));
   const E=BL.dsbEnrichment.create({root,land,nature,detail,renderer,camera});E.update(0,0);
   const counts=Object.fromEntries(E.fields.map(f=>[f.kind,f.list.length]));
-  record("Exterior enrichment: furnished sand, harbor, flowering town and planted ruins are built",E.stats.sandFaces>200&&counts.parasol>=3&&counts.lounger>=4&&counts.pergolaroof===2&&counts.boat===3&&counts.column>=2&&counts.broken>=2&&counts.flowerbox>100&&counts.vine>40,JSON.stringify(counts));
+  record("Exterior enrichment: furnished sand, harbor, flowering town and planted ruins are built",E.stats.sandFaces>200&&counts.parasol>=3&&counts.lounger>=4&&counts.pergolaroof===2&&counts.boat===16&&counts.column>=2&&counts.broken>=2&&counts.flowerbox>100&&counts.vine>40,JSON.stringify(counts));
   let floating=0,buried=0,invalid=0,contacts=0;
   for(const f of E.fields){
     for(let n=0;n<f.list.length;n++){
@@ -69666,10 +69672,10 @@ scene("dsb",{label:"shoreline checkpoint piers",query:"&view=water-pier-west&wea
   for(const x of [-43,-34]){
     await b.evaluate(`__ooga.pilot.navigate({position:{x:${x},y:__ooga.dsb.land.groundAt(${x},38),z:38},yaw:Math.PI,pitch:.16,dist:5});__shoreline.advance(.1)`);
     await b.send("Input.dispatchKeyEvent",{type:"keyDown",key:"w",code:"KeyW"});
-    await b.evaluate('__shoreline.until(()=>__ooga.dsb.avatar.root.position.z>=57.6,20)');
+    await b.evaluate('__shoreline.until(()=>__ooga.dsb.avatar.root.position.z>=94,20)');
     await b.send("Input.dispatchKeyEvent",{type:"keyUp",key:"w",code:"KeyW"});
-    const end=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb,A=D.avatar,p=A.root.position;return {x:p.x,z:p.z,feet:p.y-A.baseY,support:D.interiors.groundAt(p.x,p.z),depth:D.waterInteraction.stats.depth,speed:D.waterInteraction.speedAt(A),camera:B.camera.position.y,bed:D.land.heightAt(p.x,p.z),optics:D.water.depthAt(p.x,p.z),offEdge:D.land.walkable(p.x,p.z,p.x+2,p.z,1.35,A.bodyHeight,A)};})()`);
-    record("DSB pier browser "+x+": shore input reaches the deck end with dry footing above deep harbor water",Math.abs(end.x-x)<.01&&end.z>=57.6&&Math.abs(end.feet-1.35)<1e-6&&end.support===1.35&&end.depth===0&&end.speed===1&&end.camera>1.35&&end.bed===-5&&end.optics>=4.7&&!end.offEdge,JSON.stringify(end));
+    const end=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb,A=D.avatar,p=A.root.position;return {x:p.x,z:p.z,feet:p.y-A.baseY,support:D.interiors.groundAt(p.x,p.z),depth:D.waterInteraction.stats.depth,speed:D.waterInteraction.speedAt(A),camera:B.camera.position.y,bed:D.land.heightAt(p.x,p.z),optics:D.water.depthAt(p.x,p.z),offEdge:D.land.walkable(p.x,p.z,p.x,p.z+2,1.35,A.bodyHeight,A)};})()`);
+    record("DSB pier browser "+x+": shore input reaches the deck end with dry footing above deep harbor water",Math.abs(end.x-x)<.01&&end.z>=94&&end.z<95&&Math.abs(end.feet-1.35)<1e-6&&end.support===1.35&&end.depth===0&&end.speed===1&&end.camera>1.35&&end.bed===-5&&end.optics>=4.7&&!end.offEdge,JSON.stringify(end));
     await b.send("Input.dispatchKeyEvent",{type:"keyDown",key:"s",code:"KeyS"});
     await b.evaluate('__shoreline.until(()=>__ooga.dsb.avatar.root.position.z<38.2,20)');
     await b.send("Input.dispatchKeyEvent",{type:"keyUp",key:"s",code:"KeyS"});

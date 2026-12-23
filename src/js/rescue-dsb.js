@@ -75,12 +75,18 @@
     let reviewed=false;
     const store=load(),DOG={bodyRadius:.3},LEVEL=BL.dsbCoast.LEVEL;
     const dry=(x,z)=>!!interiors.active||land.groundAt(x,z)>LEVEL+.05;
-    const clear=(ax,az,bx,bz,y)=>dry(bx,bz)&&walkable(ax,az,bx,bz,y,.6,DOG);
+    // Keep the original patrol area over the water. Seeding a home on a new berth
+    // would reshuffle saved rescue slots across the whole island.
+    // Leave a quarter metre beside the original mooring posts in addition to body clearance.
+    const patrol=(x,z)=>z<=43||land.heightAt(x,z)>LEVEL+.05||
+      z<=58.5-DOG.bodyRadius&&Math.min(Math.abs(x+43),Math.abs(x+34))<=1.2-DOG.bodyRadius-.25;
+    const passage=(ax,az,bx,bz,y)=>dry(bx,bz)&&walkable(ax,az,bx,bz,y,.6,DOG);
+    const clear=(ax,az,bx,bz,y)=>patrol(bx,bz)&&passage(ax,az,bx,bz,y);
     // Dry open ground with room for a dog, not up on a roof; flying, a dog keeps clear of walls, roofs and the sea.
     const standable=(x,y,z)=>dry(x,z)&&(!!interiors.active||y-land.groundAt(x,z)<.9)&&walkable(x,z,x,z,y,.6,DOG);
     const flyClear=(ax,az,bx,bz,y)=>(y>LEVEL+.25||land.groundAt(bx,bz)>LEVEL)&&flyable(ax,az,bx,bz,y,.6,DOG);
     const rescueDoor=vacancies.resolve(1).approach;
-    if(!homes)homes=yield* D.homeSteps({lanes:land.lanes,groundAt:(x,z)=>groundAt(x,z),clearAt:(x,y,z)=>land.groundAt(x,z)>LEVEL+.4&&clear(x-.5,z,x+.5,z,y)&&clear(x,z-.5,x,z+.5,y),count:D.STRAY_CAP,lane:96,radius:120,seed:5281,near:[rescueDoor.x,rescueDoor.z]},slice);
+    if(!homes)homes=yield* D.homeSteps({lanes:land.lanes,groundAt:(x,z)=>groundAt(x,z),clearAt:(x,y,z)=>land.groundAt(x,z)>LEVEL+.4&&patrol(x,z)&&passage(x-.5,z,x+.5,z,y)&&passage(x,z-.5,x,z+.5,y),count:D.STRAY_CAP,lane:96,radius:120,seed:5281,near:[rescueDoor.x,rescueDoor.z]},slice);
     const room=()=>interiors.active?.room.id==="puppy-rescue"?interiors.active.room:null;
     // Debug alone lends a signed-out visitor the driven Ooga; signed-in ownership still takes precedence.
     const login=()=>{const me=BL.net.state.me;return me?accountKey(me):DEBUG?DEBUG_LOGIN:null;};
