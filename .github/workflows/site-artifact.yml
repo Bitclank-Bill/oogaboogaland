@@ -42,28 +42,24 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - name: Download the built page
+      - name: Download reconciliation inputs
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: oogaboogaland-page
+          name: reconciliation-data
           path: ${{ runner.temp }}/built
       # Kept out of the checkout: the snapshot is code the Worker imports, so only the JSON inside it is taken.
       - name: Take the activity snapshot and the contributor files
         run: |
           node scripts/deploy-inputs.mjs "$RUNNER_TEMP/built" --snapshot
-          mkdir -p untracked
-          if [ -d "$RUNNER_TEMP/built/untracked" ]; then cp -R "$RUNNER_TEMP/built/untracked/." untracked/; fi
       - name: Commit contributors and the activity snapshot
         id: commit
         run: |
           # Logins only, checked here: what the build wrote never replaces a file this job runs.
-          if [ -f untracked/contributor-lists.json ]; then
-            node scripts/contributor-players.mjs --lists untracked/contributor-lists.json
+          data="$RUNNER_TEMP/built/untracked"
+          if [ -f "$data/contributor-lists.json" ]; then
+            node scripts/contributor-players.mjs --lists "$data/contributor-lists.json"
           fi
-          if [ -d untracked/new-characters ]; then
-            find untracked/new-characters -name '*.js' -exec cp {} src/characters/ \;
-          fi
-          node scripts/sync-characters.mjs --retired-artifact
+          node scripts/sync-characters.mjs --artifact "$data/new-characters"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add src/characters src/js/jumbotron-data.js src/js/contributor-identities.js
@@ -88,6 +84,7 @@ jobs:
         env:
           UNIT_STATUS_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          CHARACTER_MERGE_SHA: ${{ github.event.inputs.merge_sha }}
           CHARACTER_BOT_LOGIN: ${{ vars.CHARACTER_BOT_LOGIN || 'github-actions[bot]' }}
 
   # Every part of the unit tier (the matrix in tests.yml) on the generated commit. Its token can only read, and the

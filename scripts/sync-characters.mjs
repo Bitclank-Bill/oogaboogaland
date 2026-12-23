@@ -1,9 +1,10 @@
 // OBL merges only: materialize missing Oogatron contributors before the site build.
 // Existing handles AND GitHub aliases always win, including a just-merged custom file.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { characterSource } from "./character-default.mjs";
+import { characterSource, generatedDefault } from "./character-default.mjs";
 export { characterSource };
 import { readCharacters } from "./characters.mjs";
 import { MAX_CHARACTERS, contributorRows, readContributorSnapshot } from "../worker/src/contributor-policy.js";
@@ -55,21 +56,56 @@ export const retiredCharacters = (existing, sourceFor) => {
   return retired;
 };
 
+// The build job can describe a change but cannot supply a program or
+// pathname for the writer. Reproduce each addition using trusted inputs.
+const fingerprint = source => createHash("sha256").update(source).digest("hex");
+export const defaultAdditions = (hashes, eligible) => {
+  if (!Array.isArray(hashes) || hashes.length > MAX_CHARACTERS || new Set(hashes).size !== hashes.length)
+    throw new Error("Invalid character additions");
+  const allowed = new Map(eligible.map(row => [fingerprint(characterSource(row)), row]));
+  return hashes.map(hash => {
+    if (!allowed.has(hash)) throw new Error("Contributor snapshot or reserved identities changed, rebuild the page");
+    return allowed.get(hash);
+  });
+};
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const out = join(root, "untracked", "new-characters"), retirement = join(out, "retired.json");
+  const out = join(root, "untracked", "new-characters");
   const sourceFor = (file) => { const path = join(root, "src", "characters", file); return existsSync(path) ? readFileSync(path, "utf8") : null; };
   // Against the checked-out commit, so a merged override's superseded revision
   // cannot fail this build before the coordinator withdraws it from its bundle.
   const readQueued = () => queuedCharacters(createGitHub(process.env.GITHUB_REPOSITORY, process.env.GITHUB_TOKEN), process.env.CHARACTER_BOT_LOGIN, process.env.GITHUB_SHA);
-  if (process.argv[2] === "--retired-artifact") {
-    const records = existsSync(retirement) ? JSON.parse(readFileSync(retirement, "utf8")) : [];
-    if (!Array.isArray(records) || records.length > MAX_CHARACTERS || new Set(records.map((r) => r?.file)).size !== records.length) throw new Error("Invalid retired character artifact");
-    // The writer holds credentials: parse declarations as text, never run them.
-    const identities = readdirSync(join(root, "src", "characters")).filter((file) => file.endsWith(".js")).map((file) => declaredIdentity(sourceFor(file)));
-    const queued = queuedDefaults(await readQueued(), sourceFor);
-    const allowed = [...retiredCharacters([...records.map((r) => parseSafeCharacter(r.source)), ...identities], sourceFor), ...queued];
-    if (records.some((r) => !allowed.some((a) => a.file === r.file && a.source === r.source))) throw new Error("Retired character artifact does not match an untouched alias or queued default");
-    for (const file of new Set([...records, ...queued].map((row) => row.file))) rmSync(join(root, "src", "characters", file));
+  if (process.argv[2] === "--artifact") {
+    const file = join(process.argv[3], "manifest.json");
+    const plan = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { mappings: [], defaults: [], retired: [] };
+    if (![plan.mappings, plan.defaults, plan.retired].every(list => Array.isArray(list) && list.length <= MAX_CHARACTERS &&
+        list.every(hash => typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash)) && new Set(list).size === list.length))
+      throw new Error("Invalid character plan");
+    if (plan.mappings.length) {
+      const pr = await mergedPull();
+      if (!pr) throw new Error("No merged PR for character mappings");
+      const changed = await checkCharacterIdentities(pr, true);
+      if (changed.length !== plan.mappings.length || changed.some(name => !plan.mappings.includes(fingerprint(sourceFor(name)))))
+        throw new Error("Character identity mappings changed");
+    }
+    // Read declarations as text. Only the checked-out generator writes JS.
+    const identities = readdirSync(join(root, "src", "characters")).filter(name => name.endsWith(".js")).map(name => {
+      const source = sourceFor(name), identity = declaredIdentity(source);
+      return generatedDefault(source, identity.handle) ? parseSafeCharacter(source) : identity;
+    });
+    const pending = await readQueued(), queued = queuedDefaults(pending, sourceFor);
+    const allowed = [...retiredCharacters(identities, sourceFor), ...queued];
+    const gone = new Set(queued.map(row => row.file));
+    for (const hash of plan.retired) {
+      const old = allowed.find(row => fingerprint(row.source) === hash);
+      if (!old) throw new Error("Retirement no longer matches an untouched alias or queued default");
+      gone.add(old.file);
+    }
+    const eligible = plan.defaults.length ? missingCharacters(contributorRows(await readContributorSnapshot()), identities, pending) : [];
+    const additions = defaultAdditions(plan.defaults, eligible);
+    if (additions.length > Math.max(0, MAX_CHARACTERS - identities.length + gone.size)) throw new Error("Cast limit");
+    for (const row of additions) writeFileSync(join(root, "src", "characters", row.handle + ".js"), characterSource(row), { flag: "wx" });
+    for (const name of gone) rmSync(join(root, "src", "characters", name));
     process.exit(0);
   }
   let changed = [], pending = [];
@@ -100,9 +136,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   changed = changed.filter((file) => !retired.some((row) => row.file === file));
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, "manifest.json"), JSON.stringify([...changed, ...missing.map((row) => `${row.handle}.js`)]) + "\n");
-  writeFileSync(retirement, JSON.stringify(retired) + "\n");
-  for (const row of missing) writeFileSync(join(out, `${row.handle}.js`), characterSource(row));
-  for (const file of changed) writeFileSync(join(out, file), readFileSync(join(root, "src", "characters", file)));
+  writeFileSync(join(out, "manifest.json"), JSON.stringify({
+    mappings: changed.map(name => fingerprint(sourceFor(name))),
+    defaults: missing.map(row => fingerprint(characterSource(row))),
+    retired: retired.map(row => fingerprint(row.source))
+  }) + "\n");
   console.log(`characters: added ${missing.length}, retired ${retired.length} untouched aliases or queued defaults, preserved custom profiles`);
 }

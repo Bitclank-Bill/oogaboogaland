@@ -54,11 +54,15 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: oogaboogaland-page
+          path: oogaboogaland.html
+      - name: Upload the reconciliation inputs separately
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: reconciliation-data
           path: |
-            oogaboogaland.html
             src/js/jumbotron-data.js
             untracked/contributor-lists.json
-            untracked/new-characters/
+            untracked/new-characters/manifest.json
 
   artifact:
     name: Artifact · commit the data and publish the page after merge
