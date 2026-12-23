@@ -63,7 +63,7 @@
         at(b,side*b.w*.26,2.1,-front-.06,"window",.8,Math.PI);
         at(b,side*b.w*.26,1.5,-front-.1,"flowerbox",.85,Math.PI);
         at(b,side*b.w*.26,2.1,-front-.23,"windowglow",.72,Math.PI);
-        const p=at(b,side*(b.w/2-.4),b.name==="VACANT 19"?1.62:2.6,front+.28,"lantern",.7);add("glass",p.x,p.y,p.z,p.yaw,.7,.7,.7,"facade");
+        const p=at(b,side*(b.w/2-.4),b.name===BL.dsbVacancies.provisions.buildingId?1.62:2.6,front+.28,"lantern",.7);add("glass",p.x,p.y,p.z,p.yaw,.7,.7,.7,"facade");
       }
       // Rooftop terraces are scenery, located inside existing building footprints.
       if(i%4===1&&b.w>=5&&b.d>=5){at(b,0,h+.06,-.2,"pergola",.9);at(b,0,h+.06,-.2,"shade",.9);at(b,0,h+.08,0,"table",.8);at(b,-1.3,h+.05,-1,"planter",1.1);}
@@ -73,7 +73,7 @@
     for(const [cx,cz] of [[7,36],[30,25],[57,17],[36,9],[12,7],[4,28],[48,15]]){
       for(let i=0;i<12;i++){const a=i*2.4,r=1+i*.38;ground(i===0?"olive":i%4===0?"bench":i%3===0?"agave":"planter",cx+Math.cos(a)*r,cz+Math.sin(a)*r,i===0?2.1:i%4===0?1.05:.52,a,i===0?.8:1,"chora");}
     }
-    // Harbor side walls and pier edges; the original navigable deck width is retained.
+    // Harbor walls and quay equipment. The berths follow the timber deck plan.
     for(const b of land.buildings.filter(b=>b.name.startsWith("Harbor"))){
       for(const side of [-1,1]){at(b,side*(b.w/2+.04),1.45,0,"net",1,side*Math.PI/2);at(b,side*(b.w/2+.12),2.65,-.7,"lantern",.75,side*Math.PI/2);const p=at(b,side*(b.w/2+.12),2.65,-.7,"glass",.75,side*Math.PI/2);p.priority=0;}
       for(let j=0;j<10;j++){const a=j*2.4;ground(j%3===0?"netrack":j%2?"crate":"barrel",b.x+Math.cos(a)*(b.w/2+2),b.z+Math.sin(a)*(b.d/2+2),j%3===0?1:.65,a,.85,"harbor");}
@@ -81,13 +81,8 @@
     for(const [cx,cz] of [[-58,48],[-53,44],[-49,37],[-28,35]]){
       for(let i=0;i<16;i++){const a=i*2.4,r=i*.22;ground(["crate","barrel","fishing","coil"][i%4],cx+Math.cos(a)*r,cz+Math.sin(a)*r,i%4===2?.65:.5,a,.75,"harbor");}
     }
-    for(const x of [-43,-34])for(const z of [44.5,48.5,52.5,56.5])for(const side of [-1,1]){
-      const px=x+side*1.05;add("ropepost",px,-.8,z,0,.85,2,.85,"pier");lamp(px,1.38,z,0,"pier",.65);
-      add("fender",x+side*1.3,.1,z+.7,0,1,1,1,"pier");
-      if(z<56)add("rope",px,1.35,z+2,Math.PI/2,4,1,1,"pier");
-    }
-    for(const [x,z] of [[-48.5,41.7],[-29.2,41.7]]){add("crate",x,1.35,z,0,.65,.65,.65,"quay");add("coil",x,2,z,0,.8,.8,.8,"quay");lamp(x,2.03,z+.25,0,"quay",.55);}
-    for(const [x,z,yaw] of [[-46.4,51,.07],[-30.5,55,-.13],[-47,57,.08]]){add("boat",x,-.15,z,yaw,1,1,1,"marine");add("coil",x,-.15+.62,z-.5,yaw,.8,.8,.8,"marine");}
+    for(const [x,z] of [[-48.5,41.7],[-29.2,41.7]]){add("crate",x,1.35,z,0,.65,.65,.65,"quay");add("coil",x,1.9,z,0,.8,.8,.8,"quay");lamp(x,1.9,z,0,"quay",.55);}
+    for(const b of BL.dsbHarbor.berths)add("boat",b.x,BL.dsbCoast.LEVEL,b.z,b.yaw,1,1,1,"marine");
     // A real visible beach material follows the existing triangles exactly: no terrain/collision edits.
     const base=land.root.children[0].geometry,sand={verts:[],faces:[],lines:[],castShadow:false};
     for(const face of base.faces){
@@ -112,7 +107,6 @@
         add("shade",x,y,z,0,1,1,1,"beach");
         for(const [px,pz,h] of feet){const base=Math.min(...[-.085,.085].flatMap(dx=>[-.085,.085].map(dz=>land.heightAt(px+dx,pz+dz))));const q=add("post",px,base-.025,pz,0,1,y+3-base,1,"beach");Object.assign(q,{bottom:0,low:base,high:h,footing:true});}
         lamp(x-2,y+2,z+1.5,0,"beach",.7);
-        add("table",x,land.heightAt(x,z)-.15,z,0,1,1,1,"beach",(land.heightAt(x+.3,z)-land.heightAt(x-.3,z))/.6,(land.heightAt(x,z+.3)-land.heightAt(x,z-.3))/.6);
         break;
       }
     }
@@ -187,7 +181,7 @@
       // cached vertices/faces stay shared, but Olympus' ordinary props must not extend this fixed pool.
       const geometry={...f.geometry},lowGeometry=f.kind==="flowerbox"||f.kind==="vine"?{...BL.dressing.coastal(f.kind+"-low")}:geometry;
       const node=S.createNode({geometry,instanceData:new Float32Array(source.length),instanceCount:0,instanceVersion:0,fixedInstanceCapacity:true,sightHidden:true,cullSphere:new Float32Array([0,20,0,145])});S.addChild(group,node);
-      fields.push({...f,geometry,node,source,lowGeometry});if(f.kind==="glass"||f.kind==="windowglow")glows.push(node);
+      fields.push({...f,geometry,node,source,lowGeometry});if(f.kind==="glass"||f.kind==="windowglow"||f.kind==="boat")glows.push(node);
     }
     const stats={total:placements.length,visible:0,batches:fields.length+surfaces.length,tier:"",foam:foamSubset.length,sandFaces:sand.faces.length,lights:0};
     let lastX=Infinity,lastZ=Infinity,lastY=Infinity,lastWash=-1,lastGlow=-1,disposed=false;

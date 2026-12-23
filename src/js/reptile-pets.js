@@ -715,5 +715,94 @@
     node.scale.x = node.scale.y = node.scale.z = dragon ? .18 : 1;
     return node;
   };
-  BL.reptilePets = { create };
+  // A tight strap follows the convex outline across its whole width. Keep the
+  // outermost point in each direction, including where edges cross the band.
+  const SEGMENTS = 24, normals = Array.from({ length: SEGMENTS }, (_, i) => {
+    const a = i * 2 * Math.PI / SEGMENTS;
+    return { x: Math.cos(a), y: Math.sin(a) };
+  });
+  const BAND = .026, CLEAR_SPAN = .288; // Half the strap width and room for the tank with leg swing.
+  const waistOf = (g, z, span) => {
+    const v = g.verts, support = new Float64Array(SEGMENTS).fill(-Infinity);
+    const include = (x, y) => {
+      for (let i = 0; i < SEGMENTS; i++) support[i] = Math.max(support[i], normals[i].x * x + normals[i].y * y);
+    };
+    // The widest belt that could clear the legs bounds the slice before we know its scale.
+    const half = BAND * span / CLEAR_SPAN, lo = z - half, hi = z + half;
+    for (let i = 0; i < v.length; i += 3) if (v[i+2] >= lo && v[i+2] <= hi) include(v[i], v[i+1]);
+    const cursor = g.compactGeometry ? BL.compactGeometry.createCursor(g) : null;
+    for (let f = 0; f < g.faces.length; f++) {
+      const ids = (cursor ? BL.compactGeometry.readFace(g, f, cursor) : g.faces[f]).i;
+      for (let i = 0, j = ids.length - 1; i < ids.length; j = i++) {
+        const a = ids[j] * 3, b = ids[i] * 3;
+        for (let side = 0; side < 2; side++) {
+          const cut = side ? hi : lo;
+          if ((v[a+2] < cut) === (v[b+2] < cut)) continue;
+          const t = (cut - v[a+2]) / (v[b+2] - v[a+2]);
+          include(BL.math.lerp(v[a], v[b], t), BL.math.lerp(v[a+1], v[b+1], t));
+        }
+      }
+    }
+    const high = support[SEGMENTS / 4], low = -support[3 * SEGMENTS / 4];
+    const size = Math.max(support[0], support[SEGMENTS / 2]) / .244, depth = (high - low) / .34;
+    if (!(size > 0 && depth > 0) || span < CLEAR_SPAN * size) return null;
+    return { size, depth, high, support };
+  };
+  // Intersect adjacent tangent lines just outside the fur for each ring.
+  const wrapStrap = (strap, { size, depth, high, support }) => {
+    const v = strap.verts, det = normals[1].y;
+    for (let i = 0; i < v.length; i += 3) {
+      const a = i / 3 % SEGMENTS, b = (a + 1) % SEGMENTS;
+      const pad = Math.min(size, depth) * (Math.hypot(v[i], v[i+2]) < .28 ? .003 : .029);
+      const da = support[a] + pad, db = support[b] + pad;
+      v[i] = (da * normals[b].y - db * normals[a].y) / det / size;
+      v[i+2] = ((db * normals[a].x - da * normals[b].x) / det - high) / depth + .16;
+    }
+  };
+  // One or two pairs of jets inside the fore and hind legs. Build upright from
+  // the nozzle plane, then seat the harness in the same frame as the pet's usual pack.
+  const harness = (along, waist) => {
+    const { bevelBox, box, characterGeometry, lathe, merge, moved, turnedX } = BL.models;
+    const side = 0.316, drop = 0.205, centre = along ? 0.247 : 0;
+    const steel = "#aab4ba", dark = "#303944", red = "#cc5029";
+    const parts = [], flames = [];
+    for (const z of along ? [-along, along] : [0]) {
+      // One continuous strap through the collars, higher over the scutes than under the belly.
+      const strap = lathe({ segments: SEGMENTS, color: dark,
+        profile: [[0.269, -BAND], [0.296, -BAND], [0.296, BAND], [0.269, BAND], [0.269, -BAND]] });
+      if (waist) wrapStrap(strap, waist);
+      else for (let i = 2; i < strap.verts.length; i += 3) strap.verts[i] *= strap.verts[i] > 0 ? 0.66 : 0.58;
+      parts.push(moved(turnedX(strap, -Math.PI / 2), 0, 0.045, z));
+      for (const sign of [-1, 1]) {
+        const x = sign * side;
+        const tank = (w, h, y, color) => parts.push(bevelBox({ w, d: w, h, bevel: 0.009, color, offset: { x, y, z } }));
+        tank(0.134, 0.142, 0.126, red);
+        tank(0.144, 0.042, 0.193, steel);
+        tank(0.144, 0.039, 0.058, dark);
+        tank(0.104, 0.025, 0.218, dark);
+        for (const dz of [-0.022, 0, 0.022]) parts.push(box({ w: 0.062, h: 0.006, d: 0.01, color: steel, offset: { x, y: 0.231, z: z + dz } }));
+        parts.push(box({ w: 0.008, h: 0.077, d: 0.042, color: dark, offset: { x: x + sign * 0.068, y: 0.125, z } }),
+          box({ w: 0.006, h: 0.052, d: 0.019, color: "#ffbd39", emissive: 0.42, offset: { x: x + sign * 0.074, y: 0.125, z } }),
+          moved(lathe({ profile: [[0.032, 0.044], [0.05, 0], [0.064, 0], [0.054, 0.044]], color: t => t === 0 ? dark : steel }), x, 0, z));
+        flames.push(moved(lathe({ profile: [[0.002, -0.215], [0.035, -0.105], [0.048, -0.042], [0.039, 0.012]],
+          color: t => t === 0 ? "#ff7726" : t < 0.5 ? "#ffb336" : "#fff0b3", emissive: 1 }), x, 0, z));
+      }
+    }
+    const pack = characterGeometry(moved(turnedX(merge(...parts), -Math.PI / 2), 0, centre, drop));
+    const flame = characterGeometry(merge(...flames));
+    flame.castShadow = false;
+    return { pack, flame, side, along, centre, drop };
+  };
+  const crocJets = BL.models.cached(() => harness(.16));
+  // Clones and wardrobe resizes share the same local mesh and leg spacing.
+  const waists = new WeakMap();
+  const waistJets = (g, z, span) => {
+    const entry = waists.get(g);
+    if (entry && entry.z === z && entry.span === span) return entry.jets;
+    const waist = waistOf(g, z, span);
+    const jets = waist && { ...harness(0, waist), size: waist.size, depth: waist.depth, high: waist.high };
+    waists.set(g, { z, span, jets });
+    return jets;
+  };
+  BL.reptilePets = { create, crocJets, waistJets };
 })();

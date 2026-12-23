@@ -2,7 +2,8 @@
 // written by the owner alone. The rules for every field are src/js/profile-policy.js, shared with the pages.
 //   GET /api/profile/<handle>   the profile of the Ooga with that handle: its display name (the island's own, `players`),
 //                               bio, sayings, links and tipping details, and the outfit its owner wears now (for the
-//                               preview). No account id. An Ooga whose owner saved nothing answers its name alone.
+//                               preview), and what the account has earned (`collection`, achievements.js). No account id.
+//                               An Ooga whose owner has no account here answers its name alone.
 //   PUT /api/profile            the signed-in owner's own Ooga: `{ revision, display?, bio?, sayings?, npub?, links?,
 //                               lnurl?, onchain?, silent? }`. `revision` is the one read (0 for none yet), so a save from
 //                               a stale editor is refused (409, with the current profile) rather than overwriting.
@@ -15,6 +16,7 @@
 // ownership and its contributions are never changed here.
 
 import "../../src/js/profile-policy.js";
+import { collectionOf, EARNED } from "./achievements.js";
 import { BridgeRefusal } from "./chat-bridge-protocol.js";
 import { decideCapability, githubAccount } from "./chat-capability.js";
 import { catalogFor } from "./character-catalog.js";
@@ -59,7 +61,7 @@ const refreshLogin = async (env, principal) => {
   try { await env.DB.prepare("UPDATE players SET login = ?2 WHERE id = ?1 AND login <> ?2").bind(account.id, account.login).run(); } catch { /* identity collision */ }
 };
 
-const accountOf = (env, login) => env.DB.prepare(`SELECT ${COLUMNS}, pr.body, pr.revision AS profile_revision, x.username AS x_username
+const accountOf = (env, login) => env.DB.prepare(`SELECT ${COLUMNS}, pr.body, pr.revision AS profile_revision, x.username AS x_username, ${EARNED}
   FROM players p ${EQUIPMENT} LEFT JOIN player_profiles pr ON pr.player_id = p.id LEFT JOIN player_x_links x ON x.player_id = p.id
   WHERE lower(p.login) = lower(?1) AND p.banned_at IS NULL ORDER BY p.last_login_at DESC LIMIT 1`).bind(login).first();
 
@@ -75,7 +77,7 @@ export const readProfile = async (env, handle) => {
   const profile = { handle: owner ? owner.handle : row.login, display: row.display || (owner && owner.display) || row.login, revision: row.profile_revision || 0 };
   if (row.body) { const body = parse(row.body); for (const key of KEYS) if (body[key] !== undefined) profile[key] = body[key]; }
   if (row.x_username) profile.x = row.x_username;
-  return { ...profile, equipment: outfit(row) };
+  return { ...profile, equipment: outfit(row), collection: collectionOf(row.achievements) };
 };
 
 /** Saves the owner's profile. `character` is the handle their account owns now (the caller decided it). */

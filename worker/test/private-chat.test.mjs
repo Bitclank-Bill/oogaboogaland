@@ -55,6 +55,7 @@ const harness = () => {
   };
   runInNewContext(source, context);
   const ctx = {
+    waitUntil: work => void work.catch(err => assert.fail(err)),
     setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => fn(), acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed), getWebSocketAutoResponseTimestamp: () => null,
     storage: { get: async (key) => Array.isArray(key) ? new Map() : undefined, put: async (key, value) => { stored.push(JSON.stringify([key, value])); }, getAlarm: async () => null, setAlarm: async () => {} },

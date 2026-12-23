@@ -129,7 +129,7 @@
   const subs = new Map();
   // Each wanted voice's publication count from the room: a new count is a microphone published again.
   const wantedGen = new Map();
-  const stats = { enabled: false, rail: true, passive: false, muted: false, alone: false, micWanted: false, returning: false, speaking: false, joining: false, peers: 0, hearing: 0, error: "", micError: "", publishing: false, blocked: false, ready: false, preflight: false, preflightPending: false, permission: "unknown", deviceId: "", receiveLevel: 1, playersLevel: 1, micLevel: 0, receiveState: "off", radius: 0, held: false, reconnecting: false, yielded: 0, keyFilter: false, keyFilterOffered: !!KEY_FILTER_URL };
+  const stats = { enabled: false, rail: true, passive: false, muted: false, alone: false, micWanted: false, returning: false, speaking: false, spokeAt: 0, joining: false, peers: 0, hearing: 0, error: "", micError: "", publishing: false, blocked: false, ready: false, preflight: false, preflightPending: false, permission: "unknown", deviceId: "", receiveLevel: 1, playersLevel: 1, micLevel: 0, receiveState: "off", radius: 0, held: false, reconnecting: false, yielded: 0, keyFilter: false, keyFilterOffered: !!KEY_FILTER_URL };
   const samples = new Float32Array(SAMPLES);
   const preferences = new Map();
   const duels = BL.duelListening.create();
@@ -455,9 +455,7 @@
     const frame = BL.voiceBlend.sameFrame, Z = BL.zoneMap;
     const across = rec && (frame(rec.zone, zone) || Z.sharedFrame(rec.zone, zone) || rec.zone === s.blendTo || rec.blendTo === zone);
     if (!across || rec.poseZone !== rec.zone) return 0;
-    // An area of a land reports from its own middle (zone-map.js `offsetOf`), added back for the distance.
-    const oa = Z.offsetOf(rec.zone), ob = Z.offsetOf(zone);
-    return share * falloff(Math.hypot(rec.x + oa.x - me.x - ob.x, rec.y - me.y, rec.z + oa.z - me.z - ob.z), stats.radius);
+    return share * falloff(Z.distance(me, rec, s.localOffset), stats.radius);
   };
   // Whether this visitor could hear player `id` where both stand now: a voice link, or one place by the room's rule
   // (`sharesPlace` in worker/src/protocol.js) and inside the hearing range. For the Online Oogas panel's faded mark.
@@ -516,6 +514,8 @@
     subs.forEach(listenSub);
     subs.forEach(nearSub);
     const self = stats.publishing && !!(micMeter && micMeter.speaking) && !stats.muted && !outdoorHeld;
+    // net.js takes the visitor's own voice for a sign that they are there.
+    if (self) stats.spokeAt = Date.now();
     if (self !== stats.speaking) {
       stats.speaking = self;
       changed = true;
@@ -698,7 +698,7 @@
 
   // The microphone's session and connection, announced only once connected; one more try on a fresh session
   // when the first connection does not come up.
-  const publish = async (token, generation) => {
+  const publish = async (token, generation, takeover) => {
     await cleanup;
     const valid = () => { current(token); if (!microphoneWanted || generation !== micGeneration) throw new Error("microphone cancelled"); };
     for (let attempt = 0; ; attempt++) {
@@ -706,7 +706,7 @@
       const config = await iceFor(token); valid();
       let pc = null;
       try {
-        await api("session", { kind: "pub" }, token); valid();
+        await api("session", { kind: "pub", ...(takeover ? { takeover: true } : {}) }, token); valid();
         const was = bare;
         pc = new RTCPeerConnection(shaped(config));
         pubPc = pc;
@@ -716,9 +716,11 @@
         await pc.setLocalDescription(offer); valid();
         await gathered(pc, config !== ICE); valid();
         const pub = await api("publish", { sdp: pc.localDescription.sdp, mid: tx.mid }, token); valid();
-        await pc.setRemoteDescription(pub.sessionDescription); valid();
+        await pc.setRemoteDescription(pub.dtx ? BL.voiceQuiet.ask(pub.sessionDescription) : pub.sessionDescription); valid();
         const own = pc;
         await connected(pc).catch((err) => { if (pubPc === own) unreached(was); throw err; }); valid();
+        // Nobody can pull this microphone until the room is told it is live, below.
+        if (pub.dtx) { await BL.voiceQuiet.prime(tx.sender, audio, sendTrack); valid(); }
         watch(pc);
         await api("live", null, token); valid();
         return;
@@ -731,6 +733,8 @@
   };
 
   const teardown = () => {
+    window.clearTimeout(crossingTimer);
+    crossingTimer = 0;
     clearRelay();
     window.clearTimeout(retryTimer);
     retried = false;
@@ -775,7 +779,7 @@
     window.addEventListener("keydown", wake, true);
   }
 
-  // What a visitor in voice hears as a hidden tab nears leaving the room (net.js), and the hang-up as it does: on this
+  // What a silent visitor in voice hears as their tab nears leaving the room (net.js), and the hang-up as it does: on this
   // page alone, straight to the context's output as the voices go, so the environment mute does not silence them. One
   // oscillator and gain for the context's life; a cue only schedules automation on them. Each note is [Hz, seconds].
   const CUE_LEVEL = 0.22, CUE_EDGE = 0.012, CUE_GAP = 0.05, CUE_START = 0.02;
@@ -1011,6 +1015,9 @@
   // `recovering` (the recovery's own tries): a connection that will not come up keeps the microphone and the mute for
   // the next try, where a join of the visitor's own gives the microphone up.
   const enable = async (preserveMute = false, recovering = false) => {
+    // Capture the visitor's switch decision before permission or ICE waits.
+    // A stage change arriving during recovery cannot turn into a takeover.
+    const takeover = !recovering && BL.net.state.voiceElsewhere === true;
     const missing = supportError(support());
     if (missing) { stats.error = missing; emit(); return; }
     activate();
@@ -1039,7 +1046,7 @@
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) return;
       if (ice.blocked) { stats.error = ICE_BLOCKED; if (recovering) teardown(); else dropMic(); return; }
       openingPublisher = true;
-      await publish(token, generation);
+      await publish(token, generation, takeover);
       openingPublisher = false;
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) return;
       stats.publishing = true;
@@ -1086,7 +1093,8 @@
     if (subPc) subPc.close();
     subPc = null;
     const config = await iceFor(token); current(token);
-    await api("session", overheard ? { kind: "sub", passive: true } : { kind: "sub" }, token);
+    await api("session", overheard ? { kind: "sub", passive: true } :
+      { kind: "sub", delta: true, ...(BL.net.state.voiceTransfer ? { carry: true } : {}) }, token);
     current(token);
     const was = bare, pc = new RTCPeerConnection(shaped(config));
     subPc = pc; stats.receiveState = "idle";
@@ -1455,7 +1463,24 @@
   // The room held this page's record over a lost socket and handed it back (net.js `resume`): its sessions are still the
   // room's and every listener still pulls this microphone. Voice whose connections all stayed up stays as it is, the
   // room's next list applied as any other; anything else comes back as after any welcome.
+  // Keep only existing reciprocal voices while admission changes Rooms. A
+  // delayed welcome must not leave either peer connection open indefinitely.
+  let crossingTimer = 0;
+  const crossing = linked => {
+    if (!BL.net.state.voiceTransfer || BL.net.state.room !== "live" || !stats.enabled || stats.joining || passive || recover || !subPc ||
+        requests.size || BL.net.state.voiceElsewhere || crossingTimer) return false;
+    desired = desired.filter(id => linked.has(id));
+    for (const id of wantedGen.keys()) if (!linked.has(id)) wantedGen.delete(id);
+    for (const [id, s] of subs) if (!linked.has(id)) hear(s, false);
+    listenerCount = null;
+    gate();
+    crossingTimer = window.setTimeout(() => restart(), 6000);
+    return true;
+  };
+
   const resumed = () => {
+    window.clearTimeout(crossingTimer);
+    crossingTimer = 0;
     const still = (pc) => !pc || pc.connectionState === "connected";
     if (up() && !recover && !stats.joining && !passiveOpening && !BL.net.state.voiceElsewhere && subPc && still(subPc) && still(pubPc)) return;
     restart(true);
@@ -1641,5 +1666,5 @@
     playback: GAIN_PLAY ? "gain" : "element", context: audio ? audio.state : "none", relay: relayConfig !== ICE, bare,
     relayRenewals: relayRenewals.map(sample => ({ ...sample })) });
 
-  BL.voice = { overhearTable, support, probe, ICE_BLOCKED, warnLeaving, hangUp, preflight, cancelPreflight, devices, selectDevice, microphone, setReceiveLevel, setPlayersLevel, enable, listen, dropMic, setMuted, toggle, leave, restart, resumed, stop, setPeers, setOutdoor, subscribe, dispose, inspect, speaking, level, ownLevel, subscribeLevels, inEarshot, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, duel, setMuteDuels, mutedByDuel, setRadius, setRail, setKeyFilter, falloff, fades: ELEMENT_VOLUME || GAIN_PLAY, RADIUS_MIN, RADIUS_MAX, stats };
+  BL.voice = { crossing, overhearTable, support, probe, ICE_BLOCKED, warnLeaving, hangUp, preflight, cancelPreflight, devices, selectDevice, microphone, setReceiveLevel, setPlayersLevel, enable, listen, dropMic, setMuted, toggle, leave, restart, resumed, stop, setPeers, setOutdoor, subscribe, dispose, inspect, speaking, level, ownLevel, subscribeLevels, inEarshot, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, duel, setMuteDuels, mutedByDuel, setRadius, setRail, setKeyFilter, falloff, fades: ELEMENT_VOLUME || GAIN_PLAY, RADIUS_MIN, RADIUS_MAX, stats };
 })();

@@ -1,4 +1,49 @@
-# Character submission bundles
+# Standalone character updates
+
+Only maintainers change the island's character files. A player's PR is refused, even
+for their own Ooga in the cast, and stays open. The App comments with a message the player can give their clanker to move
+the Ooga and those changes to [their own repository](make-your-ooga.md#10-your-own-character-repository).
+A player has one such notice, on their newest refused PR, covering all of them; an older
+one is edited to point to it.
+
+A maintainer's changes go through the original PR against `rock`. Start in draft, change only
+`src/characters/<login>.js` files and mark the PR ready when it is finished.
+Plain data, display names and custom code all follow this path. The checker
+reads every revision as text and leaves the PR open even on failure. A push
+without a PR submits nothing. If the change includes unrelated files, split it.
+For a rejected earlier revision, start a fresh branch with just the corrected file.
+
+- **Character intake** checks the author, history, source, hosting eligibility
+  and registry. The exact reviewed files land, so include the owning GitHub
+  login explicitly whenever the handle differs. Identity checks run separately.
+- **Character bundle safety** keeps its existing branch protection name.
+  It waits for Watchtower's clean verdict and security report for the current
+  commit from the pinned maintainer account. A new commit needs its own review.
+  A request for changes from an operator blocks queueing.
+- The maintainer's Watchtower job rechecks the PR, App statuses, review and CI
+  before adding the original PR to the merge queue. Use the `hold` label to
+  pause it. If the queue needs a branch update, update from `rock` and wait
+  for fresh checks. Merging and deploying remain separate.
+- [Maintainer overrides](#maintainer-override-prs) and verified account
+  migrations keep their separate rules. Equipment publishing is unchanged.
+
+## Switching the coordinator
+
+After the workflow lands, confirm all three legacy manifests are empty.
+If any still holds work, reconcile it first. Set the repository variable
+`CHARACTER_STANDALONE_PRS=true` before turning `CHARACTER_BUNDLES_ENABLED`
+off. The standalone setting takes precedence. Keep the existing App and
+required checks in place. Watchtower needs its standalone character queue
+rule on the maintainer machine. Review signals and scheduled checks recover
+missed events, including fork reviews. They never create batches, rewrite
+source branches or close submissions; the notice on a refused player's PR is their only comment. To roll back, enable the bundle
+coordinator first and disable standalone mode only after reconciling open
+submissions.
+
+## Legacy batch mode
+
+The batch procedures below apply only when standalone mode is off. The
+hosting limits, source checks and operator identities apply in both modes.
 
 GitHub Actions keeps three PRs open against `rock`, each title saying how many characters wait in it:
 
@@ -19,19 +64,22 @@ submission to a reused data placeholder starts its UTC hour (the lane keeps its 
 ## Which designs can be hosted here
 
 The cast through [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175), including
-Nobyar (Raybon), can keep using the lanes above. `HOSTED_CAST` pins that tree. Later
-automatic contributor defaults do not expand it. This limit also applies to maintainers,
+Nobyar (Raybon), stays hosted here, and maintainers can still change it. Its owners publish
+their changes from their own repositories. `HOSTED_CAST` pins that tree. Later
+automatic contributor defaults do not expand it. This limit applies to maintainers,
 overrides and revalidation of queued revisions. Deletion remains available.
 A [verified account rename](account-rename-operator-path.md) carries the exception
 to the same owner under their new login. The operator records the first handle in
 `FORMER` before the file moves. A new holder of the old login gains no exception.
 
-Publish every new custom Ooga from [your own repository](make-your-ooga.md#10-your-own-character-repository).
+Publish every custom Ooga, and every change to one, from [your own repository](make-your-ooga.md#10-your-own-character-repository).
 This covers plain data, custom code and baked JSON. With `CHARACTER_OPEN_JOINING=true`,
 join by signing in. Otherwise a new player can send only a joining file named for their
 login containing `handle`, `joined` and `lastCommit`.
 
 ## Intake and ownership
+
+The following describes legacy batch intake. See [standalone character updates](#standalone-character-updates) for current submissions.
 
 Open human- and AI-authored source PRs as **drafts** once the work has its first
 commit, and keep them draft while implementation is in progress, committing and
@@ -560,3 +608,13 @@ checks when the maintainer requests verification. Operational rollout must also
 verify that all three live placeholder PRs open and remain unmergeable while empty.
 A scanner does not establish that arbitrary custom code is safe; the manual lane
 always retains a human review and merge requirement.
+
+## Reviewing workflow dependencies
+
+Keep action references pinned to full upstream commits. Review a pin update
+separately from changes to permission scopes or publication code. Check the
+upstream repository, the release tag and the intervening diff. Keep checkout
+credential persistence and package caches disabled. Only writer steps use the
+GitHub CLI credential helper for pushes. Character authors and portrait
+renderers run without publication credentials. Personal builders, the browser
+baker and Node authoring contexts belong outside those writer steps.

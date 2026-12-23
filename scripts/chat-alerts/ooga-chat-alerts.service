@@ -1,0 +1,18 @@
+[Unit]
+Description=Verify Ooga Chat membership alerts
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=ooga-chat-alerts
+StateDirectoryMode=0700
+UMask=0077
+EnvironmentFile=/etc/ooga-chat-alerts.env
+WorkingDirectory=/opt/oogaboogaland
+ExecStart=/usr/bin/flock -n /var/lib/ooga-chat-alerts/verify.lock /usr/bin/node scripts/chat-alerts/run.mjs --tick
+TimeoutStartSec=150
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

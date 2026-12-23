@@ -27,7 +27,7 @@ The reconciliation first validates new/changed character identities and adds any
 unambiguous missing `github` mapping. It then loads the merged character registry
 and compares both `handle` and `github`, ignoring case, with Oogatron's eligible
 logins. New contributors publish custom designs from their own repositories.
-A generated default does not grant access to the [legacy bundles](character-bundles.md). Existing custom looks, voices, aliases and dates are preserved.
+Only maintainers change character files [here](character-bundles.md). Existing custom looks, voices, aliases and dates are preserved.
 An untouched generated profile whose handle is a confirmed contribution alias is
 retired only when its canonical owner already has a character. The artifact job
 revalidates its exact source before committing that removal; customized profiles
@@ -48,9 +48,12 @@ A GitHub login rename can change the stone. It is decorative and never
 used for identifying or authorizing an account.
 
 The deploy job remains read-only with checkout credentials disabled. It builds
-with the new files and uploads them with the page and refreshed jumbotron bake.
-The existing separate artifact job is the only job with `contents: write`; it
-commits those files and publishes the page. Its bot commit does not recursively reconcile.
+with the new files and uploads the page separately from reconciliation data.
+Only fingerprints cross the character handoff. The writer in `site-artifact.yml`
+rechecks merged identity mappings and queued reservations, reproduces new
+defaults by handle using current Oogatron dates, and matches retirements
+against exact local generator output. New activity while queued is safe. If the inputs no longer match, rebuild from the newer state.
+A read-only job tests the generated commit before the writer publishes the page. Its bot commit does not recursively reconcile.
 A concurrent branch change can make that push fail safely; rerun the failed
 workflow after reviewing the newer branch, rather than force-pushing an artifact.
 
@@ -69,7 +72,8 @@ non-User account types when supplied, invalid/future dates, and snapshots older
 than a day. It deduplicates casing and preserves the earliest first contribution
 and latest last contribution. The exact exclusion list includes the AI author
 aliases currently present in Oogatron (`claude` and `codex`) and known automation
-names. It does not guess from substrings such as `bot` in a human's name.
+names (including GitHub’s regular User account for Cursor Agent). Known automated
+accounts do not get a roster entry or an Ooga through open joining. It does not guess from substrings such as `bot` in a human's name.
 
 Oogatron currently does not supply a verified account type for every contributor.
 Consequently this cannot detect every automated account using a normal GitHub
@@ -155,8 +159,8 @@ valid historical session for removal alone.
 Live lookups coalesce and cache for one minute per Worker isolate, run only on
 requests, time out after four seconds, and grant no identity on failure. No
 background polling, new secret or D1 migration is needed for sign-in. The
-separate [character bundle pipeline](character-bundles.md) uses
-a repository-scoped GitHub App for protected daily and manual-review PRs.
+separate [character intake](character-bundles.md) uses
+a repository-scoped GitHub App to check standalone submissions.
 
 Before building the first scene, the browser waits for the bounded account lookup
 (at most six seconds) and can register one temporary default character matching

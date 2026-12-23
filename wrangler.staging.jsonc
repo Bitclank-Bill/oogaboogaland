@@ -2,6 +2,7 @@
   "name": "oogaboogaland-staging",
   "main": "worker/src/index.js",
   "compatibility_date": "2026-10-02",
+  "compatibility_flags": ["fetch_redirect_error"],
   "account_id": "1e5c1e8f7c343bf6cabced151b1ae2c6",
   "workers_dev": true,
   "preview_urls": false,
@@ -43,7 +44,7 @@
     // Staging: the bridge's operations (the contributor answer, revocations, readiness), The Commons, read and sent
     // (#656's staging check), and outdoor voice (#654's staging check): island players speaking outdoors in Main Island or
     // DSB Land are heard in Ooga Chat, and Ooga Chat's speakers there are heard on the island and drawn on its clouds (#659).
-    "OOGA_CHAT_FEATURES": "bridge,commons,commons-send,chats,copies",
+    "OOGA_CHAT_FEATURES": "bridge,commons,commons-send,chats",
     // The audience's caps a zone (worker/src/audience.js `limitsOf`, docs/ooga-chat-operations.md): listeners (the proposed
     // launch envelope, for the staging matrix), cloud speakers (one a cloud seat), and the reaction fan-out budget in frames
     // a second.
@@ -108,6 +109,7 @@
   // v4: Ooga Chat's Audience (worker/src/audience.js), one named `audience`, reached only through ChatBridge and the Room.
   // v5: the World Map's WorldWatch (worker/src/world-watch.js), one named `world`, which map pages listen to.
   // v6: hosted chats' directory (worker/src/chat-directory.js), one named `chats`; each chat is an Audience of its own.
+  // Keep the staging pilot’s existing v7 migration whether or not the roster is enabled.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["GameHost"] }, { "tag": "v3", "new_sqlite_classes": ["Inspector"] }, { "tag": "v4", "new_sqlite_classes": ["Audience"] }, { "tag": "v5", "new_sqlite_classes": ["WorldWatch"] }, { "tag": "v6", "new_sqlite_classes": ["ChatDirectory"] }, { "tag": "v7", "new_sqlite_classes": ["SiteRoster"] }],
   // Namespaces are per account: staging counts in 2001-2008, production in 1001-1008.
   "ratelimits": [
@@ -148,5 +150,7 @@
     { "name": "WORLD_LIMITER", "namespace_id": "2016", "simple": { "limit": 120, "period": 60 } }
   ],
   // Daily: purge expired sessions and Tess's questions not asked for 90 days.
-  "triggers": { "crons": ["0 4 * * *"] }
+  // Check one page of public personal Ooga installations every two minutes.
+  // Chat hosting uses this island's CHAT_MEMBERS_APP secret (docs/ooga-chat-operations.md).
+  "triggers": { "crons": ["0 4 * * *", "*/2 * * * *", "3,13,23,33,43,53 * * * *"] }
 }

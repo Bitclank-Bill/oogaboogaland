@@ -29,8 +29,7 @@ const NAME = "audience";
 
 const selfOf = (p) => `gh:${p.id}`;
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
-// Neither the aquarium nor a chat's copy (room-copy.js) speaks to the audience singleton: its word is the island's alone.
-const enabled = (room) => !room.copy && !room.aquarium && !!room.env && !!room.env.AUDIENCE && bridgeFeatures(room.env).bridge;
+const enabled = (room) => !room.aquarium && !!room.env && !!room.env.AUDIENCE && bridgeFeatures(room.env).bridge;
 // The outdoor handshake and Ooga Chat speakers heard on the island: the island's `outdoor` switch, which is its kill switch.
 const outdoorOn = (room) => enabled(room) && bridgeFeatures(room.env).outdoor;
 const isOpen = (p) => !!p.outdoor && p.outdoor.state === "open";
@@ -268,10 +267,10 @@ export const audienceRoom = {
   // A player overhearing (a receive session of the page's own, protocol.js `overhearing`) with an open grant on the main
   // island hears that conversation's island speakers too, exactly those Ooga Chat's listeners hear: in the island's
   // voice with a live microphone and an open grant there. Indoors, or anywhere its grant is not open, it hears nobody.
-  addSources(room, plan) {
+  addSources(room, plan, listener = null) {
     const sources = room.chatSources || [];
     if (!outdoorOn(room)) return plan;
-    for (const p of room.players.values()) {
+    for (const p of listener ? [listener] : room.players.values()) {
       const o = p.outdoor, open = isOpen(p) && isZone(o.scope);
       // A linked partner speaking from Ooga Chat is heard wherever this player stands, as a linked island one is.
       const partners = p.voice && p.voice.sub ? partnersOf(room, p.id) : [];
