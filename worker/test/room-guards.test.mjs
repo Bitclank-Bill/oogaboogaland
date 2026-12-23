@@ -11,7 +11,7 @@ import { getPlayer } from "../src/db.js";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-const host = ({ name = "island", stored: seed = {}, unreadable = [], failReads = {}, unwritable = [] } = {}) => {
+const host = ({ name = "island", stored: seed = {}, unreadable = [], failReads = {}, unwritable = [], env = {} } = {}) => {
   let now = 100000;
   const accepted = [], logged = [], reports = [];
   const socket = () => ({
@@ -34,7 +34,7 @@ const host = ({ name = "island", stored: seed = {}, unreadable = [], failReads =
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
     .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
   const context = {
-    ...protocol, ...studioPolicy, sha256Hex, getPlayer, sfuClient: () => null,
+    ...protocol, ...studioPolicy, sha256Hex, getPlayer, sfuClient: () => null, readFeed: async (kind) => `{"${kind}":[]}`,
     CAST_ROWS: [{ handle: "a", github_login: "a" }, { handle: "b", github_login: "b" }],
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair, Response, WebSocketRequestResponsePair: class {}, URL, crypto, Date: Clock, Map, Set, ArrayBuffer, DataView, setTimeout, clearTimeout,
@@ -59,7 +59,7 @@ const host = ({ name = "island", stored: seed = {}, unreadable = [], failReads =
     },
   };
   const INSPECTOR = { getByName: () => ({ report: async (r) => { reports.push(structuredClone(r)); return { watchUntil: 0 }; } }) };
-  const room = () => new context.Room(ctx, { INSPECTOR, INSPECTOR_IDS: "1" });
+  const room = () => new context.Room(ctx, { INSPECTOR, INSPECTOR_IDS: "1", ...env });
   const join = async (r, id, login) => {
     const before = accepted.length;
     await r.fetch({ url: "https://island.invalid/room", headers: new Headers({ upgrade: "websocket", "x-player-id": String(id), "x-player-login": login, "x-player-contributor": "0" }) });
@@ -82,6 +82,21 @@ test("only obsolete chat Rooms retire their whole store, while the island forget
   assert.equal(room.copyEnd().ok, true);
   assert.equal(old.stored.size, 0);
   assert.equal((await room.fetch({})).status, 410);
+});
+
+test("a page's own timer asking for a shared reading is answered, and is no sign of anyone there", async () => {
+  const h = host({ env: { ROOM_FEEDS: "1" } }), r = h.room();
+  await h.restored();
+  const a = await h.join(r, 1, "a"), p = r.players.get(1), here = p.hereAt;
+  assert.ok(a.sent.find((m) => m.t === "welcome").features.includes(protocol.roomFeeds.FEATURE));
+  h.advance(60000);
+  await r.webSocketMessage(a, JSON.stringify({ t: "feed", k: "worn" }));
+  assert.deepEqual(a.sent.at(-1), { t: "feed", k: "worn", age: a.sent.at(-1).age, d: { worn: [] } });
+  assert.equal(p.hereAt, here);
+  assert.equal(p.seenAt, h.now());
+  const off = host(), quiet = off.room();
+  await off.restored();
+  assert.ok(!(await off.join(quiet, 1, "a")).sent.find((m) => m.t === "welcome").features.includes(protocol.roomFeeds.FEATURE));
 });
 
 test("a handler that throws closes only the socket that sent it, counts it and logs it once", async () => {

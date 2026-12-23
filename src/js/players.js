@@ -21,9 +21,9 @@
 // never shows them speaking, kept up as the slider moves. The slider is offered before any audio is active; Web Audio
 // supplies quieting and boost once the listener joins.
 // A voice link (`net.voiceLink`, `net.toggleVoiceLink`): the link on another player's row asks them for one, in any
-// zone. Pale with nothing asked, pulsing amber while this visitor's own ask waits, green once both have asked; the room
-// never tells the other player of an ask, so their link stays pale until they ask too. A click toggles this visitor's
-// ask. L (director.js, `net.linkEveryone`) links everyone waiting on them, or with nobody waiting unlinks everyone.
+// zone. Pale with nothing asked, pulsing blue for outgoing and orange for incoming, green once both have asked.
+// A click toggles this visitor's ask. L (director.js, `net.linkEveryone`) links everyone waiting on them, or with
+// nobody waiting unlinks everyone.
 // Hearing range and join-reading live together under the panel's Advanced settings disclosure.
 // The persistent slot (reactions.js, `rec.hand` and `net.state.hand`) shows in its own column after the player's name:
 // `handEmoji`, or the raised hand in their skin tone. Each transient reaction pops up there, over the persistent one.
@@ -229,7 +229,7 @@
   const appLink = (id) => {
     if (!net.state.voiceLinks) return "";
     const state = net.voiceLink(id);
-    return state === "none" ? "" : state;
+    return state === "linked" || state === "asked" ? state : "";
   };
   // A row's link, offered where the room keeps them (`state` empty hides it), painted again only when it or the name moves.
   const paintLink = (row, state, name) => {
@@ -238,7 +238,7 @@
     if (!state) return;
     const words = LINK_WORDS[state](name);
     row.link.dataset.link = state;
-    row.link.setAttribute("aria-pressed", String(state !== "none"));
+    row.link.setAttribute("aria-pressed", String(state === "asked" || state === "linked"));
     row.link.title = words; row.link.setAttribute("aria-label", words);
   };
   const paintCall = (row, on) => { if (row.callOn !== on) { row.callOn = on; row.call.hidden = !on; } };
