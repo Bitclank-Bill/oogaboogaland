@@ -821,8 +821,9 @@ const migrationStatus = async (env, player, handle, state) => {
     const own = handle.toLowerCase();
     const named = names.find(h => h.toLowerCase() === own) ||
       names.find(h => castName(h, player.login).toLowerCase() === own);
-    layout = { standard, named: named || null, source: null };
-    if (named && CAST.get(own)?.custom_character && characters.some(c => c.handle.toLowerCase() === own)) {
+    layout = { standard, named: named || null };
+    if (named && state.canExport && characters.some(c => c.handle.toLowerCase() === own)) {
+      layout.source = null;
       const path = characterPath(standard, named).replace("character.json", "src/" + named + ".js");
       const reply = await fetch(`https://raw.githubusercontent.com/${repository}/${head}/${path}`,
         { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(3000) });
@@ -1028,7 +1029,9 @@ const handleRepo = async (request, env, url) => {
   const report = async () => {
     const state = await status(env, player.id);
     if (url.searchParams.get("migration") === "1") {
+      const cast = CAST.get(found.character.handle.toLowerCase());
       state.ownerId = player.id;
+      state.canExport = !!cast?.custom_character && (cast.has_look_code || Object.keys(cast.look).length > 0);
       state.migration = await migrationStatus(env, player, found.character.handle, state);
     }
     return json(state);

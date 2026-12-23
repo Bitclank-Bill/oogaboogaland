@@ -1049,7 +1049,7 @@ test("contract: only the owner requesting migration hints sees the layout at the
 test("rule: the move notice is asked of an Ooga not yet published where the island can save, and says what is missing", async () => {
   globalThis.window = { BL: {} };
   await import("../../src/js/character-move.js");
-  const { read, blocked, promptOf, renamePrompt } = globalThis.window.BL.characterMove;
+  const { read, blocked, promptOf, renamePrompt, summaryOf } = globalThis.window.BL.characterMove;
   delete globalThis.window;
   const save = { available: true, install: "https://github.com/apps/obl-characters/installations/new" };
   const of = (more) => read({ repository: null, error: null, characters: [], save, ...more }, "Ooga");
@@ -1071,14 +1071,45 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   assert.equal(read({ characters: [] }, "Ooga", false).needed, false);
   assert.match(renamePrompt("me"), /me\/ooga-characters to me\/ooga/);
   assert.match(renamePrompt("me", 555), /Only rename repository ID 555/);
+  assert.equal(of({ canExport: false }).needed, false, "a roster entry by itself has no appearance to move");
+  const progress = (standard, source, more = {}) => of({ ...published, repositoryId: 555, migration: { standard, source, named: "Former" }, ...more });
+  const instructions = plan => promptOf("Ooga", "me", plan);
+  const current = { repository: "me/ooga" };
+  const linked = of({ ...current, migration: { standard: 2, named: null } });
+  assert.match(instructions(linked), /character\/Ooga\/src\/Ooga.js/);
+  assert.doesNotMatch(instructions(linked), /--new untracked|create another repository and/);
+  assert.equal(progress(2, true, current).needed, false, "no extras needed");
+  assert.equal(progress(2, null, current).needed, false, "a network error cannot prove missing source");
+  const rename = instructions(progress(2, true));
+  assert.match(rename, /Only rename repository ID 555/);
+  assert.doesNotMatch(rename, /migrate|standard 1|downloaded/);
+  const all = progress(1, false), both = instructions(all);
+  assert.match(summaryOf(all), /Rename .*standard 1.*src\/Former.js/);
+  assert.match(both, /renaming.*[\s\S]*standard 1 to 2[\s\S]*character\/Former\/src\/Former.js/);
+  assert.doesNotMatch(both, /downloaded/);
+  const layout = instructions(progress(1, true, current));
+  assert.match(layout, /standard 1 to 2/);
+  assert.doesNotMatch(layout, /renaming|editable source|downloaded/);
+  const optional = instructions(progress(2, false, current));
+  assert.match(optional, /editable source/);
+  assert.doesNotMatch(optional, /standard 1|renaming|downloaded/);
+  const failed = progress(1, false, { error: "main-room/room.json: untrusted text" });
+  assert.match(instructions(failed), /current room assignment/);
+  assert.doesNotMatch(instructions(failed), /untrusted text|renaming|standard 1|downloaded/);
+  assert.equal(of({ error: "Daily file check limit reached" }).problem, "wait");
+  assert.equal(of({ error: "ooga.json must be standard 1 or 2" }).problem, "manifest");
 });
 
 test("regression: a page loaded after the message was copied looks for the repository itself; any other asks for nothing", async (t) => {
   const saved = new Map(), stored = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k) };
-  const node = () => ({ dataset: {}, append() {}, setAttribute() {}, addEventListener() {} });
+  const node = () => ({
+    dataset: {}, children: [], classList: { add() {} }, append(...children) { this.children.push(...children); },
+    setAttribute() {}, addEventListener(event, fn) { this[event] = fn; }, remove() {}, select() {}
+  });
   const published = { repository: "me/ooga", error: null, characters: [{ handle: "Ooga" }] }, missing = { repository: null, error: null, characters: [] };
   const was = Object.fromEntries(["window", "document", "localStorage", "fetch"].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
-  t.after(() => { for (const [k, d] of Object.entries(was)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; });
+  let notice;
+  t.after(() => { notice?.dispose(); for (const [k, d] of Object.entries(was)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; });
   const set = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
   const calls = [];
   set("window", { BL: { net: { state: { me: { id: 7, login: "me" }, characterRepos: true }, ownCharacter: () => ({ handle: "Ooga", source: "x" }), subscribe: () => () => {} } }, setTimeout, clearTimeout });
@@ -1093,6 +1124,33 @@ test("regression: a page loaded after the message was copied looks for the repos
   saved.set("oogaboogaland.move-asked.7", String(Date.now() - 3600000));
   assert.deepEqual(await load(), [false, "GET", "POST"]);
   assert.equal(saved.size, 0, "and forgotten once it has moved");
+  const old = { ...published, ownerId: 7, migration: { standard: 1, named: "Ooga", source: false } };
+  let reply = old;
+  set("fetch", async path => {
+    calls.push(path);
+    return Response.json(reply);
+  });
+  notice = window.BL.characterMove.create({ onChange() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  const button = label => notice.node.children.find(c => c.className?.includes(label));
+  assert.match(notice.title, /folders/);
+  assert.ok(calls.at(-1).endsWith("?migration=1"));
+  await button("move-ask").click();
+  assert.match(button("move-status").textContent, /paste/i, "published bodies never require a download");
+  const check = () => button("rename-check").click();
+  reply = { ...published, ownerId: 8 };
+  await check();
+  assert.equal(notice.needed, true, "ignore a response from another signed-in owner");
+  reply = { ...old, migration: { ...old.migration, standard: 2 } };
+  await check();
+  assert.match(notice.title, /editable/);
+  reply = { ...old, migration: null };
+  await check();
+  assert.equal(notice.needed, true, "an unreadable manifest cannot clear a remaining step");
+  reply = { ...old, migration: { ...old.migration, standard: 2, source: true } };
+  await check();
+  assert.equal(notice.needed, false);
+  assert.equal(saved.size, 0);
 });
 
 test("rule: only a full HQ reopens stale rooms, protecting recent visits, team work and incumbent decor", async t => {
