@@ -37,6 +37,25 @@ test("fragmented MP3 frames find a pulse across tempos and lose lock without new
   }
 });
 
+test("paired subdivisions keep the same downbeat through successive measurements", () => {
+  const d = createDetector(), data = frames(200, 800);
+  let previous, updates = 0;
+  for (let i = 0; i < data.length; i += 627) {
+    const now = i / 24;
+    d.push(data.subarray(i, i + 627), now);
+    const grid = d.read(now);
+    if (!grid || grid === previous) continue;
+    assert.ok(Math.abs(grid.period - 600) < 5);
+    if (previous) {
+      const expected = previous.at + (grid.beat - previous.beat) * previous.period;
+      assert.ok(Math.abs(grid.at - expected) < 40);
+    }
+    updates++;
+    previous = grid;
+  }
+  assert.ok(updates > 10);
+});
+
 test("timing is same-site, limited and fixed to a single named object with no caller input", async () => {
   let reads = 0;
   const env = { SITE_ORIGIN: "https://example.org", WORLD: { getByName(name) {

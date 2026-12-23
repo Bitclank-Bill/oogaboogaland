@@ -21,7 +21,7 @@ export function createDetector() {
     if (count < 180) return;
     // The encoder can spend fewer bits as its gain rises. Estimate these
     // separately so opposite phases do not cancel a clearly repeated beat.
-    let best = 0, period = 0, offset = 0;
+    let best = 0, period = 0, offset = 0, subdivision = false;
     for (const levels of [gains, lengths, bass]) {
       let sum = 0, squares = 0;
       for (let i = 0; i < count; i++) {
@@ -30,7 +30,7 @@ export function createDetector() {
       }
       const mean = sum / count, deviation = Math.sqrt(Math.max(0, squares / count - mean * mean));
       if (deviation < .5) continue;
-      for (let bpm = 80; bpm <= 190; bpm += .5) {
+      for (let bpm = 80; bpm <= 380; bpm += .5) {
         const speed = 2 * Math.PI * FRAME_MS * bpm / 60000;
         const c = Math.cos(speed), s = Math.sin(speed);
         let x = 0, y = 0, cos = 1, sin = 0;
@@ -42,11 +42,15 @@ export function createDetector() {
           sin = sin * c + cos * s;
           cos = next;
         }
-        const score = Math.hypot(x, y) / (count * deviation);
+        // A strong pair of eighth notes can hide the quarter-note pulse.
+        // Prefer a direct estimate, folding faster repetitions into pairs.
+        const pair = bpm > 190;
+        const score = Math.hypot(x, y) / (count * deviation) * (pair ? .9 : 1);
         if (score > best) {
           best = score;
-          period = 60000 / bpm;
-          offset = Math.atan2(y, x) * period / (2 * Math.PI);
+          subdivision = pair;
+          period = (pair ? 120000 : 60000) / bpm;
+          offset = Math.atan2(y, x) * FRAME_MS / speed;
         }
       }
     }
@@ -58,6 +62,12 @@ export function createDetector() {
     let at = origin + (frames - 1) * FRAME_MS - offset;
     // Keep the phrase number through small estimates of drift. All clients
     // extrapolate from this same reference, including late and muted dancers.
+    // In pairs either subdivision could be the downbeat. Follow the
+    // existing phrase instead of changing feet on every other observation.
+    if (subdivision && grid) {
+      const delta = (at - grid.at) / grid.period;
+      if (Math.abs(delta - Math.round(delta)) > .25) at -= period / 2;
+    }
     const beat = grid ? grid.beat + Math.round((at - grid.at) / grid.period) : 0;
     if (grid && now - grid.measured < 4500 && Math.abs(period - grid.period) < period * .04) {
       const expected = grid.at + (beat - grid.beat) * grid.period;
