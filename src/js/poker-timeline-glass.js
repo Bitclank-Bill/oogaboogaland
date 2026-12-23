@@ -15,6 +15,7 @@
     return c;
   };
   const fitGlass=(surface,kind,signal)=>BL.buildTasks.run(BL.pokerGlassMaterial.fitSteps(surface,kind,{budget:2,until:0,work:0}),"poker",signal);
+  const warmGlass=function* (meshes,prepare){for(const mesh of meshes){prepare(mesh,true);yield;}};
   // One set of texture coordinates across the whole elevation. The real passage
   // cuts only the robe at the foot of the composition.
   const doorwayWall=(width,height,bottom,emissive)=>{
@@ -218,8 +219,9 @@
       const surface={canvas:tile,rect:[-width/2,-depth/2,width,depth],smooth:true,tessellated:true,version:1};
       await fitGlass(surface,"roof",signal);
       glass.imageSurface=surface;
-      // The nave has its own mesh, even when the outside already drew the vault painting.
-      if(!signal.aborted)prepare?.(glass,true);
+      // The nave has its own mesh, even when the outside already drew the vault painting. The roof and gables
+      // outside share the painting, and their own geometry pass can end before it is fitted.
+      if(prepare)await BL.buildTasks.run(warmGlass([...surfaces.outerVault||[],glass],prepare),"poker",signal);
       node.visible=true;return tile;
     });
   };

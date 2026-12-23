@@ -968,15 +968,18 @@
     const poll = async () => {
       polling = true;
       const who = presence(), roof=roofDirectory && !!who, start=roof ? R.TABLES : 0, end=roof ? places.length : R.TABLES;
+      const stale = () => dead || who !== presence() || roof !== (roofDirectory && !!who) || !offered();
       try {
         // (the island's room reads the hall's for everyone in it, room-feeds.js)
         let data = roof ? null : await BL.roomFeeds?.read("blackjack", 45000);
+        // The room can take seconds to answer: ask the Worker only for whoever is still here.
+        if (stale()) return;
         if (!data) {
           const res = await fetch("/api/games/blackjack" + (roof ? "?seating=high-rollers" : who ? "?seating=1" : ""));
           if (!res.ok) throw new Error("directory unavailable");
           data = await res.json();
         }
-        if (dead || who !== presence() || roof !== (roofDirectory && !!who) || !data.venues || !offered()) return;
+        if (stale() || !data.venues) return;
         for (let i = start; i < end; i++) {
           const state = data.venues[places[i].name || "blackjack-"+(i+1)];
           const wasHosted = !!summaries[i]; lobby[i] = state || null;

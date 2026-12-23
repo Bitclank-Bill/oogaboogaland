@@ -643,7 +643,7 @@
       return 0;
     };
     const widthInside=r.w-.24,depthInside=r.d-.24;
-    const vaultSurface=()=>glasswork.vault.imageSurface;
+    const vaultSurface=()=>glasswork.vault.imageSurface,outerVault=glasswork.outerVault=[];
     const beam=(p,q,w,color)=>parts.push(M.beam(...p,...q,w,color));
     const masonry=["#ededea","#e6e7e5","#f4f3ef","#e1e3e3"];
     // One instanced bay. Its local +Z faces out; jambs sit in front of the glazing plane.
@@ -722,7 +722,7 @@
       M.pushVert(gable,-.015,hem+s*(ridge-eave),0);
       M.face(gable,s>0?[0,1,2,3]:[1,0,3,2],[255,255,255],{emissive:.72});
       gable.castShadow=false;
-      Object.defineProperty(gable,"imageSurface",{get:vaultSurface});
+      Object.defineProperty(gable,"imageSurface",{get:vaultSurface});outerVault.push(gable);
       const pane=add(shell,gable,0,eave-s*hem,s*(b+.065));
       pane.rotation.x=s>0?0:Math.PI;
       pane.scale.x=r.w/widthInside;
@@ -783,7 +783,7 @@
       roof.verts[i+2]=ridge+(eave-.22-ridge)*Math.abs(roof.verts[i])/(widthInside/2);
     }
     roof.castShadow=false;
-    Object.defineProperty(roof,"imageSurface",{get:vaultSurface});
+    Object.defineProperty(roof,"imageSurface",{get:vaultSurface});outerVault.push(roof);
     const roofNode=add(shell,roof);roofNode.rotation.x=-Math.PI/2;
     roofNode.scale.x=(r.w+1.1)/widthInside;roofNode.scale.y=(r.d+1.04)/depthInside;
     beam([0,ridge+.23,-b-.57],[0,ridge+.23,b+.57],.49,copper);
