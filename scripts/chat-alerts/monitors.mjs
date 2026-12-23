@@ -44,8 +44,8 @@ function sqlField(filters, expected) {
 }
 
 const duration = value => {
-  const match = /^(\d+)(h|m|s)$/.exec(value);
-  return match && Number(match[1]) * ({ h: 3600, m: 60, s: 1 })[match[2]];
+  const match = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(value);
+  return match && Number(match[1] || 0) * 3600 + Number(match[2] || 0) * 60 + Number(match[3] || 0);
 };
 
 export function audit(policies, account, recipient) {
