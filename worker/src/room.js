@@ -43,10 +43,12 @@ import {
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
   chatLog, flooding, floodList, IDLE_MS, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
   broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, roomCatalog, equipmentRoom, roomFeeds, sessionGone, cleanupPass,
+  roomRoster, ROSTER_FEATURE,
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
 import { deliverHighscores } from "./highscore-store.js";
+import { sitePrivate } from "./site-private.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, STUDIO_OWNER, studioStage, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
@@ -79,7 +81,7 @@ const cleanupJob = (job) => !!job && typeof job === "object" && typeof job.sessi
 const LOAD_MS = 2000, LOAD_CHAT = "ooga-chat";
 
 const AQUARIUM_LOCAL = new Set(["hand", "hp", "vstate", "call", "body"]);
-const AQUARIUM_MESSAGES = new Set(["gallery-lift", "back", "body", "pose", "hp", "visible", "suite", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all"]);
+const AQUARIUM_MESSAGES = new Set(["site-roster-resync", "gallery-lift", "back", "body", "pose", "hp", "visible", "suite", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all"]);
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
@@ -107,6 +109,7 @@ export class Room extends DurableObject {
     this.venueWire = this.inspect.venueWire(env, ctx?.id?.name);
     this.flushDue = 0;
     this.players = new Map();
+    this.roster = roomRoster(this);
     // Accounts on a hosted chat's stage (docs/ooga-chat-hosts.md), GitHub id -> chat id: their island voice gives way.
     this.chatVoices = new Map();
     // Each live hosted chat's title and counts, as the chat last said (room-chat-members.js), for every page's Online Oogas.
@@ -294,6 +297,7 @@ export class Room extends DurableObject {
       });
       if (multiplayerRuntime(env) && env.VOICE_TRANSFER) await transferVoice.recoverTransfers(this);
       if (env.EQUIPMENT_ENABLED === "1") await this.restoring(null, () => equipmentRoom.refreshAll(this, true));
+      if (this.players.size) this.roster?.changed();
       // Stored cleanup retries from an alarm due now, never inside this block: several bounded SFU calls can accumulate, and a
       // block past 30 s resets the island's only room, presence and voice with it.
       if (this.sfu && this.cleanupJobs.length) {
@@ -784,7 +788,7 @@ export class Room extends DurableObject {
           pokerSuites.outside(p,i);
           this.switchSuite(p,null);
         }
-        p.suiteEntry=null;changed=true;this.saveAttachment(p);
+        p.suiteEntry=null;changed=true;this.roster?.changed();this.saveAttachment(p);
       }
       this.sendSuite(p,view);
     }
@@ -814,7 +818,7 @@ export class Room extends DurableObject {
         if(cancelled)await this.suiteChanged(cancelled);
         return;
       }
-      if(crossing && ok && !p.suite){p.suiteEntry={index,generation:view.generation};this.saveAttachment(p);}
+      if(crossing && ok && !p.suite){p.suiteEntry={index,generation:view.generation};this.roster?.changed();this.saveAttachment(p);}
       await this.suiteChanged(view);
       if(internal || p.connectionToken!==token || p.held || this.players.get(p.id)!==p)return;
       if(!ok)this.send(p.ws,{t:"suite",error:op==="enter"?"This game is private. Ask its host for an invitation.":"Suite access was declined or the session changed."});
@@ -835,6 +839,7 @@ export class Room extends DurableObject {
       this.switchSuite(p,null);
     }
     p.suite=p.suiteEntry=null;
+    this.roster?.changed();
     if(op==="leave")this.saveAttachment(p);
     this.background(this.suiteCommand(p,{op,index:old.index,generation:old.generation}));
   }
@@ -861,6 +866,7 @@ export class Room extends DurableObject {
       }
     }
     this.world.changed();
+    this.roster?.changed();
     // Revoke existing SFU subscriptions as well as changing future pulls.
     this.enforceStudio();
   }
@@ -987,6 +993,7 @@ export class Room extends DurableObject {
 
   // Every occupant carries the lock, so whichever socket a hibernated room wakes with still has it.
   shareRoomLock(room, lock) {
+    this.roster?.changed();
     for (const o of this.players.values()) if (this.roomOf(o.zone) === room) {
       o.roomLock = lock ? { room, pin: lock.pin } : null;
       o.ws.serializeAttachment(this.attachment(o));
@@ -1349,24 +1356,27 @@ export class Room extends DurableObject {
         {id:o.id,login:o.login,display:o.display,zone:pokerSuites.zoneOf(o),body:null});
     }
     const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.catalog.enabled ? ["character-catalog-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : []), ...(this.env?.ROOM_FEEDS === "1" ? [roomFeeds.FEATURE] : [])];
+    if (this.roster) shared.push(ROSTER_FEATURE);
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
       ...(this.chairs ? { outlook: this.chairs } : {}),
       ...(this.aquarium ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
         : { features: ["broadcast-v1", PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...shared] }),
       // The account speaks from Ooga Chat on another device: this page's own voice waits for the visitor's word.
+      ...(this.roster ? { siteRoster: this.roster.welcome(p) } : {}),
       ...(audienceRoom.elsewhere(this, p.id) || this.onChatStage(p.id) && !p.call ? { voiceElsewhere: true } : {}), ...(catalog ? { catalog } : {}),
       ...chatMembersRoom.welcome(this) });
-      // A message of its own after welcome, so a page that does not know chat ignores it; empty after the room slept.
-      this.send(server, { t: "chat-history", messages: p.suite ? [] : this.chat.list() });
-      this.sendLinks(p);
-      if (this.aquarium) {
-        if (!resumed) this.showSuites(p);
-      } else {
-        this.sendCabinets(server);
-        this.send(server, { t: "chalk-board", marks: this.chalk.marks, editor: this.chalkEditor ? this.chalkEditor.id : 0 });
-        audienceRoom.welcome(this, p);
-        duel.welcome(this, p);
-      }
+    this.roster?.welcomed(p);
+    // A message of its own after welcome, so a page that does not know chat ignores it; empty after the room slept.
+    this.send(server, { t: "chat-history", messages: p.suite ? [] : this.chat.list() });
+    this.sendLinks(p);
+    if (this.aquarium) {
+      if (!resumed) this.showSuites(p);
+    } else {
+      this.sendCabinets(server);
+      this.send(server, { t: "chalk-board", marks: this.chalk.marks, editor: this.chalkEditor ? this.chalkEditor.id : 0 });
+      audienceRoom.welcome(this, p);
+      duel.welcome(this, p);
+    }
     if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.welcome(this, p);
   }
 
@@ -1390,6 +1400,7 @@ export class Room extends DurableObject {
     if (p.camera) { p.camera = null; this.dirty = true; this.scheduleFlush(); }
     p.ws = GONE;
     p.held = { at: Date.now(), detail, timer: setTimeout(() => this.expire(p), HOLD_MS) };
+    step("roster", () => this.roster?.changed());
     if (this.inspect.on) step("inspect", () => this.inspect.event("hold", p, { ...detail, zone: p.zone, on: Date.now() - p.joinedAt, voice: inVoice(p) }));
     step("cabinet", () => this.releaseCabinet(p));
     step("hockey", () => hockey.leave(this, p.id));
@@ -1588,6 +1599,7 @@ export class Room extends DurableObject {
       if (!p.controlBucket) p.controlBucket = { tokens: CONTROL_BURST, at: p.seenAt };
       if (!takeToken(p.controlBucket, CONTROL_HZ, p.seenAt, CONTROL_BURST)) return;
     }
+    if (msg.t === "site-roster-resync") return this.roster?.resync(p);
     if (msg.t === "gallery-lift") return this.galleryCommand(p, msg);
     if(msg.t==="lift"){
       if(msg.exit!==undefined){
@@ -1696,6 +1708,7 @@ export class Room extends DurableObject {
       tessQueue.presence(this, p);
       this.inspect.event("zone", p, { from, to: p.zone });
       this.world.changed();
+      this.roster?.changed();
       this.roomZoneChanged(p, from);
       hockey.arrive(this, p);
       block.arrive(this, p);
@@ -1973,6 +1986,7 @@ export class Room extends DurableObject {
     step("pm", () => this.privateLeave(p));
     this.players.delete(p.id);
     this.sockets.delete(p.ws);
+    step("roster", () => this.roster?.depart(p, reason === "replaced" || reason === "closed" && detail?.said === "travel"));
     if (this.env?.EQUIPMENT_ENABLED === "1") step("equipment", () => equipmentRoom.left(this, p));
     step("world", () => this.world.changed());
     step("audience", () => audienceRoom.leave(this, p));
@@ -2269,9 +2283,17 @@ export class Room extends DurableObject {
     if (key) this.send(p.ws, { t: "chat-ack", clientId });
   }
 
+  privateBridge() {
+    if (!multiplayerRuntime(this.env) || this.env.SITE_PM !== "1" || !this.roster || this.copy) return null;
+    return this.privateRelay ||= sitePrivate(this);
+  }
+  siteMailbox(p) { return this.privateBridge()?.mailbox(p); }
+  sitePrivateReceive(q) { return this.privateBridge()?.receive(q) || null; }
+
   // A private conversation (#188): invites, the conversation itself, and its sealed frames relayed as they come. The
   // room never reads a frame; it checks only that both ends still hold the conversation and the sender's rate.
   privateMessage(p, msg) {
+    if (this.privateBridge()) return this.privateRelay.dispatch(p, msg);
     const now = p.seenAt, q = this.players.get(msg.to), to = msg.to;
     const tell = (x, m) => this.send(x.ws, { t: "pm", ...m });
     const account = this.pmAccount(p);
@@ -2364,6 +2386,7 @@ export class Room extends DurableObject {
 
   // A player leaving ends their conversation and every invite to or from them, each told it was a leave, not a no.
   privateLeave(p) {
+    this.privateRelay?.leave(p);
     for (const q of this.players.values()) {
       if (q === p) continue;
       let changed = false;
@@ -2852,6 +2875,7 @@ export class Room extends DurableObject {
       n++;
     }
     commonsRoom.rename(this, id, display);
+    if (n) this.roster?.changed();
     this.broadcast({ t: "renamed", id, display });
     audienceRoom.world(this);
     return { renamed: n };
@@ -3682,6 +3706,7 @@ export class Room extends DurableObject {
     // The next sweep is counted from this wake's completion, so a pass that ran long never leaves it overdue.
     if (sweepDue) {
       this.sweepAt = Date.now() + (this.players.size || !commonsRoom.size(this) ? SWEEP_MS : MEMBER_SWEEP_MS);
+      if (this.players.size) this.roster?.changed();
       await this.ctx.storage.put("sweepAt", this.sweepAt);
     }
     const next = this.nextAlarm();
@@ -3827,6 +3852,16 @@ export class Room extends DurableObject {
   inspectWatch(until) {
     this.inspect.watch(until);
   }
+
+  // Private calls from SiteRoster. Never relay these frames to the Commons or hosted chats.
+  rosterView() {
+    if (!this.roster) throw new Error("Directory disabled");
+    const cast = this.catalog.current();
+    const view = this.roster.view(cast && (p => ownedBody(cast, p.login, p.contributor, p.id)));
+    return { ...view, chats: !this.aquarium && this.chatRosters.size > 0 };
+  }
+  rosterUpdate(frame) { return this.roster?.apply(frame) ?? false; }
+  rosterChatCount(ids) { return this.roster && !this.aquarium ? chatMembersRoom.siteCount(this, new Set(ids)) : 0; }
 
   // WorldWatch asking as a map viewer connects (world-report.js `watch`): the view now, and reports from now on.
   worldWatch() {
