@@ -4,7 +4,7 @@
 import { memoryD1 } from "./cloudflare-host.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -398,6 +398,23 @@ test("character repos: a push's webhook nudge reads the repository at once, beli
   const later = revise(gh, 6);
   await push(env, { "x-github-hook-installation-target-id": "6122782" }, JSON.stringify({ repository: { id: 555 } }));
   assert.deepEqual(told, bothRooms(later));
+  const signed = { ...env, CHARACTER_APP_WEBHOOK_SECRET: "local-only" };
+  const body = JSON.stringify({ repository: { id: 555 }, message: "🍎" });
+  const headers = { "x-github-hook-installation-target-id": "6122782",
+    "x-hub-signature-256": "sha256=" + createHmac("sha256", signed.CHARACTER_APP_WEBHOOK_SECRET).update(body).digest("hex") };
+  DB.raw.exec("UPDATE character_repos SET checked_at = 0");
+  gh.calls.length = 0;
+  assert.equal((await push(signed, headers, body + " ")).status, 401);
+  assert.equal((await push(signed, { "x-github-event": "installation" }, body)).status, 401);
+  assert.deepEqual(gh.calls, []);
+  assert.equal((await push(signed, headers, body)).status, 202);
+  assert.ok(gh.calls.length);
+  DB.raw.exec("UPDATE character_repos SET checked_at = 0");
+  gh.calls.length = 0;
+  await push(signed, { ...headers, "x-github-delivery": "another-delivery" }, body);
+  assert.deepEqual(gh.calls, []);
+  await push(signed, { "x-github-hook-installation-target-id": "555" });
+  assert.ok(gh.calls.length, "a plain repository hook can still request a verified read");
   // Too many nudges from one address are refused before anything is read.
   let left = 1;
   const limited = { ...env, CHARACTER_PUSH_LIMITER: { limit: async () => ({ success: left-- > 0 }) } };
@@ -620,15 +637,30 @@ test("contract: only the assigned public repository dresses a door, through bad 
     assert.match((await sync()).error, /main-room\/room.json/);
     assert.deepEqual(await rooms(), shown);
   }
+  const quota = () => DB.raw.prepare("SELECT publish_count FROM character_repos WHERE player_id = 100").get().publish_count;
+  const before = quota();
   gh.room = JSON.stringify({ ...layout, lighting: "ice" });
   gh.head = SHA(2); gh.files[gh.head] = CANONICAL;
   DB.raw.prepare("UPDATE character_repos SET checked_at=0").run();
   const jobs = [];
   await rooms({ waitUntil: job => jobs.push(job) }); await Promise.all(jobs);
   assert.equal((await rooms())[0].layout.lighting, "ice");
+  assert.equal(quota(), before, "a room-only edit spends a file check, no body revision");
+  const batch = DB.batch;
+  DB.batch = statements => {
+    if (statements.some(s => s.sql.includes("INSERT INTO main_room_claims"))) {
+      DB.batch = batch;
+      DB.raw.exec("INSERT INTO island_pauses VALUES ('publishing', 200, unixepoch())");
+    }
+    return batch(statements);
+  };
+  gh.room = JSON.stringify(layout);
+  assert.match((await sync()).error, /paused/);
+  assert.equal((await rooms())[0].layout.lighting, "ice");
   gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
   await sync();
   assert.deepEqual(await rooms(), [{ key: "HQ-13", owner: me.login, layout: null }]);
+  DB.raw.exec("DELETE FROM island_pauses");
   gh.manifest = JSON.stringify(manifest);
   await sync();
   assert.equal((await rooms()).length, 1);

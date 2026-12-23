@@ -548,6 +548,9 @@ const stopWatching = async (env, id) => {
     db.prepare(`INSERT OR REPLACE INTO character_detached_budget
       SELECT player_id, publish_day, publish_count FROM character_repos
       WHERE publish_day = unixepoch() / 86400 AND publish_count > 0 AND player_id IN (${only})`).bind(id),
+    db.prepare(`INSERT OR REPLACE INTO character_detached_checks
+      SELECT player_id, check_day, check_count FROM character_repos
+      WHERE check_day = unixepoch() / 86400 AND check_count > 0 AND player_id IN (${only})`).bind(id),
     db.prepare("DELETE FROM character_repos WHERE player_id IN (" + only + ")").bind(id),
     db.prepare(`DELETE FROM players WHERE banned_at IS NULL AND display IS NULL AND id IN (${only})
       AND NOT EXISTS (SELECT 1 FROM player_profiles WHERE player_id = players.id)
@@ -651,6 +654,8 @@ export const scanInstallations = async env => {
   if (!Array.isArray(list) || list.length > PAGE_SIZE) throw new Error("Invalid installation list");
   const stale = await db.prepare("SELECT installation_id FROM character_installations WHERE checked_at < unixepoch() - 600 ORDER BY checked_at LIMIT 1").first();
   await db.prepare("DELETE FROM character_detached_budget WHERE publish_day < unixepoch() / 86400").run();
+  await db.prepare("DELETE FROM character_detached_checks WHERE check_day < unixepoch() / 86400").run();
+  await db.prepare("DELETE FROM character_app_deliveries WHERE received_at <= unixepoch() - 86400").run();
   const pending = await db.prepare("SELECT player_id, erased_at FROM character_pending_erasure ORDER BY checked_at LIMIT 1").first();
   const jobs = list.map(item => watchInstallation(env, jwt, item.id, item));
   if (pending) jobs.push(settleErasure(env, jwt, pending));
@@ -672,6 +677,29 @@ const nudgeInstallation = async (env, id) => {
   if (slot.meta.changes) await watchInstallation(env, await appJwt(env), id);
 };
 
+// GitHub signs the payload, not the delivery or event headers. Deduplicate
+// by authenticated content so a different header cannot replay the same work.
+const appDelivery = async (env, request, payload) => {
+  const signature = request.headers.get("x-hub-signature-256");
+  if (payload === null || !/^sha256=[a-f0-9]{64}$/.test(signature)) return false;
+  const bytes = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", bytes.encode(env.CHARACTER_APP_WEBHOOK_SECRET),
+    { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  const mac = Uint8Array.from(signature.slice(7).match(/../g), pair => parseInt(pair, 16));
+  return crypto.subtle.verify("HMAC", key, mac, payload);
+};
+
+const firstDelivery = async (db, payload) => {
+  const [added] = await db.batch([
+    db.prepare(`INSERT INTO character_app_deliveries (fingerprint) VALUES (?)
+      ON CONFLICT(fingerprint) DO UPDATE SET received_at = unixepoch() WHERE received_at <= unixepoch() - 86400`)
+      .bind(hex(await crypto.subtle.digest("SHA-256", payload))),
+    db.prepare(`DELETE FROM character_app_deliveries WHERE rowid IN
+      (SELECT rowid FROM character_app_deliveries ORDER BY received_at DESC, rowid DESC LIMIT -1 OFFSET 4096)`),
+  ]);
+  return added.meta.changes > 0;
+};
+
 // An unsigned nudge can request a fresh read, never supply a login, a
 // repository path or a revision. Unknown App hints share one global limit.
 const handlePush = async (request, env, ctx) => {
@@ -684,18 +712,27 @@ const handlePush = async (request, env, ctx) => {
   if (event === "ping") return json({ ok: true });
   if (event !== "push" && event !== "installation" && event !== "installation_repositories") return json({ ignored: true }, 202);
   const target = Number(request.headers.get("x-github-hook-installation-target-id"));
+  const signed = env.CHARACTER_APP_WEBHOOK_SECRET && (event !== "push" ||
+    target === Number(env.CHARACTER_APP_ID) || request.headers.has("x-hub-signature-256"));
+  let text;
+  if (signed) {
+    const payload = await readBody(request, PUSH_BYTES, true);
+    if (!await appDelivery(env, request, payload)) return json({ error: "Invalid delivery" }, 401);
+    if (!await firstDelivery(env.DB, payload)) return json({ ignored: true }, 202);
+    text = new TextDecoder().decode(payload);
+  }
   const known = id => positive(id) ? env.DB.prepare(`SELECT p.id, p.login, p.last_login_at, w.installation_id
     FROM character_repos r JOIN players p ON p.id = r.player_id LEFT JOIN character_installations w ON w.player_id = p.id
     WHERE r.repo_id = ?`).bind(id).first() : null;
-  let row = event === "push" && target !== Number(env.CHARACTER_APP_ID) && await known(target), body;
+  let row = !signed && event === "push" && target !== Number(env.CHARACTER_APP_ID) && await known(target), body;
   if (!row) {
-    try { body = JSON.parse(await readBody(request, PUSH_BYTES) || "null"); } catch { /* Ignore malformed hints. */ }
+    try { body = JSON.parse((text ?? await readBody(request, PUSH_BYTES)) || "null"); } catch { /* Ignore malformed hints. */ }
     if (event === "push") row = await known(body?.repository?.id);
   }
   if (row?.last_login_at) {
     const now = Math.floor(Date.now() / 1000);
     if (await claim(env, row.id, now, now - NUDGE_GAP_S)) ctx?.waitUntil(syncRepository(env, row).catch(() => {}));
-  } else if (ctx) ctx.waitUntil(nudgeInstallation(env, row?.installation_id || body?.installation?.id).catch(() => {}));
+  } else if (ctx && (signed || !env.CHARACTER_APP_WEBHOOK_SECRET)) ctx.waitUntil(nudgeInstallation(env, row?.installation_id || body?.installation?.id).catch(() => {}));
   return json({ ok: true }, 202);
 };
 

@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 
 const { deletePlayer } = await import("../src/db.js");
-const { syncRepository, forgetFiles, handleCharacterRepos, checkCharacter, dropRenamed, PUBLISH_PER_DAY } = await import("../src/character-repos.js");
+const { syncRepository, forgetFiles, handleCharacterRepos, checkCharacter, dropRenamed, PUBLISH_PER_DAY, CHECKS_PER_DAY } = await import("../src/character-repos.js");
 const SITE = "https://site.test", MIGRATIONS = new URL("../migrations/", import.meta.url);
 const CAST = [{ handle: "Cave-Name", github_login: "real-owner", display: "Grug", joined_at: "2026-09-01T00:00:00Z", last_commit_at: "2026-10-01T00:00:00Z" }];
 globalThis.caches = { default: { match: async () => undefined, put: async () => {}, delete: async () => false } };
@@ -1016,4 +1016,21 @@ test("rule: a pause during upload leaves no object or receipt and the same commi
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_update_notices").get().n, 0);
   DB.raw.exec("DELETE FROM island_pauses");
   assert.equal((await syncRepository(env, me)).changes.length, 1);
+});
+
+test("rule: rejected files spend validation allowance and exhaustion still permits withdrawal", async t => {
+  const { DB, env, me, state } = repository(t);
+  await syncRepository(env, me);
+  DB.raw.prepare("UPDATE character_repos SET check_count = ?").run(CHECKS_PER_DAY - 1);
+  state.head++;
+  state.text = "broken";
+  assert.match((await syncRepository(env, me)).error, /JSON/);
+  state.head++;
+  state.text = character("newcomer", "later");
+  assert.match((await syncRepository(env, me)).error, /file check limit/);
+  const quota = DB.raw.prepare("SELECT publish_count, check_count FROM character_repos").get();
+  assert.deepEqual([quota.publish_count, quota.check_count], [1, CHECKS_PER_DAY]);
+  state.names = [];
+  state.head++;
+  assert.equal((await syncRepository(env, me)).changes[0].digest, null);
 });
