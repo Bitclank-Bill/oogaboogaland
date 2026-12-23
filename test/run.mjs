@@ -22791,14 +22791,32 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
       visit(root);
       return JSON.stringify(pose);
     };
-    let preview;
-    let restored = true;
+    // The wide axe used to extend past the edge of the apple's icon.
+    const inFrame = (root, camera) => {
+      const { mat4 } = BL.math, view = mat4.create(), clip = mat4.create(), local = mat4.create(), point = new Float32Array(4);
+      mat4.lookAt(view, camera.position, camera.target, { x: 0, y: 1, z: 0 });
+      BL.scene.cameraProjection(clip, camera, canvas.width / canvas.height);
+      mat4.multiply(clip, clip, view);
+      let fits = true;
+      BL.scene.traverseVisible(root, node => {
+        if (!node.geometry) return;
+        const v = node.geometry.verts;
+        mat4.multiply(local, clip, node.world);
+        for (let i = 0; i < v.length; i += 3) {
+          mat4.transformPoint4(point, local, v[i], v[i + 1], v[i + 2]);
+          fits &&= Math.max(Math.abs(point[0]), Math.abs(point[1]), Math.abs(point[2])) <= point[3];
+        }
+      });
+      return fits;
+    };
+    let preview, framed, restored = true;
     try {
       BL.iconRenderer.createRenderer = (...args) => {
         const renderer = create(...args), render = renderer.render;
         renderer.render = (root, camera) => {
           const drawn = render(root, camera);
           preview = joints(root.children[0]);
+          framed = inFrame(root, camera);
           return drawn;
         };
         return renderer;
@@ -22841,7 +22859,7 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
           restored &&= before === state();
           preview = null;
           BL.hud.renderBodyIcon(canvas, actor, 96, 128);
-          if (posed !== preview || before !== state()) mismatches.push({ custom, mode });
+          if (posed !== preview || !framed || before !== state()) mismatches.push({ custom, mode, framed });
           return visible;
         }));
       }
@@ -22946,7 +22964,7 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
   })()`);
   const d = out.driven, r = out.remote, s = out.bed;
   record("hub live rebuild: personal loops pose the whole body during draw, preserve the stance foot and yield to gear and rest", out.freeMotion, JSON.stringify(out.frames));
-  record("hub live rebuild: body previews keep the drawn grip and limb poses and restore the actor", !out.mismatches.length, JSON.stringify(out.mismatches));
+  record("hub live rebuild: body previews frame the whole pose, keep the drawn grip and restore the actor", !out.mismatches.length, JSON.stringify(out.mismatches));
   record("hub live rebuild: the flying ₿IFRÖST echo takes the new head without the pet and continues its crossing", out.renewedEcho, JSON.stringify(out));
   record("hub live rebuild: a published character with a pet its old build lacks rebuilds the driven Ooga and its NPC copy in place, on the same root and spot, with fresh hit targets, and another player's copy where it stands, which leaves with its pet",
     d.selected && d.still && d.sameRoot && d.rebuilt && d.shown && d.hits && d.stood && r.rebuilt && r.shown && r.stood && out.gone && !out.errors.length, JSON.stringify(out));

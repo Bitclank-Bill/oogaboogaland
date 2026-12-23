@@ -394,13 +394,41 @@
     renderer.render(root, camera);
     renderer.dispose();
   };
-  const drawBody = (cave, camera, renderer, excluded) => {
+  // Height alone can crop a wide stance or a tool pointing at the viewer.
+  // Allow for depth on each side. Recenter a wide silhouette (a companion
+  // to one side, for example) before backing up, keeping the viewing angle.
+  const fitBody = (root, camera, aspect) => {
+    const { mat4 } = BL.math, view = mat4.create(), localView = mat4.create(), point = new Float32Array(3);
+    const slope = 0.96 * Math.tan(camera.fov / 2), widthSlope = aspect * slope;
+    mat4.lookAt(view, camera.position, camera.target, { x: 0, y: 1, z: 0 });
+    let back = 0, left = -Infinity, right = -Infinity;
+    BL.scene.updateWorld(root);
+    BL.scene.traverseVisible(root, node => {
+      if (!node.geometry) return;
+      const v = node.geometry.verts;
+      mat4.multiply(localView, view, node.world);
+      for (let i = 0; i < v.length; i += 3) {
+        mat4.transformPoint(point, localView, v[i], v[i + 1], v[i + 2]);
+        left = Math.max(left, point[2] * widthSlope - point[0]);
+        right = Math.max(right, point[2] * widthSlope + point[0]);
+        back = Math.max(back, point[2] + Math.max(camera.near, Math.abs(point[1]) / slope));
+      }
+    });
+    if (left > 0 || right > 0) {
+      camera.position.x = camera.target.x = (right - left) * 0.5;
+      back = Math.max(back, (right + left) * 0.5 / widthSlope);
+    }
+    camera.position.y += view[6] * back;
+    camera.position.z += view[10] * back;
+  };
+  const drawBody = (cave, camera, renderer, { excluded, aspect }) => {
     // Sample personal movements through the game's reversible draw pass.
     if (cave.root.drawPose) BL.scene.updateWorld(cave.root, cave.root.parent?.world);
     const root = createNode(), body = copyPortraitNode(cave.root, excluded);
     body.visible = true;
     body.position.y = cave.baseY;
     addChild(root, body);
+    fitBody(root, camera, aspect);
     renderer.render(root, camera);
   };
   // An Ooga standing square to the view, whole, as it stands posed now: its built parts copied (hidden ones left out)
@@ -415,7 +443,7 @@
     camera.target.x = 0; camera.target.y = tall * 0.5; camera.target.z = 0;
     try {
       const draw = cave.root.drawPose ? BL.scene.withDrawPoses(drawBody) : drawBody;
-      draw(cave, camera, renderer, excluded);
+      draw(cave, camera, renderer, { excluded, aspect: w / h });
     } finally { renderer.dispose(); }
   };
   const create = ({ roster, healthEnabled = false, signal = null, escapeHeld = null }) => {
