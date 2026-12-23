@@ -727,7 +727,9 @@ furniture. Click or tap a movable item in the room or choose it in the
 Furniture dropdown. The desk moves with its chair and drawers, the cabinet
 with its shelves and books, and the hearth with its candle. The bed, rug,
 sofa and rocking chair have separate positions. Fixed wall fittings stay
-in place. The sofa, rocker and hearth use the interactive interiors module.
+in place. Keep the cabinet and the desk monitor clear of the power and
+light switches. The desktop can sit below a switch if the screen leaves
+it accessible. The sofa, rocker and hearth use the interactive interiors module.
 Drag to move a furnishing. Drag any gold corner around its
 centre to turn it, or type the angle in **Turn (°)**. Both controls show
 the same angle. You can also enter a position in metres. Grid snapping is

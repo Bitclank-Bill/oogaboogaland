@@ -103,13 +103,14 @@ test("contract: placements follow the account through moves and stale-key update
 });
 
 test("rule: standard and partitioned rooms let the owner reset every furnishing without blocking its neighbours", async () => {
-  const { defaults } = globalThis.BL.roomPlacement;
+  const { defaults, obstruction } = globalThis.BL.roomPlacement;
   for (const room of ["HQ-22", "B1-10"]) for (const partition of [false, true]) {
     const DB = memoryD1(new URL("../migrations/", import.meta.url));
     DB.raw.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (1, 'Studio', 1, 1);
       INSERT INTO character_repos(player_id, repo_id, checked_at) VALUES (1, 101, 1)`);
     const layout = { format: 1, room, palette: "lagoon", furniture: "writing-desk", rug: "diamond" };
-    if (partition) layout.architecture = { partition: { material: "timber" } };
+    layout.architecture = { master: "side", lights: [{ kind: "ceiling", at: "centre", switch: "window", color: "#ffdd88", brightness: 1 }] };
+    if (partition) layout.architecture.partition = { material: "timber" };
     await DB.batch(publishRoom(DB, 1, 101, layout));
     let state = await ownerLayouts(DB, 1);
     const place = (item, position) => editLayout(DB, 1, { action: "place", room, index: 0, item, position, version: state.version });
@@ -119,6 +120,18 @@ test("rule: standard and partitioned rooms let the owner reset every furnishing 
       assert.deepEqual(state.slots[0].placements, {});
     }
     assert.equal(await place("rocker", { x: 0, z: -3.6, yaw: 0 }), null);
+    if (!partition) {
+      // The monitor can hide the side switch even though the desk fits.
+      const position = { x: -3.01, z: 2.48, yaw: 0 };
+      assert.equal(await place("worktop", position), null);
+      assert.equal(obstruction("worktop", position, { ...layout, furniture: "console" }), "");
+      const architecture = { ...layout.architecture, master: "near" };
+      assert.equal(obstruction("worktop", position, { ...layout, architecture }), "");
+      architecture.lights = [{ ...architecture.lights[0], switch: "side" }];
+      for (const yaw of [-10, 10])
+        assert.equal(obstruction("worktop", { x: -2.9, z: 2.48, yaw }, { ...layout, architecture }), "Keep the light switch clear");
+      assert.ok(await place("worktop", { x: -2.45, z: 2.48, yaw: 0 }));
+    }
     if (partition) assert.equal(await place("rocker", { x: 1.93, z: room === "B1-10" ? -1.58 : -3.6, yaw: 0 }), null);
     if (partition && room === "B1-10") {
       layout.architecture.master = "near";

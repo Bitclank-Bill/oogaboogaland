@@ -111,13 +111,19 @@
         return "Keep the vestibule clear";
       if (!b.access && Math.abs(b.x) < dx + 0.55) return "Keep a path to the window";
       if (!b.access && !clear(b, threshold)) return "Keep the doorway clear";
-      if (design?.lights && !b.access && id === "cabinet") {
+      if (design?.lights && b === parts[0] && (id === "cabinet" || id === "worktop" && layout.furniture === "writing-desk")) {
+        // Only the monitor reaches switch height. Its case and screen in
+        // dress span local x from -0.205 to -0.08, even when the desk turns.
+        const monitor = id === "worktop" && { x: b.x - 0.1425 * b.c, z: b.z + 0.1425 * b.s,
+          c: b.c, s: b.s, w: 0.0625, d: 0.51 };
         const anchors = BL.bedroomDesign.anchors(7.5, 9, design.partition ? -wall : 0);
         for (const key of [design.master, ...design.lights.map(light => light.switch)]) {
-          // Keep the approach on the face of the switch free as well.
-          // A radial margin alone would crowd the short B1 side wall.
           const [x, z, yaw] = anchors[key];
-          if (covers(b, x, z, 0.12) || covers(b, x + 0.36 * Math.sin(yaw), z + 0.36 * Math.cos(yaw), 0.2))
+          const c = Math.cos(yaw), s = Math.sin(yaw);
+          // Test the thin screen continuously from the back of the switch
+          // plate (-0.22) through the approach in front of its toggle (0.56).
+          if (monitor ? !clear(monitor, { x: x + 0.17 * s, z: z + 0.17 * c, c, s, w: 0.2, d: 0.39 }) :
+              covers(b, x, z, 0.12) || covers(b, x + 0.36 * s, z + 0.36 * c, 0.2))
             return "Keep the light switch clear";
         }
       }
