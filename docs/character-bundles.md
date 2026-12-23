@@ -608,3 +608,13 @@ checks when the maintainer requests verification. Operational rollout must also
 verify that all three live placeholder PRs open and remain unmergeable while empty.
 A scanner does not establish that arbitrary custom code is safe; the manual lane
 always retains a human review and merge requirement.
+
+## Reviewing workflow dependencies
+
+Keep action references pinned to full upstream commits. Review a pin update
+separately from changes to permission scopes or publication code. Check the
+upstream repository, the release tag and the intervening diff. Keep checkout
+credential persistence and package caches disabled. Only writer steps use the
+GitHub CLI credential helper for pushes. Character authors and portrait
+renderers run without publication credentials. Personal builders, the browser
+baker and Node authoring contexts belong outside those writer steps.

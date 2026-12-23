@@ -35,17 +35,17 @@ jobs:
           TARGET_SHA: ${{ inputs.target_sha }}
           REPLACE_HELD_TARGET: ${{ inputs.replace_held_target }}
           RESUME: ${{ inputs.resume }}
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ vars.CHARACTER_CATALOG_TOOLING_SHA }}
           path: tooling
           persist-credentials: false
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.target_sha }}
           path: release
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
@@ -72,12 +72,12 @@ jobs:
           CATALOG_ENVIRONMENT: ${{ inputs.environment }}
           TOOLING_SHA: ${{ vars.CHARACTER_CATALOG_TOOLING_SHA }}
           TARGET_SHA: ${{ inputs.target_sha }}
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ vars.CHARACTER_CATALOG_TOOLING_SHA }}
           path: tooling
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
@@ -100,7 +100,7 @@ jobs:
           CHARACTER_CATALOG_R2_SECRET_ACCESS_KEY: ${{ secrets.CHARACTER_CATALOG_R2_WRITE_SECRET_ACCESS_KEY }}
       - name: Save the fenced plan for deployment and recovery
         id: artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: catalog-deploy-plan-${{ github.run_id }}-${{ github.run_attempt }}
           path: plan/
@@ -121,22 +121,22 @@ jobs:
         env:
           TOOLING_SHA: ${{ needs.prepare.outputs.tooling }}
           BASELINE_SHA: ${{ needs.prepare.outputs.baseline }}
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.prepare.outputs.tooling }}
           path: tooling
           persist-credentials: false
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         if: needs.prepare.outputs.reuse != 'true'
         with:
           ref: ${{ needs.prepare.outputs.baseline }}
           path: release
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           artifact-ids: ${{ needs.prepare.outputs.artifact }}
           path: plan
@@ -150,7 +150,7 @@ jobs:
         run: node tooling/scripts/character-catalog-render.mjs --baseline-dir release --catalog plan/catalog.json --output rendered
         env:
           CHROME: /usr/bin/google-chrome
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         id: artifact
         with:
           name: catalog-deploy-portraits-${{ github.run_id }}-${{ github.run_attempt }}
@@ -169,21 +169,21 @@ jobs:
         env:
           TOOLING_SHA: ${{ vars.CHARACTER_CATALOG_TOOLING_SHA }}
           PLANNED_SHA: ${{ needs.prepare.outputs.tooling }}
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.prepare.outputs.tooling }}
           path: tooling
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           artifact-ids: ${{ needs.prepare.outputs.artifact }}
           path: plan
           merge-multiple: true
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           artifact-ids: ${{ needs.render.outputs.artifact }}
           path: rendered
@@ -204,12 +204,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.prepare.outputs.baseline }}
           path: release
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
@@ -225,7 +225,7 @@ jobs:
           CHARACTER_CATALOG_BASELINE: ${{ needs.prepare.outputs.baseline }}
           CHARACTER_CATALOG_ENGINE: ${{ needs.prepare.outputs.engine }}
           CHARACTER_CATALOG_ENVIRONMENT: ${{ inputs.environment }}
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: deploy-inputs
           path: |
@@ -243,12 +243,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.prepare.outputs.baseline }}
           path: release
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
@@ -275,21 +275,21 @@ jobs:
           TOOLING_SHA: ${{ vars.CHARACTER_CATALOG_TOOLING_SHA }}
           PLANNED_SHA: ${{ needs.prepare.outputs.tooling }}
           BASELINE_SHA: ${{ needs.prepare.outputs.baseline }}
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.prepare.outputs.tooling }}
           path: tooling
           persist-credentials: false
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.prepare.outputs.baseline }}
           path: release
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           artifact-ids: ${{ needs.prepare.outputs.artifact }}
           path: plan
@@ -301,12 +301,12 @@ jobs:
           CHARACTER_CATALOG_R2_ACCOUNT_ID: ${{ vars.CHARACTER_CATALOG_R2_ACCOUNT_ID }}
           CHARACTER_CATALOG_R2_BUCKET: ${{ vars.CHARACTER_CATALOG_R2_BUCKET }}
       # This workflow's own copy: the approved revisions may be older than the script.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           path: workflow
           sparse-checkout: scripts
           persist-credentials: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: deploy-inputs
           path: ${{ runner.temp }}/deploy-inputs
@@ -366,16 +366,16 @@ jobs:
         env:
           TOOLING_SHA: ${{ vars.CHARACTER_CATALOG_TOOLING_SHA }}
           PLANNED_SHA: ${{ needs.prepare.outputs.tooling }}
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.prepare.outputs.tooling }}
           path: tooling
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           artifact-ids: ${{ needs.prepare.outputs.artifact }}
           path: plan

@@ -48,9 +48,12 @@ A GitHub login rename can change the stone. It is decorative and never
 used for identifying or authorizing an account.
 
 The deploy job remains read-only with checkout credentials disabled. It builds
-with the new files and uploads them with the page and refreshed jumbotron bake.
-The separate artifact job (`site-artifact.yml`) is the only one with `contents: write`; it
-commits those files, has them tested by a read-only job, and publishes the page. Its bot commit does not recursively reconcile.
+with the new files and uploads the page separately from reconciliation data.
+Only fingerprints cross the character handoff. The writer in `site-artifact.yml`
+rechecks merged identity mappings and queued reservations, reproduces new
+defaults by handle using current Oogatron dates, and matches retirements
+against exact local generator output. New activity while queued is safe. If the inputs no longer match, rebuild from the newer state.
+A read-only job tests the generated commit before the writer publishes the page. Its bot commit does not recursively reconcile.
 A concurrent branch change can make that push fail safely; rerun the failed
 workflow after reviewing the newer branch, rather than force-pushing an artifact.
 

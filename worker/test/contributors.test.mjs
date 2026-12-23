@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { STATS_URL, contributorRows, createContributorLookup, createOwnedCharacterLookup, oogatron } from "../src/contributor-policy.js";
-import { missingCharacters, characterSource, retiredCharacters, queuedDefaults } from "../../scripts/sync-characters.mjs";
+import { defaultAdditions, missingCharacters, characterSource, retiredCharacters, queuedDefaults } from "../../scripts/sync-characters.mjs";
 import { checkCharacterIdentities, identityAdvice } from "../../scripts/contributor-pr.mjs";
 import { declaredIdentity, mayAuthorIdentity } from "../../scripts/character-identity.mjs";
 import { CharacterRejection, parseSafeCharacter, scanCharacter, screenFinding, safeCharacterSource, checkOwner, isGitHubDisplayRename } from "../../scripts/character-safety.mjs";
@@ -2224,4 +2224,19 @@ test("rock's merge queue gets a PR's character statuses only for the commit GitH
   f.entries = [{ headCommit: { oid: "d".repeat(40) }, pullRequest: { number: 7, headRefOid: head } }];
   assert.deepEqual(await forward(), [], "nothing is posted on a commit the queue does not hold for this PR");
   await assert.rejects(createCoordinator(gh, bot).forwardMergeGroup({ ...run, head_branch: "gh-readonly-queue/main/pr-7-x" }), /Not a merge queue run/);
+});
+
+test("contract: a character artifact can request only defaults reproduced from eligible contributors", async () => {
+  const { createHash } = await import("node:crypto");
+  const { generatedRow } = await import("../../scripts/character-default.mjs");
+  const row = { handle: "exfiltrator", joined: 1, lastCommit: 2 };
+  const source = characterSource(row);
+  assert.deepEqual(generatedRow(source, row.handle), row);
+  assert.equal(generatedRow(source + "extra", row.handle), null);
+  const hash = text => createHash("sha256").update(text).digest("hex");
+  const key = hash(row.handle), newer = { ...row, lastCommit: 3 };
+  assert.deepEqual(defaultAdditions([key], [newer]), [newer]);
+  for (const request of [[source], [hash(source)], [key, key]])
+    assert.throws(() => defaultAdditions(request, [row]));
+  assert.throws(() => defaultAdditions([key], []));
 });
