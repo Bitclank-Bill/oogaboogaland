@@ -1,6 +1,7 @@
 // Characters read from a contributor's own repository (character-repos.js), against the migrations' own SQL in memory
 // and a GitHub stood in for: finding <login>/ooga-characters by itself, publishing, the conditional read, keeping the
 // last good revision, ownership, withdrawal.
+import { createSession } from "../src/db.js";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -45,6 +46,8 @@ const setup = (t) => {
     }
     if (u.host === "raw.githubusercontent.com") {
       const [, , , sha, ...rest] = u.pathname.split("/"), path = rest.join("/");
+      if (path === `${gh.folder}/w-s-bitcoin/src/w-s-bitcoin.js` && init.method === "HEAD" && init.redirect === "manual" && !init.headers)
+        return new Response(null, { status: gh.source || 404 });
       if (path === "pets/pets.json" && gh.pets) return new Response(gh.pets);
       if (path === "movements/w-s-bitcoin.json" && gh.moves) return new Response(gh.moves);
       if (path === "main-room/room.json" && gh.room) return new Response(gh.room);
@@ -1005,6 +1008,42 @@ test("playthrough: moving an Ooga to a repository just made: empty it is refused
   assert.deepEqual(gh.writes.map((w) => w.path), ["characters/w-s-bitcoin/character.json", "ooga.json"]);
   assert.deepEqual(JSON.parse(gh.manifest), { standard: 1, characters: ["w-s-bitcoin"] });
   assert.equal(body.characters[0].digest, DIGEST);
+});
+
+test("contract: only the owner requesting migration hints sees the layout at the synced head, even after a source-only push", async t => {
+  const { DB, env, gh, me } = setup(t);
+  env.SITE_ORIGIN = "https://site.test";
+  const cookie = "__Host-obl_session=" + await createSession(DB, me.id, "test");
+  const read = async (path = "/repo?migration=1", method = "GET") => {
+    const url = new URL("/api/characters" + path, env.SITE_ORIGIN);
+    const reply = await handleCharacterRepos(new Request(url, { method, headers: { cookie, origin: env.SITE_ORIGIN } }), env, url);
+    assert.equal(reply.status, 200);
+    return reply.json();
+  };
+  await syncRepository(env, me);
+  gh.calls.length = 0;
+  assert.equal((await read("/repo")).migration, undefined);
+  assert.equal(gh.calls.length, 0);
+  const legacy = await read();
+  assert.equal(legacy.ownerId, me.id);
+  assert.deepEqual(legacy.migration, { standard: 1, named: me.login, source: false });
+  gh.head = SHA(2);
+  gh.files[gh.head] = CANONICAL;
+  gh.source = 200;
+  gh.folder = "character";
+  gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
+  const current = await read("/repo/sync?migration=1", "POST");
+  assert.deepEqual(current.migration, { standard: 2, named: me.login, source: true });
+  assert.equal(current.characters[0].commit, SHA(1));
+  assert.ok(gh.calls.at(-1).endsWith("/" + gh.head + "/character/w-s-bitcoin/src/w-s-bitcoin.js"));
+  gh.source = 503;
+  assert.equal((await read()).migration.source, null);
+  env.CHARACTER_READ_LIMITER = { limit: async () => ({ success: false }) };
+  gh.calls.length = 0;
+  assert.equal((await read()).migration, null);
+  assert.equal(gh.calls.length, 0);
+  delete env.CHARACTER_READ_LIMITER;
+  assert.equal((await read("/published")).migration, undefined);
 });
 
 test("rule: the move notice is asked of an Ooga not yet published where the island can save, and says what is missing", async () => {
