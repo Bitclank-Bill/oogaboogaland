@@ -128,6 +128,49 @@ maintainers change the island's copies, by [character PR](character-bundles.md).
 **Future possibility.** We may offer hosting on our servers to premium members under
 terms and conditions that have yet to be written. This option is unavailable today.
 
+## Moving a cast character into a personal repository
+
+Start with the owner’s approval and the current reviewed cast file. Use the
+exact cast spelling for `$handle` and the owner’s GitHub login for `$login`.
+Run these in a clean island checkout. The baker runs the reviewed cast in
+Chrome. The export step reads files only.
+
+```sh
+npm run build
+npm run build:worker-data
+npm run character:bake -- "$handle"
+node scripts/personal-ooga.mjs export "$login" "$handle" "untracked/character-bake/$handle.json" "untracked/$handle"
+```
+
+The output directory must be new. It contains a standard 2 manifest, the
+Worker-validated body and the personal builder in `character/<handle>/src/`.
+The tool rejects a mismatched owner, stale source stamp or equipped bake.
+Shared models, animation, collision, item rules and validation stay in OBL.
+Compare the preview, hats and poses before adopting the copy. A reviewed
+offline fallback remains in place until a separate review. If the owner
+already has a personal repository, merge the new entry with its manifest
+and preserve its other characters and optional settings. Publishing is a
+separate owner decision.
+
+### Preparing a room change
+
+After choosing a door, use its exact key and the [room format](#main-room).
+An owner’s local builder can generate the settings file. To prepare the edit
+without changing an existing personal checkout, run this from OBL after
+building the Worker data.
+
+```sh
+node scripts/personal-ooga.mjs room "$checkout" "$layout" untracked/room-update
+```
+
+Review both files together. This directory contains only the proposed
+`ooga.json` and `main-room/room.json`. Keep all other files in the checkout.
+The command never reserves a room or checks live availability. The Worker
+decides eligibility and assignment at publication. Until the owner wants a
+room, leave `mainRoom` absent. A personal builder stays local. New objects,
+effects or interactions need a reviewed OBL capability before any personal
+settings can select them.
+
 ## What personal repositories can publish
 
 **Live sync accepts data only.** It accepts *baked* characters and choices from the equipment catalog,
