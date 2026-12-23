@@ -69957,6 +69957,27 @@ scene("dsb", { label: "first-person height", query: "character=portlandhodl&weat
     })()`);
     record("dsb first person: the same body takes the shorter wardrobe height", changed);
     await walkingEyes(b);
+    const zoom = await b.evaluate(`(() => {
+      const B = __ooga, P = B.pilot, a = P.player, head = a.parts.head;
+      const view = { position: B.dsb.land.marks.clearing, yaw: 0, pitch: 0, dist: 3 };
+      P.enterClose();
+      P.navigate({ ...view, pitch: 1.2 });
+      const down = head.cameraHidden;
+      P.navigate(view);
+      P.exitClose();
+      // Sample the short stretch just behind the head before the camera pulls clear.
+      const end = a.root.position.z + 0.30 * a.traits.height;
+      let clear = true;
+      for (let i = 0; i < 120 && B.camera.position.z < end; i++) {
+        P.update(1 / 480); BL.pilot.settle(B.camera);
+        clear = clear && head.cameraHidden;
+      }
+      const crossed = B.camera.position.z >= end;
+      B.advance(1);
+      return { down, clear, crossed, restored: head.visible && !head.cameraHidden };
+    })()`);
+    record("dsb first person: looking down and zooming past the back of the head keeps the view clear, then restores the head",
+      zoom.down && zoom.clear && zoom.crossed && zoom.restored, JSON.stringify(zoom));
   }
 }] });
 

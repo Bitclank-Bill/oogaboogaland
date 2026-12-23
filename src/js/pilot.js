@@ -1870,6 +1870,14 @@
       const vx = ry * fz - rz * fy, vy = rz * fx - rx * fz, vz = rx * fy - ry * fx;
       const halfH = camera.near * Math.tan(camera.fov * 0.5), halfW = halfH * renderer.size.width / Math.max(1, renderer.size.height);
       mat4.transformPoint(headNear, headInverse, camera.position.x + fx * camera.near, camera.position.y + fy * camera.near, camera.position.z + fz * camera.near);
+      // A tilted head can still fill the view just beyond the near plane.
+      // During close zoom give the skull its full turning radius, even when
+      // the plane has cleared the flat back of the head.
+      if (closeMix > 0 && head.geometry) {
+        const b = boundsOf(head.geometry), c = b.center;
+        const dx = headNear[0] - c[0], dy = headNear[1] - c[1], dz = headNear[2] - c[2];
+        if (dx * dx + dy * dy + dz * dz <= b.radius * b.radius) return true;
+      }
       for (let axis = 0; axis < 3; axis++) {
         const m = headInverse;
         const extent = Math.abs(m[axis] * rx + m[axis + 4] * ry + m[axis + 8] * rz) * halfW
