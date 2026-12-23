@@ -62216,7 +62216,14 @@ const raceRigChecks = async () => {
   // recover every previous byte, including the opt-in material paths below.
   // Glass on smooth heads, packed normal length 1.25, is opt-in. The whole fragment is pinned below with it (was
   // 44c7dcdd); removing just its block must recover every previous byte.
-  const [vertex, glassFragment] = context.window.__ordinaryRigProof;
+  // Pin the whole shared fragment including DSB water. Removing exactly the
+  // shared curtain function and the reflected ray must recover the old fragment.
+  const [vertex, seaFragment] = context.window.__ordinaryRigProof;
+  const curtains = rendererSource.split("  const BLOCK_SKY_GLSL = `")[1].split("`;")[0];
+  const glassFragment = seaFragment.replace(curtains + "\n", "")
+    .replace(/  \/\/ Continue the sky pass across the FFT tile\.[^\n]*\n  \/\/ the same folds[^\n]*\n  if\(uBlockSky\.x>0\.0 && r\.y>0\.0 && r\.y<\.94\)reflection\+=blockCurtains\(r\)\*\.64;\n/, "");
+  record("DSB sea reflects the same curtain shader as the sky", seaFragment.includes(curtains)
+    && ordinaryHashes[1] === "b524e483f4d555aeac955ed8f8250f2c76e82258559dbec407159763ad2d82a2");
   const fragment = glassFragment.replace(/  \/\/ Glass, packed normal length 1\.25\.[^\n]*\n  \/\/ Even a glowing lens[^\n]*\n  if \(nl > 1\.15 && nl < 1\.65 && uDirectStrength > 0\.26\) \{\n[\s\S]*?\n  \}\n/, "");
   // Pin the projective correction and recover the previous affine shader byte for byte.
   const affineVertex = vertex.replace("uViewProj * vec4(fromEye(m, pos) + (w.xyz - rest) + uEye * (1.0 - w.w), w.w)",
@@ -62236,7 +62243,7 @@ const raceRigChecks = async () => {
     .replace(/  if \(uQuartzSkin\) \{\n[\s\S]*?\n  \}\n/, "");
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path",
     affineVertex !== vertex && createHash("sha256").update(affineVertex).digest("hex") === "daff0d80a55044dd14aadae59b070c2a79b277acf56516c5f630fd17469bd4cb" &&
-    ordinaryHashes[1] === "85f07aeb7ef9894c8b6ee8897366b58b9ccf14fbba15af3380b868cfb975f96a" &&
+    createHash("sha256").update(glassFragment).digest("hex") === "85f07aeb7ef9894c8b6ee8897366b58b9ccf14fbba15af3380b868cfb975f96a" &&
     ordinaryHashes[2] === expectedOrdinaryHashes[2] &&
     createHash("sha256").update(fromOrigin).digest("hex") === expectedOrdinaryHashes[0] &&
     createHash("sha256").update(withoutFill).digest("hex") === expectedOrdinaryHashes[1] &&
@@ -69984,6 +69991,24 @@ const dsbWaterCheckpoint = { name: "dsb water checkpoint", why: "contract: Aegea
     return {map,shared,restored:!pulse.power&&Math.abs(opts.sky[1]-baseline)<.001,still:x===p.x&&z===p.z};
   })()`);
   record("DSB: beach directions reach the ball, Sea watch is a view, and a shared block lights the exterior then fades without moving the player",sky.map&&sky.shared&&sky.restored&&sky.still,JSON.stringify(sky));
+  const daily=await b.evaluate(`(()=>{
+    const B=__ooga,L=B.dsb.islandLife,s=L.stats,opts={clouds:0,sunAltitude:25};
+    L.update(3,12,171,opts,false);
+    const day=s.offshore===1&&!s.landed&&!s.festival&&!s.sparks&&L.port.boat.position.z>100;
+    opts.sunAltitude=2;L.update(4,18.5,171,opts,false);
+    const quay=s.sunset&&s.landed&&s.festival&&L.port.boat.position.z===64;
+    opts.sunAltitude=-18;L.update(5,22,171,opts,false);
+    const wake=s.sparks>0&&s.sparks<=32;
+    L.update(6,22,171,opts,true);const calm=!s.sparks;
+    L.update(7,22,172,opts,false);const dark=!s.sparks;
+    const [rose,seal,jar]=L.path.finds.map(n=>n.position);
+    L.path.act(jar);const ordered=L.path.step===0;
+    L.path.act(rose);const out={};BL.scenes.dsb.navigationWaypoint("sea-rose",out);
+    const next=out.x===seal.x&&out.z===seal.z;
+    L.path.act(seal);L.path.act(jar);L.update(8,22,172,opts,false);
+    return {day,quay,wake,calm,dark,ordered,next,lit:L.path.step===3&&s.sparks>0};
+  })()`);
+  record("DSB daily routines and ordered sea rose trail light the water only at night with motion enabled",Object.values(daily).every(Boolean),JSON.stringify(daily));
   const canvas=await b.evaluate('new URLSearchParams(location.search).has("canvas2d")');
   record("DSB FFT: finite, periodic, animated; depth grows offshore; renderer stays available",r.finite&&r.loop&&r.moved&&r.depthFar>r.depthNear&&(canvas?r.kind==="canvas2d":r.kind==="webgl2"&&r.textures===2),JSON.stringify(r));
   if(!canvas){

@@ -56,6 +56,39 @@ on foot. It points directly at the destination, so follow the lanes around
 buildings. View → Sea watch looks out between the beacons. Movement returns
 the camera to the player. Neither action moves the player.
 
+## A day on the island
+
+The same local solar clock sets the lighting and the routines. Just before
+06:00 the fishing boat leaves the west pier. It works beyond the breakwater
+during the day and lands the catch just after 17:00. Watch from Fishing berth.
+In Chora the shutters open in the morning, a resident waters the terrace flowers
+and neighbors meet for rooftop coffee. The Waves control also adjusts the local
+cicadas, rigging and distant bell. All use the existing weather audio context.
+Entering a shop or muting the game silences them.
+
+Portara sunset frames the real setting sun near the summer solstice. The
+alignment varies with the season. From 18:00 to 01:00 the lanterns and tables
+around Noderunners come alive. Stand by the booth and choose Join the Dance.
+The existing radio and dance circle supply the music and choreography.
+
+Select Sea rose trail in Map. Follow the arrow to the mosaic above the eastern
+cove. Use the action at the mosaic, the seal beneath the arch and the amphora
+in the shallows, in that order. The arrow then points to the festival. The
+reward lasts for the visit. After dark, footsteps in shallow water, breaking
+waves and the fishing boat stir up blue light. It also appears every third
+day of the year. Reduced motion disables the sparkles and freezes the village
+animation. All finds remain available.
+
+For local review use the query below with `day=171` and these combinations.
+
+| View | Time | Look for |
+| --- | --- | --- |
+| `fishers` | `1745` | Catch landing beside the pier |
+| `evening-gate` | `1906` | Sun framed by the Portara in clear weather |
+| `panigyri` | `2100` | Festival tables and the existing dance floor |
+| `sea-rose` | `1200` | Mosaic and the passage to the cove |
+| `fishers` | `2200` | Light stirring around the hull |
+
 ## Apollo’s Cove
 
 Approach the watermelon and ice pop carts or either pergola bar and use the

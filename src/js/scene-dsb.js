@@ -9,7 +9,7 @@
   let interiorView = null, interiorFocused = false;
   const OVERVIEW={yaw:-0.08,pitch:1.22,dist:207,target:{x:-2,y:10,z:-1}};
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
-  const VIEW_NAMES={overview:"Overview",portara:"Portara","coastal-chora":"Chora","coastal-harbor":"Harbor","sea-watch":"Sea watch","coastal-beach":"Apollo's Cove","coastal-ruins":"Aegean ruins","coastal-trail":"Sacred Way","water-falls":"Waterfalls","water-pool":"Pool","vac-windmills":"Windmills","vac-lower":"Lower town","vac-central":"Central town","vac-upper":"Upper town"};
+  const VIEW_NAMES={overview:"Overview",portara:"Portara","evening-gate":"Portara sunset",fishers:"Fishing berth",panigyri:"Harbor festival","sea-rose":"Sea rose trail","coastal-chora":"Chora","coastal-harbor":"Harbor","sea-watch":"Sea watch","coastal-beach":"Apollo's Cove","coastal-ruins":"Aegean ruins","coastal-trail":"Sacred Way","water-falls":"Waterfalls","water-pool":"Pool","vac-windmills":"Windmills","vac-lower":"Lower town","vac-central":"Central town","vac-upper":"Upper town"};
   const JETPACK_HUD_STATE={owned:false,equipped:false,fuel:1,blocked:false};
   // Same mutable sampling surface as the hub; geography and camera stay fixed.
   const renderOpts={
@@ -20,7 +20,7 @@
   renderOpts.fog=renderOpts.horizon;
   // Four path lamps. Keep within even the lowest light tier.
   const LAMP_SPOTS=[[-49,-45],[-63,36],[20,63],[64,49]], lamps=[];
-  let clock,water,waterInteraction,weather,nature,detail,enrichment,interiors,exterior,noderunner,tv,studioSession,studioScreen=null,studioTools,maxisReview=false,studioReview=false,shopMenu,shopTools,shopPick=null,shopReview=false,shopMenuReview=0;
+  let islandLife,islandSound,clock,water,waterInteraction,weather,nature,detail,enrichment,interiors,exterior,noderunner,tv,studioSession,studioScreen=null,studioTools,maxisReview=false,studioReview=false,shopMenu,shopTools,shopPick=null,shopReview=false,shopMenuReview=0;
   let inkMenu,inkTools,inkPick=null,inkReview=false,inkMenuReview=0,inkLayoutObserver,inkLayoutPending=false;
   let farmerMenu,farmerPick=null;
   let svrnMenu,svrnPick=null,svrnReview=false;
@@ -343,7 +343,7 @@
     walletWalk.on=false;
     setDancing(false);noderunner.releasePose();slide.begin();
   };
-  const act=(playerPress=false)=>{if(toss||menuOpen()||slide?.active)return true;if(canSlide()&&slide.near()){startSlide();return true;}if(!interiors?.transitioning&&studioAct())return true;if(atBeach()&&beach.act())return true;if(nearTv()){if(playerPress&&dancing)return false;tv.open();return true;}if(!held&&interiors?.request(avatar.root.position,avatar.root.rotation.y))return true;if(interiors?.active)return false;if(nearGate()&&!held){gate.open();return true;}return false;};
+  const act=(playerPress=false)=>{if(toss||menuOpen()||slide?.active)return true;if(canSlide()&&slide.near()){startSlide();return true;}if(!interiors?.transitioning&&studioAct())return true;if(atBeach()&&beach.act())return true;if(nearTv()){if(playerPress&&dancing)return false;tv.open();return true;}if(!held&&interiors?.request(avatar.root.position,avatar.root.rotation.y))return true;if(interiors?.active)return false;if(!held&&islandLife.path.act(avatar.root.position))return true;if(nearGate()&&!held){gate.open();return true;}return false;};
   const mute=()=>{const on=weather.toggleMuted();interiors?.audio.update(on);};
   const modeAction=name=>!leaving&&!gate?.isOpen&&!interiors?.transitioning&&pilot.modeAction(name);
   const setDancing=on=>{
@@ -414,7 +414,7 @@
       // A falling body's edge can meet a roof or stair while its centre is still outside the top face.
       return collision?Math.max(ground,collision.solids.supportAt(x,z,at,STEP,actor?.bodyRadius||0)):ground;
     };
-    pilot=BL.pilot.create({carry:true,fixedFollow:()=>!!toss,renderer:ctx.renderer,canvas:ctx.canvas,camera,hud,mayPossess,jetpackStatus,presets:(navigationViews={...BL.dsbEnrichment.REVIEWS,...BL.dsbVacancies.REVIEWS,...BL.rescueRoom.VIEWS,...BL.walletsRoom.VIEWS,portara:{yaw:0,pitch:.08,dist:17,target:{x:-45,y:land.heightAt(-45,-48)+BL.dsbAtmosphere.portaraAperture.height/2,z:-48}},"water-falls":{yaw:-.65,pitch:.48,dist:37,target:{x:-37,y:25,z:-16}},"water-pool":{yaw:-.9,pitch:.75,dist:22,target:{x:-45,y:14,z:0}},overview:OVERVIEW,chora:{yaw:.62,pitch:.12,dist:18,target:{x:31,y:7,z:33}}}),landing:"overview",pitch:[.1,1.45],dist:[3,270],follow:{y:1,min:3,max:9,pitch:[.1,.8]},clampCamera:(p,close)=>{if(interiors){interiors.clampCamera(p,avatar?.root.position,avatar?avatar.root.position.y-avatar.baseY:undefined,avatar);if(!interiors.active&&!close)doorwayEye(p);}else p.y=Math.max(p.y,land.heightAt(p.x,p.z)+1);if(!interiors?.active&&land.heightAt(p.x,p.z)<BL.dsbCoast.LEVEL)p.y=Math.max(p.y,BL.dsbCoast.LEVEL+.12);},coarse:matchMedia("(pointer: coarse)").matches,onPlayerAction:()=>act(true),close:{eyeHeight:1.7,eyeRatio:.95,eyeForward:.16,maxStep:.6,pitch:[-1.2,1.2],orbitDist:12,trailingDist:6,groundAt:(x,z)=>groundAt(x,z,avatar?avatar.root.position.y-avatar.baseY:undefined)}});
+    pilot=BL.pilot.create({carry:true,fixedFollow:()=>!!toss,renderer:ctx.renderer,canvas:ctx.canvas,camera,hud,mayPossess,jetpackStatus,presets:(navigationViews={...BL.dsbIslandLife.VIEWS,...BL.dsbEnrichment.REVIEWS,...BL.dsbVacancies.REVIEWS,...BL.rescueRoom.VIEWS,...BL.walletsRoom.VIEWS,portara:{yaw:0,pitch:.08,dist:17,target:{x:-45,y:land.heightAt(-45,-48)+BL.dsbAtmosphere.portaraAperture.height/2,z:-48}},"water-falls":{yaw:-.65,pitch:.48,dist:37,target:{x:-37,y:25,z:-16}},"water-pool":{yaw:-.9,pitch:.75,dist:22,target:{x:-45,y:14,z:0}},overview:OVERVIEW,chora:{yaw:.62,pitch:.12,dist:18,target:{x:31,y:7,z:33}}}),landing:"overview",pitch:[.1,1.45],dist:[3,270],follow:{y:1,min:3,max:9,pitch:[.1,.8]},clampCamera:(p,close)=>{if(interiors){interiors.clampCamera(p,avatar?.root.position,avatar?avatar.root.position.y-avatar.baseY:undefined,avatar);if(!interiors.active&&!close)doorwayEye(p);}else p.y=Math.max(p.y,land.heightAt(p.x,p.z)+1);if(!interiors?.active&&land.heightAt(p.x,p.z)<BL.dsbCoast.LEVEL)p.y=Math.max(p.y,BL.dsbCoast.LEVEL+.12);},coarse:matchMedia("(pointer: coarse)").matches,onPlayerAction:()=>act(true),close:{eyeHeight:1.7,eyeRatio:.95,eyeForward:.16,maxStep:.6,pitch:[-1.2,1.2],orbitDist:12,trailingDist:6,groundAt:(x,z)=>groundAt(x,z,avatar?avatar.root.position.y-avatar.baseY:undefined)}});
     fx=BL.fx.create({root,renderer:ctx.renderer,camera,overlay:ctx.overlay,hud,tickerAt:{x:-45,y:42,z:-44}});
     const splatGeometry=BL.models.particleGeometry("#e34d32",.12,0);
     const walkable=(ax,az,bx,bz,y,h=1.5,a)=>{
@@ -482,7 +482,7 @@
     document.body.classList.add("dsb-active");
     yield* BL.buildTasks.pause(slice);
     noderunner=BL.dsbNoderunner.create({root:exterior,land,camera});
-    weather=BL.dsbWeather.create({root:exterior,renderer:ctx.renderer,camera,land,water,params,audioFactory:(ctx,master)=>{slide?.connect(ctx,master);return noderunner.createAudio(ctx,master);}});
+    weather=BL.dsbWeather.create({root:exterior,renderer:ctx.renderer,camera,land,water,params,audioFactory:(ctx,master)=>{slide?.connect(ctx,master);islandSound=BL.dsbIslandAudio.connect(ctx,master,noderunner.createAudio(ctx,master));return islandSound;}});
     input.add(noderunner.screenFace,{kind:"dsb-tv"});
     // A ground tap while carrying: the first point down the pointer's ray that meets the floor, if a device fits there.
     // The ray is walked down in quarter metres and the crossing halved eight times, since a slope or a step (the beach
@@ -530,6 +530,8 @@
     beach=BL.dsbBeach.create(cove,{avatar,crew,pilot,hud,fx,camera});
     LANDINGS["coastal-beach"][0]=beach.ball.x;LANDINGS["coastal-beach"][1]=beach.ball.z;
     atmosphere.dress(enrichment,beach.shops);
+    yield* BL.buildTasks.pause(slice);
+    islandLife=BL.dsbIslandLife.create({root:exterior,land,structures,nature,enrichment,waterInteraction,hud,renderer:ctx.renderer});
     yield* BL.buildTasks.pause(slice);
     slide=BL.dsbSlide.create({models:slideModels,land,olympus,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer:ctx.renderer});
     slideButton=document.getElementById("dsb-slide");
@@ -689,7 +691,7 @@
     studioReview=false;maxisReview=false;shopReview=false;shopMenuReview=0;inkReview=false;inkMenuReview=0;
     bigReview=false;bigMenuReview=0;memeReview=false;contextReview=false;stackchainReview=false;svrnReview=false;walletsReview=false;
     scene.renderOpts=renderOpts;
-    Object.assign(scene,{root,camera,input,setInterior:weather.setInterior,debug:{get audio(){return entrance?.audio;},weather:weather.shared,renderOpts,daylight:clock,camera,pilot,crew,controls:pilot.controls,hud,dsb:{get screening(){return show?.stats();},get snacks(){return snacks?.stats();},get presence(){return {zone:BL.net.state.zone,body:crew.player?.traits.name||null,...remotes.stats()};},land,vacancies,beach,slide,water,waterInteraction,weather,nature,detail,enrichment,groundAt:(x,z,feet)=>groundAt(x,z,feet,undefined,avatar),get town(){return town;},get atmosphere(){return atmosphere;},get entrance(){return entrance;},get olympus(){return olympus;},noderunner,tv,studioSession,remotes,shopMenu,inkMenu,bigMenu,memeMenu,stackchainMenu,svrnMenu,farmerMenu,get wallets(){return wallets?.debug;},walletsMenu,takeWallet,get walletLine(){return walletLine;},get walletWalk(){return walletWalk.on?[walletWalk.x,walletWalk.z,walletWalk.slot]:null;},get rescue(){return rescue?.debug;},menuZone,openVenue,interiors,exterior,setInterior:weather.setInterior,gate,avatar,get phase(){return interiors?.active?"interior":"land";},overview:OVERVIEW}}});
+    Object.assign(scene,{root,camera,input,setInterior:weather.setInterior,debug:{get audio(){return entrance?.audio;},weather:weather.shared,renderOpts,daylight:clock,camera,pilot,crew,controls:pilot.controls,hud,dsb:{get screening(){return show?.stats();},get snacks(){return snacks?.stats();},get presence(){return {zone:BL.net.state.zone,body:crew.player?.traits.name||null,...remotes.stats()};},land,vacancies,islandLife,get islandSound(){return islandSound;},beach,slide,water,waterInteraction,weather,nature,detail,enrichment,groundAt:(x,z,feet)=>groundAt(x,z,feet,undefined,avatar),get town(){return town;},get atmosphere(){return atmosphere;},get entrance(){return entrance;},get olympus(){return olympus;},noderunner,tv,studioSession,remotes,shopMenu,inkMenu,bigMenu,memeMenu,stackchainMenu,svrnMenu,farmerMenu,get wallets(){return wallets?.debug;},walletsMenu,takeWallet,get walletLine(){return walletLine;},get walletWalk(){return walletWalk.on?[walletWalk.x,walletWalk.z,walletWalk.slot]:null;},get rescue(){return rescue?.debug;},menuZone,openVenue,interiors,exterior,setInterior:weather.setInterior,gate,avatar,get phase(){return interiors?.active?"interior":"land";},overview:OVERVIEW}}});
     walk();
     // A reload of this tab stands where the Ooga stood, in the venue it stood in (visit-spot.js), while the floor is
     // still there to walk on from; a venue whose floor is not is entered at its door. A venue's own address (routes.js,
@@ -713,7 +715,7 @@
       pilot.goPreset("portara");
       if(params.get("portal")==="active")gate.activate();
     }
-    if(DEBUG&&(BL.dsbEnrichment.REVIEWS[params.get("view")]||BL.dsbVacancies.REVIEWS[params.get("view")]||BL.walletsRoom.VIEWS[params.get("view")]||BL.rescueRoom.VIEWS[params.get("view")]))pilot.goPreset(params.get("view"));
+    if(DEBUG&&(BL.dsbIslandLife.VIEWS[params.get("view")]||BL.dsbEnrichment.REVIEWS[params.get("view")]||BL.dsbVacancies.REVIEWS[params.get("view")]||BL.walletsRoom.VIEWS[params.get("view")]||BL.rescueRoom.VIEWS[params.get("view")]))pilot.goPreset(params.get("view"));
     if(DEBUG&&params.get("view")?.startsWith("water-")){
       const view=params.get("view"),depths={"water-dry":-.65,"water-ankle":avatar.bodyHeight*.12,"water-knee":avatar.bodyHeight*.3,"water-waist":avatar.bodyHeight*.5,"water-chest":avatar.bodyHeight*.7,"water-head":BL.dsbCoast.maxDepth(avatar)-.15,"water-swash":0};
       if(Object.hasOwn(depths,view)){
@@ -857,8 +859,12 @@
       if(next!==district){district=next;hud.setAreaLabel(next);}
     }
     beach.update(dt,time,here);
-    const beachLabel=here?beach.near()?.label:null;
-    const studioLabel=crew.sleeping?"Wake up":avatar.camp.seat?"Stand up":snacks?.near()?(snacks.full?"Return popcorn":"Get popcorn"):nearbySeat?(nearbySeat===studioRoom()?.privateBed?"Rest on bed":nearbySeat.kind==="chair"&&studioRoom()?.privateSeats?.includes(nearbySeat)?"Sit at Yellow's desk":"Sit"):nearBlacklight()?(walletsRoom().blacklightMode?"Turn blacklights off":"Turn blacklights on"):!nearDoor&&zone?zone.label:beachLabel;
+    if(!interiors.active){
+      islandLife.update(time,clock.hour,clock.dayOfYear,renderOpts,reduced.matches);
+      islandSound?.update(avatar.root.position,renderOpts.day,weather.state.precipitation);
+    }
+    const outsideLabel=here?beach.near()?.label:!interiors.active?islandLife.path.label(avatar.root.position):null;
+    const studioLabel=crew.sleeping?"Wake up":avatar.camp.seat?"Stand up":snacks?.near()?(snacks.full?"Return popcorn":"Get popcorn"):nearbySeat?(nearbySeat===studioRoom()?.privateBed?"Rest on bed":nearbySeat.kind==="chair"&&studioRoom()?.privateSeats?.includes(nearbySeat)?"Sit at Yellow's desk":"Sit"):nearBlacklight()?(walletsRoom().blacklightMode?"Turn blacklights off":"Turn blacklights on"):!nearDoor&&zone?zone.label:outsideLabel;
     const available=canSlide(),atSlide=available&&slide.near();
     slideButton.hidden=!available||atSlide;
     context.classList.toggle("slide-preview",atSlide&&slide.preview());
@@ -894,6 +900,7 @@
     fx.update(dt);
   };
   const leave=()=>{
+    islandLife.dispose();islandLife=islandSound=null;
     slide.dispose();slide=null;slideButton.hidden=true;slideButton=null;context.classList.remove("slide-preview");
     world.pilot=pilot.player?pilot.player.traits.name:null;
     BL.net.state.localOffset=null;
@@ -939,6 +946,10 @@
   // Bearings end on the path, not at a camera target above a roof or open
   // water. These use the existing map arrow and never steer the visitor.
   const LANDINGS={
+    "evening-gate":[-35.85,-43,"Face west toward the marble gate"],
+    fishers:[-43,64,"Watch the catch arrive in late afternoon"],
+    panigyri:[-57.47,35.82,"Join the dance at the booth"],
+    "sea-rose":[73,16,"Read the sea rose"],
     portara:[-43,-43,"Use the dialer beside the gate"],
     "coastal-beach":[0,0,"Play keep-ups on the sand"],
     "coastal-chora":[22,41,"Follow the lanes to the shops"],
@@ -952,8 +963,9 @@
   scene.navigationWaypoint=(name,out)=>{
     if(!land||!avatar||interiors?.active||slide?.active||held||!Object.hasOwn(LANDINGS,name))return false;
     const spot=LANDINGS[name];
-    out.x=spot[0];out.z=spot[1];out.y=land.groundAt(out.x,out.z)+avatar.baseY;
-    out.note=spot[2];out.inZone=out.vineBridge=false;
+    const find=name==="sea-rose"?islandLife.path.finds[islandLife.path.step]:null;
+    out.x=find?find.position.x:spot[0];out.z=find?find.position.z:spot[1];out.y=land.groundAt(out.x,out.z)+avatar.baseY;
+    out.note=find?islandLife.path.label(find.position):spot[2];out.inZone=out.vineBridge=false;
     return true;
   };
   scene.navigationMap = () => {
