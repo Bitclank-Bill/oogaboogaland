@@ -6,8 +6,17 @@
   const { createNode, createCamera, addChild } = BL.scene;
   const { home, place, same, obstruction } = BL.roomPlacement;
   const HISTORY = 21;
-  const shell = (room, row, pieces) => {
-    const root = row.layout?.palette ? BL.mainRoom.dress({ ...room, x: 0, floor: 0, z: 0, angle: Math.PI }, row, pieces) : createNode();
+  const position = (pieces, id, p) => {
+    const node = pieces?.[id];
+    if (!node) return;
+    if (id === "worktop" && pieces.interiors?.placeWorktop?.(p) === false) return;
+    place(node, p);
+  };
+  const shell = (room, row, pieces, camera, size, opts) => {
+    const local = { ...room, x: 0, floor: 0, z: 0, ceiling: room.height, angle: Math.PI };
+    const design = row.layout?.architecture;
+    const fittings = design && BL.bedroomArchitecture && BL.bedroomDesign.valid(design);
+    const root = row.layout?.palette ? BL.mainRoom.dress(local, { ...row, portable: true, privatePreview: true }, pieces, camera, size) : createNode();
     root.visible = true;
     const parts = [], plank = (x, y, z, w, h, d, color, emissive = 0) =>
       parts.push(BL.models.box({ w, h, d, color, emissive, offset: { x, y, z } }));
@@ -23,8 +32,24 @@
     }
     plank(0, 0.5, 4.5, 2, 1, 0.25, wood);
     plank(0, 3.25, 4.5, 2, 1.3, 0.25, wood);
-    plank(0, 1.8, 4.52, 1.86, 1.6, 0.08, "#8ad6eb", 0.45);
-    plank(0, 1.8, 4.4, 0.07, 1.6, 0.12, beam);
+    if (fittings) {
+      // Only the owner's design enters this detached scene. Its controls
+      // cannot send commands, register colliders or join a live room.
+      const solids = { add() {}, remove() {} };
+      const aperture = { x: 0, y: 1.8, z: 4.45, angle: Math.PI, width: 1.86, height: 1.6, flare: { edge: 4.5 } };
+      const bits = BL.bedroomDesign.mask(design.lights?.length || 0);
+      const site = pieces.architecture = BL.bedroomArchitecture.create(root, local, aperture, design, { solids, bits, can: () => false });
+      // Cut away the near wall to keep the approach and furniture visible.
+      if (site.partition) site.partition.group.visible = false;
+      if (site.circuit) {
+        opts.lights = new Float32Array(BL.bedroomDesign.MAX_LIGHTS * 8);
+        opts.lightCount = 0;
+        site.circuit.light(opts);
+      }
+    } else {
+      plank(0, 1.8, 4.52, 1.86, 1.6, 0.08, "#8ad6eb", 0.45);
+      plank(0, 1.8, 4.4, 0.07, 1.6, 0.12, beam);
+    }
     plank(0, 1, 4.29, 2.2, 0.12, 0.38, trim);
     plank(0, 3.95, 4.5, 7.8, 0.14, 0.32, beam);
     plank(0, -0.1, -4.9, room.corridorWidth, 0.2, 0.8, wood);
@@ -39,7 +64,8 @@
   // drag, failed write or cancelled preview never enters session history.
   const open = ({ room, row, label, save, occupied, closed, manage, resolve, rendererKind, world }) => {
     const pieces = {}, ids = Object.keys(home).filter(key => BL.roomPlacement.present(row.layout, key));
-    let root;
+    let root, usage;
+    const unavailable = key => occupied?.(key) || world?.()?.interiors?.occupied?.(key);
     const positions = {}, undo = [], redo = [];
     for (const key of ids) positions[key] = row.placements?.[key] || home[key];
     let id = resolve || ids[0], draft = positions[id], drag = null, busy = false, disposed = false, frame = 0;
@@ -95,7 +121,7 @@
     hint.after(controls);
     let held = null;
     const restore = () => {
-      if (held) place(held, positions[id]);
+      if (held) position(held, id, positions[id]);
       held = null;
     };
     const dispose = () => {
@@ -104,6 +130,8 @@
       disposed = true;
       cancelAnimationFrame(frame);
       observer.disconnect();
+      pieces.interiors?.dispose();
+      pieces.architecture?.dispose();
       renderer?.dispose();
       dialog.close(); dialog.remove(); closed?.();
     };
@@ -117,11 +145,17 @@
     const redraw = () => { if (!frame && !disposed) frame = requestAnimationFrame(draw); };
     const observer = new ResizeObserver(() => {
       if (canvas.hidden || !canvas.clientWidth) return;
-      if (!root) root = shell(room, { ...row, placements: positions }, pieces);
-      if (id && Number.isFinite(draft.x + draft.z + draft.yaw)) place(pieces[id], draft);
       try { renderer ||= (rendererKind === "canvas2d" ? BL.canvasRenderer : BL.glRenderer).createRenderer(canvas, { quality: "medium" }); }
       catch { dispose(); return; }
       renderer.resize();
+      if (!root) {
+        root = shell(room, { ...row, placements: positions }, pieces, camera, renderer.size, opts);
+        let meshes = 0;
+        BL.scene.traverseVisible(root, node => { if (node.geometry) meshes++; });
+        usage = "Private preview · " + meshes + " meshes · " + (opts.lightCount || 0) + " lights";
+        if (precise && !resolve) hint.textContent = usage;
+      }
+      if (id && Number.isFinite(draft.x + draft.z + draft.yaw)) position(pieces, id, draft);
       camera.orthoHeight = Math.max(12.8, 10.8 * canvas.clientHeight / canvas.clientWidth);
       redraw();
     });
@@ -148,17 +182,17 @@
     }
     const available = () => !drag && !busy;
     const refresh = (message = "", typing = false) => {
-      const reason = obstruction(id, draft, row.layout) || (occupied?.(id) ? "This item is occupied" : "");
+      const reason = obstruction(id, draft, row.layout) || (unavailable(id) ? "This item is occupied" : "");
       const dirty = !same(draft, positions[id]), inRoom = direct && !precise;
       dialog.classList.toggle("on-floor", inRoom);
       axes.hidden = canvas.hidden = inRoom;
       controls.hidden = release.hidden = !inRoom;
       confirm.hidden = inRoom;
-      for (const button of controls.children) button.disabled = busy;
+      for (const button of controls.children) button.disabled = busy || !!unavailable(id);
       release.disabled = !dirty || busy || !!reason;
       if (inRoom) {
-        held = world()?.[id];
-        if (held) place(held, draft);
+        held = world();
+        if (!unavailable(id)) position(held, id, draft);
       }
       for (const key in fields) {
         fields[key].disabled = busy || !!drag;
@@ -166,7 +200,7 @@
       }
       back.disabled = !available() || dirty || !undo.length;
       forward.disabled = !available() || dirty || !redo.length;
-      reset.disabled = !available() || same(draft, home[id]);
+      reset.disabled = !available() || !!unavailable(id) || same(draft, home[id]);
       move.disabled = precision.disabled = select.disabled = !available() || dirty || !!resolve;
       if (manage) dialog.querySelector(".room-designs").disabled = !available() || dirty;
       snap.disabled = !available();
@@ -176,16 +210,16 @@
       confirm.parentNode.hidden = !precise && !inRoom;
       cancel.disabled = !available() || !dirty;
       confirm.disabled = !available() || !dirty || !!reason;
-      hint.textContent = inRoom ? "Push toward the window. Release to save." : resolve ? "Adjust this item to accept the update." : precise ? "Private preview · " + ids.length + " movable items" : "Drag to move. Release to save.";
+      hint.textContent = inRoom ? "Push toward the window. Release to save." : resolve ? "Adjust this item to accept the update." : precise ? usage || "Private preview" : "Drag to move. Release to save.";
       note.textContent = busy ? "Saving…" : reason || message || (dirty ? "Preview only" : "Position clear");
       note.classList.toggle("blocked", !!reason || !!message && !message.startsWith("Saved"));
-      if (root && Number.isFinite(draft.x + draft.z + draft.yaw)) place(pieces[id], draft);
+      if (root && Number.isFinite(draft.x + draft.z + draft.yaw)) position(pieces, id, draft);
       if (!inRoom) redraw();
     };
     const commit = async (step, from, to) => {
       if (busy || drag) return;
       const key = step.id, target = from === undo ? step.before : step.after;
-      if (obstruction(key, target, row.layout) || occupied?.(key)) {
+      if (obstruction(key, target, row.layout) || unavailable(key)) {
         draft = positions[id]; refresh("Cannot move this item"); return;
       }
       if (same(positions[key], target)) { refresh(); return; }
@@ -222,7 +256,7 @@
       fields[key].oninput = edit;
       fields[key].onchange = () => {
         if (!precise) {
-          if (obstruction(id, draft, row.layout) || occupied?.(id)) {
+          if (obstruction(id, draft, row.layout) || unavailable(id)) {
             const message = obstruction(id, draft, row.layout) || "This item is occupied";
             draft = positions[id]; refresh(message);
           } else apply();
@@ -235,7 +269,7 @@
         draft = drag.before; drag = null; refresh();
         return;
       }
-      if (busy || !e.isPrimary || e.button || drag || occupied?.(id)) return;
+      if (busy || !e.isPrimary || e.button || drag || unavailable(id)) return;
       canvas.setPointerCapture(e.pointerId);
       drag = { pointer: e.pointerId, x: e.clientX, y: e.clientY, before: draft };
     };

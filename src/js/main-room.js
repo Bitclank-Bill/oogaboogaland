@@ -33,7 +33,8 @@
       faces: [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.36 }],
       imageSurface: { canvas, version: 1, rect: [-x, -y, w, h], background: null, tessellated: false, smooth: true } };
   };
-  const dress = (room, row, pieces = null) => {
+  const dress = (room, row, pieces = null, camera, size) => {
+    const interactive = row.portable && BL.bedroomInteriors && camera;
     const l = row.layout, [dark, wood, cloth, trim] = palettes[l.palette];
     const light = l.lighting === "ice" ? "#8fe7ff" : l.lighting === "amber" ? "#ffbe53" : dark;
     const glow = l.lighting === "off" ? 0 : 0.95, back = room.depth / 2 - 0.25, side = room.width / 2 - 0.25;
@@ -71,7 +72,7 @@
       slab(x + 0.4, 0.86, z, 0.018, 0.05, 2.48, trim);
       for (const end of [-1, 1]) {
         slab(x, 0.4, z + end * 1.08, 0.66, 0.8, 0.13, dark);
-        if (desk && end < 0) continue;
+        if (interactive || desk && end < 0) continue;
         for (let j = 0; j < 3; j++) {
           const y = 0.21 + j * 0.23;
           slab(x, y, z + end * 0.73, 0.66, 0.215, 0.54, cloth);
@@ -107,6 +108,7 @@
         for (let j = -2; j <= 2; j++) slab(x, 1.72, z + j * 0.09, 0.21, 0.71 - Math.abs(j) * 0.21, 0.1, j % 2 ? "#3c9267" : "#72b55a");
       } else if (piece === "books") {
         for (let j = 0; j < 5; j++) {
+          if (interactive && j === 2) continue;
           const h = 0.46 + (j % 3) * 0.085;
           slab(x, 1.24 + h / 2, z + (j - 2) * 0.116, 0.27, h, 0.11, [cloth, wood, "#a03537", trim, cloth][j]);
           slab(x + 0.14, 1.35, z + (j - 2) * 0.116, 0.015, 0.035, 0.09, "#ffda95");
@@ -151,6 +153,10 @@
       if (pieces) pieces.rug = node;
     }
     picture(noShadow(merge(...parts)), 0, 0, 0, 0);
+    if (interactive) {
+      group.interiors = BL.bedroomInteriors.create(room, group, row, palettes[l.palette], panel, camera, size);
+      if (pieces) pieces.interiors = group.interiors;
+    }
     return group;
   };
 
@@ -253,6 +259,7 @@
       card.hidden = reopen.hidden = true;
       const write = async data => {
         if (!active || !editor || user !== BL.net.state.me?.login || key !== own?.key) throw new Error("Room unavailable");
+        if (data.item && own.group?.interiors?.occupied?.(data.item)) throw new Error("Item occupied");
         const reply = await fetch("/api/characters/repo/room", { method: "PUT", signal: AbortSignal.timeout(10000),
           headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
         if (!reply.ok) throw new Error("Room changed");
@@ -501,6 +508,7 @@
       if (site.group.visible) site.animate(now, camera.position);
     };
     const remove = site => {
+      site.group?.interiors?.dispose();
       if (site.ready) site.ready.reset();
       if (site.bed) { site.bed.dressed = null; showBed(site.bed); }
       if (site.group) removeChild(root, site.group);
@@ -558,7 +566,7 @@
           const signature = JSON.stringify(row), old = sites.get(room);
           const pieces = account?.library && account.home === row.key && row.owner === user ? {} : null;
           const site = old?.signature === signature && !!old.pieces === !!pieces ? old : { ...row, signature, room, pieces, plate: nameplate(door, row),
-            group: row.layout?.palette ? dress(room, row, pieces) : null, interior: renderer.kind === "webgl2" ? interiorOf(row) : null };
+            group: row.layout?.palette ? dress(room, row, pieces, camera, renderer.size) : null, interior: renderer.kind === "webgl2" ? interiorOf(row) : null };
           if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
           if (row.expiresAt) timed = true;
           seen.set(room, site);

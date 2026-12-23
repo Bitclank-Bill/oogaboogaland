@@ -731,8 +731,12 @@ follow the current assignment, even when the file still names an old door.
 
 The desk or console has the stable ID `worktop`. Its local metres and yaw in
 degrees also position the chair, drawer travel, interaction targets and
-standing point when the interactive interior is integrated. That builder
-must replace the corresponding static parts. Keep shared editing disabled
+standing point. In the combined build the interiors controller replaces the
+static drawer fronts, updates the seat and handles with the worktop and
+refuses a move while the chair is occupied. The detached preview passes
+`privatePreview` so it cannot open a live interaction session. It uses the
+architecture builder for the saved window and lighting, cuts away the
+near partition, and shows the visible mesh and active light counts. Keep shared editing disabled
 until occupancy, relocation and access checks cover the same changes.
 
 ## Personal wardrobe

@@ -29,12 +29,14 @@
       for (const dist of [1.12, 2.05]) {
         const x = p.x + dist * cos - 0.27 * sin, z = p.z - dist * sin - 0.27 * cos;
         if (Math.abs(x) > 3.1 || Math.abs(z) > 3.7 || x < -2.6 && z > -3.35 && z < 0.26 ||
-            x > 1.1 && z > 0.9 || Math.abs(x) < 1.75 && z < -2.6) return "Leave space for the chair";
+            x > 1.1 && z > 0.9 || x > 2.05 && z > -2.8 && z < 0.85 || z < -2.25) return "Leave space for the chair";
       }
     }
     if (p.x - dx < -3.06 && p.z - dz < -0.21 && p.z + dz > -2.9) return "Blocked by the shelf";
     if (p.x + dx > 0.95 && p.z + dz > 1.12) return "Leave space beside the bed";
     if (Math.abs(p.x) < dx + 1.3 && p.z - dz < -2.6) return "Keep the doorway clear";
+    if (p.z - dz < -2.25) return "Leave space for the seats";
+    if (p.x + dx > 2.43 && p.z - dz < 0.34 && p.z + dz > -2.44) return "Blocked by the fireplace";
     if (Math.abs(p.x) < dx + 0.55) return "Keep a path to the window";
     return "";
   };
