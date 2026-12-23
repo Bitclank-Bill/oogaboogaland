@@ -2831,7 +2831,9 @@
           return;
         }
         const fromDistance = orbit.tDist;
-        if (factor < 1 && carryExitMode === 2) stopCarryExit();
+        // Inward zoom ends the shoulder handoff indoors too. Holding its
+        // height on a shorter boom can put the eye directly above its target.
+        if (factor < 1 && carryExitMode) stopCarryExit();
         const minimum = cave ? carryNear : DIST_MIN;
         orbit.tDist = clamp(fromDistance * factor, Math.min(fromDistance, minimum), Math.max(fromDistance, DIST_MAX));
         zoomPitch(cave, fromDistance);

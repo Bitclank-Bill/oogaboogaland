@@ -8023,6 +8023,9 @@
   };
   // Sample the real quarter-unit cavity around the eye, including the open apron.
   // Bounds ignore Matrix state and cliff-top height; eye height separates a lowered room from the ramp.
+  // A short shell looking down can put its eyes below the usual standing
+  // clearance. Keep the same physical camera radius and walking margin.
+  const closeFloor = player => player && crewMod.shellRig(player) ? CAMERA_STEP_FLOOR : CAMERA_FLOOR;
   const cameraSpaceAt = (x, z, opening, y) => {
     let floor = -Infinity, ceiling = Infinity;
     for (let i = 0; i < 25; i++) {
@@ -8033,7 +8036,7 @@
       floor = Math.max(floor, CAMERA_COLUMN.floor);
       ceiling = Math.min(ceiling, CAMERA_COLUMN.ceiling);
     }
-    CAMERA_SPACE.floor = floor + (pilot && pilot.player ? lerp(CAMERA_RADIUS, CAMERA_FLOOR, pilot.closeMix) : CAMERA_FLOOR);
+    CAMERA_SPACE.floor = floor + (pilot && pilot.player ? lerp(CAMERA_RADIUS, closeFloor(pilot.player), pilot.closeMix) : CAMERA_FLOOR);
     // Clearance samples can miss a voxel corner: match the full collision footprint so a roof lowers the eye first.
     // An open shaft has no floor: look above the eye, not at rock in the island's underside.
     const base = (Number.isFinite(CAMERA_SPACE.floor) ? CAMERA_SPACE.floor : y) - CAMERA_RADIUS;
@@ -8470,6 +8473,10 @@
   };
   const cameraSegmentClear = (x, y, z, toX, toY, toZ) => cameraClearAt(toX, toY, toZ) && island.voxelSegmentClearAt(x, y - CAMERA_RADIUS, z, toX, toY - CAMERA_RADIUS, toZ, CAMERA_RADIUS, CAMERA_RADIUS * 2) && entranceSegmentClear(x, y, z, toX, toY, toZ) && bedSegmentClear(x, y - CAMERA_RADIUS, z, toX, toY - CAMERA_RADIUS, toZ, CAMERA_RADIUS, CAMERA_RADIUS * 2);
   const sleepEyeFloorAt = (player) => player.bedroll.y + (player.bedroll.sleep?.pillowTop || 0) + CAMERA_RADIUS;
+  // Start the sweep on the same side of a floor as the drawn head. On long
+  // legs the unadjusted anchor can already be in the room above.
+  const cameraHeadHeight = player => player.headOffset * CLOSE_VIEW.eyeRatio +
+    (player.flightOffset && player.root.poseOffset === player.flightOffset ? player.flightOffset.y : 0);
   const cameraHeadAt = (out, player) => {
     if (player.camp.seat?.lying) {
       const head = player.sleepHead;
@@ -8481,7 +8488,7 @@
       setVec(out, head.x, Math.max(head.y, sleepEyeFloorAt(player)), head.z);
     } else {
       const p = player.root.position;
-      setVec(out, p.x, p.y - player.baseY + player.headOffset * CLOSE_VIEW.eyeRatio, p.z);
+      setVec(out, p.x, p.y - player.baseY + cameraHeadHeight(player), p.z);
     }
   };
   const combatCameraUnderground = (player, gorilla) => {
@@ -8507,7 +8514,7 @@
       const head = player.gorilla.visualHead, bounds = BL.scene.boundsOf(head.geometry);
       math.mat4.transformPoint(COMBAT_CAMERA_POINT, head.world, bounds.center[0], bounds.min[1] + (bounds.max[1] - bounds.min[1]) * 0.65, bounds.max[2] + 0.01);
       setVec(a, COMBAT_CAMERA_POINT[0], COMBAT_CAMERA_POINT[1], COMBAT_CAMERA_POINT[2]);
-    } else setVec(a, p.x, feet + player.headOffset * 0.95 + player.viewLift, p.z);
+    } else setVec(a, p.x, feet + cameraHeadHeight(player) + player.viewLift, p.z);
     if (combatCameraSegmentClear(a, a.x, a.y, a.z)) return true;
     // A posed head can press against a roof. Search only the actor's standing
     // volume, never bisect from an origin already embedded in stone.
@@ -8790,7 +8797,7 @@
     }
     const previousCaveIndex = cameraCaveIndex;
     const undergroundAir = (freeMove || player && belowHome(player)) && (CAMERA_PREVIOUS.y < -CAMERA_RADIUS || previousCaveIndex && CAMERA_OPENINGS[previousCaveIndex - 1].headquarters);
-    const clearance = lerp(player ? CAMERA_RADIUS : CLEARANCE, Math.max(smoothStep ? CAMERA_STEP_FLOOR : CAMERA_FLOOR, closeClearance), closeMix);
+    const clearance = lerp(player ? CAMERA_RADIUS : CLEARANCE, Math.max(smoothStep ? CAMERA_STEP_FLOOR : closeFloor(player), closeClearance), closeMix);
     let opening = cameraCaveIndex ? CAMERA_OPENINGS[cameraCaveIndex - 1] : null, start = 0, exit = false;
     setVec(CAMERA_FROM, CAMERA_PREVIOUS.x, CAMERA_PREVIOUS.y, CAMERA_PREVIOUS.z);
     // Physical first-person placement follows the character's actual layer.
