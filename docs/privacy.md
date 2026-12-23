@@ -62,6 +62,15 @@ The optional [personal movement file](character-repos.md#personal-movements) con
 
 ## Appearance moderation
 
+When [revision moderator sync](open-joining.md#revision-moderator-sync) is enabled,
+the island Worker reads OBL repository collaborators and their effective roles
+from GitHub every ten minutes, including people who have never played. Private
+D1 keeps one snapshot of eligible numeric GitHub user IDs and the scheduled
+check time. Each complete newer read replaces it. Grants expire after 30 minutes
+and daily cleanup removes expired snapshots. The roster stays off the page and
+out of logs. Reviewers see the subject, revision, aggregated reasons, count and
+latest report time for verified appearance reports, plus revision holds.
+
 An account with a published Ooga or room gets a random public key so a
 viewer can recognise the same creator across a rename. It lasts until
 account deletion. A revision identifies one handle’s body, movement and pet
