@@ -352,7 +352,7 @@
     const carryView = follow && follow.view ? follow.view : { pitch: SHOULDER_PITCH, dist: carryOrbitMin };
     // A driven Ooga can come closer than the free camera. The same distance
     // starts the dolly into the eyes and stops the first gesture back out.
-    const carryNear = Math.min(2.25, DIST_MAX);
+    const carryNear = Math.min(2, DIST_MAX);
     const overheadDefault = ctx.birdsEyeMin ?? Math.max(OVERHEAD_MIN + 1, DIST_MAX * 0.5);
     let overheadActive = false, overheadMix = 0, overheadExit = 0, overheadTime = 0;
     let overheadHeight = overheadDefault, overheadWanted = overheadHeight, overheadVelocity = 0, overheadYaw = 0;

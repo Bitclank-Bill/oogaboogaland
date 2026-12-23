@@ -30742,8 +30742,16 @@ const hubCameraModes = { name: "hub camera modes", why: "regression: hub carry/c
     const point = B.project(a.root.position.x, a.root.position.y - a.baseY + a.bodyHeight * 0.55, a.root.position.z, {});
     return { x: point.x, y: point.y, eye: [C.position.x, C.position.y, C.position.z] };
   })()`);
-  await b.click(focusPoint.x, focusPoint.y);
-  await b.click(focusPoint.x, focusPoint.y);
+  // Queue both taps as one native gesture. Waiting for Chrome to paint between clicks can outlast DOUBLE_MS.
+  const { x, y } = focusPoint, taps = [];
+  await b.mouse("mouseMoved", x, y, { button: "none" });
+  for (let clickCount = 1; clickCount <= 2; clickCount++) {
+    if (clickCount === 2) await b.sleep(60);
+    taps.push(b.mouse("mousePressed", x, y, { buttons: 1, clickCount, timestamp: Date.now() / 1000 }));
+    await b.sleep(40);
+    taps.push(b.mouse("mouseReleased", x, y, { clickCount, timestamp: Date.now() / 1000 }));
+  }
+  await Promise.all(taps);
   const focused = await b.evaluate(`(() => { const B = __ooga, P = B.pilot, C = B.camera; return { selected: !!P.player, mode: P.mode, combat: P.aiming, locked: !!document.pointerLockElement, eye: [C.position.x, C.position.y, C.position.z] }; })()`);
   record("possession: native double-click acquires an Ooga in carry orbit at the detached eye with an unlocked cursor",
     focused.selected && focused.mode === "orbit" && !focused.combat && !focused.locked
@@ -30890,7 +30898,8 @@ const hubCameraModes = { name: "hub camera modes", why: "regression: hub carry/c
           if (combat && P.mode !== "shoulder") P.hooks.onZoom(P.mode === "first-person" ? 1.2 : 0.001, {});
           B.advance(1, 1 / 60);
           const steps = [sample()];
-          for (const factor of [combat ? 0.8 : 0.5, 1.2, 1.2]) { P.hooks.onZoom(factor, {}); B.advance(2, 1 / 60); steps.push(sample()); }
+          // Cross the near orbit even when carry starts at the end of a shoulder handoff.
+          for (const factor of [combat ? 0.8 : 0.001, 1.2, 1.2]) { P.hooks.onZoom(factor, {}); B.advance(2, 1 / 60); steps.push(sample()); }
           click(); B.advance(1, 1 / 60); steps.push(sample());
           for (const factor of [1.2, 0.001]) { P.hooks.onZoom(factor, {}); B.advance(2, 1 / 60); steps.push(sample()); }
           P.hooks.onZoom(0.8, {}); B.advance(1, 1 / 60); const rightFirst = sample();
@@ -31036,14 +31045,14 @@ const hubCameraModes = { name: "hub camera modes", why: "regression: hub carry/c
       && r.clicked.mode === "orbit" && !r.clicked.combat && r.clicked.wanted === r.out.wanted
       && r.closer.mode === "orbit" && !r.closer.combat && Math.abs(r.closer.distance - 2.6) < 0.01
       && r.wheelIn.mode === "first-person" && !r.wheelIn.combat && r.firstClicked.mode === "first-person" && !r.firstClicked.combat
-      && [r.wheelOut, r.heldOut].every(s => s.mode === "orbit" && !s.combat && Math.abs(s.wanted - 2.25) < 1e-6)
-      && r.freshOut.mode === "orbit" && Math.abs(r.freshOut.wanted - 2.25 * 1.2) < 0.01 && Math.abs(r.freshOut.distance - r.freshOut.wanted) < 0.01)
+      && [r.wheelOut, r.heldOut].every(s => s.mode === "orbit" && !s.combat && Math.abs(s.wanted - 2) < 1e-6)
+      && r.freshOut.mode === "orbit" && Math.abs(r.freshOut.wanted - 2 * 1.2) < 0.01 && Math.abs(r.freshOut.distance - r.freshOut.wanted) < 0.01)
     // Carry returns to perspective orbit. Under the basement's ceiling
     // the eye keeps its height as the orbit draws out.
     && rightViews.rows[0].out.horizontal > 0.01 && rightViews.rows[0].out.projection === 0
     && Math.abs(rightViews.rows[1].out.y - rightViews.rows[1].before.y) < 0.01
     && rightViews.carryFirst.mode === "first-person" && !rightViews.carryFirst.combat
-    && rightViews.carryScrollBack.mode === "orbit" && !rightViews.carryScrollBack.combat && Math.abs(rightViews.carryScrollBack.wanted - 2.25) < 1e-6
+    && rightViews.carryScrollBack.mode === "orbit" && !rightViews.carryScrollBack.combat && Math.abs(rightViews.carryScrollBack.wanted - 2) < 1e-6
     && rightViews.combatOut.mode === "shoulder" && rightViews.combatOut.combat && rightViews.combatOut.projection === 0
     && rightViews.combatBack.mode === "shoulder" && rightViews.combatBack.combat
     && rightViews.combatFirst.mode === "first-person" && rightViews.combatFirst.combat
@@ -31062,7 +31071,7 @@ const hubCameraModes = { name: "hub camera modes", why: "regression: hub carry/c
       ? row.inward.mode === "first-person" && row.inward.combat && [row.outward, row.heldPinch].every(s => s.mode === "shoulder" && s.combat)
         && row.freshInward.mode === "first-person" && row.freshInward.combat && row.freshOutward.mode === "shoulder" && row.freshOutward.combat
       : row.inward.mode === "first-person" && row.freshInward.mode === "first-person"
-        && [row.outward, row.heldPinch].every(s => s.mode === "orbit" && Math.abs(s.wanted - 2.25) < 1e-6)
+        && [row.outward, row.heldPinch].every(s => s.mode === "orbit" && Math.abs(s.wanted - 2) < 1e-6)
         && row.freshOutward.mode === "orbit" && row.freshOutward.wanted > row.outward.wanted
         && [row.inward, row.freshInward, row.outward, row.freshOutward, row.heldPinch].every(s => !s.combat)), JSON.stringify(rightViews.authIntent));
   record("Ooga right-click: signed in or out, a freed combat cursor recaptures without ADS, attack, view change or double-click history even when pointer lock is denied; the next focused hold aims until release",
@@ -31081,7 +31090,7 @@ const hubCameraModes = { name: "hub camera modes", why: "regression: hub carry/c
     rightViews.touch.length === 2 && rightViews.touch.every(row => row.fine
       && [row.outward, row.continued].every(s => s.mode === (row.combat ? "shoulder" : "orbit") && s.combat === row.combat)
       && (row.combat ? row.continued.projection === 0 && row.outward.projection === 0 : row.continued.distance > row.outward.distance * 1.2)
-      && (row.combat ? row.stopped.mode === "shoulder" : row.stopped.mode === "orbit" && Math.abs(row.stopped.wanted - 2.25) < 1e-6) && row.stopped.combat === row.combat
+      && (row.combat ? row.stopped.mode === "shoulder" : row.stopped.mode === "orbit" && Math.abs(row.stopped.wanted - 2) < 1e-6) && row.stopped.combat === row.combat
       && row.restarted.mode === "first-person" && row.restarted.combat === row.combat), JSON.stringify(rightViews.touch));
   const shoulderFraming = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, a = P.player, rows = [];
@@ -37247,7 +37256,7 @@ const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out 
     painted && r.room === 0 && r.kind === "conference" && r.radius === 10.5 && r.lock && r.mode === "solo" && r.zone === "none" && r.body === null && !r.chip && r.subtitle === "TCS · Conference Room"
       && r.hash === "#/sphere-0" && r.requests === 0 && r.paused === "PAUSED" && r.remotes, JSON.stringify(r));
   record("timechain room: scroll goes out of the eyes to the near orbit and on out, nothing lets go of the Ooga, and every view stays empty-handed with no jetpack",
-    r.before === "first-person" && r.near === "orbit" && Math.abs(r.nearDistance - 2.25) < 1e-6 && r.orbit === "orbit" && r.orbitDistance > r.nearDistance
+    r.before === "first-person" && r.near === "orbit" && Math.abs(r.nearDistance - 2) < 1e-6 && r.orbit === "orbit" && r.orbitDistance > r.nearDistance
       && r.kept && r.after === "first-person"
       && r.player === "portlandhodl" && !r.jet && r.jetHud && r.emptyViews && r.deniedWeapons, JSON.stringify(r));
   await walkingEyes(b);
