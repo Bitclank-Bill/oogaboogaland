@@ -25483,7 +25483,9 @@ const blockPoses = { name: "block modelled poses", why: "regression: old straigh
         const pack = actor.jet, cave = actor.cave, bounds = BL.scene.boundsOf(pack.geometry), front = new Float64Array(3), back = new Float64Array(3);
         const arm = cave.parts.armL, shoulder = arm.position.y + BL.scene.boundsOf(arm.geometry).max[1] * arm.scale.y;
         BL.math.mat4.transformPoint(front, pack.world, 0, bounds.max[1], bounds.max[2]);
-        BL.math.mat4.transformPoint(back, cave.root.world, 0, shoulder, -cave.back);
+        // A shell's published pack contact is relative to the ordinary back plane, in body heights.
+        const contact = (cave.traits.shell?.pack ?? 0) * cave.traits.height;
+        BL.math.mat4.transformPoint(back, cave.root.world, 0, shoulder, contact - cave.back);
         rows.push({ name, jet: true, gap: Math.hypot(...front.map((v, i) => v - back[i])), attached: pack.parent === cave.root, fuel: pack.jetFuel.visible && Math.abs(pack.jetFuel.scale.y - a.fuel / BL.blockSim.CONFIG.JET_FUEL) < .001, fit: [pack.scale.x, pack.scale.y, pack.scale.z].every(n => Math.abs(n - (cave.parts.shinR ? Math.min(1.08, cave.traits.height) : cave.traits.height)) < .001) });
         a.riding = true; a.crouch = true; update(0, 0); BL.scene.updateWorld(S.root);
         const ends = [-.3, .3].map(x => { const v = new Float64Array(3); BL.math.mat4.transformPoint(v, actor.trolley.world, x, -.15, 0); return v; });
@@ -50323,6 +50325,16 @@ const dsbSoak = async (b, { factory = false } = {}) => {
     return { pools, used: (await b.send("Runtime.getHeapUsage")).result.usedSize, objects: total - compiled, code: compiled, nodes: dom.nodes, listeners: dom.jsEventListeners };
   };
   const snapshot = async () => {
+    // Factory tips leave timed rows on the shared HUD. Exercise the whole ten-line pool,
+    // then retire those rows through the HUD before counting. This also includes the
+    // detached pool in both heap audits, regardless of which messages expired in flight.
+    const empty = await b.evaluate(`(() => {
+      for (let i = 0; i < 10; i++) BL.hud.chat("audit", String(i));
+      BL.hud.clearChat();
+      return !document.querySelector("#message-log .message-line");
+    })()`);
+    if (!empty) throw Error("The HUD retained live messages before the return audit");
+    await rendered(2);
     // Freeze only for the two measurements that span separate stats, DOM and heap reads.
     await b.focus(false);
     try {
@@ -50362,7 +50374,10 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   // As in the Factory soak, finish the hub's idle work before the warm-up trip.
   // Otherwise the Clankers' torso welds and outfits grow during the measured visits.
   await b.evaluate("BL.clankerBody.prepareNow()");
-  await travel("dsb"); await travel("hub"); await rendered(2);
+  await travel("dsb"); await travel("hub");
+  // The hub keeps building between visits. Its initial backing-store growth also occurs
+  // without travelling. Give it three seconds of rendered frames at 60 Hz before baseline.
+  if (await rendered(180, 15000) < 180) throw new Error("The hub did not complete its warm-up");
   if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
   // Tess may be flying at one snapshot and scanning at the other. Prepare her
   // fixed beam, glint, trail and three sparks at both ends, like the window batches.
@@ -50378,6 +50393,8 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   // Charge all six trips, including fades, settling and driver calls, to one clock.
   // The session timer and watchdog still cover warmup and both full heap audits.
   const baselineStart = performance.now(), before = await snapshot(), travelStart = performance.now();
+  // As in the Factory, let the frozen hub resume rendering before asking for a fade.
+  if (await rendered(3) < 3) throw new Error("The hub did not resume after the heap snapshot");
   await b.evaluate("void (window.__dsbVisits = [])");
   for (let i = 0; i < 6; i++) {
     await travel("dsb");
