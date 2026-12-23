@@ -1127,7 +1127,9 @@
     const tierLimit = webgl ? BL.glRenderer.QUALITY[renderer.quality].lights : 6;
     // Moving pickup lights are rewritten after the cached mainland selection.
     const pickupReserved = Math.min(cloudHopper?.pickupLightsWanted() || 0, 2, tierLimit);
-    const limit = tierLimit - pickupReserved;
+    const bedroom = headquarters?.architecture;
+    const reserved = bedroom && !cloudPlaying() ? bedroom.wanted(camera.position) : 0;
+    const limit = tierLimit - pickupReserved - reserved;
     const phaseNow = daylight.phaseAt(skyHour);
     // Flipside's finish, once its world has turned over, lights the island's lanterns whatever the hour.
     const lanternsOn = phaseNow === "dusk" || phaseNow === "night" || phaseNow === "midnight" || (cloudPlaying() && !!cloudHopper.finishLights && cloudHopper.turns > 0);
@@ -1306,6 +1308,7 @@
       lampSelValid = true;
     }
     RENDER_OPTS.lightCount = lampLights;
+    if (reserved) bedroom.light(RENDER_OPTS);
     if (pickupReserved) RENDER_OPTS.lightCount += cloudHopper.pickupLights(lights, RENDER_OPTS.lightCount, pickupReserved);
   };
   // Both meadow pits and the HQ basin share one flame, smoke and contact profile.
@@ -13684,6 +13687,13 @@
       }
     });
     pilot.update(0);
+    if (DEBUG && params.get("net") === "0" && params.has("bedroom") && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+      const room = headquarters.rooms.find(r => r.roomKey === "HQ-30");
+      const aperture = headquarters.windows.find(w => w.kind === "room" && !w.basement && w.roomIndex === room.index);
+      const design = { window: { material: "stained", cover: "curtains" } };
+      headquarters.architecture = BL.bedroomArchitecture.create(root, room, aperture, design);
+      pilot.navigate({ position: { x: room.x, y: room.floor, z: room.z }, yaw: -room.angle, pitch: 0.11, dist: 3.25, framed: true });
+    }
     if (ctx.from === null && !signedInArrival && !initialGorilla) restorePositionDebug();
     if (initialGorilla) {
       const entry = clankers.list.find(entry => entry.owner === initialGorilla);
@@ -13844,6 +13854,7 @@
     headquarters?.mainRooms?.dispose();
     headquarters?.lounge.drop();
     if (reuseHub && !destroy) return suspendHub();
+    headquarters?.architecture?.dispose();
     // A dressed room half built goes with the visit; its finished meshes are the builders' caches, released with the hub's.
     if (headquarters?.denSites) for (const site of headquarters.denSites) site.ready.reset();
     while (hammocks.length) removeHammock(hammocks[hammocks.length - 1]);
