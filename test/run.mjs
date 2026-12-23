@@ -24260,12 +24260,16 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const [lower, upper] = H.mattresses.filter(bed => bed.room === room);
     const previous = [lower.sleeper, upper.sleeper].filter(Boolean);
     const owner = "tester", now = Math.floor(Date.now() / 1000);
-    let rooms = [], custom = false;
+    let rooms = [], vacant = [], custom = false, account = {}, change = null;
+    // Keep each simulated poll within the same frame. The live pilot outside HQ
+    // would otherwise leave the room and clear focus while a response streams.
+    const feed = data => ({ ok: true, json: async () => structuredClone(data) });
     window.fetch = async (path, options) => {
-      if (path === "/api/characters/published?rooms=1") return Response.json({ keys, now, rooms });
+      if (path === "/api/characters/published?rooms=1") return feed({ keys, now, rooms, vacant });
       if (path !== "/api/characters/repo/room") return saved(path, options);
-      if (!options?.body) return Response.json({ custom });
+      if (!options?.body) return feed({ custom, ...account });
       const data = JSON.parse(options.body);
+      if (options.method === "PUT") { change = data; return Response.json({ changed: true }); }
       if (data.room === key && options.method === "DELETE" && data.expiresAt === rooms[0]?.expiresAt) rooms = [];
       if (data.room === key && options.method === "POST" && !rooms.length) rooms = [{ key, owner, expiresAt: now + 3600 }];
       return Response.json({});
@@ -24284,7 +24288,6 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const reserve = main.dataset.action === "reserve" && release.hidden && card.getBoundingClientRect().width <= innerWidth;
       rooms = [{ key, owner, expiresAt: now + 3600 }];
       await M.refresh();
-      // The live pilot can take a frame elsewhere while a response body resolves.
       M.step(-1, room.entrance, room.floor);
       const reserved = mappedRoom();
       const mapped = hub.navigationFloorRevision(level) !== revision &&
@@ -24338,8 +24341,46 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         await M.refresh();
       }
       const home = !sleeper || lower.sleeper === sleeper && sleeper.bedroll === lower && sleeper.sleepWeapons.position.x === lower.x;
-      rooms = []; await M.refresh();
-      return { all, mapped, single, home, persistent, free, restarted, protectedHold,
+      // Only a second, explicit choice may send the reviewed door or offer.
+      const other = "visitor", target = H.hangingSigns[1].room, dest = target.roomKey;
+      const visit = async place => { await M.refresh(); M.step(-1, place, place.floor); };
+      const choice = text => Array.from(card.querySelectorAll("nav button")).find(b =>
+        !card.hidden && !b.parentNode.hidden && !b.hidden && b.textContent === text);
+      rooms = [{ key, owner }];
+      account = { home: key, offers: [] };
+      await visit(target);
+      const replacementOnly = M.open(target) && !choice("Move here");
+      vacant = [dest];
+      await visit(target);
+      choice("Move here").click();
+      const review = !change && document.activeElement === choice("Cancel");
+      choice("Cancel").click();
+      const cancel = !change && document.activeElement === choice("Move here");
+      choice("Move here").click();
+      await act(choice("Confirm move"));
+      const move = change?.action === "move" && change.source === key && change.room === dest;
+      vacant = [];
+      rooms.push({ key: dest, owner: other });
+      await visit(target);
+      choice("Request room swap").click();
+      await act(choice("Send offer"));
+      const offer = change?.action === "offer" && change.source === key && change.room === dest && change.other === other;
+      account.offers = [{ source: dest, target: key, other, token: "first", outgoing: false, expiresAt: now + 3600 }];
+      await visit(room);
+      choice("Accept").click();
+      account.offers[0].token = "replacement";
+      await visit(room);
+      const stale = !choice("Confirm swap") && change?.action === "offer" && document.activeElement === card.querySelector(".modal-close");
+      choice("Decline").focus();
+      const declining = document.activeElement === choice("Decline");
+      account.offers[0].token = "latest";
+      await visit(room);
+      const safeFocus = declining && document.activeElement === card.querySelector(".modal-close");
+      choice("Accept").click();
+      await act(choice("Confirm swap"));
+      const swap = change?.action === "accept" && change.source === dest && change.room === key && change.token === "latest";
+      account = {}; rooms = []; await M.refresh();
+      return { replacementOnly, review, cancel, move, offer, stale, safeFocus, swap, all, mapped, single, home, persistent, free, restarted, protectedHold,
         restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
         M.open(room) && H.solids.props.stats.nodes === solids };
     } finally {
@@ -24347,7 +24388,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       M.step(-1, room, 0);
     }
   })()`);
-  record("hq office: room actions stay visible, only the holder can give up and restart the hour, and doors keep their signs, beds and solids",
+  record("hq office: room actions stay visible, only the holder can restart the hour, moves and swaps require current consent, and doors keep their signs, beds and solids",
     Object.values(personal).every(Boolean), JSON.stringify(personal));
   const r = await b.evaluate(`(() => {
     const H = __ooga.headquarters;

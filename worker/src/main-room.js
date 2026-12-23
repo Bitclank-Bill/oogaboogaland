@@ -1,5 +1,6 @@
-// Personal room decor only. The island owns the door, floor plan, lighting
+// Personal room claims, transfers and decor. The island owns the door, floor plan, lighting
 // budget, collision, beds and every anchor. No locations or assets in JSON.
+import { revisionOf } from "./appearance-revisions.js";
 import { contributorRows, oogatron, readContributorSnapshot } from "./contributor-policy.js";
 
 export const MAIN_ROOM_PATH = "main-room/room.json", MAIN_ROOM_BYTES = 2048;
@@ -172,6 +173,79 @@ export const publishRoom = (db, id, repo, layout, replaces = null, generation = 
         AND NOT EXISTS (SELECT 1 FROM main_room_claims WHERE player_id = ?2)
       ON CONFLICT(room_key) DO UPDATE SET layout = excluded.layout
         WHERE player_id = excluded.player_id AND repo_id = excluded.repo_id`).bind(key, id, repo, data, generation)];
+};
+
+// Offers never enter the shared room list. One outgoing offer per owner also
+// bounds the incoming list by the number of other eligible doors.
+export const roomAccount = async (db, id, custom) => {
+  const [account, offers] = await db.batch([
+    db.prepare(`SELECT EXISTS(SELECT 1 FROM character_published WHERE player_id = ?1) AS published,
+      (SELECT room_key FROM main_room_backups WHERE player_id = ?1) AS backup,
+      (SELECT room_key FROM main_room_claims WHERE player_id = ?1) AS home,
+      (SELECT move_after FROM main_room_limits WHERE player_id = ?1) AS moveAfter,
+      (SELECT offer_after FROM main_room_limits WHERE player_id = ?1) AS offerAfter`).bind(id),
+    db.prepare(`SELECT o.source, o.target, o.token, o.expires_at AS expiresAt, o.sender = ?1 AS outgoing, p.login AS other
+      FROM main_room_offers o JOIN players p ON p.id = CASE WHEN o.sender = ?1 THEN o.recipient ELSE o.sender END
+      WHERE (o.sender = ?1 OR o.recipient = ?1) AND o.expires_at > unixepoch() ORDER BY o.expires_at`).bind(id)
+  ]);
+  const { published, backup, home, moveAfter, offerAfter } = account.results[0];
+  return { custom: custom || !!published, backup, home, moveAfter, offerAfter, offers: offers.results };
+};
+
+// A room revision includes its door. Don't turn a held revision into a new,
+// visible one by moving it. Pin the exact layout and owner again in the write.
+const movable = async (db, key) => {
+  const row = await db.prepare(`SELECT m.player_id, m.layout, p.login, o.token FROM main_room_claims m
+    JOIN players p ON p.id = m.player_id JOIN appearance_owners o USING(player_id)
+    WHERE m.room_key = ? AND m.repo_id IS NOT NULL`).bind(key).first();
+  if (row) row.revision = row.layout && await revisionOf({ ...row, kind: "room", subject: key });
+  return row;
+};
+
+// PUT is distinct from the original reservation POST even with an older Worker.
+// Source always means the offerer's door, including when the recipient accepts.
+export const changeRoom = async (env, id, body) => {
+  const db = env.DB, { action, source, room, token, other } = body;
+  const move = action === "move", offer = action === "offer", accept = action === "accept";
+  const closing = action === "withdraw" || action === "decline";
+  if (!roomKeys.includes(source) || source === room || !(move || offer || accept || closing)) return false;
+  if ((closing || accept) && (typeof token !== "string" || !/^[a-f0-9]{32}$/.test(token))) return false;
+  const cleanup = [
+    db.prepare("DELETE FROM main_room_offers WHERE expires_at <= unixepoch()"),
+    db.prepare("DELETE FROM main_room_limits WHERE max(move_after, offer_after) <= unixepoch()")
+  ];
+  const write = async statement => (await db.batch([...cleanup, statement])).at(-1).meta.changes > 0;
+  if (closing) return write(db.prepare(`DELETE FROM main_room_offers WHERE token = ? AND source = ? AND target = ?
+    AND ${action === "withdraw" ? "sender" : "recipient"} = ?`).bind(token, source, room, id));
+
+  const [a, b] = await Promise.all([movable(db, source), move ? null : movable(db, room)]);
+  if (!a || !move && !b) return false;
+  if ((accept ? b : a).player_id !== id) return false;
+  if (!move && (accept ? a : b).login !== other) return false;
+  const remote = accept ? source : room;
+  if (!move && (await inactiveRooms(env, remote, id)).has(remote)) return false;
+
+  // Recheck the snapshot after any external activity read. Even an invisible
+  // claim, an expired hold awaiting settlement or a simultaneous offer wins
+  // over a stale card. The transfer trigger consumes all affected offers.
+  const check = `FROM main_room_claims a LEFT JOIN main_room_claims b ON b.room_key = ?2
+    WHERE a.room_key = ?1 AND a.player_id = ?3 AND a.repo_id IS NOT NULL AND a.layout IS ?4
+      AND b.player_id IS ?5 AND b.layout IS ?6 AND (b.player_id IS NULL OR b.repo_id IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision IN (?7, ?8))
+      AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key IN (?1, ?2))
+      AND NOT EXISTS (SELECT 1 FROM players WHERE id IN (?3, ?5) AND banned_at IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id IN (?3, ?5))
+      AND NOT EXISTS (SELECT 1 FROM island_pauses WHERE name = 'publishing')
+      AND NOT EXISTS (SELECT 1 FROM main_room_limits WHERE player_id IN (?3, ?5) AND move_after > unixepoch())`;
+  const args = [source, room, a.player_id, a.layout, b?.player_id ?? null, b?.layout ?? null, a.revision, b?.revision ?? null];
+  if (offer) return write(db.prepare(`INSERT INTO main_room_offers(sender, recipient, source, target)
+    SELECT ?3, ?5, ?1, ?2 ${check}
+      AND NOT EXISTS (SELECT 1 FROM main_room_limits WHERE player_id = ?3 AND offer_after > unixepoch())
+      AND NOT EXISTS (SELECT 1 FROM main_room_offers WHERE sender = ?3 OR (sender = ?5 AND recipient = ?3))`).bind(...args));
+  return write(db.prepare(`INSERT INTO main_room_transfers(source, target, player_id, repo_id, layout)
+    SELECT ?1, ?2, ?3, a.repo_id, a.layout ${check}
+      AND (?5 IS NULL OR EXISTS (SELECT 1 FROM main_room_offers WHERE sender = ?3 AND recipient = ?5
+        AND source = ?1 AND target = ?2 AND token = ?9 AND expires_at > unixepoch()))`).bind(...args, accept ? token : null));
 };
 
 // Avoid a write on every visitor poll. Never show an expired door as free
