@@ -58756,6 +58756,12 @@ const rulersChecks = BL => {
     BL.sound.setMuted(true);audio.setActive(true,"shop");audio.update(false);
     let clean=!audio.stats.connected;
     BL.sound.setMuted(false);
+    const ambience=id=>BL.dsbInteriors.definitions.find(d=>d.id===id).ambience;
+    audio.setActive(true,ambience("dsb-studio"));audio.update(false);
+    const quiet=audio.stats.connected&&audioNodes[1].gain.value===0&&audioNodes[3].gain.value===0;
+    audio.setActive(true,ambience("maxis-club"));audio.update(false);
+    record("regression: Studio drops the workshop hum and buzz while Maxis retains its mix on the same bus",
+      quiet&&audioNodes[0].gain.value===.32&&audioNodes[1].gain.value>0&&audioNodes[3].gain.value>0);
     for(let i=0;i<3;i++){audio.setActive(true,"shop");audio.update(false);clean&&=audio.stats.contexts===1&&audio.stats.sources===3&&audio.stats.connected&&audioNodes[0].gain.value===.12;audio.setActive(false);clean&&=!audio.stats.connected;}audio.setActive(true,"shop");audio.update(true);clean&&=!audio.stats.connected;audio.dispose();record("Without Rulers audio: quiet shop gain, mute, three visits and disposal never duplicate contexts or leak connections",clean&&contexts.length===1&&contexts[0].state==="closed"&&audioNodes.every(n=>!n.connected));}finally{BL.sound.setMuted(masterMuted);window.AudioContext=savedAudio;if(activation)Object.defineProperty(navigator,"userActivation",activation);else delete navigator.userActivation;}
   const D=BL.withoutRulersData;
   record("Without Rulers catalog: all categories and five themes contain real bounded official product previews",D.products.length===14&&D.categories.every(c=>D.filter(c.id).length>0)&&D.collections.every(c=>D.filter("home","",c.id).length>0)&&D.products.every(p=>D.official(p.url)&&p.title&&p.price>0&&/^data:image\/(png|jpeg|webp);base64,/.test(p.image))&&D.collections.every(c=>D.official(c.url)));
@@ -63787,7 +63793,7 @@ const studioVoiceLifecycleProof = async () => {
     const context={window:win,Date:{now:()=>clock.at??Date.now()},document:{createElement:()=>({})},localStorage:storage||{getItem:()=>null,setItem(){},removeItem(){}},AbortController,RTCPeerConnection:Peer,Audio:Sound,MediaStream:class {constructor(tracks){this.tracks=tracks;}getTracks(){return this.tracks;}},navigator:{mediaDevices:{enumerateDevices:async()=>[{kind:"audioinput",deviceId:"synthetic-mic",label:"Synthetic mic"},{kind:"videoinput",deviceId:"camera",label:"Camera"}],getUserMedia:constraints=>{gum++;calls.push({op:"capture",constraints});return permission||Promise.resolve(makeStream());}}},
       fetch:async(url,options)=>{const op=url.split("/").at(-1);calls.push({op,body:JSON.parse(options.body)});if(failing.get(op)>0){failing.set(op,failing.get(op)-1);return {ok:false,status:502,json:async()=>({error:"synthetic failure"})};}if(deferred?.op===op)return deferred.promise;if(op==="publish"&&publishResponse)return publishResponse;if(op==="pull")return {ok:true,json:async()=>({tracks:JSON.parse(options.body).ids.map(id=>({id,mid:String(id)}))})};return {ok:true,json:async()=>({sessionDescription:{type:"answer",sdp:"synthetic"}})};}};
     runInNewContext(source,context);
-    return {net:win.BL.net,quiet:win.BL.voiceQuiet,media:context.navigator.mediaDevices,clock,failNext(op,n=1){failing.set(op,n);},fire(delay){const found=[...timers].find(([,task])=>task.delay===delay);if(!found)return false;timers.delete(found[0]);return found[1].fn();},defer(op){let finish;const promise=new Promise(resolve=>{finish=resolve;});deferred={op,promise};return data=>{deferred=null;finish({ok:true,json:async()=>data});};},voice:win.BL.voice,calls,streams,peers,elements,timers,get gum(){return gum;},makeStream,denyPermission(){permission=Promise.reject(Object.assign(Error("denied"),{name:"NotAllowedError"}));},deferPermission(){permission=new Promise(resolve=>{this.resolvePermission=resolve;});},deferPublish(){publishResponse=new Promise(resolve=>{this.resolvePublish=(answer={sessionDescription:{type:"answer",sdp:"synthetic"}})=>resolve({ok:true,json:async()=>answer});});}};
+    return {BL:win.BL,net:win.BL.net,quiet:win.BL.voiceQuiet,media:context.navigator.mediaDevices,clock,failNext(op,n=1){failing.set(op,n);},fire(delay){const found=[...timers].find(([,task])=>task.delay===delay);if(!found)return false;timers.delete(found[0]);return found[1].fn();},defer(op){let finish;const promise=new Promise(resolve=>{finish=resolve;});deferred={op,promise};return data=>{deferred=null;finish({ok:true,json:async()=>data});};},voice:win.BL.voice,calls,streams,peers,elements,timers,get gum(){return gum;},makeStream,denyPermission(){permission=Promise.reject(Object.assign(Error("denied"),{name:"NotAllowedError"}));},deferPermission(){permission=new Promise(resolve=>{this.resolvePermission=resolve;});},deferPublish(){publishResponse=new Promise(resolve=>{this.resolvePublish=(answer={sessionDescription:{type:"answer",sdp:"synthetic"}})=>resolve({ok:true,json:async()=>answer});});}};
   };
   const drain=async()=>{for(let i=0;i<40;i++)await Promise.resolve();};
   // A gather timeout is inconclusive; only a completed empty gather may refuse the listener.
@@ -63804,6 +63810,34 @@ const studioVoiceLifecycleProof = async () => {
   unavailable.voice.dispose();await drain();
   const listener=fixture();await listener.voice.listen();await listener.voice.restart();await drain();
   const receiveOnly=listener.gum===0&&listener.voice.stats.enabled&&!listener.voice.stats.publishing&&listener.calls.filter(c=>c.op==="session").every(c=>c.body.kind==="sub");listener.voice.dispose();await drain();
+  {
+    const f=fixture();f.net.state.zone="dsb-studio";
+    let opens=0,leaves=0;
+    f.BL.studioSession={openAudio(){opens++;},leaveAudio(){leaves++;f.voice.stop();return true;}};
+    f.voice.toggle();await drain();
+    const gated=opens===1&&!f.gum&&!f.calls.some(c=>c.op==="session");
+    await f.voice.listen();f.voice.toggle();await drain();
+    const audience=gated&&opens===2&&f.voice.stats.ready&&!f.gum;
+    await f.voice.preflight("usb");f.streams[0].track.readyState="ended";
+    await f.voice.enable();f.voice.toggle();
+    const speaking=f.voice.stats.publishing&&f.voice.stats.muted&&opens===2&&f.gum===2&&f.peers.some(p=>p.track===f.streams[1].track);
+    f.voice.leave();await drain();
+    record("regression: Join voice opens Studio controls without capture, an ended test mic is replaced, and mute and leave still work",
+      audience&&speaking&&leaves===1&&!f.voice.stats.enabled&&f.streams.every(s=>s.track.stops===1),JSON.stringify({opens,leaves,audience,speaking}));
+    f.voice.dispose();await drain();
+  }
+  {
+    const f=fixture();await f.voice.enable();f.voice.setMuted(true);
+    f.net.state.room="connecting";await f.voice.restart();f.streams[0].track.readyState="ended";
+    f.net.state.room="live";await f.voice.restart(true);await drain();
+    const fresh=f.gum===2&&f.voice.stats.publishing&&f.voice.stats.muted&&!f.streams[1].track.enabled&&f.peers.some(p=>p.track===f.streams[1].track);
+    f.voice.dispose();await drain();
+    const lost=fixture();lost.deferPublish();const pending=lost.voice.enable();await drain();
+    lost.streams[0].track.onended();lost.resolvePublish();await pending;await drain();
+    record("regression: a dead held input cannot silently rejoin and an unplug during publish cannot announce a live mic",
+      fresh&&!lost.voice.stats.publishing&&!!lost.voice.stats.micError&&!lost.calls.some(c=>c.op==="live"));
+    lost.voice.dispose();await drain();
+  }
   const audience=fixture();audience.voice.setPeers([],[],1);await audience.voice.enable();await drain();
   const receiveOnlyAudience=audience.voice.stats.publishing&&!audience.voice.stats.alone&&audience.streams[0].track.enabled&&audience.gum===1;
   audience.voice.toggle();audience.voice.setPeers([],[],31);const audienceKeepsMute=audience.voice.stats.muted&&!audience.streams[0].track.enabled;
@@ -64131,6 +64165,22 @@ const studioSessionProof = async () => {
   video.settleSeek();const latestSeekAfterSettlement=video.seekAssignments===2&&video.pendingSeek===3;
   video.settleSeek();const seekSettles=video.currentTime===3&&!video.seeking&&video.seekAssignments===2;
   video.asyncSeek=false;
+  ctx.BL.studioSession.leaveAudio();ctx.BL.studioSession.openAudio();
+  const off=panel.open&&video.muted&&session.stats.soundState==="off";
+  accept({t:"studio-state",state:{...snapshot,revision:12,mode:"discussion",canSpeak:true}});
+  const attempts=calls.enable,receivers=calls.listen;
+  voice.enable=async()=>{calls.enable++;voice.stats.micError="microphone blocked";};
+  panel.querySelector("[data-mic]").fire("click");
+  for(let i=0;i<8;i++)await Promise.resolve();
+  const receiving=calls.listen===receivers+1&&panel.querySelector("[data-mic]").disabled;
+  resolveSound();for(let i=0;i<8;i++)await Promise.resolve();
+  const fallback=session.stats.soundEnabled&&calls.enable===attempts+1&&!voice.stats.publishing&&!panel.querySelector("[data-mic]").disabled;
+  ctx.BL.studioSession.leaveAudio();
+  let finishMic;voice.enable=()=>new Promise(resolve=>{finishMic=resolve;});
+  panel.querySelector("[data-mic]").fire("click");ctx.BL.studioSession.leaveAudio();finishMic();
+  for(let i=0;i<8;i++)await Promise.resolve();
+  record("regression: a denied first Studio mic still connects listening and Leave cancels a late fallback",
+    off&&receiving&&fallback&&session.stats.soundState==="off"&&calls.listen===receivers+1,JSON.stringify({off,receiving,fallback,calls}));
   net.state.room="off";account();const disconnected=video.paused;
   net.state.room="live";session.leave();video.readyState=2;video.fire("canplay");const staleMetadataIgnored=video.currentTime===0;const cleaned=!room.screen.geometry.imageSurface&&video.paused&&video.muted&&!video.src&&session.stats.media===0;
   for(let i=0;i<3;i++){session.enter(room);session.leave();}
@@ -71137,7 +71187,7 @@ const dsbSharedSessionCheckpoint={name:"dsb shared session checkpoint",why:"cont
   await b.evaluate('(()=>{const C=__sharedStudio,camera=BL.scene.createCamera({far:60});Object.assign(camera.position,{x:0,y:4.45,z:-8});Object.assign(camera.target,{x:0,y:4.45,z:-16.28});__ooga.renderer.render(C.room.root,camera,C.room.lighting);})()');
   const drawing=await b.evaluate('({draws:__sharedStudio.draws,uploads:__sharedStudio.uploads,kind:__ooga.renderer.kind,texture:__ooga.renderer.stats.imageTextures})');
   record("Shared Studio: active renderer consumes real decoded video frames",drawing.kind==="canvas2d"?drawing.draws>0:drawing.uploads>0,JSON.stringify(drawing));
-  await b.evaluate('__sharedStudio.controller.open()');
+  await b.evaluate('BL.voice.toggle()');
   const fallback=await b.evaluate('(()=>{const d=document.querySelector(".studio-session");return {open:d.open,label:d.getAttribute("aria-label"),native:d.querySelector("video").hasAttribute("playsinline"),sound:d.querySelector("[data-sound]").textContent,micDisabled:d.querySelector("[data-mic]").disabled};})()');
   record("Shared Studio: accessible dialog exposes explicit sound consent and disallows audience mic during presentation",fallback.open&&!!fallback.label&&fallback.native&&fallback.sound==="Enable Studio sound"&&fallback.micDisabled,JSON.stringify(fallback));
   await b.evaluate('document.querySelector(".studio-session [data-sound]").click()');
