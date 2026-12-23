@@ -13,51 +13,65 @@
       rug: "diamond", shelf: ["plant", "books", "apple"], lighting: "amber" } }] };
   };
 
-  const create = (room, group, layout, palette, panel) => {
+  const create = (room, group, row, palette, panel) => {
+    const layout = row.layout;
     const [dark, wood, cloth, trim] = palette, items = [];
     const c = Math.cos(group.rotation.y), s = Math.sin(group.rotation.y);
     const at = (x, z) => ({ x: room.x + x * c + z * s, z: room.z - x * s + z * c });
+    // Stage 5 owns the worktop. Its local placement moves the chair,
+    // handles and exit with it, without moving the wall shelves.
+    const side = room.width / 2 - .25;
+    const desk = row.placements?.worktop || { x: -side + .38, z: 1.5, yaw: 0 };
+    const yaw = desk.yaw * Math.PI / 180, dc = Math.cos(yaw), ds = Math.sin(yaw);
+    const deskAt = (x, z) => at(desk.x + dc * x + ds * z, desk.z - ds * x + dc * z);
     const node = (geometry, x, y, z) => {
       const part = BL.scene.createNode({ geometry, position: { x, y, z }, sightHidden: true });
       BL.scene.addChild(group, part);
       return part;
     };
     const slab = (x, y, z, w, h, d, color) => box({ w, h, d, color, offset: { x, y, z }, emissive: .14 });
-    const register = (x, y, z, name, start, stop, pose) => {
-      const item = { ...at(x, z), y: room.floor + y, on: false, t: 0, pose };
+    const register = (x, y, z, name, start, stop, pose, place = at) => {
+      const item = { ...place(x, z), y: room.floor + y, on: false, t: 0, pose };
       const action = verb => ({ kind: "bedroom", label: verb.toUpperCase(), hint: verb + " " + name, item });
       item.start = action(start);
       item.stop = stop && action(stop);
       items.push(item);
       return item;
     };
-    const side = room.width / 2 - .25, desk = -side + .38;
+    const deskPart = (geometry, x, y, z) => {
+      const part = node(geometry, desk.x + dc * x + ds * z, y, desk.z - ds * x + dc * z);
+      part.rotation.y = yaw;
+      return part;
+    };
     if (layout.furniture !== "none") {
       for (const end of [-1, 1]) {
         if (end < 0 && layout.furniture === "writing-desk") continue;
-        const z = 1.5 + end * .73;
+        const z = end * .73;
         const drawer = noShadow(merge(
           slab(0, -.09, 0, .66, .035, .54, wood), slab(.30, 0, 0, .06, .215, .54, cloth),
           slab(-.31, 0, 0, .04, .2, .54, dark), slab(.35, 0, 0, .06, .04, .17, trim),
           slab(0, 0, -.25, .6, .2, .04, wood), slab(0, 0, .25, .6, .2, .04, wood),
           slab(.09, -.05, 0, .27, .05, .36, "#ffe7aa")));
         for (let j = 0; j < 3; j++) {
-          const y = .21 + j * .23, part = node(drawer, desk, y, z);
-          register(desk + .35, y, z, "drawer", "Open", "Close", k => { part.position.x = desk + .48 * k; });
+          const y = .21 + j * .23, part = deskPart(drawer, 0, y, z);
+          register(.35, y, z, "drawer", "Open", "Close", k => {
+            part.position.x = desk.x + ds * z + dc * .48 * k;
+            part.position.z = desk.z + dc * z - ds * .48 * k;
+          }, deskAt);
         }
       }
       if (layout.furniture === "writing-desk") {
-        const x = desk + 1.12, z = 1.23, parts = [
+        const x = 1.12, z = -.27, parts = [
           slab(0, .41, 0, .78, .12, .79, wood), slab(0, .51, 0, .76, .10, .76, cloth),
           slab(.35, .97, 0, .1, .6, .82, wood), slab(.28, .97, 0, .05, .45, .66, cloth),
           slab(.35, 1.29, 0, .14, .07, .84, trim)
         ];
         for (const a of [-1, 1]) for (const b of [-1, 1])
           parts.push(slab(a * .32, .20, b * .32, .10, .40, .10, dark));
-        node(noShadow(merge(...parts)), x, 0, z);
-        const chair = register(x, .72, z, "at desk", "Sit");
-        chair.seat = { kind: "bench", ...at(x, z), floor: room.floor, y: room.floor + .56,
-          ry: group.rotation.y - Math.PI / 2, seatFront: .39, walkAt: at(x + .93, z), sitter: null };
+        deskPart(noShadow(merge(...parts)), x, 0, z);
+        const chair = register(x, .72, z, "at desk", "Sit", null, null, deskAt);
+        chair.seat = { kind: "bench", ...deskAt(x, z), floor: room.floor, y: room.floor + .56,
+          ry: group.rotation.y + yaw - Math.PI / 2, seatFront: .39, walkAt: deskAt(x + .93, z), sitter: null };
       }
     }
     for (let i = 0; i < layout.shelf.length; i++) {
@@ -110,7 +124,7 @@
         item.pose(item.t * item.t * (3 - 2 * item.t));
       }
     };
-    return { nearby, step };
+    return { nearby, step, bunk: true };
   };
   const use = (action, crew) => {
     const item = action.item;

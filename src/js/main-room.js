@@ -142,7 +142,7 @@
       }), 0, 0.016, -1.38, 0, -Math.PI / 2);
     }
     picture(noShadow(merge(...parts)), 0, 0, 0, 0);
-    if (interiors) group.interiors = BL.bedroomInteriors.create(room, group, l, palettes[l.palette], panel);
+    if (interiors) group.interiors = BL.bedroomInteriors.create(room, group, row, palettes[l.palette], panel);
     return group;
   };
 

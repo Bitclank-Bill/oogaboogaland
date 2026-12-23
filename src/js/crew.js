@@ -4363,6 +4363,18 @@
       (a.contributor.lastContributionAt || a.contributor.lastCommitAt) || a.index - b.index;
     // Rooms are reserved only for this nap; the lab keeps its existing bedrolls.
     const claimBedroll = (cave) => {
+      // A returning owner has priority over the local visitor in the
+      // designated lower bed. Wake through the ordinary gear/pose path.
+      if (player && cave !== player && cave.homeBed?.personalBunk && cave.homeBed.sleeper === player) {
+        const bed = cave.homeBed, at = bed.walkAt;
+        for (let i = 0; i < 5; i++) {
+          const along = i === 0 ? 0 : (i % 2 ? 1 : -1) * Math.ceil(i / 2) * .55;
+          const x = at.x + along * bed.sr, z = at.z + along * bed.cr;
+          if (!walkable(x, z, x, z, bed.y, player.bodyHeight, player)) continue;
+          if (wakePlayer()) setVec(player.root.position, x, bed.y + player.baseY, z);
+          break;
+        }
+      }
       if (cave.homeBed && (!cave.homeBed.sleeper || cave.homeBed.sleeper === cave)) {
         releaseBedroll(cave);
         cave.bedroll = cave.homeBed;
@@ -4400,7 +4412,7 @@
       cave.bedroll = null;
     };
     // A visitor drives a separate body. Its roster Ooga keeps the assignment.
-    const mayUseBed = (bed, cave) => !bed.privateRoom || bed.hearth && bed === (cave.npc || cave).homeBed;
+    const mayUseBed = (bed, cave) => !bed.privateRoom || bed.personalBunk && cave === player || bed.hearth && bed === (cave.npc || cave).homeBed;
     // Install every room change before assigning any vacated beds. This
     // also handles two owners asleep in one another's rooms. A puppet's
     // host moves it. The present player's separate body never owns a home.
@@ -4408,10 +4420,14 @@
       const homes = new Map(), displaced = [];
       for (const bed of bedrolls) {
         const site = sites.get(bed.room);
-        if (!!bed.privateRoom !== !!site) {
+        // Keep the two stock anchors private even when the ladder is
+        // unfolded. Only the lower one is ever in the NPC home map.
+        const personalBunk = !!site?.group?.interiors?.bunk;
+        if (!!bed.privateRoom !== !!site || !!bed.personalBunk !== personalBunk) {
+          bed.personalBunk = personalBunk;
           bed.privateRoom = !!site;
-          if (bed.bunk) bed.node.visible = bed.bunk.visible = !site;
-          else bed.standAt = site ? null : bed.walkAt;
+          if (bed.bunk) bed.node.visible = bed.bunk.visible = !site || personalBunk;
+          else bed.standAt = site && !personalBunk ? null : bed.walkAt;
         }
         if (site && !bed.bunk) homes.set(site.owner.toLowerCase(), bed);
       }
