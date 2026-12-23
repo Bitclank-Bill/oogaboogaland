@@ -5,7 +5,7 @@ import { revisionOf } from "./appearance-revisions.js";
 
 const rules = globalThis.BL.bedroomDesign;
 const all = rules.mask(rules.MAX_LIGHTS);
-const anchors = rules.anchors(7.5, 9);
+const standard = rules.anchors(7.5, 9);
 // A lost claim reserves the old slots until the owner selects a design at
 // the new door. An ordinary move or swap leaves the library active.
 const installed = "coalesce(json_extract(d.designs, '$.retained'), 0) = 0";
@@ -82,9 +82,12 @@ const near = (p, r) => r && p.bedroomPose && p.visible && p.inHub && !p.held && 
   Math.abs(p.x * r.cos + p.z * r.sin) < 5 && Math.abs(p.x * r.sin - p.z * r.cos - r.radius) < 12;
 const reach = (p, r, design, index) => {
   if (p.bedroom !== r || index > design.lights.length) return false;
-  const [x, z] = anchors[index ? design.lights[index - 1].switch : design.master];
-  return Math.hypot(-p.x * r.cos - p.z * r.sin - x, p.x * r.sin - p.z * r.cos - r.radius - z,
-    p.y - r.floor + 1.1 - 1.26) <= 1.45;
+  const along = p.x * r.sin - p.z * r.cos - r.radius;
+  const depth = design.partition ? rules.setback(9, r.radius, r.door) : 0;
+  if (depth && along < -depth) return false;
+  const anchors = depth ? rules.anchors(7.5, 9, depth) : standard;
+  const [x, z, , height = 1.26] = anchors[index ? design.lights[index - 1].switch : design.master];
+  return Math.hypot(-p.x * r.cos - p.z * r.sin - x, along - z, p.y - r.floor + 1.1 - height) <= 1.45;
 };
 export const refresh = (room, key, replacing = false) => {
   for (const p of room.players.values()) if (p.lighting && (!key || p.lighting.key === key)) {

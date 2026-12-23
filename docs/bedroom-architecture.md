@@ -61,7 +61,16 @@ from the window controls and acoustic openings.
 The partition leaves a corridor-width centre. Its depth runs from the room
 centre toward the hall. Use `BL.bedroomDesign.partitionDepth(room)` to
 reserve standing room between the panels in short basement passages.
-Keep this space clear in the editor. The installed partition registers its
+Keep the vestibule aisle clear in the editor. In furniture coordinates the
+wall centre is at negative partition depth. Reserve `partitionHalf` on each
+side of this plane for both furniture and its standing space. Use
+`BL.bedroomDesign.anchors(width, depth, partitionDepth)` for the switch
+positions, passing zero for an undivided room. The inner wall carries
+the near and entry switches above the seats. Only players on the room
+side can operate them. The short basement layout also shifts the side
+switch clear of the monitor. Lamp mounts stay in place.
+
+The installed partition registers its
 two fixed walls with the island prop registry and removes them on disposal.
 Pass the camera sweep in the gate controller's radial frame to
 `partition.wallClear`, including when the centre is open.

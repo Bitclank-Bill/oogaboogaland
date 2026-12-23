@@ -68,16 +68,17 @@
     const yaw = Math.PI - room.angle, s = Math.sin(yaw), c = Math.cos(yaw);
     const group = createNode({ position: { x: room.x, y: room.floor, z: room.z }, rotation: { x: 0, y: yaw, z: 0 } });
     const click = clicker(), switches = [], lamps = [], spill = new Float32Array(3);
-    const anchors = BL.bedroomDesign.anchors(room.width, room.depth);
+    const depth = design.partition ? BL.bedroomDesign.partitionDepth(room) : 0;
+    const anchors = BL.bedroomDesign.anchors(room.width, room.depth, depth);
+    const mounts = depth ? BL.bedroomDesign.anchors(room.width, room.depth) : anchors;
     let bits = -1, lit = 0;
-    const place = (at, y) => {
-      const [x, z, angle] = anchors[at];
+    const place = ([x, z, angle, height], y = height ?? 1.26) => {
       const node = createNode({ position: { x, y, z }, rotation: { x: 0, y: angle, z: 0 } });
       addChild(group, node);
       return { node, x: room.x + x * c + z * s, y: room.floor + y, z: room.z - x * s + z * c };
     };
     const rocker = (at, index) => {
-      const item = place(at, 1.26), master = !index;
+      const item = place(anchors[at]), master = !index;
       part(item.node, merge(piece(0, 0, -0.08, 0.36, 0.51, 0.28, iron),
         piece(0, 0, 0.06, 0.33, 0.46, 0.04, master ? "#d44d25" : brass),
         piece(0, 0, 0.09, 0.22, 0.33, 0.025, "#231c20")), 0, 0, 0);
@@ -96,7 +97,7 @@
     };
     rocker(design.master, 0);
     for (const l of design.lights) {
-      const item = place(l.at, l.kind === "ceiling" ? room.height - 0.73 : l.kind === "lamp" ? 2.47 : 2.8);
+      const item = place(mounts[l.at], l.kind === "ceiling" ? room.height - 0.73 : l.kind === "lamp" ? 2.47 : 2.8);
       item.bulb = fixture(item.node, l.kind, l.color);
       const k = parseInt(l.color.slice(1), 16), level = l.brightness * 2.4 / 255;
       item.r = (k >> 16) * level; item.g = (k >> 8 & 255) * level; item.b = (k & 255) * level;
@@ -130,6 +131,7 @@
       }
     };
     const nearby = (x, y, z, reach) => {
+      if (depth && (x - room.x) * s + (z - room.z) * c < -depth) return null;
       let best = Math.min(1.45, reach) ** 2, action = null;
       for (let i = 0; i < switches.length; i++) {
         const item = switches[i], d = (item.x - x) ** 2 + (item.y - y) ** 2 + (item.z - z) ** 2;

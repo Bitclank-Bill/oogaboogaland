@@ -41,7 +41,8 @@
     const yaw = -room.angle, x = room.x + Math.sin(yaw) * depth, z = room.z + Math.cos(yaw) * depth;
     const group = createNode({ position: { x, y: room.floor, z }, rotation: { x: 0, y: yaw, z: 0 } });
     const parts = [], sides = [], span = room.width / 2 - half + 0.18, base = colors[partition.material];
-    const at = room.radius - depth, thickness = 0.975, front = at - thickness / 2, back = at + thickness / 2;
+    const at = room.radius - depth, thickness = 2 * BL.bedroomDesign.partitionHalf;
+    const front = at - thickness / 2, back = at + thickness / 2;
     const wallClear = (across, y, along, dx, dy, dz, radius) => {
       const clear = BL.terrain.segmentBoxClear;
       return clear(across, y - radius, along, dx, dy, dz, radius, 2 * radius,

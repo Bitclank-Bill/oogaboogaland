@@ -10,15 +10,19 @@
   // even on the six-light fallback. Anchor names stay valid through a move or swap.
   const MAX_LIGHTS = 3;
   const switches = ["window", "side", "entry", "near"];
+  const partitionHalf = 0.4875;
   // Physical anchors in the standard room frame. The Worker checks the same
-  // rocker the player can reach, including after moving to another floor.
-  const anchors = (width, depth) => {
+  // rocker the player can reach. Each anchor gives x, z, yaw and optional height.
+  const anchors = (width, depth, partition = 0) => {
     const side = -width / 2 + 0.44;
+    const compact = partition > 0 && partition < depth / 2 - 0.48;
     return {
-      // Leave the monitor and the shelf clear. The near rocker fits in
-      // the wall gap between the shelf and the default writing desk.
-      window: [-2.95, depth / 2 - 0.46, Math.PI], side: [side, 2.48, Math.PI / 2],
-      entry: [side, -3.26, Math.PI / 2], near: [side, 0, Math.PI / 2],
+      // The compact desk would hide the side switch behind the monitor.
+      window: [-2.95, depth / 2 - 0.46, Math.PI], side: [side, compact ? 1.94 : 2.48, Math.PI / 2],
+      // Face the room above the seat backs when the inner wall pushes
+      // the cabinet into the gap beside the desk.
+      entry: partition ? [1.56, 0.58 - partition, 0, 1.75] : [side, -3.26, Math.PI / 2],
+      near: partition ? [-1.56, 0.58 - partition, 0, 1.75] : [side, 0, Math.PI / 2],
       centre: [0, 0, 0], front: [0, -2.55, 0], rear: [0, 2.55, 0]
     };
   };
@@ -64,8 +68,8 @@
     && (owner || index > 0 && guest);
   // Short B1 corridors end almost at the outer door. Reserve standing room
   // between the two thresholds even there, using the island's panel inset.
-  const partitionDepth = room => Math.min(room.depth / 2 - 0.48,
-    room.radius - Math.hypot(room.entrance.x, room.entrance.z) - 0.37 - 2.8);
+  const setback = (depth, radius, door) => Math.min(depth / 2 - 0.48, radius - door - 2.8);
+  const partitionDepth = room => setback(room.depth, room.radius, Math.hypot(room.entrance.x, room.entrance.z) + 0.37);
   // Constraints on the controller's already authorized requests. Never decide admission or motion here.
   // OUTER leads to the hall. A retreat from the vestibule wins over an arriving player.
   // A blocked threshold must remain clear, even if someone is also in the other threshold.
@@ -82,5 +86,5 @@
     if (requested === (OUTER | INNER)) requested = movingOrOpen === INNER ? INNER : OUTER;
     return movingOrOpen & ~requested ? 0 : requested;
   };
-  BL.bedroomDesign = { valid, anchors, mask, permitted, partitionDepth, MAX_LIGHTS, OUTER, INNER, targets };
+  BL.bedroomDesign = { valid, anchors, mask, permitted, partitionDepth, partitionHalf, setback, MAX_LIGHTS, OUTER, INNER, targets };
 })();

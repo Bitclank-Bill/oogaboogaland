@@ -145,6 +145,23 @@ const bedroomPage = () => {
 };
 const aperture = { x: 0, y: 2, z: -4, angle: 0, width: 3.5, height: 2, flare: { edge: 6 } };
 
+test("regression: partition controls stay reachable above the seats and cannot be used through the wall", () => {
+  const { bedroomLights, scene } = bedroomPage();
+  const design = { partition: { material: "stone" }, master: "near", lights: [
+    { kind: "wall", at: "entry", switch: "entry", color: "#ffb75f", brightness: 1 }
+  ] };
+  const root = scene.createNode(), controls = { bits: 15, can: () => true };
+  for (const [radius, entrance, aisle] of [[33, 24.75, -3], [21, 16.25, -0.55]]) {
+    const room = { width: 7.5, depth: 9, x: 0, z: 0, floor: 0, angle: Math.PI, radius, entrance: { x: 0, z: entrance } };
+    const circuit = bedroomLights.create(root, room, design, controls);
+    assert.equal(circuit.nearby(-0.83, 1.1, aisle, 1.45)?.label, "POWER OFF");
+    assert.equal(circuit.nearby(0.83, 1.1, aisle, 1.45)?.label, "LIGHT OFF");
+    assert.equal(circuit.nearby(-1.56, 1.1, aisle - 1.2, 1.45), null);
+    assert.equal(circuit.nearby(-3.31, 1.1, 0, 1.45), null);
+    circuit.dispose();
+  }
+});
+
 test("regression: copying keeps the lamps steady and same-design restore accepts a silent version zero", () => {
   const { bedroomPower: power, bedroomArchitecture, scene } = bedroomPage();
   const sent = [], group = { accents: scene.createNode(), shelfAccent: scene.createNode() };
