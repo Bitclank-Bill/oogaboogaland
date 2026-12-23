@@ -3569,7 +3569,6 @@
           const heading = cave.root.rotation.y, forward = close.eyeForward;
           eyeX = cave.root.position.x + Math.sin(heading) * forward;
           eyeY = cave.root.position.y - cave.baseY + (BL.crew.shellRig(cave) ? shellEye(cave) : cave.headOffset * close.eyeRatio + cave.viewLift);
-          if (cave.root.poseOffset === cave.flightOffset && cave.flightOffset) eyeY += cave.flightOffset.y;
           eyeZ = cave.root.position.z + Math.cos(heading) * forward;
           eyeClearance = eyeY - close.groundAt(eyeX, eyeZ, cave.root.position.y - cave.baseY - cave.hop);
         }
