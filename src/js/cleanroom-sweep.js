@@ -1,18 +1,18 @@
 // Clean Sweep, the inspection of the EntropyLab hall, and its badge (achievements.js). A clipboard in the lobby, and
-// another where the air shower lets out, starts a sweep: four things go wrong on the lab floor, drawn from `FAULTS`, each
-// in one of the bays it could turn up in (`PLACES`) and no two in one bay. Most of the others stand about in good order, so each has to be looked at.
-// The clipboard gives a clue and a side of the hall for each. Space beside a wrong one inspects it: what is seen, and
-// three answers to why it is a problem, a wrong answer explained before the next try. Then Space puts it right by hand:
-// the cable comes out, the phone comes down.
+// another where the air shower lets out, starts a sweep: four things go wrong on the lab floor, drawn from `FAULTS`,
+// each in one of the bays it could turn up in (`PLACES`) and no two in one bay. Most of the others stand about in good
+// order, so each has to be looked at. The clipboard gives a clue and a side of the hall for each. Space beside a wrong
+// one inspects it: what is seen, and three answers to why it is a problem, a wrong answer explained before the next
+// try. Then Space puts it right by hand: the cable comes out, the phone comes down.
 //
 // A sweep is this visitor's own: no other player sees it, and leaving the hall ends it. It can be played by anyone; it
 // counts toward the badge only signed in and online from its start to its end (achievement-sync.js `begin`), and the
 // clipboard says which. Nothing on show is real: no word of a phrase, no key, and an address with letters no address has.
 //
 // `create({ root, hud, input, targets, fx, sound, puff, onPlaced })` is a visit's: `near(x, z, feet)` what can be worked
-// from there (as a station's `near`), `tap(owner, player)`, `open()` the clipboard, `update(dt, ear)`, `dispose()`. `blocks()` is what
-// the clipboards keep walkers off, `everywhere()` that and every place a prop could stand; `onPlaced(blocks)` says what
-// a sweep's props take. `draw()` picks a sweep.
+// from there (as a station's `near`), `tap(owner, player)`, `open()` the clipboard, `update(dt, ear)`, `dispose()`.
+// `blocks()` is what the clipboards keep walkers off, `everywhere()` that and every place a prop could stand;
+// `onPlaced(blocks)` says what a sweep's props take. `draw()` picks a sweep.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
