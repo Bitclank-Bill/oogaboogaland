@@ -71,12 +71,13 @@
     solids.add(block);
     let progress = 0, slide = 0;
     return {
-      get blocked() { return block.visible; },
+      get blocked() { return progress < 1; },
       get slide() { return slide; },
       get open() { return progress > 0; },
-      move(dt, open) {
+      move(dt, open, deny = false) {
         if (architecture?.operable === false) return;
         const next = BL.math.clamp(progress + dt * (open ? 2.7 : -1.9), 0, 1);
+        block.visible = deny || next < 1;
         if (next === progress) return;
         progress = next;
         slide = progress * progress * (3 - 2 * progress);
@@ -91,7 +92,6 @@
             leaf.children[0].geometry = progress ? pocketGlass : sheet;
           }
         }
-        block.visible = progress < 1;
       },
       dispose() { solids.remove(block); removeChild(root, group); }
     };
@@ -106,16 +106,16 @@
     solids.add(block);
     let progress = 0, slide = 0;
     return {
-      get blocked() { return block.visible; },
+      get blocked() { return progress < 1; },
       get open() { return progress > 0; },
       get slide() { return slide; },
-      move(dt, open) {
+      move(dt, open, deny = false) {
         const next = BL.math.clamp(progress + dt * (open ? 2.7 : -1.9), 0, 1);
+        block.visible = deny || next < 1;
         if (next === progress) return;
         progress = next;
         slide = progress * progress * (3 - 2 * progress);
         partition.pose(slide);
-        block.visible = progress < 1;
       },
       dispose() { solids.remove(block); }
     };
@@ -124,7 +124,8 @@
     const { room } = site, solids = hq.solids.props;
     const bay = !site.interior && hq.windows.find(w => w.kind === "room" && w.basement === room.basement && w.roomIndex === room.index);
     // The architecture owner retains its visual nodes, including any cover.
-    const architecture = hq.architecture?.room === room ? hq.architecture : null;
+    const owned = bay && BL.bedroomArchitecture?.fromLayout?.(root, hq, site);
+    const architecture = owned || (hq.architecture?.room === room ? hq.architecture : null);
     const door = BL.hq21Door(root, room, solids, true, architecture?.doorFace);
     const partition = architecture?.partition;
     const inner = partition?.panel ? threshold(solids, partition) : null;
@@ -193,7 +194,7 @@
       const along = p.x * s - p.z * c;
       return (Math.abs(along - doorAt) < distance ? 1 : 0) | (Math.abs(along - innerAt) < distance ? 2 : 0);
     };
-    const pair = (dt, p, feet, actors, held) => {
+    const pair = (dt, p, feet, actors, held, deny) => {
       const along = p.x * s - p.z * c;
       if (along <= doorAt || along >= innerAt) retreat = false;
       else if (Math.abs(along - previous) > 0.001) retreat = along < previous;
@@ -207,11 +208,11 @@
       }
       const moving = (door.open ? 1 : 0) | (inner.open ? 2 : 0);
       const target = BL.bedroomDesign.targets(partition.airlock, held, requested, moving, occupied, partition.airlock && retreat && !!requested);
-      door.move(dt, target & 1);
-      inner.move(dt, target & 2);
+      door.move(dt, target & 1, deny);
+      inner.move(dt, target & 2, deny);
     };
     return {
-      transmission, cameraClear,
+      transmission, cameraClear, contains,
       get innerSlide() { return inner ? inner.slide : 0; },
       get windowSlide() { return pane ? pane.slide : 0; },
       get doorSlide() { return -door.slide / 3.2; },
@@ -224,11 +225,22 @@
           removeChild(door.panel, stone);
           stone = null;
         }
-        if (inner) pair(dt, p, feet, actors, !!site.heldOpen);
-        else door.move(dt, site.heldOpen || passage(door, doorAt, room.corridorWidth / 2, p, feet, eye, actors));
-        if (pane) pane.move(dt, passage(pane, windowAt, bay.width / 2, p, feet, eye, actors));
+        const session = BL.bedroomSession, access = session?.gates.get(room.roomKey);
+        if (access?.inside && !session.connected) {
+          const along = p.x * s - p.z * c;
+          if (along < doorAt - 0.7 || along > back + 0.7) session.exited(room.roomKey);
+        }
+        const deny = access && !access.enter && !access.inside;
+        // All viewers see the same authorized approach. A local blocker can
+        // stay solid for the viewer even as the camera sees the panel move.
+        const held = access ? access.held : !!site.heldOpen;
+        if (inner) pair(dt, p, feet, actors, held, deny);
+        else door.move(dt, held || access && (access.mask & 1) ||
+          !deny && passage(door, doorAt, halfDoor, p, feet, eye, access ? null : actors), deny);
+        if (pane) pane.move(dt, access && (access.mask & 2) ||
+          !deny && passage(pane, windowAt, bay.width / 2, p, feet, eye, access ? null : actors), deny && !access.pane);
       },
-      dispose() { door.dispose(); inner?.dispose(); pane?.dispose(); }
+      dispose() { door.dispose(); inner?.dispose(); pane?.dispose(); owned?.dispose(); }
     };
   };
   BL.bedroomGates = { create };

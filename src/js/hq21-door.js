@@ -87,19 +87,20 @@
     const block=createNode({position:group.position,rotation:group.rotation,
       geometry:blocker()});
     solids.add(block);
-    let progress=0;
+    let progress=0,blocked=true;
     return {
       z, panel,
-      move(dt,open) {
+      move(dt,open,deny=false) {
         const next=BL.math.clamp(progress+dt*(open?2.7:-1.9),0,1);
-        if (progress===next) return;
+        if (progress===next) {block.visible=deny || blocked;return;}
         progress=next;
         const distance=3.2*progress*progress*(3-2*progress);
         panel.position.x=-distance;
         panel.visible=progress<1;
-        block.visible=distance<2.91;
+        blocked=distance<2.91;
+        block.visible=deny || blocked;
       },
-      get blocked(){return block.visible;},
+      get blocked(){return blocked;},
       get slide(){return panel.position.x;},
       get open(){return progress>0;},
       dispose(){solids.remove(block);removeChild(root,group);}

@@ -2585,8 +2585,33 @@
     medium: { bedding: 15, fine: 8 },
     low: { bedding: 12, fine: 7 }
   };
+  const returnToHall = (at, player) => {
+    BL.bedroomSession.corrected();
+    // Keep possession and equipment. The server picks a free spot on the
+    // ring. Check local props too, which aren't present in the Worker.
+    const radius = Math.hypot(at.x, at.z), angle = Math.atan2(at.x, -at.z);
+    for (let i = 0; i < 13; i++) {
+      const a = angle + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 1.1 / radius;
+      const x = Math.sin(a) * radius, z = -Math.cos(a) * radius;
+      if (!navigationClearAt(x, at.y, z, 0.5, 2.1)) continue;
+      const others = remotes?.actors();
+      let free = true;
+      if (others) for (const o of others) if (Math.abs(o.y - at.y) < 2 && (o.x - x) ** 2 + (o.z - z) ** 2 < 1) { free = false; break; }
+      if (free) { at.x = x; at.z = z; break; }
+    }
+    if (clankerPlay?.player) {
+      const old = player.root.position, dx = at.x - old.x, dy = at.y - old.y, dz = at.z - old.z;
+      clankers.respawn(player, at.x, at.y, at.z);
+      clankerPlay.respawn(dx, dy, dz);
+    } else {
+      if (crew.sleeping) crew.wakePlayer();
+      pilot.navigate({ position: at, yaw: -angle, pitch: 0, dist: 3, keepView: true });
+    }
+    hud.toast("Room access changed. You’re back in the hall.");
+  };
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
+    if (player && BL.bedroomSession.correction) returnToHall(BL.bedroomSession.correction, player);
     headquarters.mainRooms.step(now, p, p.y - feet, dt, remotes?.actors());
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
     for (const site of headquarters.denSites) {

@@ -197,6 +197,7 @@
   };
   // `showBed` redraws a bed after its `dressed` bedding is set or cleared.
   const create = (root, hq, viewed, holds, assignBeds, { renderer, camera, showBed, previewDoors }) => {
+    const unmount = previewDoors && BL.bedroomSession.mount();
     const doors = new Map(), sites = new Map(), visible = [], eligible = new Set();
     displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
@@ -595,7 +596,14 @@
       }
       return gain;
     };
-    if (previewDoors) Object.assign(BL.mainRoom, { cameraClear, transmission });
+    const privateAt = p => {
+      for (let i = 0; i < visible.length; i++) {
+        const site = visible[i];
+        if (site.gates?.contains(p) && !BL.bedroomSession.gates.get(site.room.roomKey)?.inside) return true;
+      }
+      return false;
+    };
+    if (previewDoors) Object.assign(BL.mainRoom, { cameraClear, transmission, privateAt });
     const cut = hide => {
       for (let i = 0; i < visible.length; i++) {
         const { group, plate } = visible[i];
@@ -606,7 +614,8 @@
     const dispose = () => {
       active = false;
       if (displayed === sites) displayed = null;
-      if (BL.mainRoom.transmission === transmission) BL.mainRoom.transmission = BL.mainRoom.cameraClear = null;
+      if (unmount) unmount();
+      if (BL.mainRoom.transmission === transmission) BL.mainRoom.transmission = BL.mainRoom.cameraClear = BL.mainRoom.privateAt = null;
       document.removeEventListener("keydown", escape, true);
       clearInterval(interval); card.remove(); reopen.remove();
       for (const site of sites.values()) remove(site);

@@ -196,6 +196,13 @@ A guest or assignment writer must await the island binding's
 `refreshBedrooms()` before acknowledging a change. Stage 1 knock delivery
 must check Do Not Disturb. Keep this preview local pending those integrations.
 
+Use `?debug=1&bedrooms=1` with the local Worker to see the controls.
+Only the local Worker supplies owner settings and a secured channel.
+The page clears unsent text on channel change. Connection loss closes
+the controls and allows exit without retaining permission to enter. Signing
+out clears the restrictions for solo play. The preview minimap omits
+another bedroom’s occupants, while ordinary poses still draw nearby bodies.
+
 The island checks the coordinates before accepting a body pose, including
 a gorilla, and checks a separate pet position before relaying it. A public
 window requires a crossing of the aperture. The island sends the physical
