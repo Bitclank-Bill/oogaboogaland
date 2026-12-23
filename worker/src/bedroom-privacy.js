@@ -1,8 +1,10 @@
 // One island authority. No D1 reads on movement. Private decisions never
 // come from a character, a displayed login, or a door's animation.
+import "../../src/js/bedroom-window.js";
 import { bedroomBoundary, inactiveRooms } from "./main-room.js";
 import { visibleRevisions } from "./appearance-revisions.js";
 
+const { outside, crosses } = globalThis.BL.bedroomWindow;
 const along = (room, p) => p.x * room.sin - p.z * room.cos;
 const across = (room, p) => p.x * room.cos + p.z * room.sin;
 const contains = (room, p) => {
@@ -11,7 +13,7 @@ const contains = (room, p) => {
   if (distance < room.door || distance > room.radius + 4.5) return false;
   // The glass sits 20 cm forward of the rear wall. Only the actual
   // aperture is outdoors in that strip, never the solid rock beside it.
-  if (distance > room.back && room.window && x < 1.75 && p.y >= room.floor + 1 && p.y < room.floor + 3) return false;
+  if (room.window && outside(room.sin, room.cos, room.back, room.floor, p)) return false;
   return x <= (distance < room.radius - 4.5 ? 1.3 : 3.75);
 };
 const publicDoor = r => !r.dnd && (!r.locked || r.held);
@@ -23,14 +25,7 @@ const stays = (r, p) => admits(r, p) || publicPane(r) || guest(r, p) && p.grace 
 
 // A deliberate public window grants a crossing of the aperture from
 // outside, never a teleport anywhere in the room or a pass at the door.
-const throughWindow = (r, p, next) => {
-  if (!publicPane(r) || !p.outsidePose || !p.body) return false;
-  const start = along(r, p), end = along(r, next);
-  if (start <= r.back || end > r.back || Math.hypot(next.x - p.x, next.y - p.y, next.z - p.z) > 3) return false;
-  const fraction = (start - r.back) / (start - end);
-  const y = p.y + (next.y - p.y) * fraction - r.floor;
-  return y >= 1 && y < 3 && Math.abs(across(r, p) * (1 - fraction) + across(r, next) * fraction) < 1.75;
-};
+const throughWindow = (r, from, to) => publicPane(r) && crosses(r.sin, r.cos, r.back, r.floor, from, to);
 
 // Gates move at 2.7 strokes/s opening and 1.9 closing. The first part
 // of the outer stroke still covers the jamb (3.2 m travel, 0.3 m lap).
@@ -60,6 +55,8 @@ export class BedroomPrivacy {
     this.protocol = protocol;
     this.room = room;
     this.rooms = new Map();
+    this.petFrom = { x: 0, y: 0, z: 0 };
+    this.petTo = { x: 0, y: 0, z: 0 };
     // Never edit the relationship graph. A paused account contributes
     // no outgoing edge to either island or Ooga Chat authorization.
     this.audibleLinks = { get: id => room.players.get(id)?.linksPaused ? undefined : room.links?.get(id) };
@@ -132,8 +129,22 @@ export class BedroomPrivacy {
   }
 
   petDenied(p, pose, bodyRoom) {
-    const r = this.at({ x: pose[0], y: pose[1], z: pose[2] });
-    return r && (p.held || p.bedroomPending || !p.body || r !== bodyRoom && !admits(r, p));
+    const from = this.petFrom, to = this.petTo;
+    to.x = pose[0]; to.y = pose[1]; to.z = pose[2];
+    const r = this.at(to), visit = p.petWindow;
+    p.petWindow = null;
+    if (!r) return false;
+    if (p.held || p.bedroomPending || !p.body) return true;
+    if (r === bodyRoom || admits(r, p)) return false;
+    // A pet can fly through a deliberately open window on its own.
+    // Its passage belongs only to that pet trajectory and that claim.
+    if (!publicPane(r) || !p.pet) return true;
+    if (visit !== r) {
+      from.x = p.pet[0]; from.y = p.pet[1]; from.z = p.pet[2];
+      if (this.at(from) || !throughWindow(r, from, to)) return true;
+    }
+    p.petWindow = r;
+    return false;
   }
 
   // Binding callers receive account IDs, never the socket or the grant list.
@@ -176,6 +187,7 @@ export class BedroomPrivacy {
     p.returnKey = notify ? r.key : null;
     p.bedroom = null;
     p.outsidePose = false;
+    p.petWindow = null;
     p.r = p.pet = p.d = undefined;
     p.camera = null;
     this.cancelGrace(p);
@@ -192,7 +204,7 @@ export class BedroomPrivacy {
     const r = this.at(msg);
     if (r && p.returnKey === r.key) return false;
     if (!r) p.returnKey = null;
-    if (r && !(p.body && (admits(r, p) || p.bedroom === r && stays(r, p) || throughWindow(r, p, msg)))) {
+    if (r && !(p.body && (admits(r, p) || p.bedroom === r && stays(r, p) || p.outsidePose && throughWindow(r, p, msg)))) {
       if (p.bedroom) this.depart(p, false);
       this.relocate(p, r);
       this.updateApproach(p);
@@ -203,7 +215,8 @@ export class BedroomPrivacy {
     // Go Live uses its own eye in centimetres. A public zone name or a
     // remote mount cannot put either end of the broadcast inside HQ rooms.
     if (msg.bc && (r || this.cameraInside(msg.bc))) msg.bc = undefined;
-    if (msg.pet && this.petDenied(p, msg.pet, r)) msg.pet = undefined;
+    if (!msg.pet) p.petWindow = null;
+    else if (this.petDenied(p, msg.pet, r)) msg.pet = undefined;
     return true;
   }
 
@@ -295,6 +308,7 @@ export class BedroomPrivacy {
     // Changing zones or relinquishing a body revokes the last position
     // too. A replacement body must not spawn there before its first pose.
     if (!lost && r && this.room.players.get(p.id) === p) this.relocate(p, r, false);
+    p.petWindow = null;
     p.gate = null; p.gateMask = 0; p.outsidePose = p.windowEntry = false;
     this.sync();
   }

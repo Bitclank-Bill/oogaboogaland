@@ -222,8 +222,12 @@ loses access while the driver is outside, the island clears its last
 position without waiting for movement. Control returns to the Ooga and
 the pet follows again.
 
-A public window requires a crossing of the aperture. A claim refresh cannot turn
-old coordinates into a window visit. Leaving the zone or releasing a body
+A deliberate public opening admits a flying visitor or a separately
+controlled pet only across the window aperture. Both use the same inset
+glass plane and crossing limits. An automatic opening for another account
+never grants passage. A pet crossing lasts only while that same window is
+public and the pet stays inside. A claim refresh cannot turn old
+coordinates into a window visit. Leaving the zone or releasing a body
 clears its last bedroom position. The island also discards broadcast mounts
 with a body or camera inside a claimed bedroom. The island sends the physical
 openings separately from personal admission and returns a refused body to

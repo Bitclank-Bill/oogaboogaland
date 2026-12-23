@@ -231,6 +231,10 @@
         return !inside || !inner?.blocked || (eye.x * s - eye.z * c < innerAt) === (p.x * s - p.z * c < innerAt);
       },
       get innerSlide() { return inner ? inner.slide : 0; },
+      outsideWindow(p) { return !!pane && BL.bedroomWindow.outside(s, c, back, room.floor, p); },
+      crossesWindow(from, to) {
+        return !!pane && !pane.blocked && BL.bedroomWindow.crosses(s, c, back, room.floor, from, to);
+      },
       get windowSlide() { return pane ? pane.slide : 0; },
       get doorSlide() { return -door.slide / 3.2; },
       step(dt, p, feet, eye, actors) {

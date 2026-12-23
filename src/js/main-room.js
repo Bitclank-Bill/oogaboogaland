@@ -548,16 +548,7 @@
       // The local Worker can enforce admission even on a page opened
       // without the debug controls.
       if (!spaces.length && (previewDoors || BL.bedroomSession?.gates.size)) enablePrivacy();
-      if (spaces.length && pet?.drive) {
-        petAt.x = pet.drive[0]; petAt.y = pet.drive[1]; petAt.z = pet.drive[2];
-        if (forbidden(petAt, 0)) {
-          // Relinquish the controls before the pilot samples the pet's
-          // eyes. The follower will find a fresh spot beside its Ooga.
-          pet.stopControl();
-          pet.mode = 0;
-          pet.node.visible = pet.warm = false;
-        }
-      }
+      if (spaces.length) checkPet(pet);
       const underground = feet < -4 && BL.net.state.characterRepos;
       if (login && login !== BL.net.state.me?.login) {
         login = claimOf = claim = own = backup = selected = review = null;
@@ -613,7 +604,8 @@
     };
     // The socket can know a claim before the public decor feed arrives.
     // The visual owner of a custom door also need not be a standard gate.
-    const spaces = [], petAt = { x: 0, y: 0, z: 0 };
+    const spaces = [], petAt = { x: 0, y: 0, z: 0 }, previous = { x: 0, y: 0, z: 0 };
+    let drive = null, petWindow = null;
     const enablePrivacy = () => {
       for (const sign of hq.roomSigns) {
         const room = sign.room;
@@ -630,7 +622,9 @@
         const z = p.x * s - p.z * c;
         if (z < door - pad || z > room.radius + room.depth / 2 + pad ||
             Math.abs(p.x * c + p.z * s) > pad + (z < room.radius - room.depth / 2 - pad ? room.corridorWidth / 2 : room.width / 2)) continue;
-        if (BL.bedroomSession.gates.has(room.roomKey) || sites.get(room)?.gates) return room;
+        const gates = sites.get(room)?.gates;
+        if (!pad && gates?.outsideWindow(p)) continue;
+        if (BL.bedroomSession.gates.has(room.roomKey) || gates) return room;
       }
       return null;
     };
@@ -666,6 +660,27 @@
       const room = spaceAt(p, pad), access = room && BL.bedroomSession.gates.get(room.roomKey);
       return access && !access.inside && !access.enter ? room : null;
     };
+    // A solo pet reaching an open window does not admit its driver.
+    // Keep the camera with the same drive only for this public crossing.
+    const checkPet = pet => {
+      const next = pet?.drive;
+      if (!next) { drive = petWindow = null; return; }
+      petAt.x = next[0]; petAt.y = next[1]; petAt.z = next[2];
+      const room = forbidden(petAt, 0), gates = room && sites.get(room)?.gates;
+      const crossed = gates && drive === next && BL.bedroomSession.gates.get(room.roomKey).pane &&
+        (petWindow === gates || gates.crossesWindow(previous, petAt));
+      petWindow = crossed ? gates : null;
+      if (room && !crossed) {
+        // Drop control before the pilot samples the pet's eyes.
+        pet.stopControl();
+        pet.mode = 0;
+        pet.node.visible = pet.warm = false;
+        drive = null;
+        return;
+      }
+      drive = next;
+      previous.x = petAt.x; previous.y = petAt.y; previous.z = petAt.z;
+    };
     // Targeted looks and pet views can replace the swept orbit entirely.
     // Recheck the last eye too, since this frame may revoke its access.
     const protectView = (radius, overhead, heightAt, pet) => {
@@ -679,7 +694,7 @@
         eye.x = pet.x; eye.z = pet.z;
       }
       const room = forbidden(eye, radius);
-      if (room) {
+      if (room && !(petWindow && pet?.drive === drive && sites.get(room)?.gates === petWindow)) {
         const safe = haveEye && !forbidden(lastEye, radius);
         eye.x = safe ? lastEye.x : room.approach.x;
         eye.y = safe ? lastEye.y : room.floor + 1.6;

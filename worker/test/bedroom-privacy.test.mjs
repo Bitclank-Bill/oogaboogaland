@@ -103,6 +103,46 @@ test("regression: a stationary driver in the hall loses the pet's interior pose 
   assert.equal(guest.pet, undefined);
 });
 
+test("rule: a flying pet crosses only a public window and never admits its driver", async () => {
+  const { privacy, move, owner, other, set } = await setup();
+  const fly = (z, y = -5.5, x = 0) => {
+    const next = { x: 0, y: -7, z: 22, j: 3, pet: [x, y, z, 0, 0] };
+    assert.ok(privacy.admit(other, next));
+    Object.assign(other, next);
+    privacy.pose(other);
+    return !!other.pet;
+  };
+  assert.ok(move(owner, 39.9));
+  assert.equal(privacy.rooms.get(key).mask, 2);
+  assert.ok(fly(42));
+  assert.equal(fly(40), false);
+  assert.ok(move(other, 42, -5.5));
+  assert.equal(move(other, 40, -5.5), false);
+  await set(owner, "pane", true);
+  assert.equal(fly(37), false);
+  for (const [y, x] of [[-6.1, 0], [-4, 0], [-5, 1.8], [-5, -1.8]]) {
+    assert.ok(fly(42, y, x));
+    assert.equal(fly(40, y, x), false);
+  }
+  assert.ok(fly(42));
+  assert.equal(fly(37), false);
+  assert.ok(fly(42) && fly(41.1) && fly(40) && fly(37));
+  assert.equal(other.bedroom, null);
+  assert.equal(other.privateToken, null);
+  assert.deepEqual(privacy.occupants(key), [owner.id]);
+  await set(owner, "dnd", true);
+  assert.equal(other.pet, undefined);
+  assert.equal(other.z, 22);
+  await set(owner, "dnd", false);
+  assert.equal(fly(37), false);
+  assert.ok(fly(42) && fly(40));
+  assert.ok(fly(42));
+  assert.equal(fly(37), false);
+  await set(owner, "pane", false);
+  assert.ok(fly(42));
+  assert.equal(fly(40), false);
+});
+
 test("regression: releasing a body, changing zones or refreshing a claim cannot reuse an interior pose", async () => {
   const { privacy, guest, other, owner, move, set } = await setup();
   assert.ok(move(owner, 37) && move(guest, 36));
