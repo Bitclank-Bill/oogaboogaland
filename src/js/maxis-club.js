@@ -91,13 +91,14 @@
     }
     // Side galleries continue to the rear walkway. Dense railings do not cross their entry gaps.
     for(const side of [-1,1]){
-      block(root,"#493321",side*11,1.2,-1.4,4,2.4,20.3);rug(side*11,2.4,-1,3.5,19);
-      for(const y of [2.6,3.04,3.42]){block(root,"#392b1c",side*9.12,y,-2.2,.12,.08,17.6);block(root,"#392b1c",side*11,y,-11,3.9,.08,.13);}
-      for(let z=-10.9;z<6.6;z+=.5)block(root,"#af874a",side*9.12,2.95,z,.045,.94,.045);
+      block(root,"#493321",side*11,1.2,-1.4,4,2.4,20.3);rug(side*11,2.4,-2.625,3.5,15.75);
+      for(const y of [2.6,3.04,3.42]){block(root,"#392b1c",side*9.12,y,-2.875,.12,.08,16.25);block(root,"#392b1c",side*11,y,-11,3.9,.08,.13);}
+      for(let z=-10.9;z<5.25;z+=.5)block(root,"#af874a",side*9.12,2.95,z,.045,.94,.045);
       for(let x=9.2;x<12.9;x+=.5)block(root,"#af874a",side*x,2.95,-11,.045,.94,.045);
-      solid(side*9.12,-2.2,.16,17.6);solid(side*11,-11,4,.16);
+      solid(side*9.12,-2.875,.16,16.25);solid(side*11,-11,4,.16);
       for(const z of [-7,-2.5,2]){
-        seat("lounge",side*11.8,2.4,z,0,side*10.3,z-1.25);
+        const x=side*11.46;
+        seat("lounge",x,2.4,z,Math.atan2(x,z+14.25),side*10.3,z-1.25);
         prop("table",side*11.8,2.4,z-2.1);prop("lamp",side*11.8,3.08,z-2.1);solid(side*11.8,z-2.1,.8,.8);
       }
       for(const z of [-9,-4,1,6]){
@@ -175,8 +176,6 @@
     for(const [i,label] of ["SATS SOUR","FIAT TEARS","BULL TONIC","LIQUID MEMES"].entries())sign(menu,label,0,.23-i*.31,.13,.17,"#d8b685");
     poster(12.78,4.8,11,-Math.PI/2,"crown-frog","LIQUID MEMES");
     poster(12.78,4.8,15.7,-Math.PI/2,"bitcoin","SAME MEMES");
-    for(const [x,z] of [[.8,9.4],[3.8,9.4],[8.4,9.4],[11.4,9.4]])seat("lounge",x,2.4,z,0,x,z-1.25);
-    for(const x of [2.3,9.9]){prop("table",x,2.4,10.15);prop("lamp",x,3.08,10.15);solid(x,10.15,1,1);}
     for(const [x,z] of [[12,16.6],[-.5,15.4],[12,5.6],[-12,5.6]]){prop("plant",x,2.4,z);solid(x,z,.85,.85);}
     const console=block(root,"#324f35",7.4,.63,-12,.86,1.26,.6);solid(7.4,-12,.86,.6);
     sign(root,"MAXIS MEDIA",7.4,1.6,-12,.2,"#ecbc70");
