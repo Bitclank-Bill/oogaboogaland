@@ -22700,7 +22700,7 @@ const hubHammock = { name: "hub hammock", why: "rule: one face-up Ooga rests off
     const camps = beds.length === 3 && fires.length === 2 && beds.every((bed, i) => {
       const plan = bed.plan, fire = fires[i];
       if (bed.seats.length !== 1 || bed.anchors.length !== 2 || (fire && Math.hypot(plan.x - fire.x, plan.z - fire.z) > 5)) return false;
-      if (!fire && !bed.anchors.every(o => o.x > 0 && o.x < 10 && o.z < -29)) return false;
+      if (!fire && !bed.anchors.every(o => o.x > 0 && o.x < 10 && o.z > -21 && o.z < -19)) return false;
       for (let k = 0; k <= 100; k++) {
         if (B.island.isPath(plan.ax + (plan.bx - plan.ax) * k / 100, plan.az + (plan.bz - plan.az) * k / 100)) return false;
       }
@@ -28515,7 +28515,7 @@ const hubMatrix = { name: "hub matrix", why: "regression: the OBL cave blanked f
   })()`);
   record("hub matrix: free and following cameras keep their view inside, above and outside the cave, without glyph batches or mirror HP", [r.free, r.freeAbove, r.outside, r.driven, r.drivenAbove, r.returned].every(view => view.black < 64) && !r.batches && !r.wave && r.noDamage && !r.gateLocked, JSON.stringify(r));
   const sealed = await b.evaluate(`__ooga.matrixGate.sealed.map(entry => ({ id: entry.mouth.id, visible: entry.node.visible, stop: entry.stopZ }))`);
-  record("hub caves: the sealed cave retains its visible seal and collision boundary", sealed.length === 1 && sealed[0].id === "c9"
+  record("hub caves: every sealed cave retains its visible seal and collision boundary", sealed.map(entry => entry.id).sort().join() === "c1030,c130,c230,c9,c930"
     && sealed.every(entry => entry.visible && Number.isFinite(entry.stop)), JSON.stringify(sealed));
 } };
 const hubMirror = { name: "hub mirror", why: "rule: rifle shots and melee ripple the unbreakable mirror without damage or panel HP, including after a scene round trip", run: async (b) => {
@@ -29168,12 +29168,14 @@ const hubObservatoryAdmission = { name: "hub observatory admission", why: "rule:
     const F = BL.architectCave.FLOOR, m = B.mirrorCave.mouth;
     room.travel(false); B.advance(1.1, 1 / 60);
     const place = (x, y, z) => B.pilot.navigate({ position: { x, y, z }, yaw: 0, pitch: 0.1, dist: 4 });
-    place(13, -47, 0);
+    // Clear the deeper 45 m island's underside as well as the room wall.
+    const x = 18;
+    place(x, -47, 0);
     B.crew.setJetpackOwnership(a, true); B.crew.wearJetpack(a, BL.hubModels.jetpack(), BL.hubModels.jetFlame());
     B.advance(0.1, 1 / 60);
-    const outside = !room.active && !room.contains(13, -47, 0) && !!a.jet && BL.net.state.zone !== "mirror"
-      && S.supportAt(13, 0, -47, -47, a) < F && S.ceilingAt(13, 0, -47, a) > F + BL.architectCave.HEIGHT
-      && S.flyable(13, 0, 13.2, 0, -47, a.bodyHeight, a);
+    const outside = !room.active && !room.contains(x, -47, 0) && !!a.jet && BL.net.state.zone !== "mirror"
+      && S.supportAt(x, 0, -47, -47, a) < F && S.ceilingAt(x, 0, -47, a) > F + BL.architectCave.HEIGHT
+      && S.flyable(x, 0, x + 0.2, 0, -47, a.bodyHeight, a);
     B.crew.removeJetpack(a); B.crew.setJetpackOwnership(a, false);
     place(0, -35, 0); B.advance(0.1, 1 / 60);
     const shaft = !room.active && S.supportAt(0, 0, -35, -35, a) < F && BL.net.state.zone !== "mirror";
@@ -29705,6 +29707,9 @@ const tapKey = async (b, key) => {
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key, code });
 };
 // The island board shows the org; repository pages belong to the reader's filters.
+// Measure the live tree crowns independently of cloud and board placement.
+const hubTreetop = () => Math.max(BL.terrain.MAX_HEIGHT, ...__ooga.props.filter(o => o.prop === "tree").map(o =>
+  o.node.position.y + BL.scene.boundsOf(o.node.geometry).max[1] * o.node.scale.y));
 const hubJumbotron = { name: "hub jumbotron", why: "rule: the island rotation stays on org activity, readers select repository pages, and a draft PR ticks as DRAFT PR", run: async (b) => {
   const r = await b.evaluate(`(() => {
     const B = window.__ooga, j = B.jumbotron, data = window.BL.jumbotronData;
@@ -29798,7 +29803,7 @@ const hubJumbotron = { name: "hub jumbotron", why: "rule: the island rotation st
       && B.island.surfaceAt(0, j.node.position.z) === 2.5
       && j.node.scale.y === 2.6 && j.node.scale.x === 1.25 * j.node.scale.y
       && Math.abs(j.boardToWorld(j.canvas.width / 2, 0).y - j.boardToWorld(j.canvas.width / 2, 108).y - 3.7752) < 1e-5
-      && Math.abs(j.node.position.y + BL.jumbotron.TOP * j.node.scale.y - 2.5 - 1.04 * (BL.scenes.hub.debug.copy.treetop - 2.5)) < 1e-5;
+      && Math.abs(j.node.position.y + BL.jumbotron.TOP * j.node.scale.y - 2.5 - 1.04 * ((${hubTreetop.toString()})() - 2.5)) < 1e-5;
     return { atRim, count: j.count, captions, wrapped, differs: plain !== drafted, stableOrder,
       filtered, ownerOnly, restoredOwner, bufferCreates, bufferDeletes, cycleStable, rewarm,
       stable: !!surfaceGeometry && surfaceNode.geometry === surfaceGeometry && surfaceGeometry.imageSurface.canvas === surfaceCanvas
@@ -32302,6 +32307,9 @@ const factoryKortik = { name: "kortik pokes", why: "rule: Space beside Kortik's 
 const factoryFloor = { name: "factory floor", why: "regression: stairs landed against rails and blocks, and lanes round the tanks and past the tunnels' console boxes were too narrow to walk", run: async (b) => {
   const r = await b.evaluate(`(() => {
     let R = 0, who = ""; for (const cave of window.__ooga.cavemen.values()) if (cave.bodyRadius > R) { R = cave.bodyRadius; who = cave.traits.name; }
+    // Keep exercising the former wide-body clearance even with standardized player collision.
+    if (!who || !(R > 0)) throw Error("Factory needs a loaded roster");
+    R = Math.max(R, 0.46);
     const M = window.BL.factoryModels, L = M.LAYOUT, G = 0.25, X0 = -21, Z0 = -20, NX = 169, NZ = 201, seen = new Map(), queue = [];
     const add = (i, k, y) => { const key = (i * NZ + k) * 128 + Math.round(y * 4); if (!seen.has(key)) { seen.set(key, [i, k, y]); queue.push(key); } };
     add(Math.round(-X0 / G), Math.round((27 - Z0) / G), M.supportAt(0, 27, L.entrance.y + 0.2));
@@ -34151,8 +34159,7 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
         eachCloudDips: ring.every(c => c.minY < (radius === 51 ? -3.9 : 2.1)),
         eachCloudRises: ring.every(c => c.maxY > (radius === 51 ? 1.9 : 10.9)) };
     });
-    out.treetop = Math.max(BL.terrain.MAX_HEIGHT, ...B.props.filter(o => o.prop === "tree").map(o =>
-      o.node.position.y + BL.scene.boundsOf(o.node.geometry).max[1] * o.node.scale.y));
+    out.treetop = (${hubTreetop.toString()})();
     out.speakers = initial.filter(c => c.speaker).map(c => ({
       track: c.track, minBottom: c.minY + c.low, maxBottom: c.maxY + c.low, maxVerticalSpeed: c.maxVerticalSpeed,
       rise: c.maxY - c.minY
@@ -34820,7 +34827,8 @@ scene("hub", { label: "Merge Rock footing", query: "pos=0&repospin=0", steps: [{
       if (site.iceAt(eye, H.camera.near)) failures.push({ quartzBelow: eye.y });
       const board = H.jumbotron.node, bounds = BL.scene.boundsOf(board.geometry);
       const cap = board.position.y + bounds.max[1] * board.scale.y, feet = board.position.y + bounds.min[1] * board.scale.y;
-      if (Math.abs(cap - site.spot.y - 1.04 * (H.copy.treetop - site.spot.y)) > 1e-5 || feet >= site.spot.y) failures.push({ cap, feet, treetop: H.copy.treetop });
+      const treetop = (${hubTreetop.toString()})();
+      if (Math.abs(cap - site.spot.y - 1.04 * (treetop - site.spot.y)) > 1e-5 || feet >= site.spot.y) failures.push({ cap, feet, treetop });
       // Between the parapets, a hair off either one, the whole way from the terrace onto the island.
       const hug = walls.inner - 0.31, begin = start;
       for (const across of [-hug, -0.7, 0, 0.7, hug]) for (const reverse of [false, true]) {
@@ -35185,9 +35193,9 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
         padNeutral: !(pad.lx || pad.ly || pad.rx || pad.ry || pad.held || pad.pressed || pad.released),
         inert: [...document.querySelectorAll('[data-scene="hub"], #sheet, #equipment-hud, .joysticks, #act')].every(el => el.inert) };
     })()`);
-    // Each type has the director gate, the leak probe, and one tracker for each joystick.
+    // The pilot has one joystick (move). Looking is a canvas drag. Count the gate, leak probe and stick tracker.
     held.passiveTouch = idle.length === 1 && idle[0].type === "touchstart"
-      && ["touchstart", "touchmove"].every(type => touch.filter(listener => listener !== idle[0] && listener.type === type).length === 4)
+      && ["touchstart", "touchmove"].every(type => touch.filter(listener => listener !== idle[0] && listener.type === type).length === 3)
       && touch.every(listener => listener.passive);
     await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });
     await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", text: " " });
@@ -49224,7 +49232,7 @@ scene("hub", { query: "pos=0&character=w-s-bitcoin&tesspopup=1", opts: PHONE_SIZ
   const staged = readFileSync(join(root, "scripts/site.mjs"), "utf8").includes('rel="manifest" href="manifest.webmanifest"');
   record("hub home screen: the installed name is OogaBoogaLand, with a same-origin icon; the manifest link is added only for the hosted site", meta.title === "OogaBoogaLand" && meta.capable === "yes" && meta.icon === "apple-touch-icon.png" && !meta.manifestLink && meta.manifestSrc && manifest.short_name === "OogaBoogaLand" && manifest.display === "standalone" && staged, JSON.stringify({ meta, short: manifest.short_name, staged }));
 } }] });
-scene("lab", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("lab", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
+scene("lab", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("lab", { play: '__ooga.pilot.possess(__ooga.cavemen.get("portlandhodl"))', required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 // On a phone the move stick (controls.js, the same in every scene with the sticks) lets go however a press ends, not
 // only on a clean lift: iOS Safari hands a touch to a system gesture or to the toolbar under the sticks with a cancel,
 // a hidden or cached page never hears the lift, and two thumbs (walk and look, or walk and JUMP!) end in either order.
@@ -49368,7 +49376,7 @@ scene("mine", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("mine", { card: 
 scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#act", PHONE_LEAVE] }), factoryGreeter] });
 scene("hangar", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("hangar", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 scene("cleanroom", { query: `pos=0&${CLEAN_QUERY}`, opts: PHONE_SIZE, steps: [phone("cleanroom", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
-scene("bifrost", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("bifrost", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
+scene("bifrost", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("bifrost", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 scene("timechain", { url: roomPage(0), opts: PHONE_SIZE, steps: [phone("timechain", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 // The keypad's controls are its physical keys: from the first person a phone shows, each is on screen with nothing of
 // the page's over it (the hint over the view takes no pointer, so it is checked as text, not as a control).
