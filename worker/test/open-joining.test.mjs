@@ -1,6 +1,8 @@
 // Joining without a pull request (open-joining.js), over the migrations' own SQL: who may sign in, whose name is whose,
 // publishing from a newcomer's repository with its limits, the lists a page reads, reports, moderation and pauses.
 import { memoryD1 } from "./cloudflare-host.mjs";
+import { mayHost } from "../src/poker-hosting.js";
+import { syncRevisionModerators } from "../src/revision-moderators.js";
 import { routeFixture } from "./routes.mjs";
 import { test } from "node:test";
 import { createHash } from "node:crypto";
@@ -289,6 +291,62 @@ test("rule: reporting and rolling back a room leaves its door and character alon
   assert.equal((await rooms())[0].revision === now.revision, false);
   assert.equal((await act("rollback")).status, 409);
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM appearance_previous").get().n, 0);
+});
+
+test("contract: a signed-in maintainer can act on a revision, never an account or the poker rooms, and loses access on demotion", async t => {
+  const { DB, env: base, me, state } = repository(t);
+  await syncRepository(base, me);
+  state.head++; state.text = character("newcomer", "replacement");
+  await syncRepository(base, me);
+  const env = { ...base, SITE_ORIGIN: SITE, TEAM_IDS: "900", REVISION_MODERATORS_TOKEN: "fixture" };
+  const team = await signIn(env, "keeper", 900), reviewer = await signIn(env, "reader", 502), player = await signIn(env, "guest", 503);
+  const path = "/api/characters/moderation";
+  const request = (action, fields) => action ? call(reviewer, env, path, "POST", { action, handle: me.login, ...fields }) : call(reviewer, env, path);
+  assert.equal((await request()).status, 404);
+  const at = Date.now() - 10000;
+  const refresh = (time, role) => syncRevisionModerators(env, time, async () =>
+    Response.json([{ type: "User", id: 502, role_name: role, permissions: { admin: false } }]));
+  await refresh(at, "maintain");
+  assert.equal((await call(reviewer, env, "/api/me")).body.moderator, undefined);
+  assert.equal(mayHost(env, 502), false);
+  assert.equal(mayHost(env, 900), true);
+  const { current, previous } = (await request("inspect")).body;
+  const target = { revision: current.revision, previous: previous.revision };
+  const report = (who, reason, revision) => call(who, env, "/api/characters/report", "POST", { handle: me.login, reason, revision });
+  assert.equal((await report(player, "look", current.revision)).status, 200);
+  assert.equal((await report(team, "behaviour", current.revision)).status, 200);
+  assert.equal((await report(reviewer, "words")).status, 200);
+  const overview = (await request()).body;
+  assert.deepEqual(Object.keys(overview).sort(), ["quarantine", "reports"]);
+  assert.equal(overview.reports.length, 1);
+  const [row] = overview.reports;
+  assert.deepEqual([row.revision, row.reasons, row.reporters, row.login], [target.revision, "look", 1, undefined]);
+  for (const action of ["ban", "unban", "block", "unblock", "dismiss", "pause", "resume"])
+    assert.equal((await request(action, { what: "publishing" })).status, 404, action);
+  const full = (await call(team, env, path)).body;
+  assert.ok(full.blocks && full.pauses && full.reports.some(r => r.revision === null));
+  for (const action of ["quarantine", "rollback", "release"]) {
+    const { status, body } = await request(action, target);
+    assert.equal(status, 200);
+    assert.deepEqual(Object.keys(body).sort(), ["quarantine", "reports"]);
+    assert.deepEqual(body.reports, overview.reports);
+    assert.equal(body.quarantine.length, action === "release" ? 0 : 1);
+    if (action === "rollback") assert.equal(body.quarantine[0].replacement, previous.revision);
+  }
+  // The same session and even a request already reading its body must lose the grant.
+  const limit = { limit: async () => { await refresh(at + 1000, "push"); return { success: true }; } };
+  env.EQUIPMENT_LIMITER = limit;
+  assert.equal((await request("quarantine", target)).status, 409);
+  delete env.EQUIPMENT_LIMITER;
+  assert.equal((await request()).status, 404);
+  assert.equal((await request("inspect")).status, 404);
+  assert.equal((await request("quarantine", target)).status, 404);
+  assert.equal((await call(team, env, path)).body.quarantine.length, 0);
+  await refresh(at + 2000, "maintain");
+  assert.equal((await request()).status, 200);
+  delete env.REVISION_MODERATORS_TOKEN;
+  assert.equal((await request()).status, 404);
+  assert.equal((await call(team, env, path)).status, 200);
 });
 
 test("rule: players report, only the team acts, and a block takes the character off until it is lifted", async (t) => {
