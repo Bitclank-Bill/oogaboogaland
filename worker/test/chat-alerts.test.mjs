@@ -5,6 +5,7 @@ import { audit, cases, deployment, expectedSql, fresh, minute } from "../../scri
 import { copy, label, owned, start } from "../../scripts/chat-alerts/drill.mjs";
 import { parseReceipt } from "../../scripts/chat-alerts/receipt.mjs";
 import { tick } from "../../scripts/chat-alerts/schedule.mjs";
+import { cloudflare } from "../../scripts/chat-alerts/cloudflare.mjs";
 
 const account = "fixture", email = "test@example.invalid", epoch = Date.UTC(2026, 0, 1);
 function policies() {
@@ -150,4 +151,41 @@ test("rule: keep cleanup pending across outages and retry before another drill",
   assert.equal(h.active(), undefined);
   assert.equal(h.created.length, 1);
   assert.equal(h.state.run, undefined);
+});
+
+test("contract: provider reads only timestamps and only deletes its own copy after a lost response", async t => {
+  const log = [], live = policies(), original = structuredClone(live);
+  const path = "/alerting/v3/policies", id = "e".repeat(32);
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const { method, headers, body } = options;
+    const route = new URL(url).pathname.split("/accounts/")[1];
+    const accountId = route.split("/")[0];
+    const endpoint = route.slice(accountId.length);
+    if (endpoint.includes("/d1/")) {
+      assert.equal(headers.Authorization, "Bearer read");
+      assert.equal(JSON.parse(body).sql, "SELECT checked_at FROM chat_host_roster WHERE singleton = 1");
+      return Response.json({ success: true, result: [{ results: [{ checked_at: Date.now() }] }] });
+    }
+    const result = live.map(p => ({ ...p, filters: { ...p.filters, query: [
+      p.filters.query[0].replace("'fixture'", "'" + accountId + "'")
+    ] } }));
+    if (method === "GET") {
+      assert.equal(headers.Authorization, "Bearer read");
+      return Response.json({ success: true, result: endpoint === path ? result : result.at(-1) });
+    }
+    assert.equal(headers.Authorization, "Bearer write");
+    log.push([method, endpoint]);
+    if (method === "POST") live.push({ id, ...JSON.parse(body) });
+    if (method === "DELETE") live.pop();
+    return Response.json({ success: true, result: { id } });
+  });
+  const cf = cloudflare({ CF_VERIFY_READ: "read", CF_VERIFY_WRITE: "write", ALERT_RECIPIENT: email });
+  assert.equal((await cf.timestamps()).length, 2);
+  const [rule] = await cf.inspect(null, false);
+  const probe = start(rule, epoch, epoch);
+  await cf.create(rule, probe);
+  await cf.inspect(probe, false);
+  await cf.remove(probe);
+  assert.deepEqual(log, [["POST", path], ["DELETE", path + "/" + id]]);
+  assert.deepEqual(live, original);
 });

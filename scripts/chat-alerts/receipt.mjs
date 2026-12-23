@@ -30,13 +30,16 @@ export async function receipt(config, test) {
   const token = await (await request("https://oauth2.googleapis.com/token", { method: "POST", body: form })).json();
   requireCheck(token.access_token && token.scope === "https://www.googleapis.com/auth/gmail.readonly",
     "use a read-only test inbox grant");
-  const get = async path => (await request("https://gmail.googleapis.com/gmail/v1/users/me/messages" + path, {
+  const get = async path => (await request("https://gmail.googleapis.com/gmail/v1/users/me/" + path, {
     headers: { Authorization: "Bearer " + token.access_token }
   })).json();
+  const inbox = (await get("profile")).emailAddress?.toLowerCase();
+  requireCheck(inbox && inbox === config.GMAIL_TEST_INBOX?.toLowerCase() &&
+    inbox !== config.ALERT_RECIPIENT.toLowerCase(), "wrong receipt inbox");
   const q = `from:${sender} subject:"${test.nonce}" after:${Math.floor(test.started / 1000)}`;
-  const list = await get("?" + new URLSearchParams({ q, labelIds: "INBOX", maxResults: "10" }));
+  const list = await get("messages?" + new URLSearchParams({ q, labelIds: "INBOX", maxResults: "10" }));
   for (const { id } of list.messages || []) {
-    const mail = parseReceipt(test, await get("/" + encodeURIComponent(id) + "?format=full"));
+    const mail = parseReceipt(test, await get("messages/" + encodeURIComponent(id) + "?format=full"));
     if (mail) return mail;
   }
   return null;

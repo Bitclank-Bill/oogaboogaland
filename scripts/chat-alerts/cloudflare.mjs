@@ -52,6 +52,14 @@ export function cloudflare(config) {
     requireCheck(active ? tests.length === 1 && owned(tests[0], active) && tests[0].enabled :
       !tests.length, "unexpected or missing test policy");
     const rules = audit(policies, account, config.ALERT_RECIPIENT);
+    if (active) {
+      const rule = rules.find(r => r.env === active.env && r.kind === active.kind);
+      const expected = copy(rule, active), [test] = tests;
+      requireCheck(test.alert_interval === expected.alert_interval &&
+        JSON.stringify(Object.entries(test.filters).sort()) === JSON.stringify(Object.entries(expected.filters).sort()) &&
+        test.mechanisms?.email?.length === 1 && test.mechanisms.email[0].id === config.ALERT_RECIPIENT,
+      "test policy settings changed");
+    }
     if (!checkSource) return rules;
     for (const { name } of Object.values(islands)) {
       const base = "workers/scripts/" + name;

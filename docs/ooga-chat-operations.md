@@ -60,10 +60,10 @@ every five minutes. Two or more matches in a rolling 25 minutes trigger the aler
 scales each five-minute count by five so the average of five buckets equals their total.
 
 ```sql
-SELECT COUNT(*) * 5 AS "value"
+SELECT (COUNT(*) * 5) AS "value"
 FROM "logs"."workersLogs"
-WHERE "attributes"['$workers.scriptName'] = 'oogaboogaland-<env>'
-  AND "message" LIKE '%Chat host roster refresh failed%'
+WHERE (("attributes"['$workers.scriptName'] = 'oogaboogaland-<env>')
+  AND ("message" LIKE '%Chat host roster refresh failed%'))
 ```
 
 Keep the 25-minute average threshold at `>= 2`, errors unsampled and `invocation_logs` off.
@@ -140,6 +140,88 @@ On 23 December 2026 both [failure emails](https://github.com/OogaBoogaX/oogaboog
 arrived within four minutes of triggering. The [missing-refresh emails](https://github.com/OogaBoogaX/oogaboogaland/issues/1735#issuecomment-8003857385)
 arrived 25 min 21 s before simulated expiry on staging and 27 min 59 s before it on production.
 These were controlled tests with live refreshes running.
+
+### Automate membership verification
+
+The Cloudflare account operator owns the [verifier](../scripts/chat-alerts/run.mjs) and the
+independent alarms below. It runs on one always-on Linux host outside Cloudflare. Installing it is
+a separate operations step. Merging the code does not start drills or grant access.
+
+| UTC schedule | Evidence |
+|---|---|
+| Every ten minutes | Read only `checked_at` from both island databases. Missing, future or 25-minute-old timestamps fail. Check live policy settings between drills. |
+| Daily at midnight | Compare all four policies with the thresholds, filters and recipient above. Check the deployed Cron Triggers and Worker source for the expected schedule and redacted exception. |
+| First of each month and on activation | Test failures then missing runs in staging. In `both` mode, run the same two in production only after both staging cases pass. |
+| On change | A changed policy fingerprint or recovery from a failed audit requests new drills. Increment `VERIFY_REVISION` when deploying changes to the refresh trigger, exception, verifier or mail route. |
+
+**Set up the independent alarms first.** Use three private [Healthchecks ping URLs](https://healthchecks.io/docs/http_api/)
+with different UUIDs and a tested on-call destination independent of Cloudflare and the test inbox.
+Set UTC schedules for `FRESH_PING` (`*/10 * * * *`, five minutes of grace), `AUDIT_PING`
+(`0 0 * * *`, 15 minutes) and `DRILL_PING` (`0 0 1 * *`, six hours). The verifier posts an empty
+success or failure signal. Healthchecks must also alert if the verifier sends nothing. Arm the
+checks and prove notification by withholding a disposable check's ping past its grace period.
+
+**Prepare access.** Put the settings below and the three ping URLs in a root-owned, mode 0600
+`/etc/ooga-chat-alerts.env` outside the checkout. Use systemd `NAME=value` lines.
+
+- For `CF_VERIFY_READ`, restrict a dedicated Cloudflare token to the island account with D1 Read,
+  Notifications Read and Workers Scripts Read. Limit Worker content access to the two islands
+  where supported. The verifier reads deployed source in memory and never prints it. Set
+  `ALERT_RECIPIENT` to the existing operator address. Run `node scripts/chat-alerts/run.mjs`
+  with just those two settings in a private environment for a read-only preflight. Verify that
+  [list policies](https://developers.cloudflare.com/api/alerting/policies/methods/list/) returns
+  the four enabled `custom_analytics` policies and their SQL. Unknown formats fail closed.
+- For drills add a separate account-scoped `CF_VERIFY_WRITE` with Notifications Write for
+  [creating](https://developers.cloudflare.com/api/alerting/policies/methods/create/) and
+  removing copies. This permission can affect other policies. Keep it off CI and the Workers.
+  The verifier has no update path. It checks the random name, ownership marker and returned
+  policy ID before deleting a copy. After a lost create response it reconciles by name and marker.
+- Forward only triggered test notifications from `noreply@notify.cloudflare.com` with
+  `TEST Ooga Chat` in the subject from the operator's mailbox to a separate, operator-controlled
+  Gmail inbox. Preserve the original subject, sender and plain text. Use a durable read-only OAuth
+  grant for that dedicated inbox alone (`GMAIL_TEST_INBOX` for its primary address, `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`,
+  `GMAIL_REFRESH_TOKEN`, scope `https://www.googleapis.com/auth/gmail.readonly`). Gmail access is
+  mailbox-wide. Never authorize the operator's main mailbox. The verifier matches the exact
+  per-run subject, extracts Cloudflare's “Alert started” time and uses Gmail's
+  [internalDate](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages)
+  for receipt. The measured delay includes forwarding. Keep the inbox and its retention restricted.
+- Review hosting, mailbox and watchdog costs, API quotas and account entitlements before
+  enabling. Budget for 288 routine singleton reads per day plus one pair per minute during drills,
+  two daily script downloads plus pre/post checks, and one temporary SQL monitor at a time.
+  No paid service is provisioned by the repository.
+
+**Install and verify.** Place reviewed code, including both island Wrangler configs, in
+`/opt/oogaboogaland` on a host with Node 22 at `/usr/bin/node`, `flock` and systemd. Keep code
+read-only to the service. Set `VERIFY_MODE=staging` and `VERIFY_REVISION=1`. From the repository
+root on that host, install the units as administrator.
+
+```sh
+install -m 0644 scripts/chat-alerts/ooga-chat-alerts.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now ooga-chat-alerts.timer
+journalctl -u ooga-chat-alerts.service
+```
+
+The minute timer and exclusive lock serialize runs. Keep one host and one persistent
+`/var/lib/ooga-chat-alerts` directory. Each dated JSON report records UTC trigger and receipt,
+seconds to delivery and seconds left before expiry. A staging-only report marks production
+skipped. Confirm the two staging deliveries, advancing D1 timestamps, unchanged live rules and
+absence of copies. In a supervised staging drill withhold a test forward, verify the independent
+failure page and cleanup, then restore forwarding and increment `VERIFY_REVISION` to repeat.
+After staging passes, switch to `VERIFY_MODE=both` and confirm all four rows pass. Keep only
+sanitized reports and rotate them under the operator's retention policy.
+
+**If a check fails**, [check D1 first](#respond-to-a-membership-alert). Inspect the journal,
+watchdog schedule, token scopes, policy filters, forwarding and inbox spam rules. A missed poll
+during a drill, an absent or late receipt, a changed live policy or a cleanup error fails the run.
+Remaining cases are skipped. A failed cleanup keeps its ownership record for retry. If the host
+is lost, compare the exact name and marker against the saved state before removing a stranded
+test copy. Never delete by prefix alone. Increment `VERIFY_REVISION` after repair.
+
+**Pause and resume.** Set `VERIFY_MODE=paused` and leave the timer running. An active drill aborts
+and cleans up on the next tick. Check that no copy remains before stopping the host for maintenance.
+Freshness and policy checks continue while paused. Schedule any necessary watchdog maintenance
+explicitly. Restore the previous mode to request a new drill. Do not erase `state.json` to retry.
 
 ## The launch envelope
 

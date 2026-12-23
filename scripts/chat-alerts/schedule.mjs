@@ -25,7 +25,7 @@ async function advance(state, io, now, stamps) {
     if (now - checked > 4 * minute) return;
     const rules = await io.inspect();
     requireCheck(versions(rules) === run.versions, "live rules changed before test");
-    run.active = start(rules[index], checked, now);
+    run.active = start(rules[index], checked, io.now());
     io.save();
     run.active.id = await io.create(rules[index], run.active);
     io.save();
@@ -44,6 +44,7 @@ async function advance(state, io, now, stamps) {
     requireCheck(now < test.deadline, "roster did not advance");
     return;
   }
+  requireCheck(versions(await io.inspect(test, false)) === run.versions, "live monitors changed during drill");
   await io.remove(test);
   requireCheck(versions(await io.inspect()) === run.versions, "live monitors changed during drill");
   run.results.push({ ...run.delivery, result: "passed" });
