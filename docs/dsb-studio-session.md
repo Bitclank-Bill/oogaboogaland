@@ -1,10 +1,14 @@
 # Shared Studio video and voice (#192)
 
-The Studio screen and its accessible panel share one HTML video element. The reviewed catalogue in `src/js/studio-catalogue.js` is shared by the client, Worker and staging build. It includes original synthetic twelve-second and eight-second clips, captions and plain-text transcripts at same-origin `/media/` paths. Click the in-world screen or **Studio session** control to open the panel. The implementation uses the existing island Durable Object, GitHub sessions and Cloudflare Realtime SFU. There is no meeting SDK, screen capture, external video embed, recording or new paid service.
+The Studio screen and its accessible panel share one HTML video element. The reviewed catalogue in `src/js/studio-catalogue.js` is shared by the client, Worker and staging build. It includes original synthetic twelve-second and eight-second clips, captions and plain-text transcripts at same-origin `/media/` paths. Click the in-world screen or **Studio screen / audio** control to open the panel. The implementation uses the existing island Durable Object, GitHub sessions and Cloudflare Realtime SFU. There is no meeting SDK, screen capture, external video embed, recording or new paid service.
 
 ## User behavior
 
-Enter DSB Studio and enable Studio sound explicitly. Listening does not request microphone access. The personal sound choice takes priority over host program volume. Microphone publication requires a separate click and browser permission; a host cannot activate another person's microphone. Muting/leaving Studio sound stops voice and silences the program. Sound and mic failures remain visible in the panel. Readiness distinguishes a receive session ready with no speakers from actual connecting/connected media; requesting sound does not claim successful listening. The panel reports buffering, autoplay blocking and microphone permission, offers retry, and explains disabled speaking.
+In DSB Studio, **Join voice** opens the same controls as **Studio screen / audio**. Choose **Enable Studio sound** to listen. An approved host starts the session with **Become host**. As a guest, take a public seat and choose **Join conversation** during open discussion or after a Q&A invitation. ON AIR reserves the stage and grants no microphone rights.
+
+An outdoor microphone closes on entry. If the browser refuses the microphone on a first join, the Studio still tries to connect you as a listener. Listeners can use **Retry sound** without requesting microphone access. **Leave voice** and **Leave Studio audio** both stop the Studio session’s audio and cancel pending requests.
+
+Listening does not request microphone access. The personal sound choice takes priority over host program volume. Microphone publication requires a separate click and browser permission; a host cannot activate another person's microphone. Muting/leaving Studio sound stops voice and silences the program. Sound and mic failures remain visible in the panel. Readiness distinguishes a receive session ready with no speakers from actual connecting/connected media; requesting sound does not claim successful listening. The panel reports buffering, autoplay blocking and microphone permission, offers retry, and explains disabled speaking.
 
 ### ON AIR
 
@@ -28,7 +32,7 @@ A refusal matching the pending command returns the visitor to the aisle. A delay
 
 Optional **Moderated Q&A** keeps a raised-hand queue. The host invites a seated eligible attendee, who must still explicitly choose to unmute. Lowering a hand, standing, leaving, revocation and host transfer remove invitation authority. **Restore speaking** reverses an accidental session restriction; restoration never turns on hardware or publishes a microphone. Open discussion remains available and is the initial claimed-session mode.
 
-Microphone selection and preflight request browser permission, capture and meter only locally, and never contact the SFU or publish. Changing device releases any existing publication and requires fresh explicit unmute. Leaving releases preview hardware and invalidates pending permission results. Personal program and voice sliders are separate from the host’s room program volume; host changes never override personal silence.
+Before joining, microphone selection and preflight only capture and meter locally. During a call, a successful device switch replaces the outgoing track and keeps the current mute. An ended test or held track is discarded before joining again. Leaving releases preview hardware and invalidates pending permission results. Personal program and voice sliders are separate from the host’s room program volume; host changes never override personal silence.
 
 ## State and media authority
 
@@ -52,7 +56,7 @@ One Worker scenario runs the real Room handlers with 8, 16 and 32 synthetic auth
 
 Both WebGL2 and Canvas2D support the same dynamic image surface backed by the video element. WebGL updates the existing texture and avoids per-frame mipmap generation; video surfaces are capped at 1280×720. The native panel remains the accessible fallback. The video has one audio path, avoiding duplicate sound between the panel and the world. Received voice never enters the microphone publication. Existing echo-cancellation/noise-suppression constraints are retained; headphones are recommended for live acceptance.
 
-Studio ambience ducks while the shared program is playing. The DSB Spaces archive that once played from the cabinet left `rock` with its external host (the cabinet is set dressing now), so nothing else in the room has to stop when a presentation starts. No arbitrary media proxy is introduced. CSP adds only same-origin media; existing script/style restrictions remain intact.
+Studio ambience omits the workshop hum and buzz and ducks while the shared program is playing. The DSB Spaces archive that once played from the cabinet left `rock` with its external host (the cabinet is set dressing now), so nothing else in the room has to stop when a presentation starts. No arbitrary media proxy is introduced. CSP adds only same-origin media; existing script/style restrictions remain intact.
 
 ## Acceptance limits
 

@@ -4,7 +4,7 @@
   "use strict";
   const BL=window.BL;
   // Page-wide, so a command id never repeats across DSB visits.
-  let sequence=0;
+  let sequence=0,current=null;
   const create=({onOpen=()=>{},onSeatRejected=()=>{}}={})=>{
     const dialog=document.createElement("dialog");dialog.className="studio-session";dialog.setAttribute("aria-label","DSB Studio shared session");
     dialog.innerHTML='<header><h2>DSB Studio</h2><button type="button" data-close>Return to room</button></header><p data-status role="status">Sign in to join the shared Studio.</p><div class="studio-controls" data-stage hidden><button type="button" data-air hidden>ON AIR</button><span data-air-status role="status"></span></div><video playsinline preload="metadata" aria-label="Shared Studio program"></video><p data-program></p><p data-playback role="status"></p><p data-screen-state role="status"></p><div class="studio-controls"><button type="button" data-sound>Enable Studio sound</button><button type="button" data-retry hidden>Retry sound</button><button type="button" data-mic>Join conversation</button><button type="button" data-listen-off>Leave Studio audio</button></div><p data-audio role="status">Studio sound off.</p><p data-mic-reason></p><p data-mic-error role="status"></p><div class="studio-controls"><button type="button" data-raise hidden>Raise hand</button><button type="button" data-lower hidden>Lower hand</button><button type="button" data-captions>Show captions</button></div><details><summary>Transcript and description</summary><p data-transcript></p><a data-transcript-link>Open transcript</a></details><details><summary>Personal sound and microphone setup</summary><label>Program level for you <input data-program-level type="range" min="0" max="1" step=".05" value="1"></label><label>Voice level for you <input data-voice-level type="range" min="0" max="1" step=".05" value="1"></label><label>Microphone <select data-device><option value="">Default microphone</option></select></label><button type="button" data-preflight>Test microphone locally</button><button type="button" data-cancel-preflight>Release test microphone</button><label>Local microphone level <meter data-meter min="0" max="1" value="0"></meter></label><p data-preflight-state>Testing never publishes your microphone. Joining conversation is a separate action.</p></details><section data-host hidden><h3>Host controls</h3><button type="button" data-claim>Become host</button><div data-presenter hidden><button type="button" data-presentation>Present</button><button type="button" data-discussion>Open discussion</button><button type="button" data-qa>Open Q&amp;A</button><label>Reviewed program <select data-source></select></label><button type="button" data-next>Next reviewed program</button><button type="button" data-play>Play program</button><button type="button" data-pause>Pause program</button><label>Program position <input data-seek type="range" min="0" max="0" step=".1" value="0"></label><label>Shared program volume <input data-volume type="range" min="0" max="1" step=".05" value=".65"></label><label>Participant <select data-participant></select></label><button type="button" data-invite>Invite raised hand</button><button type="button" data-restore>Restore speaking eligibility</button><button type="button" data-transfer>Transfer host</button><button type="button" data-revoke>Revoke speaking</button><button type="button" data-release>Release host</button></div></section><p data-error role="status"></p>';
@@ -20,10 +20,11 @@
     const soundState=()=>{
       const voice=BL.voice.stats;
       if(!soundWanted)return "off";
-      if(soundAttempt||voice.joining&&!voice.ready)return "connecting";
+      if(soundAttempt||voice.reconnecting||(voice.joining||micRequested)&&!voice.ready)return "connecting";
       if(playBlocked||voice.blocked)return "blocked";
       if(soundFailure||voice.error||voice.receiveState==="failed"||voice.receiveState==="disconnected")return "error";
-      if(!voice.ready||!voice.enabled||voice.peers>0&&voice.receiveState==="connecting")return "connecting";
+      if(!voice.ready||!voice.enabled)return "error";
+      if(voice.peers>0&&voice.receiveState==="connecting")return "connecting";
       return voice.hearing>0?"listening":"ready";
     };
     const command=(action,fields={})=>{
@@ -37,6 +38,8 @@
     const offSound=BL.sound.subscribe(syncSound);
     const micReason=()=>{
       if(BL.net.state.room!=="live"||!state)return "Connect to the room before speaking.";
+      if(!state.hostId)return state.allowedHost?"Choose Become host to open discussion.":"An approved host must open discussion. ON AIR only reserves the stage.";
+      if(state.canSpeak&&BL.voice.stats.muted&&BL.voice.stats.publishing)return "Your microphone is muted. Choose Unmute microphone to speak.";
       if(state.canSpeak)return BL.voice.stats.publishing?"Your microphone is publishing. Choose Mute microphone to release it.":micRequested?"Connecting your microphone by your explicit choice…":"Your microphone remains off until you choose Join conversation.";
       if((state.restrictedIds||[]).includes(BL.net.state.selfId))return "The host has revoked your speaking eligibility. Ask the host to restore it.";
       if(!isHost()&&!state.seats.some(seat=>seat.id===BL.net.state.selfId))return "Sit in an available Studio seat to join discussion or raise your hand.";
@@ -56,8 +59,12 @@
       q("[data-air]").textContent=live?"Go off air":"Go ON AIR";
       q("[data-air-status]").textContent=live?"ON AIR · Stage reserved for Yellow":"Stage open to everyone. ON AIR reserves it for you.";
       q("[data-host]").hidden=!connected||!state.allowedHost;q("[data-claim]").hidden=!!state?.hostId;q("[data-presenter]").hidden=!isHost();
-      mic.disabled=!connected||!state.canSpeak||micRequested;mic.textContent=micRequested?"Joining microphone…":BL.voice.stats.publishing?BL.voice.stats.muted?"Unmute microphone":"Mute microphone":"Join conversation";
-      q("[data-mic-reason]").textContent=micReason();q("[data-mic-error]").textContent=BL.voice.stats.micError||"";
+      const busy=micRequested||!!BL.voice.stats.joining||!!BL.voice.stats.reconnecting;
+      mic.disabled=!connected||!state.canSpeak||busy||soundAttempt||!!BL.voice.stats.preflightPending;
+      mic.textContent=micRequested?"Joining microphone…":BL.voice.stats.publishing?BL.voice.stats.muted?"Unmute microphone":"Mute microphone":"Join conversation";
+      q("[data-mic-reason]").textContent=micReason();
+      q("[data-mic-error]").textContent=BL.voice.stats.micError||"";
+      deviceSelect.disabled=busy;
       sound.disabled=!connected;sound.textContent=soundWanted?"Turn Studio sound off":"Enable Studio sound";
       q("[data-retry]").hidden=stage!=="blocked"&&stage!=="error";
       q("[data-audio]").textContent=stage==="off"?"Studio sound off.":stage==="connecting"?"Connecting Studio sound…":stage==="ready"?"Studio sound ready. No speakers are currently audible.":stage==="listening"?"Listening to Studio voices.":stage==="blocked"?"Sound needs your gesture. Press Retry sound.":`Sound unavailable. ${soundFailure||BL.voice.stats.error||"Press Retry sound."}`;
@@ -100,10 +107,17 @@
       }else video.pause();
     };
     const requestSound=async()=>{
-      if(!active||BL.net.state.room!=="live")return;
+      if(!active||soundAttempt||BL.voice.stats.joining||BL.voice.stats.reconnecting||BL.net.state.room!=="live")return;
       soundWanted=true;soundFailure="";soundAttempt=true;playBlocked=false;reflect();const token=visit,generation=++soundGeneration;
       const failedConnection=BL.voice.stats.enabled&&!BL.voice.stats.blocked&&(BL.voice.stats.error||BL.voice.stats.receiveState==="failed"||BL.voice.stats.receiveState==="disconnected");
-      try{await BL.voice.listen();if(!active||token!==visit||generation!==soundGeneration)return;if(failedConnection)await BL.voice.restart();if(!active||token!==visit||generation!==soundGeneration)return;if(!BL.voice.stats.ready||!BL.voice.stats.enabled)soundFailure=BL.voice.stats.error||"Voice connection could not become ready.";}
+      try{
+        await BL.voice.listen();
+        if(!active||token!==visit||generation!==soundGeneration)return;
+        if(failedConnection)await BL.voice.restart();
+        if(!active||token!==visit||generation!==soundGeneration)return;
+        const voice=BL.voice.stats;
+        if(!voice.reconnecting&&(!voice.ready||!voice.enabled))soundFailure=voice.error||"Voice connection could not become ready.";
+      }
       catch{if(active&&token===visit&&generation===soundGeneration)soundFailure="Voice connection failed. Retry sound to reconnect.";}
       finally{if(active&&token===visit&&generation===soundGeneration){soundAttempt=false;syncSound();reconcile();reflect();}}
     };
@@ -123,8 +137,8 @@
       }
       const incoming=message.state;
       if(state&&incoming&&(incoming.epoch<state.epoch||(incoming.epoch===state.epoch&&incoming.revision<state.revision)))return;state=incoming;
-      if(!state){video.pause();if(BL.voice.stats.publishing||micRequested){micRequestGeneration++;micRequested=false;BL.voice.dropMic();}reflect();return;}
-      if(!state.canSpeak&&(BL.voice.stats.publishing||micRequested)){micRequestGeneration++;micRequested=false;BL.voice.dropMic();}
+      if(!state?.canSpeak&&(BL.voice.stats.micWanted||BL.voice.stats.publishing||micRequested)){micRequestGeneration++;micRequested=false;BL.voice.dropMic();}
+      if(!state){video.pause();reflect();return;}
       if(seatClaim!==null&&!awaitingSeat&&!state.seats.some(seat=>seat.id===BL.net.state.selfId&&seat.seat===seatClaim)){seatClaim=null;onSeatRejected();}
       reconcile();reflect();
     };
@@ -136,10 +150,29 @@
       if(active&&state?.stageOwner&&BL.net.state.room==="live")command("air",{on:!state.onAir});
     });
     listen(q("[data-close]"),"click",()=>close());listen(dialog,"cancel",e=>{e.preventDefault();close();});
-    listen(sound,"click",()=>{if(soundWanted){soundGeneration++;soundWanted=false;soundEnabled=false;soundAttempt=false;soundFailure="";video.muted=true;BL.voice.stop();reflect();}else void requestSound();});
+    const leaveAudio=()=>{
+      soundGeneration++;micRequestGeneration++;micRequested=false;
+      soundWanted=soundEnabled=soundAttempt=false;soundFailure="";video.muted=true;
+      BL.voice.stop();reflect();
+    };
+    listen(sound,"click",()=>{if(soundWanted)leaveAudio();else void requestSound();});
     listen(q("[data-retry]"),"click",()=>void requestSound());
-    listen(mic,"click",()=>{if(!state?.canSpeak)return;if(BL.voice.stats.publishing){if(BL.voice.stats.muted)BL.voice.toggle();else BL.voice.dropMic();}else{soundWanted=true;soundFailure="";playBlocked=false;micRequested=true;const generation=++micRequestGeneration;void BL.voice.enable().finally(()=>{if(generation===micRequestGeneration){micRequested=false;reconcile();reflect();}});}reflect();});
-    listen(q("[data-listen-off]"),"click",()=>{soundGeneration++;soundWanted=false;soundEnabled=false;soundAttempt=false;video.muted=true;BL.voice.stop();reflect();});
+    listen(mic,"click",async()=>{
+      if(!active||mic.disabled||!state?.canSpeak||BL.net.state.room!=="live")return;
+      if(BL.voice.stats.publishing){if(BL.voice.stats.muted)BL.voice.toggle();else BL.voice.dropMic();reflect();return;}
+      soundWanted=true;soundFailure="";playBlocked=false;micRequested=true;
+      const generation=++micRequestGeneration;
+      reflect();
+      try{await BL.voice.enable();}
+      catch{if(generation===micRequestGeneration)soundFailure="Voice connection failed. Retry sound to reconnect.";}
+      if(generation!==micRequestGeneration)return;
+      micRequested=false;
+      // Joining also asked to listen. A refused input must not strand that
+      // first join without a receiver, or retry a microphone on its own.
+      if(BL.voice.stats.micError&&!BL.voice.stats.enabled&&!soundFailure)void requestSound();
+      reconcile();reflect();
+    });
+    listen(q("[data-listen-off]"),"click",leaveAudio);
     for(const action of ["claim","play","pause","release","raise","lower"])listen(q(`[data-${action}]`),"click",()=>command(action));
     for(const mode of ["presentation","discussion","qa"])listen(q(`[data-${mode}]`),"click",()=>command("mode",{mode}));
     listen(sourceSelect,"change",()=>command("source",{source:sourceSelect.value}));
@@ -157,13 +190,23 @@
     for(const event of ["waiting","stalled"])listen(video,event,()=>{buffering=true;if(active)reflect();});for(const event of ["playing","canplay","seeked"])listen(video,event,()=>{buffering=false;if(active){reconcile();reflect();}});
     listen(document,"visibilitychange",()=>{if(active&&!document.hidden){reconcile();reflect();}});
     const close=()=>{if(dialog.open){dialog.close();BL.dsbMenuShell?.present(dialog,false);onOpen(false);returnFocus?.focus();returnFocus=null;}};
+    const open=()=>{if(!active||dialog.open)return;returnFocus=document.activeElement;dialog.showModal();BL.dsbMenuShell?.present(dialog,true);onOpen(true);reflect();};
+    const audioControls={open,leaveAudio};
     const leave=()=>{
-      if(!active)return;visit++;soundGeneration++;playGeneration++;attempting=false;active=false;micRequestGeneration++;micRequested=false;programGain=1;close();state=null;seatClaim=null;awaitingSeat=null;soundEnabled=false;soundWanted=false;soundAttempt=false;soundFailure="";playBlocked=false;buffering=false;selectedSource=null;video.pause();video.muted=true;video.removeAttribute("src");video.querySelectorAll("track").forEach(track=>track.remove());video.load();
+      if(!active)return;
+      if(current===audioControls)current=null;
+      visit++;soundGeneration++;playGeneration++;attempting=false;active=false;micRequestGeneration++;micRequested=false;programGain=1;close();state=null;seatClaim=null;awaitingSeat=null;soundEnabled=false;soundWanted=false;soundAttempt=false;soundFailure="";playBlocked=false;buffering=false;selectedSource=null;video.pause();video.muted=true;video.removeAttribute("src");video.querySelectorAll("track").forEach(track=>track.remove());video.load();
       if(room?.screen)delete room.screen.geometry.imageSurface;room=null;BL.voice.stop();
     };
     return {
-      enter:r=>{if(disposed)return;visit++;attempting=false;active=true;room=r;state=BL.net.state.studio||null;loadSource();r.screen.geometry.imageSurface=r.previewStandby&&new URLSearchParams(location.search).get("net")==="0"?r.previewStandby:{dynamic:true,asset:{width:320,height:180,load:()=>video},rect:[-3.5,-1.75,7,3.5]};reconcile();reflect();},
-      leave,open:()=>{if(!active||dialog.open)return;returnFocus=document.activeElement;dialog.showModal();BL.dsbMenuShell?.present(dialog,true);onOpen(true);reflect();},close,
+      enter:r=>{
+        if(disposed)return;
+        // Do not carry an outdoor publication or a pending permission prompt into a moderated room.
+        const v=BL.voice.stats;
+        if(v.enabled||v.joining||v.reconnecting||v.returning||v.preflight||v.preflightPending||v.passive)BL.voice.stop();
+        current=audioControls;
+        visit++;attempting=false;active=true;room=r;state=BL.net.state.studio||null;loadSource();r.screen.geometry.imageSurface=r.previewStandby&&new URLSearchParams(location.search).get("net")==="0"?r.previewStandby:{dynamic:true,asset:{width:320,height:180,load:()=>video},rect:[-3.5,-1.75,7,3.5]};reconcile();reflect();},
+      leave,open,close,
       seat:seat=>{
         seatClaim=seat;awaitingSeat=null;
         if(BL.net.state.room!=="live")return;
@@ -177,5 +220,5 @@
       dispose:()=>{offSound();leave();disposed=true;events.abort();unsubscribe();unsubscribeAccount();unsubscribeVoice();dialog.remove();}
     };
   };
-  BL.studioSession={create};
+  BL.studioSession={create,openAudio:()=>current?.open(),leaveAudio:()=>{if(!current)return false;current.leaveAudio();return true;}};
 })();
