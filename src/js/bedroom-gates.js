@@ -243,11 +243,12 @@
         // All viewers see the same authorized approach. A local blocker can
         // stay solid for the viewer even as the camera sees the panel move.
         const held = access ? access.held : !!site.heldOpen;
+        const local = !access || !session.connected && access.inside;
         if (inner) pair(dt, p, feet, access ? null : actors, held, deny, access);
         else door.move(dt, held || access && (access.mask & 1) ||
-          !deny && passage(door, doorAt, halfDoor, p, feet, eye, access ? null : actors), deny);
+          local && passage(door, doorAt, halfDoor, p, feet, eye, access ? null : actors), deny);
         if (pane) pane.move(dt, access && (access.mask & 2) ||
-          !deny && passage(pane, windowAt, bay.width / 2, p, feet, eye, access ? null : actors), deny && !access.pane);
+          local && passage(pane, windowAt, bay.width / 2, p, feet, eye, access ? null : actors), deny && !access.pane);
       },
       dispose() { door.dispose(); inner?.dispose(); pane?.dispose(); owned?.dispose(); }
     };

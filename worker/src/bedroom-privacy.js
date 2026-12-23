@@ -28,6 +28,11 @@ const throughWindow = (r, p, next) => {
   return y >= 1 && y < 3 && Math.abs(across(r, p) * (1 - fraction) + across(r, next) * fraction) < 1.75;
 };
 
+// Gates move at 2.7 strokes/s opening and 1.9 closing. The first part
+// of the outer stroke still covers the jamb (3.2 m travel, 0.3 m lap).
+// Track only reversals and the instant a voice path crosses that edge.
+const aperture = (leaf, now) => Math.min(1, Math.max(0, leaf.from +
+  Math.max(0, now - leaf.at) * (leaf.open ? 0.0027 : -0.0019)));
 const claims = "(SELECT player_id, room_key FROM main_room_claims WHERE room_key NOT IN (SELECT room_key FROM main_room_holds))";
 export class BedroomPrivacy {
   constructor(room) {
@@ -70,6 +75,8 @@ export class BedroomPrivacy {
       }
       if (row.guest) rooms.get(key).guests.add(row.guest);
     }
+    for (const old of this.rooms.values()) if (rooms.get(old.key) !== old && old.leaves)
+      for (const leaf of old.leaves.values()) clearTimeout(leaf.timer);
     this.rooms = rooms;
     for (const r of rooms.values()) {
       const p = this.room.players.get(r.owner);
@@ -82,6 +89,10 @@ export class BedroomPrivacy {
       if (p.bedroom !== r || r && (r.present || r.away || !guest(r, p))) this.cancelGrace(p);
       p.bedroom = r;
       if (r && (!p.body || p.zone !== r.zone || !stays(r, p))) this.relocate(p, r);
+      if (p.pet) {
+        const pet = this.at({ x: p.pet[0], y: p.pet[1], z: p.pet[2] });
+        if (pet && pet !== p.bedroom && !admits(pet, p)) p.pet = undefined;
+      }
       this.updateApproach(p);
     }
     this.sync();
@@ -246,13 +257,53 @@ export class BedroomPrivacy {
     this.sync();
   }
 
+  sound(r, now) {
+    const leaves = r.leaves ||= new Map();
+    for (const bit of [1, 2, 4]) {
+      let leaf = leaves.get(bit);
+      const open = !!(r.next & bit);
+      if (!leaf && !open) continue;
+      if (!leaf) {
+        leaf = { at: now, from: 0, open: false };
+        leaves.set(bit, leaf);
+      }
+      if (bit === 2 && !r.window || bit === 4 && !r.inner) {
+        clearTimeout(leaf.timer);
+        leaves.delete(bit);
+        r.audible &= ~bit;
+        continue;
+      }
+      if (leaf.open === open) continue;
+      clearTimeout(leaf.timer);
+      leaf.from = aperture(leaf, now);
+      leaf.open = open;
+      leaf.at = now;
+      if (open && r.paired && !r.held && bit !== 2 && !(r.next & 48)) {
+        const opposite = leaves.get(bit === 1 ? 4 : 1);
+        if (opposite) leaf.at += aperture(opposite, now) / 0.0019;
+      }
+      const edge = bit === 1 ? 0.19 : 0;
+      const delay = leaf.at - now + Math.max(0, open ? (edge - leaf.from) / 0.0027 : (leaf.from - edge) / 0.0019);
+      if (delay > 0) {
+        leaf.timer = setTimeout(() => {
+          if (open) r.audible |= bit;
+          else r.audible &= ~bit;
+          this.room.enforceStudio();
+        }, Math.ceil(delay));
+      } else if (open) r.audible |= bit;
+      else r.audible &= ~bit;
+    }
+  }
+
   sync() {
     const room = this.room;
     for (const r of this.rooms.values()) r.next = (r.held ? 1 : 0) | (publicPane(r) ? 2 : 0);
     for (const p of room.players.values()) {
       const r = p.bedroom;
       if (r && !stays(r, p)) { this.relocate(p, r); this.updateApproach(p); }
-      if (p.gate) p.gate.next |= p.gateMask;
+      // A previous approach may no longer be authorized when an owner
+      // shuts the door or leaves. Never carry its request into the next mask.
+      if (p.gate && (p.bedroom === p.gate || admits(p.gate, p))) p.gate.next |= p.gateMask;
     }
     for (const r of this.rooms.values()) {
       if (r.held && r.inner) r.next |= 4;
@@ -263,6 +314,7 @@ export class BedroomPrivacy {
         if (occupied) r.next = (r.next & ~5) | (occupied & 16 ? 1 : 0) | (occupied & 32 ? 4 : 0);
         else if (r.next & 8 || (r.next & 5) === 5) r.next = (r.next & ~5) | (r.next & 8 || !(r.mask & 4) ? 1 : 4);
       }
+      if ((r.mask ^ r.next) & 7) this.sound(r, Date.now());
       r.mask = r.next;
     }
     let changed = false;
@@ -353,15 +405,16 @@ export class BedroomPrivacy {
       plan.set(id, peers.filter(source => {
         const speaker = this.room.players.get(source);
         if (!listener || !speaker || linked(this.audibleLinks, id, source)) return true;
+        if (!listener.bedroom && !speaker.bedroom) return true;
         if (listener.bedroom === speaker.bedroom)
-          return !listener.bedroom?.inner || listener.behind === speaker.behind || listener.bedroom.mask & 4;
+          return !listener.bedroom?.inner || listener.behind === speaker.behind || listener.bedroom.audible & 4;
         const room = listener.bedroom || speaker.bedroom;
         const other = listener.bedroom ? speaker : listener;
         if (other.bedroom || other.y < room.floor || other.y >= room.floor + 4.25) return false;
         const z = along(room, other);
         const inside = listener.bedroom ? listener : speaker;
-        if (room.inner && inside.behind !== (z >= room.inner) && !(room.mask & 4)) return false;
-        return z >= room.back ? room.mask & 2 : z <= room.door && room.mask & 1;
+        if (room.inner && inside.behind !== (z >= room.inner) && !(room.audible & 4)) return false;
+        return z >= room.back ? room.audible & 2 : z <= room.door && room.audible & 1;
       }));
     }
     return plan;

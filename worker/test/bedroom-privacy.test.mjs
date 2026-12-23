@@ -154,3 +154,43 @@ test("rule: manual and bedroom pauses preserve relationships and ordinary proxim
   pause("pause", false);
   assert.ok(mutual(privacy.audibleLinks, 1, 3));
 });
+
+test("rule: the voice path survives a closing slide, then closes in both directions", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000000 });
+  const { privacy, owner, other, move } = await setup();
+  const heard = () => privacy.filter(new Map([[1, [3]], [3, [1]]]), () => false);
+  move(other, 22);
+  move(owner, 26);
+  assert.deepEqual(heard().get(3), []);
+  t.mock.timers.tick(500);
+  assert.deepEqual(heard().get(3), [1]);
+  move(owner, 37);
+  t.mock.timers.tick(100);
+  assert.deepEqual(heard().get(3), [1]);
+  assert.deepEqual(heard().get(1), [3]);
+  t.mock.timers.tick(500);
+  assert.deepEqual(heard().get(3), []);
+  assert.deepEqual(heard().get(1), []);
+});
+
+test("rule: owner departure and a lost socket give different grace only to existing guests", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000000 });
+  const { privacy, owner, guest, move, set } = await setup();
+  await set(owner, "away", false);
+  assert.equal(move(guest, 37), false);
+  move(guest, 22); move(owner, 37);
+  assert.ok(move(guest, 38));
+  move(owner, 22);
+  t.mock.timers.tick(59000);
+  assert.deepEqual(privacy.occupants(key), [2]);
+  t.mock.timers.tick(1000);
+  assert.equal(guest.bedroom, null);
+  move(guest, 22); move(owner, 37);
+  assert.ok(move(guest, 38));
+  owner.held = true;
+  privacy.leave(owner, true);
+  t.mock.timers.tick(299000);
+  assert.deepEqual(privacy.occupants(key), [2]);
+  t.mock.timers.tick(1000);
+  assert.equal(guest.bedroom, null);
+});
