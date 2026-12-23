@@ -184,12 +184,16 @@
           list.append(button(row.granted ? "Remove Room Access" : "Give Room Access", () => change(row)));
         }
         if (panel.hidden) {
-          if (self) controls = privacy(room, false, dnd => {
-            quiet = dnd;
-            knocks.hidden = dnd;
-            if (!busy) knocks.disabled = dnd;
-          });
-          panel.replaceChildren(head, ...(self ? [go, controls.node, knocks, details] : [list]), status);
+          if (self) {
+            controls = privacy(room, false, dnd => {
+              quiet = dnd;
+              knocks.hidden = dnd;
+              if (!busy) knocks.disabled = dnd;
+            });
+            const switches = make("div", "bedroom-switches");
+            switches.append(controls.node, knocks);
+            panel.replaceChildren(head, go, switches, details, status);
+          } else panel.replaceChildren(head, list, status);
           panel.hidden = false;
         }
       } catch {
