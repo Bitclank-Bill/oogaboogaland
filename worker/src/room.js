@@ -1193,7 +1193,10 @@ export class Room extends DurableObject {
 
   // Binding only. A roster writer must await this before acknowledging a change.
   refreshBedrooms() {
-    if (this.bedrooms) return this.ctx.blockConcurrencyWhile(() => this.bedrooms.refresh());
+    if (this.bedrooms) return this.ctx.blockConcurrencyWhile(async () => {
+      await this.bedrooms.refresh();
+      this.refreshBedroomLighting?.();
+    });
   }
 
   async charactersPublished(changes) {
@@ -1261,7 +1264,7 @@ export class Room extends DurableObject {
       who.equipmentSession = session;
     }
 
-    if (this.bedrooms) await this.refreshBedrooms();
+    if (this.bedrooms) await this.ctx.blockConcurrencyWhile(() => this.bedrooms.refresh());
     if (this.aquarium || !this.env.ROOM) return this.acceptPlayer(request, who);
 
     // Serialize upgrades for this account only, including the peer's admission.

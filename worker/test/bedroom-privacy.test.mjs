@@ -57,6 +57,44 @@ test("rule: an automatic opening never admits the next account, including a fals
   assert.ok(move(guest, 22));
 });
 
+test("regression: a hall pose cannot place a pet or broadcast mount inside a claimed bedroom", async () => {
+  const { privacy, other, owner, move } = await setup();
+  other.zone = "outside";
+  const next = { x: 0, y: -7, z: 22, pet: [0, -6, 34, 0, 0], bc: [0, -550, 3600, 0, 0, 4, 0] };
+  assert.ok(privacy.admit(other, next));
+  assert.equal(next.pet, undefined);
+  assert.equal(next.bc, undefined);
+  assert.equal(privacy.admit(other, { x: 2, y: -5, z: 41.1 }), false);
+  assert.equal(privacy.admit(other, { x: 0, y: -5, z: 41.1 }), true);
+  next.bc = [0, -550, 4200, 0, 0, 4, 0];
+  assert.ok(privacy.admit(other, next));
+  assert.ok(next.bc);
+  assert.ok(move(owner, 37));
+  next.z = 37;
+  assert.ok(privacy.admit(owner, next));
+  assert.equal(next.bc, undefined);
+});
+
+test("regression: releasing a body, changing zones or refreshing a claim cannot reuse an interior pose", async () => {
+  const { privacy, guest, other, owner, move, set } = await setup();
+  assert.ok(move(owner, 37) && move(guest, 36));
+  guest.body = null;
+  privacy.leave(guest, false);
+  assert.equal(privacy.at(guest), null);
+  assert.equal(guest.privateToken, null);
+  owner.zone = "outside";
+  privacy.leave(owner, false);
+  assert.equal(privacy.at(owner), null);
+  await set(owner, "pane", true);
+  other.z = 36;
+  await privacy.refresh();
+  assert.equal(privacy.at(other), null);
+  assert.equal(other.bedroom, null);
+  assert.ok(move(other, 42, -5.7) && move(other, 40, -5.7));
+  await privacy.refresh();
+  assert.equal(other.bedroom.key, key);
+});
+
 test("rule: only a crossing through a deliberate opening admits a window visitor and DND restores the previous setting", async () => {
   const { DB, move, set, owner, guest, other } = await setup();
   await set(owner, "pane", true);

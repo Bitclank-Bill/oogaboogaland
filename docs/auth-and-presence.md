@@ -201,6 +201,7 @@ After a transfer, await `refreshBedrooms()` before sending the new layout.
 Keep this preview local pending integration.
 
 Use `?debug=1&bedrooms=1` with the local Worker to see the controls.
+The island's admission decisions apply even without the preview controls.
 Only the local Worker supplies owner settings and a secured channel.
 The page clears unsent text on channel change. Connection loss closes
 the controls and allows exit without retaining permission to enter. A
@@ -213,7 +214,10 @@ another bedroom’s occupants, while ordinary poses still draw nearby bodies.
 
 The island checks the coordinates before accepting a body pose, including
 a gorilla, and checks a separate pet position before relaying it. A public
-window requires a crossing of the aperture. The island sends the physical
+window requires a crossing of the aperture. A claim refresh cannot turn
+old coordinates into a window visit. Leaving the zone or releasing a body
+clears its last bedroom position. The island also discards broadcast mounts
+with a body or camera inside a claimed bedroom. The island sends the physical
 openings separately from personal admission and returns a refused body to
 the common walk. An owner can hold the door only while inside. The previous
 lock survives. Do Not Disturb suppresses public openings and incoming swap
@@ -231,6 +235,11 @@ an optional automatic pause during secured visits affect both directions
 of island and linked Ooga Chat audio. Pausing leaves the link graph and
 ordinary proximity permissions intact. The Online Oogas panel withholds
 the distance and camera shortcut for someone in another bedroom.
+
+The hub checks the final eye of a targeted or pet view against the same
+socket decisions as the ordinary camera sweep. Overhead cutaways keep a
+rock ceiling over other players’ rooms and entrance passages. Glass and
+open doors still give a natural view from outside.
 
 ### Online Oogas across rooms
 

@@ -1,6 +1,6 @@
 # Debug
 
-With `?debug=1&bedrooms=1`, permanent room claims preview automatic sliding entrances. The preview grants everyone passage and has no lock. It uses the normal room feed. Closed panels stop the orbit camera. The voice preview changes local proximity volume as panels open. It provides no server-side privacy.
+With `?debug=1&bedrooms=1`, permanent room claims preview automatic sliding entrances. Without a [local island enforcing bedroom admission](auth-and-presence.md#bedroom-admission), everyone has passage and proximity volume follows the panels locally. With that island, the flag shows the controls. Account restrictions, camera protection and server voice permissions apply even when the flag is omitted.
 
 On localhost, `?debug=1&net=0&pos=0&slot=obituary#/emberden-aquarium` approaches Bitcoin Is Dead Again. Use a cabinet id from `poker-slot-rules.js` for another seat. Use `slot=bar#/emberden` to watch the four-drink pickup or `slot=lifts#/emberden-aquarium` for the B2 landing. With `slot=shaft` the observer stands between the lift doors, keeping both approaches busy to see the east shaft fallback. The existing `liftChips=0` and `liftChips=100000` fixtures isolate practice chip changes from the browser's poker total.
 

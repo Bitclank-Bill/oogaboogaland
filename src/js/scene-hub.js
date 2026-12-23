@@ -9468,6 +9468,7 @@
       RENDER_OPTS.cutawayFade = RENDER_OPTS.cutawayRockMix = RENDER_OPTS.cutawayRegionCount = 0;
       if (cloudPlaying()) cloudMask();
     }
+    BL.mainRoom.protectView?.(CAMERA_RADIUS, RENDER_OPTS.birdsEyeCutaway, cutawayHeightAt);
     updateAreaLabel();
     if (POSITION_DEBUG && elapsed >= positionDebugNext) {
       positionDebugNext = elapsed + 0.1;

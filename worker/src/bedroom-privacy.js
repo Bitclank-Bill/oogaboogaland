@@ -7,9 +7,12 @@ const along = (room, p) => p.x * room.sin - p.z * room.cos;
 const across = (room, p) => p.x * room.cos + p.z * room.sin;
 const contains = (room, p) => {
   if (p.y < room.floor - 0.01 || p.y >= room.floor + 4.25) return false;
-  const distance = along(room, p);
-  return distance >= room.door && distance <= room.back &&
-    Math.abs(across(room, p)) <= (distance < room.radius - 4.5 ? 1.3 : 3.75);
+  const distance = along(room, p), x = Math.abs(across(room, p));
+  if (distance < room.door || distance > room.radius + 4.5) return false;
+  // The glass sits 20 cm forward of the rear wall. Only the actual
+  // aperture is outdoors in that strip, never the solid rock beside it.
+  if (distance > room.back && room.window && x < 1.75 && p.y >= room.floor + 1 && p.y < room.floor + 3) return false;
+  return x <= (distance < room.radius - 4.5 ? 1.3 : 3.75);
 };
 const publicDoor = r => !r.dnd && (!r.locked || r.held);
 const publicPane = r => !r.dnd && r.pane && r.window;
@@ -108,8 +111,11 @@ export class BedroomPrivacy {
       const r = this.at(p);
       if (p.held || p.bedroomPending) { p.gate = null; p.bedroom = null; continue; }
       if (p.bedroom !== r || r && (r.present || r.away || !guest(r, p))) this.cancelGrace(p);
-      p.bedroom = r;
-      if (r && (!p.body || p.zone !== r.zone || !stays(r, p))) this.relocate(p, r);
+      // A newly claimed or reassigned room can overlap an old pose. An
+      // open window lets an admitted visitor stay, never grants that pose.
+      if (r && (!p.body || p.zone !== r.zone || !(p.bedroom === r ? stays(r, p) : admits(r, p)))) this.relocate(p, r);
+      else p.bedroom = r;
+      if (p.camera && (r || this.cameraInside(p.camera))) p.camera = null;
       if (p.pet) {
         const pet = this.at({ x: p.pet[0], y: p.pet[1], z: p.pet[2] });
         if (pet && pet !== p.bedroom && !admits(pet, p)) p.pet = undefined;
@@ -123,6 +129,10 @@ export class BedroomPrivacy {
     if (p.y > -2.75 || p.y < -23.51) return null;
     for (const r of this.rooms.values()) if (contains(r, p)) return r;
     return null;
+  }
+
+  cameraInside(camera) {
+    return this.at({ x: camera[0] / 100, y: camera[1] / 100, z: camera[2] / 100 });
   }
 
   // Binding callers receive account IDs, never the socket or the grant list.
@@ -147,7 +157,7 @@ export class BedroomPrivacy {
     return moved;
   }
 
-  relocate(p, r) {
+  relocate(p, r, notify = true) {
     // Use the common walkway on this floor. Try the normal approach, then
     // alternate sides along the same ring. Equipment and pet trips stay put.
     const radius = r.door - 1.87;
@@ -162,13 +172,13 @@ export class BedroomPrivacy {
     }
     if (p.interior) this.protocol.interiors?.leave(this.room, p);
     p.y = r.floor;
-    p.returnKey = r.key;
+    p.returnKey = notify ? r.key : null;
     p.bedroom = null;
     p.outsidePose = false;
     p.r = p.pet = p.d = undefined;
     p.camera = null;
     this.cancelGrace(p);
-    if (!p.held) {
+    if (notify && !p.held) {
       this.room.send(p.ws, { t: "bedroom-return", x: p.x, y: p.y, z: p.z, key: r.key });
       this.room.saveAttachment(p);
     }
@@ -189,6 +199,9 @@ export class BedroomPrivacy {
       return false;
     }
     p.windowEntry = !!r && !admits(r, p) && p.bedroom !== r;
+    // Go Live uses its own eye in centimetres. A public zone name or a
+    // remote mount cannot put either end of the broadcast inside HQ rooms.
+    if (msg.bc && (r || this.cameraInside(msg.bc))) msg.bc = undefined;
     if (msg.pet) {
       const pet = this.at({ x: msg.pet[0], y: msg.pet[1], z: msg.pet[2] });
       if (pet && pet !== r && !admits(pet, p)) msg.pet = undefined;
@@ -276,10 +289,14 @@ export class BedroomPrivacy {
   leave(p, lost) {
     // A held socket keeps live media. Dropping membership must never turn
     // that microphone into a hallway source. Wait for a new accepted pose.
-    if (lost && p.bedroom) p.bedroomPending = true;
+    const r = p.bedroom || this.at(p);
+    if (lost && r) p.bedroomPending = true;
     if (!p.body) p.bedroomPending = false;
     p.privateRoom = p.privateToken = null;
     this.depart(p, lost);
+    // Changing zones or relinquishing a body revokes the last position
+    // too. A replacement body must not spawn there before its first pose.
+    if (!lost && r && this.room.players.get(p.id) === p) this.relocate(p, r, false);
     p.gate = null; p.gateMask = 0; p.outsidePose = p.windowEntry = false;
     this.sync();
   }
@@ -421,6 +438,7 @@ export class BedroomPrivacy {
         .bind(+msg.on, p.id, r.key).run();
       if (result.meta.changes && (lock || field === "dnd" && msg.on)) r.held = false;
       await this.refresh();
+      if (result.meta.changes) room.refreshBedroomLighting?.(r.key);
     });
   }
 

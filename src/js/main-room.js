@@ -545,6 +545,9 @@
       } catch { /* Preserve the last good view through a failed poll. */ }
     };
     const step = (now, p, feet, dt = 0, actors) => {
+      // The local Worker can enforce admission even on a page opened
+      // without the debug controls.
+      if (!spaces.length && (previewDoors || BL.bedroomSession?.gates.size)) enablePrivacy();
       const underground = feet < -4 && BL.net.state.characterRepos;
       if (login && login !== BL.net.state.me?.login) {
         login = claimOf = claim = own = backup = selected = review = null;
@@ -569,7 +572,7 @@
       }
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];
-        if (previewDoors && !site.expiresAt && !site.daysAway && site.layout) {
+        if (spaces.length && !site.expiresAt && !site.daysAway && site.layout) {
           // The hearth owns its door and its first-draw fence. HQ 33 has a painted window.
           const hearth = renderer.kind === "webgl2" && !site.layout.palette &&
             (site.portable ? site.builtIn === "hearth" : site.layout.room === "HQ-21");
@@ -600,19 +603,22 @@
     // The socket can know a claim before the public decor feed arrives.
     // The visual owner of a custom door also need not be a standard gate.
     const spaces = [];
-    if (previewDoors) for (const sign of hq.hangingSigns) {
-      const room = sign.room;
-      spaces.push({ room, s: Math.sin(room.angle), c: Math.cos(room.angle),
-        door: Math.hypot(room.entrance.x, room.entrance.z) + 0.37 });
-    }
-    const spaceAt = p => {
-      if (p.y > -2.75 || p.y < -23.51) return null;
+    const enablePrivacy = () => {
+      for (const sign of hq.roomSigns) {
+        const room = sign.room;
+        spaces.push({ room, s: Math.sin(room.angle), c: Math.cos(room.angle),
+          door: Math.hypot(room.entrance.x, room.entrance.z) + 0.37, roof: null });
+      }
+      Object.assign(BL.mainRoom, { cameraClear, transmission, privateAt, labelsVisible, protectView });
+    };
+    const spaceAt = (p, pad = 0) => {
+      if (p.y > -2.75 + pad || p.y < -23.51 - pad) return null;
       for (let i = 0; i < spaces.length; i++) {
         const { room, s, c, door } = spaces[i];
-        if (p.y < room.floor - 0.01 || p.y >= room.ceiling) continue;
+        if (p.y < room.floor - 0.01 - pad || p.y >= room.ceiling + pad) continue;
         const z = p.x * s - p.z * c;
-        if (z < door || z > room.radius + room.depth / 2 ||
-            Math.abs(p.x * c + p.z * s) > (z < room.radius - room.depth / 2 ? room.corridorWidth / 2 : room.width / 2)) continue;
+        if (z < door - pad || z > room.radius + room.depth / 2 + pad ||
+            Math.abs(p.x * c + p.z * s) > pad + (z < room.radius - room.depth / 2 - pad ? room.corridorWidth / 2 : room.width / 2)) continue;
         if (BL.bedroomSession.gates.has(room.roomKey) || sites.get(room)?.gates) return room;
       }
       return null;
@@ -629,7 +635,46 @@
       const room = spaceAt(p);
       return !!room && !BL.bedroomSession.gates.get(room.roomKey)?.inside;
     };
-    if (previewDoors) Object.assign(BL.mainRoom, { cameraClear, transmission, privateAt, labelsVisible });
+    // An overhead slice removes the rock ceiling. Keep a cap over both
+    // the room and its throat for every non-occupant, regardless of lock.
+    const roofOf = ({ room, door }) => {
+      const length = room.radius - room.depth / 2 - door;
+      const color = "#57473f";
+      const geometry = noShadow(merge(box({ w: room.width + 0.4, h: 0.16, d: room.depth + 0.4, color }),
+        box({ w: room.corridorWidth + 0.4, h: 0.15, d: length + 0.4, color, offset: { z: (room.depth + length) / 2 } })));
+      geometry.cutawayPreserve = true;
+      const roof = createNode({ geometry, position: { x: room.x, y: room.ceiling, z: room.z },
+        rotation: { x: 0, y: -room.angle, z: 0 }, sightHidden: true });
+      addChild(root, roof);
+      return roof;
+    };
+    const lastEye = { x: 0, y: 0, z: 0 };
+    let haveEye = false, covered = false;
+    const forbidden = (p, pad) => {
+      const room = spaceAt(p, pad), access = room && BL.bedroomSession.gates.get(room.roomKey);
+      return access && !access.inside && !access.enter ? room : null;
+    };
+    // Targeted looks and pet views can replace the swept orbit entirely.
+    // Recheck the last eye too, since this frame may revoke its access.
+    const protectView = (radius, overhead, heightAt) => {
+      const eye = camera.position, room = forbidden(eye, radius);
+      if (room) {
+        const safe = haveEye && !forbidden(lastEye, radius);
+        eye.x = safe ? lastEye.x : room.approach.x;
+        eye.y = safe ? lastEye.y : room.floor + 1.6;
+        eye.z = safe ? lastEye.z : room.approach.z;
+      }
+      lastEye.x = eye.x; lastEye.y = eye.y; lastEye.z = eye.z;
+      haveEye = true;
+      if (!overhead && !covered) return;
+      covered = overhead;
+      for (let i = 0; i < spaces.length; i++) {
+        const space = spaces[i], r = space.room, gate = BL.bedroomSession.gates.get(r.roomKey);
+        const show = overhead && gate && !gate.inside && heightAt(r.x, r.z) >= r.floor;
+        if (show) space.roof ||= roofOf(space);
+        if (space.roof) space.roof.visible = !!show;
+      }
+    };
     const cut = hide => {
       for (let i = 0; i < visible.length; i++) {
         const { group, plate } = visible[i];
@@ -641,7 +686,8 @@
       active = false;
       if (displayed === sites) displayed = null;
       if (unmount) unmount();
-      if (BL.mainRoom.transmission === transmission) BL.mainRoom.transmission = BL.mainRoom.cameraClear = BL.mainRoom.privateAt = BL.mainRoom.labelsVisible = null;
+      for (const space of spaces) if (space.roof) removeChild(root, space.roof);
+      if (BL.mainRoom.transmission === transmission) BL.mainRoom.transmission = BL.mainRoom.cameraClear = BL.mainRoom.privateAt = BL.mainRoom.labelsVisible = BL.mainRoom.protectView = null;
       document.removeEventListener("keydown", escape, true);
       clearInterval(interval); card.remove(); reopen.remove();
       for (const site of sites.values()) remove(site);
