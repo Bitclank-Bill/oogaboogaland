@@ -1,0 +1,35 @@
+.bedroom-media {
+  position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(104px, 14vh);
+  z-index: 45; width: fit-content; max-width: calc(100% - 32px); max-height: 72dvh; overflow: auto;
+  background: #191817f5; color: #fff6de; border: 1px solid #856443; border-radius: 15px;
+  box-shadow: 0 8px 32px #0007; font: 14px/1.4 system-ui, sans-serif; color-scheme: dark;
+}
+.bedroom-media [hidden], .bedroom-media p:empty, .bedroom-media small:empty { display: none; }
+.bedroom-media :is(header, form, div) { display: flex; gap: 8px; align-items: center; }
+.bedroom-media header { justify-content: space-between; padding: 6px; }
+.bedroom-media section { display: grid; gap: 10px; }
+.bedroom-media > section {
+  width: min(330px, calc(100vw - 66px)); padding: 14px; border-top: 1px solid #5e4735;
+}
+.bedroom-media :is(input, button) {
+  box-sizing: border-box; background: #382f27; color: inherit; border: 1px solid #70573f;
+  border-radius: 9px; padding: 8px 12px; min-height: 40px; font: 650 14px system-ui, sans-serif;
+}
+.bedroom-media input { flex: 1; min-width: 0; background: #100f0e; accent-color: #ffb85a; }
+.bedroom-media input::placeholder { color: #cdbea9; }
+.bedroom-media button { cursor: pointer; }
+.bedroom-media button:hover { border-color: #ffdb8d; }
+.bedroom-media header button:first-child, .bedroom-media form button { background: #ffc16b; color: #291a0b; }
+.bedroom-media header button:last-child { background: #762d27; }
+.bedroom-media small, .bedroom-media p { margin: 0; color: #e6d3b8; font-size: 13px; }
+.bedroom-screen:not(:fullscreen) { display: none; }
+.bedroom-screen:fullscreen { background: black; object-fit: contain; width: 100vw; height: 100vh; }
+.bedroom-video {
+  position: absolute; z-index: 43; left: 12px; top: 86px; width: min(420px, calc(100% - 24px));
+  height: max(200px, min(236px, 56vw)); border: 0; transform-origin: 0 0; background: #111;
+}
+.bedroom-video[style*="matrix"] { left: 0; top: 0; width: 960px; height: 540px; }
+@media (max-width: 600px) {
+  .bedroom-media { bottom: max(125px, env(safe-area-inset-bottom)); }
+  .bedroom-media header small { font-size: 11px; }
+}

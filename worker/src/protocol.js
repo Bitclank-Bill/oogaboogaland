@@ -1,6 +1,7 @@
 import { tessQueue } from "./tess-queue.js";
 export { tessQueue };
 export { multiplayerRuntime } from "./multiplayer-runtime.js";
+import { parseLaptop } from "./bedroom-laptop.js";
 import * as outlook from "./outlook.js";
 export { outlook };
 import * as pokerSuites from "./poker-suites.js";
@@ -461,6 +462,7 @@ export const parseClientMessage = (text) => {
   if (msg.t === "outdoor") return audienceRoom.parseOutdoor(msg);
   if (msg.t === "hockey") return HOCKEY.parse(msg);
   if (msg.t === "bf") return BLOCK.parse(msg);
+  if (msg.t === "laptop") return parseLaptop(msg);
   if (msg.t === "outlook") return outlook.parse(msg);
   if (msg.t === "chair-invite") {
     const { to, table, seat, friend, min } = msg;

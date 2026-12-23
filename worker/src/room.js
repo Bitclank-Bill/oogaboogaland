@@ -58,6 +58,7 @@ import { venueAudience, sendVenueAudience } from "./room-venue-voice.js";
 import * as transferVoice from "./voice-transfer.js";
 import * as voiceStage from "./voice-stage.js";
 import { readFeed } from "./feed-sources.js";
+import { BedroomLaptop, VIDEO, AUDIO } from "./bedroom-laptop.js";
 import * as bedroomMoves from "./bedroom-moves.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
@@ -98,6 +99,8 @@ export class Room extends DurableObject {
       return;
     }
     this.aquarium = ctx?.id?.name === "emberden-aquarium";
+    if (env.ENVIRONMENT === "local" && env.BEDROOM_LAPTOP_OWNER && ctx.id?.name === "island")
+      this.laptop = new BedroomLaptop(this);
     this.suiteViews=[];this.rollers=rollers.fresh();
     if (this.aquarium) this.galleryTrips = [null, null];
     this.catalog = roomCatalog.create(env, CAST_ROWS, castIndex, () => Date.now());
@@ -1348,6 +1351,7 @@ export class Room extends DurableObject {
     }
     const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.catalog.enabled ? ["character-catalog-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : []), ...(this.env?.ROOM_FEEDS === "1" ? [roomFeeds.FEATURE] : [])];
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
+      ...(this.laptop && this.bedrooms ? { laptop: true } : {}),
       ...(this.chairs ? { outlook: this.chairs } : {}),
       ...(this.aquarium ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
         : { features: ["broadcast-v1", PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...shared] }),
@@ -1378,6 +1382,7 @@ export class Room extends DurableObject {
     if (this.players.get(p.id) !== p || p.held) return;
     const step = (t, fn) => { try { fn(); } catch (error) { this.failed("hold", p, error, { t }); } };
     this.finishExhibit(p);
+    this.laptop?.leave(p);
     // The resume key carries the same body and voice through HOLD_MS. Keep its suite
     // partition too. A revocation still reaches the held record, and expiry calls drop.
     this.exitRollers(p,true);
@@ -1531,6 +1536,10 @@ export class Room extends DurableObject {
     if (typeof message !== "string") {
       // Copies and the aquarium relay no NPC, prop or game frames.
       if (this.aquarium) return;
+      if (this.laptop && message instanceof ArrayBuffer && message.byteLength >= 4) {
+        const magic = new DataView(message).getUint32(0, true);
+        if (magic === VIDEO || magic === AUDIO) return this.laptop.frame(p, message, magic);
+      }
       if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === BLOCK.MAGIC) block.frame(this, p, message);
       else if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === GHOST_MAGIC) return; // HALLOWEEN: a page from before the hunt ran on the server (game-host.js)
       else if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === PROP_MAGIC) this.propFrame(p, message);
@@ -1544,6 +1553,10 @@ export class Room extends DurableObject {
       return;
     }
     // The page's own timer sends it, so it is no sign of anyone there (`hereAt`).
+    if (msg && msg.t === "laptop") {
+      p.seenAt = Date.now();
+      return this.laptop?.command(p, msg);
+    }
     if (msg && msg.t === "feed") { p.seenAt = Date.now(); return roomFeeds.message(this, p, msg.k, readFeed); }
     p.seenAt = p.hereAt = Date.now();
     if (!msg) return;
@@ -1944,6 +1957,7 @@ export class Room extends DurableObject {
   // often in the same helper that failed it, and so do a close and a socket error.
   drop(p, reason, detail = null) {
     if (this.players.get(p.id) !== p) return;
+    this.laptop?.leave(p);
     outlook.leave(this, p, true);
     p.seen = null;
     for (const r of this.players.values()) r.seen?.delete(p.id);

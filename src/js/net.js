@@ -534,6 +534,7 @@
   const setRoom = (room) => {
     if (room !== "live") outlook = null;
     const lost = state.room === "live" && room !== "live";
+    if (lost) BL.bedroomMedia?.connect(null);
     state.room = room;
     if (room !== "paused") state.pauseReason = "";
     if (room !== "live") { cabinetSeats.clear(); cabinetSeat = null; state.cabinets = false; finishCabinetRequest("Connection to the arcade was lost"); }
@@ -750,6 +751,10 @@
     if (e.data instanceof ArrayBuffer) {
       const magic = e.data.byteLength >= 4 ? new DataView(e.data).getUint32(0, true) : 0;
       if (magic === 0x315a4642) { for (const fn of bfFrameSubscribers) fn(e.data); return; }
+      if (magic === 0x31564c42 || magic === 0x31414c42) {
+        BL.bedroomMedia?.packet(e.data, magic);
+        return;
+      }
       if (magic === PROP_MAGIC) { for (const fn of propSubscribers) fn(e.data, null); return; }
       if (state.npcHold) return;
       npcFrame = e.data;
@@ -763,6 +768,7 @@
     } catch {
       return;
     }
+    if (msg.t === "laptop") return BL.bedroomMedia?.receive(msg);
     if (msg.t === "equipment") {
       BL.equipment?.receive(msg);
     } else if (msg.t === "cabinets") {
@@ -908,6 +914,9 @@
       state.hostEpoch++;
       state.props = Array.isArray(msg.features) && msg.features.includes(PROP_FEATURE);
       state.selfId = msg.you.id;
+      BL.bedroomMedia?.connect(msg.laptop ? data => {
+        if (typeof data === "string" || ws?.bufferedAmount < 98304) send(data);
+      } : null);
       outlook = Array.isArray(msg.outlook) && msg.outlook.length === BL.outlookChairs.homes.length
         ? { seats: msg.outlook, refused: -1 } : null;
       state.connectionToken = typeof msg.connectionToken === "string" ? msg.connectionToken : "";

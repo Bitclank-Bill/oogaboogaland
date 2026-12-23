@@ -59,6 +59,7 @@
     picture(BL.models.noShadow(BL.models.merge(...parts)), 0, 0, 0, 0, 0, parent);
     const geometry = panel(width, height, 960, 540, sunset);
     geometry.faces[0].emissive = 1;
+    geometry.imageSurface.pixelScreen = true;
     return picture(geometry, -.262, 1.303, 0, Math.PI / 2, 0, parent);
   };
   BL.bedroomLaptop = { build, sunset, width, height };

@@ -273,7 +273,7 @@
     displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
     let active = true, next = 0, request = 0, offset = 0, near = null, own = null, vacant = [];
-    let revision = 0, hearthRoom = null;
+    let revision = 0, hearthRoom = null, laptop = null;
     // The visitor's own claim: whose it is, the rooms it was read beside and when to read it again.
     let below = false, claim = null, claimOf = null, beside = "", claimAt = 0;
     let login = null, custom = false, backup = null, busy = false, folded = false, ready = false;
@@ -645,9 +645,10 @@
         eligible.clear();
         for (const key of keys || []) if (doors.has(key)) eligible.add(doors.get(key).room);
         sites.clear(); visible.length = 0;
-        hearthRoom = null;
+        hearthRoom = laptop = null;
         login = user; ready = !!account; custom = !!account?.custom; backup = account?.backup; own = null;
         for (const [room, site] of seen) {
+          if (site.group?.laptop) laptop = site;
           if (site.portable && site.builtIn === "hearth") hearthRoom = room;
           if (site.group && !site.group.parent) addChild(root, site.group);
           if (!site.plate.parent) addChild(root, site.plate);
@@ -693,6 +694,7 @@
         render();
       }
       editor?.step();
+      BL.bedroomMedia.step(laptop, camera, p, feet);
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];
         if (site.interior) stepInterior(site, now, p, feet);
@@ -708,6 +710,7 @@
     };
     const dispose = () => {
       active = false;
+      BL.bedroomMedia.leave();
       editor?.dispose();
       if (displayed === sites) displayed = null;
       if (BL.roomPlacement?.receive === receive) BL.roomPlacement.receive = null;

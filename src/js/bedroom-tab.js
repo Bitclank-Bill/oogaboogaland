@@ -1,0 +1,134 @@
+// Browser-selected tabs only. The host paints its native video straight to
+// the laptop. Visitors receive independent 640x360 pictures, so joining does
+// not depend on a previous keyframe. Audio uses a separate gated channel.
+(() => {
+  "use strict";
+  const BL = window.BL;
+  const select = async () => {
+    if (!navigator.mediaDevices?.getDisplayMedia) throw Error("Share a tab in desktop Chrome.");
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: "browser", width: { ideal: 1280 }, frameRate: { max: 30 } },
+      audio: { suppressLocalAudioPlayback: true }, selfBrowserSurface: "exclude",
+      surfaceSwitching: "exclude", monitorTypeSurfaces: "exclude", systemAudio: "exclude"
+    });
+    if (stream.getVideoTracks()[0]?.getSettings().displaySurface === "browser") return stream;
+    for (const track of stream.getTracks()) track.stop();
+    throw Error("Choose a browser tab. Window and desktop sharing are off.");
+  };
+
+  const create = (surface, stream, send, stop, status) => {
+    const canvas = surface.canvas, g = canvas.getContext("2d");
+    let active = true, video, frame, encoding = false, decoding = false, next = 0;
+    let ctx, pcm, gain, speaker, filter, source, volume = .65;
+    const paint = (image, w, h) => {
+      const k = Math.min(canvas.width / w, canvas.height / h);
+      g.fillStyle = "#050810";
+      g.fillRect(0, 0, canvas.width, canvas.height);
+      g.drawImage(image, (canvas.width - w * k) / 2, (canvas.height - h * k) / 2, w * k, h * k);
+      surface.version++;
+    };
+    if (stream) {
+      const mini = document.createElement("canvas");
+      mini.width = 640; mini.height = 360;
+      const small = mini.getContext("2d");
+      const encode = async blob => {
+        try {
+          if (!active || !blob || blob.size > 49148) return;
+          const message = new Uint8Array(blob.size + 4);
+          new DataView(message.buffer).setUint32(0, 0x31564c42, true);
+          message.set(new Uint8Array(await blob.arrayBuffer()), 4);
+          if (active) send(message.buffer);
+        } finally { encoding = false; }
+      };
+      const update = now => {
+        if (!active) return;
+        if (video.videoWidth && video.videoHeight) {
+          paint(video, video.videoWidth, video.videoHeight);
+          if (!encoding && now >= next) {
+            next = now + 100;
+            encoding = true;
+            small.drawImage(canvas, 0, 0, 640, 360);
+            mini.toBlob(encode, "image/jpeg", .62);
+          }
+        }
+        frame = video.requestVideoFrameCallback(update);
+      };
+      video = document.createElement("video");
+      video.muted = video.playsInline = true;
+      video.srcObject = stream;
+      frame = video.requestVideoFrameCallback(update);
+      video.play().catch(() => { if (active) stop(); });
+    }
+    const startAudio = async () => {
+      try {
+        ctx = new AudioContext({ sampleRate: 24000 });
+        ctx.resume().catch(() => {});
+        await ctx.audioWorklet.addModule("/bedroom-pcm.js");
+        if (!active) return;
+        pcm = new AudioWorkletNode(ctx, "bedroom-pcm", { numberOfInputs: stream ? 1 : 0,
+          channelCount: 1, channelCountMode: "explicit", outputChannelCount: [1], processorOptions: { sender: !!stream } });
+        if (stream) {
+          source = ctx.createMediaStreamSource(stream);
+          source.connect(pcm);
+          pcm.port.onmessage = ({ data }) => {
+            if (!active) return;
+            send(data);
+            pcm.port.postMessage(data, [data]);
+          };
+        }
+        filter = ctx.createBiquadFilter();
+        filter.type = "lowpass";
+        speaker = ctx.createPanner();
+        speaker.panningModel = "HRTF";
+        speaker.rolloffFactor = 0;
+        gain = ctx.createGain();
+        gain.gain.value = 0;
+        pcm.connect(filter).connect(speaker).connect(gain).connect(ctx.destination);
+        if (ctx.state !== "running") status("Use Enable audio to listen.");
+      } catch {
+        if (active) status("Tab audio unavailable. Check the local site build and tab audio setting.");
+      }
+    };
+    const point = { x: 0, y: 0, z: 0 }, ear = { x: 0, y: 0, z: 0 };
+    const update = (camera, listener, feet, screen) => {
+      if (!gain) return;
+      point.x = screen[12]; point.y = screen[13]; point.z = screen[14];
+      ear.x = listener.x; ear.y = feet + 1.45; ear.z = listener.z;
+      const through = BL.mainRoom.transmission?.(point, ear) ?? 0;
+      const dx = point.x - ear.x, dz = point.z - ear.z;
+      const fx = camera.target.x - camera.position.x, fz = camera.target.z - camera.position.z;
+      const distance = Math.hypot(dx, dz), norm = Math.max(.001, distance * Math.hypot(fx, fz));
+      const t = ctx.currentTime;
+      speaker.positionX.setTargetAtTime((dz * fx - dx * fz) / norm, t, .035);
+      speaker.positionZ.setTargetAtTime(-(dx * fx + dz * fz) / norm, t, .035);
+      filter.frequency.setTargetAtTime(800 + 10500 * through, t, .035);
+      gain.gain.setTargetAtTime(volume * through / (1 + .32 * Math.max(0, distance - 2)), t, .035);
+    };
+    const packet = async (data, magic) => {
+      if (stream) return;
+      if (magic === 0x31414c42) {
+        if (pcm && ctx.state === "running") pcm.port.postMessage(data, [data]);
+        return;
+      }
+      if (decoding) return;
+      decoding = true;
+      try {
+        const image = await createImageBitmap(new Blob([new Uint8Array(data, 4)], { type: "image/jpeg" }));
+        if (active && image.width === 640 && image.height === 360) paint(image, 640, 360);
+        image.close();
+      } catch { /* The next frame is independently decodable. */ }
+      finally { decoding = false; }
+    };
+    const dispose = () => {
+      active = false;
+      if (video) { video.cancelVideoFrameCallback(frame); video.pause(); video.srcObject = null; }
+      if (stream) for (const track of stream.getTracks()) track.stop();
+      pcm?.port.close();
+      source?.disconnect();
+      pcm?.disconnect();
+      ctx?.close();
+    };
+    return { update, packet, dispose, startAudio, listen: () => ctx?.resume(), volume: value => { volume = value; } };
+  };
+  BL.bedroomTab = { select, create };
+})();
