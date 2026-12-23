@@ -716,7 +716,8 @@ This draft is available only on a loopback Worker with `BEDROOM_EDITOR=1`
 and migrations `0052` and `0053`. Public islands keep the rules above. The signed-in
 owner opens **Edit room** on their permanent room card. The private 3D
 view stays open while choosing a layout, managing designs and positioning
-furniture. Drag to move the selected item. Drag any gold corner around its
+furniture. Click or tap a movable item in the room or choose it in the
+Furniture dropdown. Drag to move it. Drag any gold corner around its
 centre to turn it, or type the angle in **Turn (°)**. Both controls show
 the same angle. You can also enter a position in metres. Grid snapping is
 optional. Dragging, resetting, undoing and redoing show a private preview.

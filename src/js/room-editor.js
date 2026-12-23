@@ -65,7 +65,7 @@
       '<div class="room-corners" hidden aria-hidden="true"><i></i><i></i><i></i><i></i></div></div><figcaption></figcaption></figure>' +
       '<section><label>Layout<select aria-label="Layout"></select></label>' +
       '<div class="room-items"><label>Furniture<select aria-label="Furniture"></select></label>' +
-      '<p>Drag to move. Drag a corner to turn.</p><div class="room-axes"></div>' +
+      '<p>Tap to select. Drag a corner to turn.</p><div class="room-axes"></div>' +
       '<label class="room-snap"><input type="checkbox"> Snap to 25 cm grid</label>' +
       '<nav><button>Undo</button><button>Redo</button><button>Reset item</button></nav></div>' +
       '<div class="room-manage"><label>Layout name<input type="text" maxlength="32"></label>' +
@@ -170,6 +170,20 @@
     if (!state) return dispose;
 
     const saved = key => row.placements[key] || home[key];
+    // Use the same mesh picker as the island, scoped to this private scene.
+    // A desk above a rug wins the ray at the visible surface, even after a turn.
+    const ray = {};
+    const pick = (x, y) => {
+      if (!pieces.picker) {
+        const targets = [];
+        for (const key in home) if (pieces[key]) targets.push({ node: pieces[key], owner: { key } });
+        for (const node of pieces.interiors?.worktopNodes || []) targets.push({ node, owner: { key: "worktop" } });
+        pieces.picker = BL.weaponTargets.create(targets);
+        pieces.hit = {};
+      }
+      renderer.ray(x, y, camera, ray);
+      return pieces.picker.ray(pieces.hit, ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, camera.far) ? pieces.hit.owner.key : "";
+    };
     const active = () => !state.retained && index === state.active;
     const refresh = (message = "", typing = false) => {
       const locked = busy || !!drag, editing = (active() || reviewing) && !managing && !!id;
@@ -302,7 +316,8 @@
       else if (!active()) ask("select", "Switch to " + state.slots[index].name + "?");
       else submit("place");
     };
-    furniture.onchange = () => { id = furniture.value; draft = saved(id); refresh(); };
+    const select = key => { id = furniture.value = key; draft = saved(id); refresh(); };
+    furniture.onchange = () => select(furniture.value);
     const round = n => snap.checked ? Math.round(n * 4) / 4 : Math.round(n * 100) / 100;
     const edit = () => {
       draft = { x: round(fields.x.valueAsNumber), z: round(fields.z.valueAsNumber), yaw: fields.yaw.valueAsNumber };
@@ -318,20 +333,30 @@
         draft = drag.before; drag = null; refresh();
         return;
       }
-      if (items.hidden || busy || history || !e.isPrimary || e.button || drag || occupied(id) ||
+      if (!root || items.hidden || busy || history || !e.isPrimary || e.button || drag ||
           !Number.isFinite(draft.x + draft.z + draft.yaw)) return;
       const rect = canvas.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top;
       // Keep the middle draggable even when all four touch targets overlap
       // on a narrow desk in a short viewport.
       const radius = Math.min(e.pointerType === "mouse" ? 12 : 21, Math.hypot(x - cx, y - cy));
       const turn = !handles.hidden && corners.some(p => Math.hypot(x - p.x, y - p.y) <= radius);
+      const key = turn ? id : pick(x, y);
+      if (key && key !== id) {
+        if (reviewing) return;
+        if (!same(draft, saved(id))) { refresh("Confirm or cancel this change first."); return; }
+        select(key);
+      }
+      if (occupied(id)) return;
       canvas.setPointerCapture(e.pointerId);
       drag = { pointer: e.pointerId, x: e.clientX, y: e.clientY, before: draft, turn,
+        threshold: e.pointerType === "mouse" ? 2 : 5,
         ox: rect.left + cx, oy: rect.top + cy, start: Math.atan2((cy - y) / 0.8, x - cx) };
       refresh();
     };
     canvas.onpointermove = e => {
       if (drag?.pointer !== e.pointerId) return;
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < drag.threshold) return;
+      drag.threshold = 0;
       if (drag.turn) {
         const x = e.clientX - drag.ox, y = (drag.oy - e.clientY) / 0.8;
         if (x * x + y * y < 16) return;
