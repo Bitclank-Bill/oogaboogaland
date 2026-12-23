@@ -23349,19 +23349,21 @@ const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a b
     const rest=[0,2,255,0,0,0],npc=B.cavemen.get("${BILL}");
     const selected=B.pilot.possess(B.cavemen.get("portlandhodl"));
     B.pilot.navigate({position:{x:s.walkAt.x+6,y:s.floor,z:s.walkAt.z+6},yaw:s.ry,pitch:.5,dist:6});
+    // Measure distance from the occupied bed. The approach can be on either side of it.
+    const dx=s.walkAt.x-s.restX,dz=s.walkAt.z-s.restZ,length=Math.hypot(dx,dz),ux=dx/length,uz=dz/length;
     const rec={id:9901,login:"Bitclank-Bill",display:"Bill",body:"${BILL}",zone:"outside",x:s.restX,y:s.restY,z:s.restZ,yaw:s.ry,jet:0,weapon:0,rest};
     BL.net.remotes.set(rec.id,rec);B.advance(2,1/60);
     const R=BL.remotePlayers.body(rec.id),rdog=R.pet.node,reactions=D.petReactions,resting=onStomach(R),hidden=rdog.sightHidden===true;
     Object.assign(npc.root.position,{x:s.restX+1,y:s.floor+npc.baseY,z:s.restZ+1});npc.root.visible=true;B.advance(1/60,1/60);const npcIgnored=reactions.target===null;
-    const other={id:9902,login:"portlandhodl",body:"w-s-bitcoin",zone:"outside",x:s.walkAt.x+3,y:s.floor,z:s.walkAt.z,yaw:0,jet:0,weapon:0,rest:0};
+    const other={id:9902,login:"portlandhodl",body:"w-s-bitcoin",zone:"outside",x:s.restX+ux*3.5,y:s.floor,z:s.restZ+uz*3.5,yaw:0,jet:0,weapon:0,rest:0};
     BL.net.remotes.set(other.id,other);B.advance(0.5,1/60);const O=BL.remotePlayers.body(other.id),farther=reactions.target===O;
-    other.x=s.walkAt.x+1;B.advance(0.5,1/60);const nearest=reactions.target===O;
+    other.x=s.walkAt.x+ux;other.z=s.walkAt.z+uz;B.advance(0.5,1/60);const nearest=reactions.target===O;
     const me=B.crew.player;BL.net.state.me={id:1,login:"tester"};Object.assign(me.root.position,{x:s.walkAt.x,y:s.floor+me.baseY,z:s.walkAt.z});B.advance(1/60,1/60);const self=reactions.target===me;BL.net.state.me=null;
     BL.net.remotes.delete(other.id);B.advance(0.1,1/60);other.x=99;const gone=reactions.target===null||reactions.target===B.crew.player;
     B.pilot.navigate({position:{x:s.walkAt.x+6,y:s.floor,z:s.walkAt.z+6},yaw:s.ry,pitch:.5,dist:6});B.advance(0.1,1/60);
     rec.rest=[0,3,0,0,0,0];B.advance(0.3,1/60);rec.rest=0;rec.x=s.walkAt.x;rec.y=s.floor;rec.z=s.walkAt.z;B.advance(3,1/60);
     const remoteLanded=down(R);
-    for(let i=0;i<120;i++){rec.x+=.02;rec.z+=.02;B.advance(1/60,1/60);}
+    for(let i=0;i<120;i++){rec.x+=(ux-uz)*.02;rec.z+=(uz+ux)*.02;B.advance(1/60,1/60);}
     B.advance(1,1/60);const remoteFollowed=follows(R);
     rec.jet=1;B.advance(1,1/60);const remoteHat=onHat(R);rec.jet=0;B.advance(3,1/60);const remoteOff=follows(R);
     BL.net.remotes.delete(rec.id);B.advance(0.1,1/60);
@@ -28016,7 +28018,7 @@ const hubPlayerStacking = { name: "players stand on players", why: "regression: 
   // past the crest it holds on the wall below them, and finishes the climb once they leave.
   const climb = await b.evaluate(`(() => {
     const B = __ooga, C = B.clankers, net = BL.net, a = B.cavemen.get("portlandhodl"), e = C.list.find(x => x.owner === a), p = e.root.position;
-    const m = B.mouths.find(m => m.id === "c1"), sx = Math.sin(m.ry), sz = Math.cos(m.ry), side = 3.4, id = 390391, heading = m.ry + Math.PI;
+    const m = B.mouths.find(m => m.id === "c1"), sx = Math.sin(m.ry), sz = Math.cos(m.ry), side = 3, id = 390391, heading = m.ry + Math.PI;
     const px = m.x - sx * 1.05 + sz * side, pz = m.z - sz * 1.05 - sx * side, py = B.island.surfaceAt(px, pz);
     const x = m.x + sx * 3 + sz * side, z = m.z + sz * 3 - sx * side, y = B.island.surfaceAt(x, z);
     const up = () => C.control({ x: -sx, z: -sz, heading, climbAxis: 1 });
@@ -28473,7 +28475,7 @@ const labKeys = { name: "lab keys", why: "rule: B, L and P leave the pile alone,
   const before = await b.evaluate(`window.__ooga.stats().dropsLanded`);
   for (const key of ["b", "l", "p"]) await b.key(key);
   const landed = await b.evaluate(`(() => { const B = window.__ooga; B.advance(4, 1 / 30); return B.stats().dropsLanded - ${before}; })()`);
-  const focused = await b.evaluate(`(() => { const B = window.__ooga, P = B.pilot, a = B.cavemen.get("portlandhodl"); P.possess(a); if (B.crew.sleeping) B.crew.wakePlayer(); P.navigate({ position: { x: 5, y: 0, z: 5 }, yaw: 0, pitch: 0.3, dist: 4 }); a.weapon.aiming = true; B.advance(1, 1 / 60); if (document.getElementById("sheet").dataset.open !== "true") document.getElementById("sheet-toggle").click(); return P.focusAim(); })()`);
+  const focused = await b.evaluate(`(() => { const B = window.__ooga, P = B.pilot, a = B.cavemen.get("portlandhodl"); P.possess(a); if (B.crew.sleeping) B.crew.wakePlayer(); P.navigate({ position: { x: 5, y: 0, z: 5 }, yaw: 0, pitch: 0.3, dist: 4 }); a.weapon.aiming = true; B.advance(1, 1 / 60); const active = P.focusAim(); B.hud.selectTab("bananas"); return active && document.getElementById("sheet").dataset.open === "true"; })()`);
   await b.key("Escape");
   const ui = await b.evaluate(`({ scene: __ooga.scene, driving: !!__ooga.pilot.player, focused: document.body.classList.contains("aim-cursor-focused"), open: document.getElementById("sheet").dataset.open })`);
   await b.key("Escape");
@@ -39183,6 +39185,11 @@ scene("hub", { label: "gorilla stone core", query: "status=chillin", steps: [{ n
     C.possess(e);
     // The driven gorilla is its own body standing for the companion \`e\` (clankers.js separateBodies).
     const g = C.player;
+    // Start the driven body at the measured wall, not at the possession spawn beside its NPC.
+    Object.assign(e.root.position, { x: 7, y: B.island.surfaceAt(7, -4), z: -4 });
+    g.heading = heading; C.respawn(g, x, y, z);
+    g.gorilla.poseManaged(2, x, y, z, heading, 0, false, false, "", g.motion);
+    BL.scene.updateWorld(BL.scenes.hub.root);
     const ix = -sx * 0.6 + sz * 0.8, iz = -sz * 0.6 - sx * 0.8, facing = Math.atan2(ix, iz);
     let buriedFrames = 0, movingFrames = 0, previousX = x, previousZ = z;
     state.trace = [];
@@ -39241,7 +39248,7 @@ scene("hub", { label: "gorilla wall handoff", query: "status=chillin", steps: [{
       else if (reattached) C.control({ x: 0, z: 0, climbAxis: 1, jumpHeld: false });
       else if (frame - jumpFrame < 15) C.control({ x: sx, z: sz, heading: m.ry, jumpHeld: false });
       else if (frame - jumpFrame < 45) C.control({ x: 0, z: 0, jumpHeld: false });
-      else C.control({ x: -sx + sz * 0.35, z: -sz - sx * 0.35, heading: m.ry + Math.PI, run: true, climbAxis: 1, jumpHeld: false });
+      else C.control({ x: -sx - sz * 0.35, z: -sz + sx * 0.35, heading: m.ry + Math.PI, run: true, climbAxis: 1, jumpHeld: false });
       B.advance(1 / 60, 1 / 60);
       if (jumped && !c.active && g.drive.airborne) released = true;
       if (released && c.active && !reattached) {
@@ -39367,7 +39374,8 @@ scene("hub", { label: "gorilla work apron descent", query: "status=clankin", ste
     B.pilot.release(true); C.release(); C.cancelDebugMove(e);
     for (const other of C.list) if (other !== e) { other.owner.override = other.owner.state = "away"; other.active = other.root.visible = false; }
     for (const cave of B.cavemen.values()) cave.root.visible = false;
-    const x = 15, z = 17, roof = B.island.surfaceAt(x, z);
+    const ramp = B.mouths.find(m => m.id === "c5");
+    const x = ramp.x - 3 * Math.sin(ramp.ry), z = ramp.z - 3 * Math.cos(ramp.ry), roof = B.island.surfaceAt(x, z);
     Object.assign(e.root.position, { x, y: roof, z });
     Object.assign(e, { active: true, controlled: false, mode: "working", phase: "travel", route: "apron", site: 0,
       fromSite: -1, pendingSite: -1, parked: false, recover: 0, rest: 0, pound: 0, beat: 0, stand: 0,
@@ -49289,7 +49297,10 @@ const touchRelease = { name: "touch release", why: "regression: on iPhone Safari
       await touch("touchEnd", [push()]);
       // The other thumb, on the view, still turns it.
       const yaw = await b.evaluate("__ooga.pilot.orbit.tYaw");
+      // Move through the drag threshold and let the browser deliver the remaining finger's move.
+      await touch("touchMove", [{ ...other, x: other.x + 24 }]);
       await touch("touchMove", [{ ...other, x: other.x + 40 }]);
+      await b.evaluate("new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
       row.afterWalk = { ...await walk(), look: Math.abs(await b.evaluate("__ooga.pilot.orbit.tYaw") - yaw) > 0.01 };
     } else if (order === "cancel both") {
       await touch("touchCancel");
