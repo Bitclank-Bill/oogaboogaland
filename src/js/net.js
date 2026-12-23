@@ -791,6 +791,8 @@
       for (const fn of feedSubscribers) fn(msg);
     } else if (msg.t === "highscore") {
       if (state.room === "live") for (const fn of highscoreSubscribers) fn(msg.board);
+    } else if (state.bedroomAccess && (msg.t === "bedroom-request" || msg.t === "bedroom-knock")) {
+      BL.bedroomAccess.receive(msg);
     } else if (msg.t === "review") {
       if (msg.notice && typeof msg.notice === "object") for (const fn of reviewSubscribers) fn(msg.notice);
     } else if (msg.t === "studio-mic-revoked") {
@@ -1431,6 +1433,7 @@
       state.reviews = data.reviews === true;
       state.equipment = data.equipment === true;
       state.characterRepos = data.characterRepos === true;
+      state.bedroomAccess = data.bedroomAccess === true;
       state.openJoining = data.openJoining === true;
       // The Ember Den table keeping their chair since their page went (`until` on this page's clock), for held-seat.js.
       const seat = data.seat;

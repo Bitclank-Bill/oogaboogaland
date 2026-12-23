@@ -24403,6 +24403,20 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
   })()`);
   record("hq office: room actions stay visible, only the holder can restart the hour, moves and swaps require current consent, and doors keep their signs, beds and solids",
     Object.values(personal).every(Boolean), JSON.stringify(personal));
+  const grant = await b.evaluate(`(() => {
+    const net = BL.net.state, zone = net.zone, map = __ooga.minimap, room = BL.scenes.hub.bedroom("HQ-12");
+    try {
+      net.zone = "hq";
+      if (!BL.bedroomAccess.locate("HQ-12")) return false;
+      const title = document.getElementById("minimap-card-title").textContent;
+      const landmark = document.querySelector('#minimap-places [data-place="bedroom"]');
+      document.getElementById("minimap-card-a").click();
+      const pin = map.debug.pin;
+      if (pin) document.getElementById("minimap-card-b").click();
+      return !!landmark && title === "HQ 12" && pin?.x === room.x && pin.z === room.z;
+    } finally { map.close(); net.zone = zone; }
+  })()`);
+  record("hq office: marking a grant from the HQ floor pins the granted room even with HQ 4 on the map", grant);
   const r = await b.evaluate(`(() => {
     const H = __ooga.headquarters;
     const doors = H.roomSigns.map((door) => {
