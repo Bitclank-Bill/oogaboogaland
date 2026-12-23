@@ -206,9 +206,15 @@
       const trolley = createNode({ geometry: BM.trolley(), position: { x: 0, y: C.ZIP_HANG + 0.15, z: 0 }, visible: false });
       // Keep the shared ride physics, but fit the hanging body and bar to this Ooga's shoulders and reach.
       const hip = cave ? cave.root.position.y : 0, armZ = cave ? cave.parts.armR.rotation.z : 0;
-      const hang = cave ? { angle: Math.atan2(-cave.elbow.z, cave.elbow.y - cave.elbow.length),
-        hip: C.ZIP_HANG - cave.parts.armR.position.y - Math.hypot(cave.elbow.y - cave.elbow.length, cave.elbow.z) * cave.armScale } : null;
-      if (cave) trolley.scale.x = Math.max(1, (Math.abs(cave.parts.armR.position.x - cave.parts.armL.position.x) + 0.16) / 0.6);
+      let hang = null;
+      if (cave) {
+        const shoulder = cave.parts.armR.position, dy = cave.elbow.y - cave.elbow.length;
+        const reach = Math.hypot(dy, cave.elbow.z) * cave.armScale;
+        // A forward shoulder reaches back to the cable, leaving less of the arm for the vertical drop.
+        const rise = Math.sqrt(Math.max(0, reach * reach - shoulder.z * shoulder.z));
+        hang = { angle: Math.atan2(-cave.elbow.z, dy) - Math.atan2(shoulder.z, rise), hip: C.ZIP_HANG - shoulder.y - rise };
+        trolley.scale.x = Math.max(1, (Math.abs(shoulder.x - cave.parts.armL.position.x) + 0.16) / 0.6);
+      }
       const chute = createNode({ geometry: BM.chute(0), visible: false });
       // Fit the team pack to the same body-relative back as the island's, including shorter/slim Oogas and ride poses.
       const jetGeometry = BM.jetpack(0);
