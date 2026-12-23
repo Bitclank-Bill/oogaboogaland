@@ -41686,6 +41686,45 @@ const cleanroomSweep = { name: "cleanroom sweep", why: "playthrough: a sweep of 
     r.wrong.length === 4 && r.wrong.every(([said, known]) => /^Not that\. ./.test(said) && !known) && r.right.length === 4 && r.right.every(([known, act, n, fixed]) => known && act !== "INSPECT" && n === 1 && fixed), JSON.stringify(r));
   record("cleanroom sweep: finished signed out, it says it was practice, sends nothing and earns nothing", r.fixed === 4 && /^All four put right/.test(r.after) && /practice/.test(r.after) && !r.counts && r.earned === null && r.asked === 0, JSON.stringify([r.after, r.counts, r.earned, r.asked]));
 } };
+const cleanroomGuess = { name: "cleanroom guess", why: "playthrough: Beat the Gorilla is played through both its rounds to the card by Space and the letter keys, every guess kept before the flip it is judged on, nothing sent or saved, and the flips gone once the dialog closes", run: async (b) => {
+  const r = await b.evaluate(`(async () => { const B = __ooga, G = B.cleanroom.guess, C = BL.cleanroomGuess, W = BL.cleanroomSweep, CM = BL.cleanroomModels, S = B.cleanroom.stations, out = { sent: 0, kept: [] };
+    const real = window.fetch, put = Storage.prototype.setItem, stored = []; window.fetch = (...a) => { if (!/^(GET|HEAD)$/i.test(a[1]?.method || "GET")) out.sent++; return real(...a); };
+    Storage.prototype.setItem = function (k, v) { stored.push(k + "=" + v); return put.call(this, k, v); };
+    const modal = document.getElementById("board-modal"), text = () => document.querySelector(".guess-reader").textContent, press = (k) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })), go = () => document.querySelector(".guess-reader .sweep-go");
+    const space = () => { for (const type of ["keydown", "keyup"]) { window.dispatchEvent(new KeyboardEvent(type, { key: " ", code: "Space", bubbles: true })); B.advance(0.1, 1 / 30); } };
+    // The gorilla calls out once he is in view, and not to a visitor still shut in the air shower: a line nobody could
+    // see is said again, and one that was seen is not.
+    let line = null, calls = 0; const one = C.create({ root: BL.scene.createNode(), input: { add() {} }, targets: [], fx: { say: () => { calls++; line = { placed: false }; }, speech: () => line }, host: () => null });
+    const hail = (z) => { one.update(0.1, { x: 0, y: 0, z: CM.LAYOUT.LOCK.z0 + z }); return calls; };
+    out.called = [hail(0.8), hail(-0.6), hail(-0.6), (line = null, hail(-1)), (line.placed = true, hail(-1)), (line = null, hail(-1))]; one.dispose();
+    // The stand is in reach on foot with the sweep's every place filled, and shuts off none of its bay's own work.
+    CM.furnish([...BL.cleanroomStations.blocks(), ...C.blocks(), ...W.everywhere()]); CM.floorOf();
+    const seen = new Map(), queue = [[0, CM.LAYOUT.LOCK.z0 - 1.5]], key = (x, z) => Math.round(x * 4) + "," + Math.round(z * 4); seen.set(key(...queue[0]), queue[0]);
+    while (queue.length) { const [x, z] = queue.pop(); for (const [dx, dz] of [[0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]]) { const at = [x + dx, z + dz], k = key(...at); if (seen.has(k) || !CM.walkable(x, z, ...at, 0, 0.35)) continue; seen.set(k, at); queue.push(at); } }
+    const near = (x, z, d) => { for (const [a, c] of seen.values()) if (Math.hypot(a - x, c - z) < d) return true; return false; };
+    out.reach = near(C.AT.x, C.AT.z, 1.2); out.shut = [...S.spots.map((s) => [s.label, s.x, s.z]), ...S.items.filter((i) => i.stand).map((i) => [i.name, i.sx, i.sz])].filter(([, x, z]) => !near(x, z, 0.5)).map((s) => s[0]);
+    CM.furnish([...BL.cleanroomStations.blocks(), ...C.blocks(), ...W.blocks()]); CM.floorOf();
+    B.pilot.navigate({ position: { x: C.AT.x + 0.2, y: 0, z: C.AT.z + 1.1 }, yaw: 0, pitch: 0.3, dist: 5 }); B.advance(0.3, 1 / 30); out.act = document.getElementById("act").textContent; space();
+    out.intro = text(); go().click();
+    // Round one, switching sides far too often: whatever is chosen, the guess was there first.
+    const flips = Array.from({ length: C.FLIPS }, (_, i) => i % 7 === 6 ? "same" : "other"); let last = 0;
+    for (const f of flips) { const you = G.game.you, was = you.kept, right = you.right; last = f === "same" ? last : 1 - last; press("TH"[last]); out.kept.push(you.flips.at(-1) === last && you.right - right === (was === last ? 1 : 0)); }
+    out.one = { n: G.game.you.flips.length, right: G.game.you.right }; press("H"); out.over = G.game.you.flips.length;
+    go().click(); out.early = G.game.coin === null; B.advance(1, 1 / 30); const bay = JSON.stringify(S.state().entropy);
+    go().click(); for (let i = 0; i < 300 && !document.querySelector(".guess-table"); i++) B.advance(0.1, 1 / 30);
+    out.two = { n: G.game.coin.flips.length, sides: new Set(G.game.coin.flips).size }; out.card = text(); out.bay = bay === JSON.stringify(S.state().entropy);
+    go().click(); out.again = [G.game.you.flips.length, G.game.coin === null]; press("H"); press("Escape"); out.gone = G.game === null && !modal.open;
+    out.stored = stored.filter((s) => /guess|gorilla|flips/i.test(s)); window.fetch = real; Storage.prototype.setItem = put;
+    // It plays a habit well and can do nothing with a fair coin (a coin of its own seed, so the figure never moves).
+    const rnd = BL.math.mulberry32(7), rate = (next) => { let right = 0; for (let g = 0; g < 400; g++) { const h = []; for (let i = 0; i < C.FLIPS; i++) { const guess = C.guess(h), side = next(h); if (guess === side) right++; h.push(side); } } return right / 400 / C.FLIPS; };
+    out.rates = [rate(() => rnd() < 0.5 ? 1 : 0), rate((h) => h.length && rnd() < 0.7 ? 1 - h.at(-1) : h.length ? h.at(-1) : 1)];
+    return out; })()`);
+  record("cleanroom guess: the gorilla's stand is reached on foot and shuts nothing else off, and Space opens the game", r.reach && !r.shut.length && r.act === "PLAY" && /Bet I can guess/.test(r.intro), JSON.stringify([r.reach, r.shut, r.act, r.intro]));
+  record("cleanroom guess: both rounds play to forty flips by the letter keys, each judged on a guess kept before it, and the card names the habit", r.kept.length === 40 && r.kept.every(Boolean) && r.one.n === 40 && r.one.right > 20 && r.over === 40 && r.early && r.two.n === 40 && r.two.sides === 2 && /^What gave you away/.test(r.card) && /You switched sides \d+ times out of 39/.test(r.card) && /doesn't show that flips are secure/.test(r.card) && /Never make up the randomness/.test(r.card), JSON.stringify(r));
+  record("cleanroom guess: the gorilla calls out to a visitor who is out of the air shower, until he has been seen to once", String(r.called) === "0,1,1,2,2,2", JSON.stringify(r.called));
+  record("cleanroom guess: it guesses a habit and not a coin", Math.abs(r.rates[0] - 0.5) < 0.02 && r.rates[1] > 0.6, JSON.stringify(r.rates));
+  record("cleanroom guess: nothing is sent or saved, the bay's own count is left alone, and closing it forgets the flips", r.sent === 0 && !r.stored.length && r.bay && r.again[0] === 0 && r.again[1] && r.gone, JSON.stringify([r.sent, r.stored, r.bay, r.again, r.gone]));
+} };
 const cleanroomStaff = { name: "cleanroom staff", why: "rule: the lab's staff work their bays' equipment in the suit: each walks to a piece, stands where it is worked from and works it, never through equipment or out of its bay, and the visitor's Ooga walks through them", run: async (b) => {
   const r = await b.evaluate(`(() => { const B = __ooga, C = B.cleanroom, S = C.stations, CM = BL.cleanroomModels, list = C.staff.list, out = { n: list.length, strayed: 0, inside: 0, off: 0, far: 0 };
     B.pilot.navigate({ position: { x: 0, y: CM.LAYOUT.DECK.y, z: CM.LAYOUT.HALL.z1 - 4 }, yaw: 0, pitch: 0.3, dist: 5 }); B.advance(0.3, 1 / 30);
@@ -41759,7 +41798,7 @@ const cleanroomCanvas = { name: "cleanroom canvas2d", why: "contract: the Canvas
 } };
 scene("cleanroom", { query: CLEAN_QUERY, opts: { motion: true }, steps: [cleanroomWalking, cleanroomAirlock, cleanroomSealed, cleanroomStations, trip("cleanroom")] });
 scene("cleanroom", { label: "staff", query: CLEAN_QUERY, opts: { motion: true }, steps: [cleanroomStaff] });
-scene("cleanroom", { label: "sweep", query: CLEAN_QUERY, opts: { motion: true }, steps: [cleanroomSweep] });
+scene("cleanroom", { label: "sweep", query: CLEAN_QUERY, opts: { motion: true }, steps: [cleanroomSweep, cleanroomGuess] });
 scene("cleanroom", { label: "doors", url: hubPage(src, `solo=1&character=${CLEAN_OOGA}&pos=0`), opts: { motion: true }, steps: [cleanroomDoors] });
 scene("cleanroom", { label: "canvas2d", query: `canvas2d=1&${CLEAN_QUERY}`, steps: [cleanroomCanvas] });
 scene("factory", { label: "canvas2d", query: "canvas2d=1&character=portlandhodl", steps: [factoryCanvas, factoryGreeter] });
