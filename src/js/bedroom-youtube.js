@@ -39,6 +39,8 @@
     const up = { x: 0, y: 1, z: 0 }, { width, height } = BL.bedroomLaptop;
     const matrix = new Float64Array(16);
     matrix[10] = 1;
+    const last = new Float64Array(16);
+    let projected = false;
     const update = (camera, world) => {
       if (document.fullscreenElement === player) return;
       const w = stage.clientWidth, h = stage.clientHeight;
@@ -70,8 +72,17 @@
         else if (py - top < 200) dock = true;
       }
       if (dock) {
-        if (player.style.transform) player.style.removeProperty("transform");
-      } else player.style.transform = "matrix3d(" + matrix.join(",") + ")";
+        if (projected) player.style.removeProperty("transform");
+        projected = false;
+        return;
+      }
+      let changed = !projected;
+      for (let i = 0; i < 16 && !changed; i++) changed = matrix[i] !== last[i];
+      if (changed) {
+        last.set(matrix);
+        player.style.transform = "matrix3d(" + matrix.join(",") + ")";
+        projected = true;
+      }
     };
     return { update, join, dispose: () => player.remove() };
   };

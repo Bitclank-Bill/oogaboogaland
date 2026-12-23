@@ -113,6 +113,15 @@ On a direct return, the director starts restoring buffers in slices as the outgo
 - **Ember Den audio preload.** On unmuted entry before the first user gesture, `poker-audio.js` can warm the browser’s audio service by preloading two silent PCM samples in an `<audio>` element. The page creates the WAV in memory and uses a `blob:` URL allowed by `media-src`. The element never plays or makes a network request. Web Audio still waits for user activation. On load, error, audio initialization, mute or disposal, the first of these events revokes the URL and clears the element’s source.
 - **Observatory acoustics.** `room-acoustics.js` adds lazy, pooled 37/67/113 ms filtered stereo reflections while the Architect room is active, with no feedback. Footsteps and room cues keep their sound channels; received voice echoes enter before each voice’s own mute/volume/limiter and never enter the microphone or environment bus. Exit cuts the wet output; source disposal removes the parallel path. `architect-audio.js` owns activation and a quiet, slowly changing harmonic/air bed, attenuated during conversation.
 
+### Bedroom laptop preview
+
+The local [bedroom pilot](bedroom-laptop.md) uses the writing desk's transform.
+The screen is a versioned canvas on an ordinary depth-tested image surface.
+Tab audio runs through a same-origin worklet, the bedroom gate transmission,
+a low-pass filter and an HRTF panner. It follows master volume and mute but
+stays outside the outgoing soundscape mix. The YouTube iframe uses its own
+player and audio. Leaving disposes the tracks, context, player and subscriptions.
+
 ### Go Live pilot
 
 If the detached eye or its near plane touches Mainland terrain or an HQ entrance, the preview and feed use the opaque rock texture at the original aspect ratio. The renderer skips that detached view to keep hidden interiors out of both pictures. The director renders any other approved detached lens first, then settles and draws the ordinary gameplay view last for picking. My View uses that render and the Mainland wall and silhouette layer alone. The general overlay canvas and document never enter `gameplay-capture.js`. Go Live uses the immediate outdoor scope or Ember Den's admission and lock state, and closes capture on a transition or unknown state. The optional Soundscape tap is downstream of game levels on the Web Audio output gates. It excludes separate stage audio, voice and standalone media elements. One video and one sound track share the gameplay peer. No desktop or microphone capture is used for that peer.

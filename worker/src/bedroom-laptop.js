@@ -32,7 +32,8 @@ const published = async (db, id, key) => {
   return !check.revoked && check.revision;
 };
 
-const live = (room, p) => !p.held && p.inHub && p.bedroomPose && !!p.body && !p.cabinet && !p.bedroomPending && room.players.get(p.id) === p;
+const live = (room, p) => !p.held && p.inHub && p.bedroomPose && !!p.body &&
+  !p.cabinet && !p.bedroomPending && room.players.get(p.id) === p;
 const owns = (room, p, r) => r && r.owner === p.id && p.bedroom === r && live(room, p) &&
   insideBedroom(r.key, p) && pilot(room.env, p.id);
 
@@ -60,8 +61,8 @@ export class BedroomLaptop {
     const r = room.bedrooms?.rooms.get(key);
     if (!r || !pilot(room.env, r.owner)) return;
     if (msg.op === "watch") {
-      if (p.watchAt > Date.now()) return;
-      p.watchAt = Date.now() + 350;
+      if (p.laptopWatchAt > Date.now()) return;
+      p.laptopWatchAt = Date.now() + 350;
       p.watchKey = key;
       p.watchUntil = Date.now() + 12000;
       this.sync(p);
@@ -69,6 +70,7 @@ export class BedroomLaptop {
     }
     if (!owns(room, p, r)) return;
     if (msg.op === "stop") { this.stop(); return; }
+    if (p.watchKey !== key || p.watchUntil < Date.now()) return;
     if (p.laptopStartAt > Date.now()) return;
     p.laptopStartAt = Date.now() + 500;
     const request = ++this.serial;

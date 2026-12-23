@@ -53,7 +53,7 @@
     stage.append(canvas);
     const release = () => {
       clearTimeout(closeTimer);
-      if (stream) for (const track of stream.getTracks()) track.stop();
+      if (stream) for (const track of stream.getTracks()) { track.onended = null; track.stop(); }
       stream = null;
     };
     const reset = () => {
@@ -149,7 +149,7 @@
       }
       summary.textContent = owner && msg.media ? msg.viewers + " watching · " + msg.listeners + " outside" : "";
       if (at !== msg.at || level !== msg.level || !!msg.media !== !!media) {
-        reset();
+        if (media) reset();
         at = msg.at; level = msg.level; media = msg.media;
         note("");
         if (media?.op === "tab") {

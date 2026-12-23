@@ -83,6 +83,7 @@
         speaker.rolloffFactor = 0;
         gain = ctx.createGain();
         gain.gain.value = 0;
+        // Keep received media out of the island's outgoing soundscape mix.
         pcm.connect(filter).connect(speaker).connect(gain).connect(ctx.destination);
         if (ctx.state !== "running") status("Use Enable audio to listen.");
       } catch {
@@ -91,7 +92,7 @@
     };
     const point = { x: 0, y: 0, z: 0 }, ear = { x: 0, y: 0, z: 0 };
     const update = (camera, listener, feet, screen) => {
-      if (!gain) return;
+      if (!gain || ctx.state !== "running") return;
       point.x = screen[12]; point.y = screen[13]; point.z = screen[14];
       ear.x = listener.x; ear.y = feet + 1.45; ear.z = listener.z;
       const through = BL.mainRoom.transmission?.(point, ear) ?? 0;
@@ -102,7 +103,8 @@
       speaker.positionX.setTargetAtTime((dz * fx - dx * fz) / norm, t, .035);
       speaker.positionZ.setTargetAtTime(-(dx * fx + dz * fz) / norm, t, .035);
       filter.frequency.setTargetAtTime(800 + 10500 * through, t, .035);
-      gain.gain.setTargetAtTime(volume * through / (1 + .32 * Math.max(0, distance - 2)), t, .035);
+      const local = BL.sound.muted ? 0 : BL.sound.master * volume;
+      gain.gain.setTargetAtTime(local * through / (1 + .32 * Math.max(0, distance - 2)), t, .035);
     };
     const packet = async (data, magic) => {
       if (stream) return;
@@ -122,7 +124,7 @@
     const dispose = () => {
       active = false;
       if (video) { video.cancelVideoFrameCallback(frame); video.pause(); video.srcObject = null; }
-      if (stream) for (const track of stream.getTracks()) track.stop();
+      if (stream) for (const track of stream.getTracks()) { track.onended = null; track.stop(); }
       pcm?.port.close();
       source?.disconnect();
       pcm?.disconnect();

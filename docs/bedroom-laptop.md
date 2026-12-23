@@ -1,0 +1,22 @@
+# Bedroom laptop preview
+
+[Issue #1796](https://github.com/OogaBoogaX/oogaboogaland/issues/1796) is approved for local implementation and review. Leave public deployments and paid media services unchanged.
+
+## Local setup
+
+Use the integrated Personal Bedrooms build (#1778, #1781, #1780, #1779 and #1783), including bedroom migrations 0048–0053. The editor branch alone can render furniture. Live controls require the island’s bedroom admission service from #1781.
+
+1. Stage the local site with `BEDROOM_LAPTOP_OWNER=95375789 npm run build:site`. This adds the same-origin audio worklet and the privacy-enhanced YouTube frame permission to that site only.
+2. Use the local Worker with `ENVIRONMENT=local`, a loopback HTTP `SITE_ORIGIN`, character repositories, bedroom access, privacy, interiors and editor enabled. Set `BEDROOM_LAPTOP_OWNER` to the same numeric GitHub ID on the Worker. The example selects w-s-bitcoin.
+3. Publish the ordinary `writing-desk` preset in the owner's verified room. The [HQ 2 example](https://github.com/w-s-bitcoin/ooga/blob/46317a1/main-room/room.json) uses cedar and amber. No custom script, link or account identifier belongs in the layout.
+4. Sign in and approach the desk. Open **Laptop** to paste a YouTube URL or select a browser tab. Stop the current source before switching. The editor shows the idle laptop and moves it with the worktop.
+
+## What each person controls
+
+Only the owner can start, seek for everyone or stop. The island verifies the socket, claimed bedroom, numeric owner and current admission. It checks the published writing desk on start and every five seconds during playback. A missing publication, departure, lost connection or expired watch ends the session. The owner sees subscriber counts, which include browsers waiting for playback permission.
+
+**YouTube.** Watch, short, live and embed links reduce to a video ID and optional time. Joining uses the server start clock. Use **Seek everyone** for shared time changes. Native scrubbing, pause, volume and fullscreen affect only that viewer. **Sync to room** rejoins the shared clock. Buffering, ads, autoplay restrictions and unavailable embeds can interrupt alignment. The player docks when the projected lid is too small, behind the camera or offscreen. This iframe cannot use the room depth buffer or spatial audio.
+
+**Browser tab.** Select only a tab you intend to show, including any subsequent navigation. Enable tab audio in Chrome. Pause and scrub at the source. The laptop shows a depth-tested image. **Fullscreen** enlarges the picture. Listeners may need **Enable audio** after joining. Volume is personal. A browser that keeps playing the original tab can produce a second, non-spatial copy.
+
+Room membership governs video. A separate audio-only path requires an audible doorway and a listener near that entrance. Receivers apply distance, direction and gate transmission. Only the captured tab has spatial audio. The local prototype uses independent JPEG frames (640 × 360, up to 10 fps) and mono PCM at 24 kHz. It drops oversized or backlogged frames. Review bandwidth, privacy and the audience transitions before considering any public rollout. Coordinate with the author of #1001 before adapting Lecture Hall transport.

@@ -65,6 +65,16 @@ move times to limit repeat requests and enforce the shared 24-hour cooldown.
 Expired limits are cleared with expired offers. Account deletion removes
 that player's limits and offers. There is no public list or move history.
 
+**Bedroom laptop (local pilot only).** The [laptop](bedroom-laptop.md) sends
+a video ID and start time or the browser-selected tab and its optional audio
+to the local island. Switching pages in the captured tab changes what others
+see. Admitted viewers in the room receive the picture. Nearby visitors may
+receive tab audio through an open entrance. The owner sees counts for both
+audiences. No microphone access, recording, saved media links or playback
+history. The island holds the current source, time and recipients in memory.
+The embedded YouTube player contacts [external services](external-sources.md)
+when a viewer enters during playback. Stopping or leaving ends delivery.
+
 **Saved bedrooms (local editor only).** With the [local editor](character-repos.md#local-bedroom-editor)
 enabled, D1 stores a private library by numeric account ID. It includes layout
 names, the repository design, furniture placements, unresolved updates, the
