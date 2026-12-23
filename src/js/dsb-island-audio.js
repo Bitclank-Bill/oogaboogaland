@@ -9,7 +9,9 @@
       gain.gain.value=0;source.buffer=buffer;source.loop=true;source.connect(gain);gain.connect(bus);
       voices.push({source,gain});return buffer.getChannelData(0);
     };
-    const insects=loop(4.3),bell=loop(37),lines=loop(11.7),random=BL.math.mulberry32(912);
+    // Ring every third turn. The short buffer holds both notes and their decay
+    // without keeping another 25 seconds of blank audio in memory.
+    const bellPeriod=12.5,insects=loop(4.3),bell=loop(bellPeriod),lines=loop(11.7),random=BL.math.mulberry32(912);
     for(let i=0;i<insects.length;i++){
       const t=i/rate,s=Math.sin(Math.PI*i/insects.length),a=.5+.5*Math.sin(tau*41*t+Math.sin(19*t)*2);
       insects[i]=s*s*a*a*(.3+.7*Math.sin(t*3)**2)*(.42*Math.sin(tau*4096*t+Math.sin(t*17)*3)+random()-.5);
@@ -23,7 +25,8 @@
     };
     strike(bell,2,329,1.36,.9);strike(bell,3.84,493,.91,.72);
     for(const t of [.8,1.1,4.2,6.7,6.82,10.5])strike(lines,t,910+random()*510,.073,.73);
-    for(const v of voices)v.source.start();
+    const start=ctx.currentTime;
+    for(const v of voices)v.source.start(start);
     let enabled=false,last=-1;
     const level=(i,k)=>voices[i].gain.gain.setTargetAtTime(k,ctx.currentTime,.32);
     const update=(p,day,wet)=>{
@@ -32,7 +35,8 @@
       const port=Math.max(0,1-Math.hypot(p.x+39,p.z-60)/31);
       const garden=Math.max(0,1-Math.hypot(p.x-16,p.z-21)/53);
       level(0,.082*day*garden*(1-wet));
-      level(1,.132*day*Math.max(0,1-Math.hypot(p.x-25,p.z-19)/92));
+      const ringing=Math.floor((ctx.currentTime-start)/bellPeriod)%3===0;
+      level(1,ringing ? .132*day*Math.max(0,1-Math.hypot(p.x-25,p.z-19)/92) : 0);
       level(2,.21*port);
     };
     return {update,get enabled(){return enabled;},setEnabled(on){
