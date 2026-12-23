@@ -391,7 +391,8 @@ table keeps the account's chair with its page gone. The Worker (`game-summaries.
 `poker_chips.play` and asks only the tables named there (`GameHost.seatKept`), so nobody else's sign-in wakes one, and a
 table out of reach, or slower than `KEPT_MS` (1.5 s), leaves `seat` out. A page that has pinged in the last 25 s (`SILENT_MS`) is still at the table and is not
 pulled to another tab; a chair its player walked off from by choice is left out too (their page kept its card). The page goes
-to the den for it (`held-seat.js`, `director.js`) and follows that table.
+to the den for it (`held-seat.js`, `director.js`) and follows that table. A chair kept at a High Rollers table is also its
+player's pass back up, whatever chips they have left (`high-rollers.js` `qualifies`).
  A seated page that signs out plays on at a practice table built from the live one, every other
 player an NPC holding their chips (scene-poker.js `toPractice`).
 
