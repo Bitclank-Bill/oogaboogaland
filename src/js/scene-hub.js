@@ -2586,7 +2586,7 @@
   };
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
-    headquarters.mainRooms.step(now, p, p.y - feet);
+    headquarters.mainRooms.step(now, p, p.y - feet, dt);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
     for (const site of headquarters.denSites) {
       const room = site.room;
@@ -7102,6 +7102,10 @@
       }
     }
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {
+      if (BL.bedroomInteriors.preview) {
+        const furnishing = headquarters.mainRooms.nearby(x, y - 1.1, z, reach);
+        if (furnishing) return furnishing;
+      }
       const fireside = BL.hq21.nearby(x, y - 1.1, z, reach);
       if (fireside) return fireside;
       let nearest = null, distance = Math.min(reach, 1.5) ** 2;
@@ -7132,6 +7136,7 @@
     else if (action === STAND_ACTION) crew.standPlayer(pilot.player, true);
     else if (action.kind === "architect-chair") architectCave.sit();
     else if (action.kind === "chair") headquarters.lounge.request(action, pilot.player, "sit", crew);
+    else if (action.kind === "bedroom") BL.bedroomInteriors.use(action, crew);
     else if (action.kind === "hq-terminal") action.use();
     else if (action.hearthChair) BL.hq21.sit(action, crew, pilot);
     else if (action.kind === "bench" || action.kind === "hollow") crew.sitPlayer(action);
@@ -7896,7 +7901,7 @@
     if (action === matrixControl.promptAction && player === matrixControl.promptPlayer && equipped === matrixControl.promptJet && recovering === matrixControl.promptRecovering) return;
     const hadPlayerPrompt = matrixControl.promptAction && matrixControl.promptPlayer;
     const previous = matrixControl.promptAction;
-    if (!action && (previous === STAND_ACTION || previous?.hearthChair || previous?.kind === "hq-terminal")) hud.hideHint();
+    if (!action && (previous === STAND_ACTION || previous?.hearthChair || previous?.kind === "bedroom" || previous?.kind === "hq-terminal")) hud.hideHint();
     matrixControl.promptAction = action;
     matrixControl.promptPlayer = player;
     matrixControl.promptJet = equipped;
@@ -7928,6 +7933,9 @@
       } else if (action.kind === "chair") {
         hud.hint(COARSE ? "Tap SIT to enjoy the view" : "Space · Sit   G · Drag chair");
         hud.setAct("SIT");
+      } else if (action.kind === "bedroom") {
+        hud.hint((COARSE ? "Tap " + action.label + " · " : "Space · ") + action.hint);
+        hud.setAct(action.label);
       } else if (action.kind === "hq-terminal") {
         if (action.reading) hud.hideHint();
         else hud.hint((COARSE ? "Tap WATCH" : "Press Space") + " to watch the computer");

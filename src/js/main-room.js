@@ -6,6 +6,7 @@
   const BL = window.BL;
   const { createNode, addChild, removeChild } = BL.scene;
   const { box, merge, noShadow } = BL.models;
+  const interiors = BL.bedroomInteriors.preview;
   const palettes = {
     cedar: ["#4a251c", "#ad5b37", "#b34934", "#fac478"],
     lagoon: ["#192c33", "#975633", "#137877", "#f3b463"],
@@ -67,7 +68,7 @@
       slab(x + 0.4, 0.86, z, 0.018, 0.05, 2.48, trim);
       for (const end of [-1, 1]) {
         slab(x, 0.4, z + end * 1.08, 0.66, 0.8, 0.13, dark);
-        if (desk && end < 0) continue;
+        if (interiors || desk && end < 0) continue;
         for (let j = 0; j < 3; j++) {
           const y = 0.21 + j * 0.23;
           slab(x, y, z + end * 0.73, 0.66, 0.215, 0.54, cloth);
@@ -98,6 +99,7 @@
         for (let j = -2; j <= 2; j++) slab(x, 1.72, z + j * 0.09, 0.21, 0.71 - Math.abs(j) * 0.21, 0.1, j % 2 ? "#3c9267" : "#72b55a");
       } else if (piece === "books") {
         for (let j = 0; j < 5; j++) {
+          if (interiors && j === 2) continue;
           const h = 0.46 + (j % 3) * 0.085;
           slab(x, 1.24 + h / 2, z + (j - 2) * 0.116, 0.27, h, 0.11, [cloth, wood, "#a03537", trim, cloth][j]);
           slab(x + 0.14, 1.35, z + (j - 2) * 0.116, 0.015, 0.035, 0.09, "#ffda95");
@@ -140,6 +142,7 @@
       }), 0, 0.016, -1.38, 0, -Math.PI / 2);
     }
     picture(noShadow(merge(...parts)), 0, 0, 0, 0);
+    if (interiors) group.interiors = BL.bedroomInteriors.create(room, group, l, palettes[l.palette], panel);
     return group;
   };
 
@@ -499,7 +502,7 @@
         const shared = !fresh && await BL.roomFeeds?.read("rooms", 15000);
         // The room can take seconds to answer: ask the Worker only for a visitor still here.
         if (stale()) return;
-        const feed = shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
+        const feed = interiors ? BL.bedroomInteriors.fixture() : shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
         // `now` is the server's clock when the list was read, which for a shared one was a while ago.
         const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant]);
         let account = user === claimOf ? claim : null;
@@ -542,7 +545,15 @@
         render();
       } catch { /* Preserve the last good view through a failed poll. */ }
     };
-    const step = (now, p, feet) => {
+    const nearby = (x, feet, z, reach) => {
+      for (let i = 0; i < visible.length; i++) {
+        const action = visible[i].group?.interiors?.nearby(x, feet, z, reach, camera);
+        if (action) return action;
+      }
+      return null;
+    };
+    const step = (now, p, feet, dt) => {
+      if (interiors && !request) refresh();
       const underground = feet < -4 && BL.net.state.characterRepos;
       if (login && login !== BL.net.state.me?.login) {
         login = claimOf = claim = own = backup = selected = review = null;
@@ -568,7 +579,10 @@
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];
         if (site.interior) stepInterior(site, now, p, feet);
-        else if (site.group) site.group.visible = viewed(site.room);
+        else if (site.group) {
+          site.group.visible = viewed(site.room);
+          if (site.group.visible) site.group.interiors?.step(dt);
+        }
       }
     };
     const cut = hide => {
@@ -586,7 +600,7 @@
       for (const site of sites.values()) remove(site);
       sites.clear(); visible.length = 0;
     };
-    return { step, cut, dispose, refresh, sites, open, get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
+    return { step, cut, dispose, refresh, sites, open, nearby, get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };
   BL.mainRoom = { create, observed };
 })();
