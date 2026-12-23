@@ -243,7 +243,8 @@
       return minutes >= 60 ? Math.floor(minutes / 60) + "h " + minutes % 60 + "m" : minutes > 0 ? minutes + "m" : "";
     };
     const incoming = item => !item.outgoing && left(item);
-    const cancel = () => { review = null; render(); };
+    // Keep keyboard focus in the card without letting a repeated Enter commit.
+    const cancel = e => { review = null; render(); if (!e.detail) buttons[0].focus(); };
     const ownerCard = (site, mine) => {
       const home = labelOf(own.room), here = labelOf(near), key = near.roomKey;
       const offers = claim.offers.filter(item => left(item) && doors.has(item.source) && doors.has(item.target));
@@ -258,7 +259,7 @@
       const action = mine ? item && !item.outgoing ? "accept" : null : site ? "offer" : "move";
       const signature = JSON.stringify([login, action, payload]);
       if (review !== signature || wait) review = null;
-      const preview = () => { review = signature; render(); };
+      const preview = e => { review = signature; render(); if (!e.detail) buttons[1].focus(); };
       const message = text => { note.textContent = text; };
       primary.parentNode.hidden = true;
       if (review) {
@@ -270,7 +271,7 @@
         choice(moving ? "Confirm move" : sending ? "Send offer" : "Confirm swap", () => act(action, payload));
         choice("Cancel", cancel);
       } else if (wait) {
-        message("You can move or swap again in " + wait + ". Update your room file to publish at " + home + ".");
+        message("You can move or swap again in " + wait + "." + (mine ? " Update your room file to publish at " + home + "." : ""));
         if (mine) copy();
       } else if (mine && item) {
         selected = item.token;
@@ -302,6 +303,7 @@
         message("Ask " + other + " to trade " + here + " for your " + home + ".");
         choice("Request room swap", preview);
       }
+      for (let i = count; i < buttons.length; i++) buttons[i].hidden = true;
       actions.hidden = !count;
     };
     const render = () => {
@@ -309,8 +311,7 @@
       const owner = own && own.owner === login && !own.expiresAt && !own.daysAway && claim?.home === own.key &&
         Array.isArray(claim.offers) && !held && !site?.daysAway;
       const hidden = !near || !!site && !held && !mine && !site.daysAway && !owner;
-      actions.hidden = true; count = 0;
-      for (const button of buttons) button.hidden = true;
+      actions.hidden = !owner || hidden; count = 0;
       if (!owner || hidden || folded) review = null;
       card.hidden = hidden || folded;
       reopen.hidden = hidden || !folded;
@@ -318,7 +319,7 @@
       const waiting = backup === near.roomKey, unavailable = own && !mine || backup && !waiting;
       const reserve = custom && open(near) && !unavailable && !mine;
       const label = labelOf(near);
-      title.textContent = label + " · " + (mine ? held ? "Reserved for you" : "Your room" : held ? "Reserved" : owner && site ? site.owner : "Open");
+      title.textContent = label + " · " + (mine ? held ? "Reserved for you" : "Your room" : held ? "Reserved" : owner && site ? "Claimed" : "Open");
       timer.textContent = held ? clock(left(site)) : "";
       const pending = owner && mine && claim.offers.some(incoming);
       reopen.textContent = title.textContent + (pending ? " · Swap request ›" : " ›");
@@ -348,7 +349,7 @@
     const dismiss = () => { folded = true; render(); };
     close.onclick = dismiss;
     reopen.onclick = () => { folded = false; render(); };
-    card.addEventListener("click", e => { if (e.target.tagName === "BUTTON") e.target.blur(); });
+    card.addEventListener("click", e => { if (e.detail && e.target.tagName === "BUTTON") e.target.blur(); });
     const escape = e => {
       if (!card.hidden && e.key === "Escape" && !document.querySelector("dialog:modal")) {
         e.preventDefault(); e.stopPropagation(); dismiss();
