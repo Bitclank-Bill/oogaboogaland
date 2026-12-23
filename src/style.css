@@ -1221,7 +1221,10 @@ body[data-active-scene="block"] .view-hud {
 .hq-claim time { font: 700 13px var(--mono); color: var(--accent-text); }
 .hq-claim section { min-height: 0; overflow: auto; padding: 10px 12px; }
 .hq-claim p { margin: 0; color: rgba(243, 239, 228, 0.88); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
-.hq-claim textarea { box-sizing: border-box; margin-top: 8px; width: 100%; height: 66px; user-select: text; }
+.hq-claim textarea {
+  box-sizing: border-box; margin-top: 8px; padding: 6px 8px; width: 100%; height: 66px; user-select: text;
+  border: 1px solid var(--wood-edge); border-radius: var(--ui-r-in, 6px); background: var(--tablet); color: var(--paper); font: inherit;
+}
 .hq-claim nav { display: flex; flex-wrap: wrap; gap: 9px; padding-bottom: 3px; }
 .hq-claim nav button, .hq-reopen {
   border-radius: 6px; padding: 6px 12px; color: var(--paper); background: var(--stone); border: 2px solid var(--wood-edge);
@@ -1231,7 +1234,7 @@ body[data-active-scene="block"] .view-hud {
 .hq-claim nav button.primary { flex: 1; background: linear-gradient(#e2a04a, var(--accent)); color: var(--accent-ink); }
 .hq-claim nav button[data-action="release"] { flex-basis: 100%; }
 .hq-claim button:disabled { opacity: 0.55; cursor: default; }
-.hq-claim :focus-visible, .hq-reopen:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.hq-claim :focus-visible, .hq-reopen:focus-visible { outline: 2px solid var(--ui-highlight, var(--accent-text)); outline-offset: 2px; }
 @media (pointer: coarse) {
   .hq-claim nav button, .hq-reopen { min-height: 44px; }
 }
@@ -15071,7 +15074,8 @@ body.dsb-menu-open :is(.bottom-hud,.top-hud,#joy-move,#joy-look,#act,.weapon-hud
 .dsb-active #dsb-dance:not([hidden]) + #dsb-context { transform: translateX(4px); }
 .dsb-active #dsb-dance.dancing { background: #53e8d7; color: #102e37; }
 @media (pointer:coarse),(max-width:720px) {
-  .dsb-active #dsb-dance, .dsb-active #dsb-dance:not([hidden]) + #dsb-context { bottom: max(198px,calc(env(safe-area-inset-bottom) + 185px)); }
+  .dsb-active #dsb-dance, .dsb-active #dsb-dance:not([hidden]) + #dsb-context,
+  .dsb-active #dsb-context.sea-rose-action { bottom: max(198px,calc(env(safe-area-inset-bottom) + 185px)); }
 }
 @media (max-height:500px) and (pointer:coarse) {
   .dsb-active #dsb-dance, .dsb-active #dsb-dance:not([hidden]) + #dsb-context { bottom: max(70px,calc(env(safe-area-inset-bottom) + 60px)); width: min(126px,32vw); }
@@ -17057,7 +17061,39 @@ body.arcade-game .cloud-hopper-panel { z-index: 40; }
   transform: translateX(-50%); width: max-content; max-width: min(320px, calc(100vw - 24px));
   pointer-events: none;
 }
-body:has(#block-occasion:not([hidden])) #destination-waypoint { top: calc(11% + 58px + var(--safe-top)); }
+body:not(.dsb-active):has(#block-occasion:not([hidden])) #destination-waypoint { top: calc(11% + 58px + var(--safe-top)); }
+/* A camera view can coexist with walking directions. Give Return its own row
+   below any block caption, even when the arrival arrow folds away. */
+body.dsb-active {
+  --dsb-notice-top: max(11vh, calc(64px + var(--safe-top)));
+  --dsb-map-top: var(--dsb-notice-top);
+}
+body.dsb-active #block-occasion { top: var(--dsb-notice-top); }
+body.dsb-active:has(#block-occasion:not([hidden])) {
+  --dsb-map-top: calc(var(--dsb-notice-top) + 52px);
+}
+body.dsb-active :is(#destination-waypoint, #destination-return) { top: var(--dsb-map-top); }
+body.dsb-active #destination-return:not([hidden]) ~ #destination-waypoint {
+  top: calc(var(--dsb-map-top) + 54px);
+}
+@media (max-width: 400px) {
+  body.dsb-active #block-occasion { font-size: 12px; padding: 6px 10px; }
+}
+/* In short landscape views the centred directions would cover the walker. */
+@media (orientation: landscape) and (max-height: 510px) {
+  body.dsb-active #destination-waypoint {
+    left: auto; right: calc(12px + var(--safe-right)); transform: none; max-width: 36vw;
+  }
+  body.dsb-active #destination-return:not([hidden]) ~ #destination-waypoint { top: var(--dsb-map-top); }
+  /* Leave room for the right thumb action below the distance. */
+  body.dsb-active #destination-waypoint-arrow { width: clamp(40px, calc(50vh - 124px), 80px); }
+}
+@media (orientation: landscape) and (max-height: 360px) {
+  body.dsb-active { --dsb-notice-top: calc(52px + var(--safe-top)); }
+  body.dsb-active #block-occasion { font-size: 12px; padding: 4px 10px; }
+  body.dsb-active:has(#block-occasion:not([hidden])) { --dsb-map-top: calc(var(--dsb-notice-top) + 34px); }
+  body.dsb-active .waypoint-tag { font-size: 12px; padding: 4px 8px; }
+}
 #destination-waypoint-stop {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   min-height: 44px; max-width: 100%; margin: 0 auto; padding: 0; border: 0; border-radius: 14px;
@@ -19020,9 +19056,6 @@ body[data-ui="next"][data-active-scene="hub"] .board-floating button:not(.sheet-
   outline: 2px solid var(--ui-highlight); outline-offset: -2px;
 }
 
-body[data-ui="next"][data-active-scene="hub"] .hq-claim nav button.primary {
-  background: var(--accent); color: var(--accent-ink); border-color: var(--accent);
-}
 body[data-ui="next"][data-active-scene="hub"] .hq-claim p { color: var(--ui-text); font-size: 14px; }
 body[data-ui="next"][data-active-scene="hub"] :is(.hq-reopen, .hq-claim nav button):enabled:hover { border-color: var(--ui-highlight); }
 /* One primary action per prompt. Selected tabs and tools match enabled menu settings. */
@@ -19093,7 +19126,7 @@ body[data-ui="next"][data-active-scene="hub"] :is(
   #equipment-accept, .microphone-dialog .foot-primary, #arrival-route #arrival-guide, .greeter-row .greeter-choice:first-child, .still-there button,
   [data-duel="accept"], [data-action="recipe-copy"], #pad-done, .pad-prompt button:not(.plain),
   .minimap-card-go, .minimap-card-go[hidden] + button, .board-filter-done, .profile-dialog .panel-primary,
-  .notifications-signin-go, .rail .account-top[data-signed="false"], .game-menu-account button[data-primary="true"]
+  .hq-claim nav button.primary, .notifications-signin-go, .rail .account-top[data-signed="false"], .game-menu-account button[data-primary="true"]
 ):enabled {
   background: linear-gradient(var(--action-top, #e2a04a), var(--action-bottom, var(--accent)));
   color: var(--accent-ink); border-color: transparent;
@@ -20306,6 +20339,24 @@ body:has(.fb-table[open]) .dsb-menu-shade, .fb-table[open]::backdrop { backgroun
 #poker #htlc-pay .htlc-tablet { background:var(--vr-dark); border:1px solid var(--vr-edge); }
 #poker #htlc-pay .htlc-tablet .sign { color:var(--vr-gold); }
 #poker #htlc-lock .htlc-hash { user-select:all; background:var(--vr-dark); color:var(--vr-blue); }
+/* The EntropyLab hall's inspection clipboard and its questions (cleanroom-sweep.js). */
+.sweep-reader ol { list-style:none; margin:14px 0 0; padding:0; display:grid; gap:8px; }
+.sweep-reader ol button { width:100%; text-align:left; font-size:15px; }
+.sweep-reader h3 { margin-top:16px; font-size:clamp(19px,3.4vw,24px); }
+.sweep-top { display:flex; align-items:center; gap:16px; }
+.sweep-top h3 { margin:0; }
+.sweep-top p { margin-top:4px; }
+.sweep-badge { flex:none; width:68px; height:68px; }
+.sweep-clues li { display:grid; gap:2px; padding:10px 13px; background:var(--vr-dark); border:1px solid #31536b; border-radius:10px; }
+.sweep-clues span { color:var(--vr-muted); font-size:14px; }
+.sweep-clues .sweep-done { border-color:#3f9d63; }
+.sweep-clues .sweep-done strong::before { content:"✓ "; color:#6fe39a; }
+.sweep-seen { margin:12px 0 0; padding:10px 13px; background:var(--vr-dark); border:1px solid #31536b; border-radius:10px; }
+.sweep-seen dd { margin:0 0 6px; color:#f9edc7; font:600 15px/1.45 ui-monospace,Menlo,monospace; overflow-wrap:anywhere; }
+.sweep-said:not(:empty) { padding:10px 13px; border-left:4px solid #ffb35c; background:#2b2413; border-radius:4px; }
+.sweep-said[data-right="1"] { border-color:#6fe39a; background:#10301f; }
+.sweep-reader .sweep-go { display:block; width:100%; margin-top:16px; background:linear-gradient(#ffda93,#ebb064); color:#182638; border-color:#ffe5aa; font-size:16px; }
+.board-reader .sweep-reader .sweep-go:enabled:hover { background:#ffe3ad; color:#182638; }
 @media (max-width:670px) {
   .vault-reader { padding:12px; font-size:14px; }
   .board-reader .panel-head { padding:7px 12px; }
@@ -20468,23 +20519,45 @@ body[data-active-scene="deep"] .message-line { padding: 0 9px; border-radius: 8p
 }
 
 /* Olympus Bellyflop Classic */
-.dsb-active #dsb-slide { top: calc(var(--safe-top) + 64px); left: auto; right: calc(var(--safe-right) + 12px); bottom: auto; transform: none; min-height: 44px; padding: 10px 16px; color: #abfff4; background: #103844; border-color: #52ebdc; }
-/* The touch radar and its zoom controls occupy the upper right. */
-@media (pointer: coarse) {
-  body[data-ui="next"].dsb-active #dsb-slide {
-    top: var(--banner-controls-bottom, calc(var(--safe-top) + 64px));
-    left: calc(var(--safe-left) + 12px); right: auto;
+#dsb-ticket [data-action="dsb-board"], #dsb-context.slide-board {
+  background: linear-gradient(#8bfff0, #30cbbf); border: 2px solid #cefef1; color: #062c3a;
+  text-shadow: none; box-shadow: 0 3px 0 #076a71, 0 5px 12px #001b2f55;
+}
+#dsb-ticket button:is(:hover,:focus-visible,.virtual-hover), #dsb-context.slide-board:focus-visible {
+  outline: 3px solid #ffce63; outline-offset: 2px;
+}
+#dsb-context.slide-board { white-space: pre-line; font: bold 15px/1.45 system-ui; min-height: 44px; }
+body.dsb-boarding :is(.equipment-hud,#hint,#weapon-reticle),
+body.dsb-active:has(#dsb-ticket:not([hidden])) :is(.equipment-hud,#hint,#weapon-reticle,#act),
+body.dsb-active:has(#dsb-context.slide-board:not([hidden])) :is(#act,#hint) { display: none; }
+body.dsb-active #dsb-context.slide-board { bottom: calc(72px + var(--safe-bottom)); }
+#dsb-ticket {
+  position: absolute; z-index: 9; left: 50%; transform: translateX(-50%);
+  bottom: calc(118px + var(--safe-bottom)); width: min(340px,94vw); box-sizing: border-box;
+  padding: 14px; background: #092a40f5; border: 2px solid #66ded3; border-radius: 14px;
+  color: #fff6d4; box-shadow: 0 6px 24px #03182d70; text-align: center; font: 14px/1.4 system-ui;
+}
+#dsb-ticket strong { color: #ffcf57; font-size: 18px; }
+#dsb-ticket p { margin: 3px 0 10px; white-space: pre-line; }
+#dsb-ticket button {
+  pointer-events: auto; cursor: pointer; min-height: 44px; border-radius: 9px;
+  padding: 0 10px; font: bold 14px system-ui;
+}
+#dsb-ticket [data-action="dsb-dismiss"] { background: transparent; color: #cbfbff; border: none; font-weight: 500; }
+@media (min-width: 850px) and (min-height: 511px) {
+  #dsb-ticket { left: auto; right: calc(30px + var(--safe-right)); bottom: calc(36px + var(--safe-bottom)); transform: none; }
+}
+@media (pointer: coarse), (max-width: 720px) {
+  #dsb-ticket { bottom: calc(166px + var(--safe-bottom)); }
+  body.dsb-active #dsb-context.slide-board {
+    bottom: calc(185px + var(--safe-bottom)); padding: 8px 14px; white-space: pre-line; width: max-content; max-width: 92vw;
   }
 }
+@media (max-height: 510px) {
+  #dsb-ticket { bottom: 50%; transform: translate(-50%,50%); padding: 8px; }
+  body.dsb-active #dsb-context.slide-board { bottom: calc(58px + var(--safe-bottom)); }
+}
 body.dsb-riding #scene { pointer-events: none; }
-body.dsb-active:has(#dsb-context.slide-preview) :is(#minimap,.equipment-hud,.bottom-hud,#weapon-reticle) { display: none; }
-body.dsb-active #dsb-context.slide-preview { bottom: calc(14px + var(--safe-bottom)); white-space: nowrap; }
-@media (max-width: 540px) and (orientation: portrait) {
-  body.dsb-active #dsb-context.slide-preview { bottom: calc(58px + var(--safe-bottom)); }
-}
-@media (max-height: 640px) and (orientation: landscape) {
-  body.dsb-active #dsb-context.slide-preview { left: auto; right: 14px; transform: none; }
-}
 body.dsb-riding :is(#minimap,.topbar,.equipment-hud,.bottom-hud,#joy-look,.position-debug,.dsb-context,.sheet) { display: none; }
 @media (pointer: coarse), (max-width: 720px) {
   body.dsb-riding #sheet~.joysticks { display: block; }
@@ -20505,6 +20578,7 @@ body.dsb-riding :is(#minimap,.topbar,.equipment-hud,.bottom-hud,#joy-look,.posit
   min-height: 44px; padding: 0 16px; border: 1px solid #d0faff; border-radius: 22px;
   color: #fff; background: #092a40de; font: 600 14px system-ui; pointer-events: auto; cursor: pointer;
 }
+#dsb-dive [data-action="dsb-skip-lift"] { right: 106px; color: #8bfff0; }
 @media (max-width: 540px), (max-height: 480px) {
   #dsb-dive { font-size: 14px; top: calc(var(--safe-top) + 6px); padding: 6px 10px; }
   #dsb-dive small { font-size: 12px; }

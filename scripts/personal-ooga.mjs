@@ -1,14 +1,17 @@
 // Local handoff from a reviewed cast file to its owner's standard 2 checkout.
 // Never load a personal builder, update a checkout, reserve a door or push.
 // Run npm run build:worker-data first for the Worker's current cast.
-import { constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sourceOf } from "./character-bake.mjs";
-import { checkCharacter } from "../worker/src/character-repos.js";
+import { expandHelpers, personalSource, sharedHelpers } from "./character-helpers.mjs";
+import { compareCast } from "./character-migration.mjs";
+import { checkCharacter, digestOf } from "../worker/src/character-repos.js";
 import { MANIFEST_BYTES, characterPath, parseManifest } from "../worker/src/ooga-manifest.js";
 import { MAIN_ROOM_BYTES, MAIN_ROOM_PATH, parseMainRoom } from "../worker/src/main-room.js";
 import { LOGIN } from "../worker/src/contributor-policy.js";
+import rows from "../worker/src/characters.gen.json" with { type: "json" };
 
 const cast = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "characters");
 const json = value => JSON.stringify(value, null, 2) + "\n";
@@ -21,6 +24,10 @@ const read = (path, limit) => {
     return readFileSync(fd, "utf8");
   } finally { closeSync(fd); }
 };
+
+const castSource = handle => read(join(cast, handle + ".js"), 1024 * 1024);
+const readBake = file => read(file, globalThis.BL.characterBaked.LIMITS.bytes);
+const castHelpers = () => sharedHelpers(readdirSync(cast).filter(f => f.endsWith(".js")).map(f => castSource(f.slice(0, -3))));
 
 // Only fixed paths and handles checked against the cast can reach here.
 // Write the manifest last so a partial export is never a usable checkout.
@@ -37,32 +44,194 @@ const stage = (out, manifest, files) => {
   writeFileSync(join(out, "ooga.json"), text, { flag: "wx" });
 };
 
-export const exportCast = (login, handle, bake, out) => {
+const checkout = repo => {
+  const manifest = parseManifest(read(join(repo, "ooga.json"), MANIFEST_BYTES));
+  if (manifest.standard !== 2) throw new Error("Upgrade the repository to standard 2 first");
+  return manifest;
+};
+
+// An existing body, even under a former handle or in an undeclared folder,
+// belongs to the owner. Never supply a replacement from the island snapshot.
+const outside = (repo, out) => {
+  const parent = relative(realpathSync(repo), realpathSync(dirname(out)));
+  if (parent !== ".." && !parent.startsWith(".." + sep)) throw new Error("Stage outside the personal checkout");
+};
+const matchesOwner = (login, handle) => {
+  const names = [handle, login, globalThis.BL.contributorIdentities.formerOf(login)].filter(Boolean).map(h => h.toLowerCase());
+  return h => names.includes(h.toLowerCase());
+};
+const addition = (repo, out, login, handle) => {
+  outside(repo, out);
+  const manifest = checkout(repo), taken = matchesOwner(login, handle);
+  if (manifest.characters.some(taken))
+    throw new Error("Preserve the existing character and compare the owner's version separately");
+  for (const name of ["character", "characters"]) {
+    const dir = join(repo, name), stat = lstatSync(dir, { throwIfNoEntry: false });
+    if (stat && !stat.isDirectory()) throw new Error("Expected a character directory");
+    if (stat && readdirSync(dir).some(taken)) throw new Error("Preserve the existing character folder");
+  }
+  if (manifest.movements) {
+    const moves = join(repo, "movements");
+    if (!lstatSync(moves).isDirectory() || !globalThis.BL.characterMovements.valid(JSON.parse(read(join(moves, handle + ".json"), 2048))))
+      throw new Error("Expected valid personal movements for " + handle);
+  }
+  return { ...manifest, characters: [...manifest.characters, handle] };
+};
+
+const hasAppearance = row => row.has_look_code || Object.keys(row.look).length;
+const castRow = handle => {
+  const row = rows.find(c => c.handle === handle);
+  if (!row?.custom_character || !hasAppearance(row))
+    throw new Error("No custom cast appearance to export for " + handle);
+  return { ...row, source: sourceOf(castSource(handle)) };
+};
+
+const builderFor = (handle, source) => {
+  const builder = personalSource(source, castHelpers());
+  if (expandHelpers(builder, source) !== source) throw new Error("Shared helpers changed the reviewed source");
+  return builder;
+};
+
+export const exportCast = (login, handle, bake, out, repo, compared) => {
   if (!LOGIN.test(login) || !LOGIN.test(handle)) throw new Error("Expected a GitHub login and cast handle");
-  const source = read(join(cast, handle + ".js"), 1024 * 1024);
-  const text = read(bake, globalThis.BL.characterBaked.LIMITS.bytes);
+  castRow(handle);
+  const source = castSource(handle);
+  const text = bake === "--fresh" ? compared : readBake(bake);
   const checked = checkCharacter(text, handle, login);
   const { made } = JSON.parse(checked.text);
   if (!made || made.source !== sourceOf(source) || Object.keys(made.worn).length)
     throw new Error("Use a fresh, unequipped bake of this exact cast file");
+  if (checked.text !== compared) throw new Error("The supplied bake differs from the compared body");
   const path = characterPath(2, handle);
-  stage(out, { standard: 2, characters: [handle] }, [
-    [path, checked.text], [join(dirname(path), "src", handle + ".js"), source]
+  const manifest = repo ? addition(repo, out, login, handle) : { standard: 2, characters: [handle] };
+  stage(out, manifest, [
+    [path, checked.text], [join(dirname(path), "src", handle + ".js"), builderFor(handle, source)]
   ]);
+};
+
+// A login selects the cast entry. Only the Worker can verify the actual
+// GitHub account and repository. Never infer an empty repo from a read error.
+export const ownerCast = (login, repo) => {
+  if (!LOGIN.test(login)) throw new Error("Expected a GitHub login");
+  const owner = rows.find(c => (c.github_login || c.handle).toLowerCase() === login.toLowerCase());
+  if (!owner) throw new Error("No reviewed cast entry for " + login);
+  const row = castRow(owner.handle);
+  if (!repo) return row;
+  const manifest = parseManifest(read(join(repo, "ooga.json"), MANIFEST_BYTES));
+  const names = manifest.characters.filter(matchesOwner(login, row.handle));
+  if (names.length > 1) throw new Error("Resolve multiple current or former character entries first");
+  if (!names.length) {
+    if (manifest.characters.length) throw new Error("Check the owner. This manifest names a different character");
+    return row;
+  }
+  const named = names[0], path = join(repo, characterPath(manifest.standard, named));
+  for (const dir of [dirname(dirname(path)), dirname(path)])
+    if (!lstatSync(dir).isDirectory()) throw new Error("Expected a character directory");
+  const personal = checkCharacter(readBake(path), named, login).text;
+  return { ...row, personal, named };
+};
+
+// Compare a downloaded public list to the exact checked JSON, including
+// the Worker's mapping of a former name onto the current cast handle.
+export const verifyBody = async (login, repo, list) => {
+  const { handle, personal } = ownerCast(login, repo);
+  if (!personal) throw new Error("No personal character declared for " + handle);
+  const snapshot = JSON.parse(read(list, 1024 * 1024));
+  const found = snapshot?.standard === 1 && Array.isArray(snapshot.characters)
+    ? snapshot.characters.filter(c => c?.handle === handle) : [];
+  if (found.length !== 1 || found[0].digest !== await digestOf(personal))
+    throw new Error(handle + " is missing or differs in the supplied publication list");
+  return handle + " body matches the supplied publication list";
+};
+
+const migrate = async (login, target, out) => {
+  if (!target || !out) throw new Error("Specify --new or a checkout and a new output directory");
+  const repo = target === "--new" ? null : target;
+  if (repo) outside(repo, out);
+  const row = ownerCast(login, repo);
+  await compareCast([row], (handle, differences, text, result, existing) => {
+    if (!differences) throw new Error(handle + " already has an offline bake");
+    if (!result) throw new Error(handle + " needs review: " + differences.join(", "));
+    const ready = !existing && !differences.length;
+    const write = (name, data) => writeFileSync(join(out, name), data, { flag: "wx" });
+    const sheet = (file, sample) => {
+      write(file, Buffer.from(sample.sheet.split(",")[1], "base64"));
+      return [
+        "![Cast above, comparison below](" + file + ")",
+        sample.differences.length ? "Review these differences\n\n- " + sample.differences.join("\n- ") : "All sampled images, poses, equipment checks and voice matched.",
+        "Body digest `" + sample.digest + "`."
+      ];
+    };
+    mkdirSync(out);
+    const notes = [
+      "# " + handle + " · migration for @" + login,
+      "The top row is the reviewed island character. Compare the portrait, standing, walking, sitting, aiming and reloading below it.",
+      "## Fresh export", ...sheet("export.png", result)
+    ];
+    if (existing) {
+      notes.push("## Your checkout · " + row.named, ...sheet("checkout.png", existing),
+        existing.digest === result.digest ? "The bodies are identical." : "The body data differs. Keep your edits even if the pictures match.",
+        "No replacement prepared. Keep your current files. The island builder in reference is for comparison only.");
+      const source = castSource(handle);
+      if (sourceOf(source) !== row.source) throw new Error("The cast changed during comparison");
+      mkdirSync(join(out, "reference"));
+      write(join("reference", handle + ".js"), builderFor(handle, source));
+    } else if (ready) {
+      notes.push("## Before publishing", repo
+        ? "Check your repository and default branch. If your checkout changed, regenerate this comparison. Review the manifest diff and add only the files from publish. Preserve every other file."
+        : "Confirm you have no existing or linked repository or unpublished edits. Only for a new repository, use the contents of publish at the root of " + login + "/ooga on rock.",
+        "Keep this report and the previews local. Save your prior revision. Only publish if you approve the result. A public default branch can go live automatically.",
+        "After sync compare the public body digest for " + handle + " with the fresh export. To undo, revert the migration or remove just this newly added handle from the manifest and check sync again.");
+    } else notes.push("Stop and review the differences. No files prepared for publication.");
+    notes.push("Samples cover the body only. Check personal outfits, movement clips, pets and any other custom actions separately. See docs/character-repos.md in OBL.");
+    if (ready) exportCast(login, handle, "--fresh", join(out, "publish"), repo, text);
+    write("README.md", notes.join("\n\n") + "\n");
+    const differs = differences.length || existing?.differences.length;
+    if (differs) process.exitCode = 1;
+    console.log(handle, differs ? "review differences" : existing ? "preserved existing character" : "prepared for review", join(out, "README.md"));
+  });
 };
 
 // A two-file overlay for a reviewed checkout. The owner's local code may
 // produce the input JSON. Only OBL's fixed decor vocabulary can cross over.
 export const stageRoom = (repo, layout, out) => {
-  const manifest = parseManifest(read(join(repo, "ooga.json"), MANIFEST_BYTES));
-  if (manifest.standard !== 2) throw new Error("Upgrade the repository to standard 2 first");
+  const manifest = checkout(repo);
   const room = parseMainRoom(read(layout, MAIN_ROOM_BYTES));
   stage(out, { ...manifest, mainRoom: true }, [[MAIN_ROOM_PATH, json(room)]]);
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [command, ...args] = process.argv.slice(2);
-  if (command === "export" && args.length === 4) exportCast(...args);
-  else if (command === "room" && args.length === 3) stageRoom(...args);
-  else throw new Error("Expected export <login> <handle> <bake.json> <new-dir> or room <checkout> <layout.json> <new-dir>");
+  if (command === "room" && args.length === 3) stageRoom(...args);
+  else if (command === "migrate" && args.length === 3) await migrate(...args);
+  else if (command === "verify" && args.length === 3) console.log(await verifyBody(...args));
+  else if (command === "check" && args.length) {
+    const all = args.length === 1 && args[0] === "--all";
+    const selected = all ? [] : [...new Set(args)].map(castRow);
+    if (all) for (const row of rows) {
+      if (!row.custom_character) continue;
+      if (hasAppearance(row)) selected.push(castRow(row.handle));
+      else console.log(row.handle, "skip identity only");
+    }
+    await compareCast(selected, (handle, differences) => {
+      if (!differences) {
+        console.log(handle, "skip existing offline bake");
+        if (!all) process.exitCode = 1;
+        return;
+      }
+      console.log(handle, differences.length ? "review " + differences.join(", ") : "matches");
+      if (differences.length) process.exitCode = 1;
+    });
+  } else if ((command === "export" && args.length === 4) || (command === "add" && args.length === 5 && args[3])) {
+    const [login, handle, bake] = args;
+    // A previously staged copy may already use coordinate tables. The
+    // input selects only the encoding. Recheck the entire file at export.
+    const exact = bake === "--fresh" || JSON.parse(checkCharacter(readBake(bake), handle, login).text)
+      .geometries.some(mesh => mesh.coordinates !== undefined);
+    await compareCast([castRow(handle)], (name, differences, text) => {
+      if (!differences) throw new Error(name + " already has an offline bake");
+      if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
+      exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text);
+    }, exact);
+  } else throw new Error("Expected migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir> or room <checkout> <layout.json> <new-dir>");
 }

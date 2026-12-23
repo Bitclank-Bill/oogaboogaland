@@ -247,13 +247,17 @@
         s.a.rotation.x=s.b.rotation.x=0;s.right.rotation.x=-1.25;
       }else s.step+=s.back?-1:1;
     };
-    const update=(dt,time,active)=>{
-      if(ball.vy||ball.node.position.y>floor)bounce(dt);
+    // Boarding the slide needs the visitor's gear back before the lift departs.
+    const releaseSeat=active=>{
       if(seated&&avatar.camp.seat!==seated.seat){
         if(jet)crew.wearJetpack(avatar,BL.hubModels.jetpack(),BL.hubModels.jetFlame());
         if(order&&active)hud.toast("Drink order canceled");
         order=seated=null;pilot.showAct();
       }
+    };
+    const update=(dt,time,active)=>{
+      if(ball.vy||ball.node.position.y>floor)bounce(dt);
+      releaseSeat(active);
       // Wait until the pilot has left its shoulder view, then frame the arriving tray.
       // A later orbit gesture or a first-person view stays entirely under player control.
       if(frameSeat&&seated){
@@ -293,7 +297,7 @@
       while(group.children.length)S.removeChild(group,group.children[group.children.length-1]);
       order=seated=null;
     };
-    return {shops,beds,servers,group,ball,hand,contains,near,act,update,dispose,get order(){return order;}};
+    return {shops,beds,servers,group,ball,hand,contains,near,act,releaseSeat,update,dispose,get order(){return order;}};
   };
   BL.dsbBeach={build,create};
 })();

@@ -2803,7 +2803,13 @@
       placed.push(node);
       lights.push({ id: `headquarters:${lights.length}`, node, x, y: y + 1.36, z, lower, radius: ramp ? 6.6 : 5.3, gain: ramp ? 1.21 : 0.95 });
     };
-    // Existing network bed numbers precede every new bunk on either tier.
+    // Old pages reconnect across a release. Keep their lower bed IDs by door number
+    // and the next ID for each upper bunk. Retired pairs stay unused.
+    const hqBed = { 2: 1, 3: 3, 4: 5, 6: 8, 9: 10, 10: 12, 11: 32, 12: 34, 13: 36, 14: 38, 15: 40,
+      18: 46, 19: 48, 20: 50, 21: 52, 22: 54, 23: 56, 24: 58, 25: 60, 28: 66, 29: 68, 30: 70, 31: 72, 32: 74, 33: 76, 34: 78 };
+    const basementBed = { 0: 14, 1: 16, 2: 18, 3: 20, 4: 22, 5: 24, 6: 26, 7: 27, 8: 29, 9: 30,
+      10: 82, 11: 84, 12: 86, 13: 88, 16: 94, 17: 96 };
+    const bedsById = [];
     for (const legacy of [true, false]) for (const level of [island.headquarters, basement]) for (const cave of level.rooms) {
       if (cave.legacy !== legacy) continue;
       const i = cave.index, angle = cave.angle;
@@ -2833,7 +2839,7 @@
       const side = dimensions.width / 2 + 0.5;
       const bedding = LAZY_BEDDING ? headquartersModels.mattressPlaceholder(cave, sign.geometry.roomLifehashSign.hash) : geometry.mattress;
       mattresses.push({
-        roomIndex: i, basement: level === basement, corner: "rear-left", room: cave, node, ...bedding,
+        restId: (cave.basement ? basementBed : hqBed)[i], roomIndex: i, basement: level === basement, corner: "rear-left", room: cave, node, ...bedding,
         x: node.position.x, y: cave.floor, z: node.position.z, sr: -sx, cr: cx, sleeper: null,
         sleep: claim?.headboard ? { ...dimensions, wallInset: dimensions.wallInset - claim.headboard } : dimensions,
         collisionBoxes: new Float64Array([-dimensions.width / 2, 0, -dimensions.depth / 2, dimensions.width / 2, dimensions.surface, dimensions.depth / 2,
@@ -2857,12 +2863,13 @@
       ladders.push({ x: lower.x + cx * ladder.x - sx * ladder.z, z: lower.z + sx * ladder.x + cx * ladder.z,
         nx: cx, nz: sx, bottom: lower.y, top: top.position.y + dimensions.surface, bunk: frame,
         width: ladder.width, gap: PLAYER_RADIUS - lip + 0.04, inset: lip + PLAYER_RADIUS });
-      mattresses.push({ ...lower, corner: "rear-left-upper", node: top, y: cave.floor + bunk.upper, sleeper: null, bunk: frame,
+      mattresses.push({ ...lower, restId: lower.restId + 1, corner: "rear-left-upper", node: top, y: cave.floor + bunk.upper, sleeper: null, bunk: frame,
         weaponsY: cave.floor, weaponsX: bunk.weaponsX });
       // Under the top bed no Ooga stands on the lower one, so it is taken and left from the spot beside it (`standAt`).
       lower.standAt = lower.walkAt;
       if (LAZY_BEDDING) lazyBeds[lazyBeds.length - 1].top = mattresses[mattresses.length - 1];
     }
+    for (const bed of mattresses) bedsById[bed.restId] = bed;
     const denSites = DEN_ROOMS.map((spec) => createDenSite(spec.basement ? basement : island.headquarters, spec));
     const denSite = denSites[0];
     const frameRamp = (ramp, x, y, z, yaw, lower, clearance, top) => {
@@ -2985,7 +2992,7 @@
       landings.push({ at: ramp.entrance, y: floor, label: "Basement", icon: "down" });
       landings.push({ at: foot(ramp), y: basement.balconyFloor, label: "Up to HQ", icon: "up" });
     }
-    return { node: room, lounge, disc, discSeats, denSite, denSites, entrances, mattresses, ladders, roomSigns, hangingSigns, rampMarkers, landings, lazyBeds, beddingActive: false, benches, seats, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
+    return { node: room, lounge, disc, discSeats, denSite, denSites, entrances, mattresses, bedsById, ladders, roomSigns, hangingSigns, rampMarkers, landings, lazyBeds, beddingActive: false, benches, seats, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
   };
   // A poked animal cries out from the shared bubble pool and startles: its own brain decides what that means
   // (the jaguar bolts, the monkey makes for a tree, the toucan takes off, a sleeper wakes).
@@ -8673,6 +8680,44 @@
     const p = player.root.position, feet = p.y - player.baseY;
     return feet < island.surfaceAt(p.x, p.z) - STEP_MAX && !mempoolIsland.coveredAt(p.x, feet + 0.5, p.z);
   };
+  // Only the displayed distance changes. The player's yaw, pitch and zoom stay live.
+  const OUTLOOK_SECONDS = 0.5, OUTLOOK_EYE = { x: 0, y: 0, z: 0 };
+  let outlookPlayer = null, outlookChair = null, outlookTime = 0, outlookFrom = 1, outlookScale = 1;
+  const outlookLimit = (player, dx, dy, dz) => {
+    const body = player.root.position, feet = body.y - player.baseY, hq = island.headquarters;
+    if (feet > hq.ceiling || feet < hq.basement.floor) return 1;
+    const level = feet < hq.floor ? hq.basement : hq, radius = Math.hypot(body.x, body.z);
+    if (radius < level.room.radius) return 1;
+    const angle = Math.atan2(body.x, -body.z);
+    for (const bay of level.outlooks) {
+      if (feet < bay.floor || feet >= bay.floor + (level.ceiling - level.balconyFloor) || radius > bay.radius ||
+          angle < bay.startAngle || angle > bay.endAngle || radius < bay.turn && Math.abs(angle) < bay.throat) continue;
+      // The follow point eases into the chair. Sweep from its destination so a
+      // roof that only crosses the ray late in the sit cannot cause a second jump.
+      const target = pilot.orbit.target;
+      if (!cameraClearAt(target.x, target.y, target.z)) return 1;
+      setVec(OUTLOOK_EYE, target.x + dx, target.y + dy, target.z + dz);
+      sweepCameraVolume(target, OUTLOOK_EYE, false);
+      return Math.min(1, Math.hypot(OUTLOOK_EYE.x - target.x, OUTLOOK_EYE.y - target.y, OUTLOOK_EYE.z - target.z) / Math.hypot(dx, dy, dz));
+    }
+    return 1;
+  };
+  const easeOutlookOrbit = (p, player, chair, dt) => {
+    if (chair !== outlookChair || player !== outlookPlayer) {
+      // A second press mid-transition starts from the distance already on screen.
+      outlookFrom = player === outlookPlayer ? outlookScale : 1;
+      outlookPlayer = player;
+      outlookChair = chair;
+      outlookTime = 0;
+    }
+    const { tx, ty, tz } = pilot.orbit, dx = p.x - tx, dy = p.y - ty, dz = p.z - tz;
+    const limit = chair ? outlookLimit(player, dx, dy, dz) : 1;
+    outlookTime = Math.min(OUTLOOK_SECONDS, outlookTime + dt);
+    const t = outlookTime / OUTLOOK_SECONDS;
+    outlookScale = lerp(outlookFrom, limit, t * t * (3 - 2 * t));
+    if (!chair && outlookTime === OUTLOOK_SECONDS) outlookPlayer = null;
+    if (outlookScale < 1) setVec(p, tx + dx * outlookScale, ty + dy * outlookScale, tz + dz * outlookScale);
+  };
   const clampCamera = (p, closeMix = 0, closeClearance = CLEARANCE, smoothStep = false, dt = 0, resetSmooth = false, directView = false, freeMove = false, preserveExitAngle = false) => {
     if (architectCave?.active) {
       setCameraCave(0); cameraPreviousValid = false; cameraTerrainValid = false;
@@ -8697,7 +8742,12 @@
       CAMERA_TRAIL[0] = CAMERA_VOLUME_FROM.x; CAMERA_TRAIL[1] = CAMERA_VOLUME_FROM.y; CAMERA_TRAIL[2] = CAMERA_VOLUME_FROM.z;
       cameraTrailPlayer = player; cameraTrailCount = cameraTrailNext = 1; cameraTrailSleeping = crew.sleeping;
     }
-    // Orbit views retain their chosen pose everywhere.
+    if (outlookPlayer && (player !== outlookPlayer || !cameraPreviousValid)) outlookPlayer = outlookChair = null;
+    const chair = cameraChair();
+    if (chair || outlookPlayer) {
+      if (closeMix === 0 && pilot.view === "orbit" && !pilot.birdsEyeMix && !pilot.looking) easeOutlookOrbit(p, player, chair, dt);
+      else outlookPlayer = outlookChair = null;
+    }
     // A close-view dolly starting in rock keeps its authored path to the final head position.
     if (combatClose || pilot?.birdsEyeMix > 0 || preserveExitAngle || closeMix === 0 || cameraReentering && closeMix < 1) {
       if (pilot?.birdsEyeMix > 0 || preserveExitAngle || closeMix === 0) { cameraUnrestricted = true; cameraReentering = false; }
@@ -9968,7 +10018,7 @@
   const bedRest = (cave) => {
     const travel = cave.bedTravel;
     if (travel.mode !== "lie" && travel.mode !== "rest") return 0;
-    BED_REST[0] = headquarters.mattresses.indexOf(cave.bedroll) + 1;
+    BED_REST[0] = cave.bedroll?.restId ?? 0;
     if (!BED_REST[0]) return 0;
     BED_REST[1] = travel.mode === "rest" ? 2 : 1;
     BED_REST[2] = BL.crew.SLEEP_POSES.indexOf(travel.pose);
@@ -12538,6 +12588,7 @@
     cameraTrailPlayer = null;
     cameraTrailCount = cameraTrailNext = 0;
     cameraTrailSleeping = false;
+    outlookPlayer = outlookChair = null;
     cameraManualContact = false;
     cameraTerrainValid = false;
     cameraTerrainRecovering = false;
@@ -13191,7 +13242,7 @@
       posed: (cave, feet, rec, dt) => {
         const p = cave.root.position, height = (cave.visualHeight ?? cave.bodyHeight) || 1.4;
         floatPose(cave, feet, height, 0, now);
-        const bed = rec.rest && rec.rest[0] > 0 ? headquarters.mattresses[rec.rest[0] - 1] : null;
+        const bed = rec.rest && rec.rest[0] > 0 ? headquarters.bedsById[rec.rest[0]] : null;
         if (!bed || bed.privateRoom) crew.wakeSleeper(cave);
         const h = hammockAt(rec.x, rec.z);
         if (cave.restBed && cave.restBed !== h) cave.restBed.upright(cave);
@@ -14009,6 +14060,7 @@
     cameraTrailPlayer = null;
     cameraTrailCount = cameraTrailNext = 0;
     cameraTrailSleeping = false;
+    outlookPlayer = outlookChair = null;
     cameraManualContact = false;
     cameraTerrainValid = false;
     cameraTerrainRecovering = false;
@@ -14197,7 +14249,7 @@
         add("shaft", "Open shaft", level.hole, "Landmarks", "core", "Keep clear of the opening in the middle of the basement.");
       } else {
         add("hearth", "Hearth", headquarters.hearth, "Landmarks", "forge", "The fire and benches in the middle of HQ.");
-        add("gallery", "Window gallery", { x: 0, z: -(hq.room.radius + hq.gallery.radius) / 2 }, "Landmarks", "lookout", "The curved windows between the two ramps to the surface.");
+        add("gallery", "Open gallery", { x: 0, z: -(hq.room.radius + hq.gallery.radius) / 2 }, "Landmarks", "lookout", "An open viewing platform between the two ramps to the surface.");
       }
       for (const bay of level.outlooks) {
         if (bay === hq.gallery) continue;
@@ -14205,7 +14257,7 @@
         const side = (Math.cos(angle) > 0 ? "North" : "South") + (angle > 0 ? "east" : "west");
         const tier = bay.floor === level.floor ? "Lower" : "Upper";
         add("lookout-" + tier + "-" + side, tier + " " + side.toLowerCase() + " outlook",
-          { x: Math.sin(angle) * radius, z: -Math.cos(angle) * radius }, "Landmarks", "lookout", "Panoramic window on the " + tier.toLowerCase() + " level.");
+          { x: Math.sin(angle) * radius, z: -Math.cos(angle) * radius }, "Landmarks", "lookout", "Open viewing platform on the " + tier.toLowerCase() + " level.");
       }
       for (const sign of headquarters.roomSigns) {
         if (sign.basement !== lower) continue;

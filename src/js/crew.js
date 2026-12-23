@@ -21,6 +21,7 @@
   const EAT_RATE = 1 / 20;
   const CHEW_PERIOD = 3.2;
   const AMMO_MAX = 30, AMMO_PER_BANANA = 3, RELOAD_PERIOD = 1.2, BURST_ROUNDS = 3, BURST_STEP = 0.09, SHOT_PERIOD = 0.44;
+  const RELOAD_LOW = -0.2, RELOAD_HIGH = -2.3;
   const AIM_LAP = SHOT_PERIOD * AMMO_MAX / BURST_ROUNDS;
   const FOCUSED_AUTO_HOLD = 0.12;
   // A push into the hammock (hub-hammock.js `bump`), k from 0 to 1 over PUSH_TIME: how far both arms are taken from whatever the walk
@@ -66,6 +67,13 @@
     cave.parts.armR.position.z -= offset;
     cave.parts.armL.position.z -= offset;
     cave.weapon.bashOffset = 0;
+  };
+  // Carrying, swapping and bashing can bring both shoulders forward. Clear their combined travel before
+  // the next pose, including a switch back to the primary weapon.
+  const advanceShoulders = (cave, dz) => {
+    cave.parts.armR.position.z += dz;
+    cave.parts.armL.position.z += dz;
+    cave.weapon.bashOffset += dz;
   };
   const AXE_STICK_DELAY = 1, AXE_STICK_BLEND = 0.3, AXE_STICK_ARM = -1.5;
   // The modelled look: a modelled body (models' `modelled`) holds its axe square to its forearm, so the two move as
@@ -1524,7 +1532,8 @@
     // The default belt is inside the shell. Keep two fixed slots on the
     // outer hip so exchanging the ammo counts cannot reorder the shells.
     const { rifle: fit, handling } = holder.traits.shell, slot = index ? fit.spare : fit.belt;
-    const x = slot[0] * h, y = slot[1] * h, z = slot[2] * h;
+    // Leave room for the curved magazine between its centre and the shell.
+    const x = (slot[0] + 0.035) * h, y = slot[1] * h, z = slot[2] * h;
     math.quat.fromAxisAngle(q, 1, 0, 0, HIP_MAGAZINE_PITCH);
     node.quaternion = q;
     setVec(node.position, x, y, z);
@@ -1536,8 +1545,9 @@
     if (lift > 0) {
       // Sweep out around the cheek, then fit the shell to the receiver.
       math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.1825 * k, 0.0675 * k);
-      const arc = lift * (1 - lift);
-      setVec(node.position, lerp(x, gun.position.x + MUZZLE[0], lift) + handling.arc[0] * h * arc,
+      // The rear slot has farther to travel around the side of the shell.
+      const arc = lift * (1 - lift), swing = handling.arc[0] + (index ? 0.27 : 0);
+      setVec(node.position, lerp(x, gun.position.x + MUZZLE[0], lift) + swing * h * arc,
         lerp(y, gun.position.y + MUZZLE[1], lift),
         lerp(z, gun.position.z + MUZZLE[2], lift) + handling.arc[1] * h * arc);
       math.quat.slerpTo(q, gun.quaternion, lift);
@@ -1547,13 +1557,16 @@
     // Trace the empty hand from the actual handguard through a low,
     // outboard arc. Never move the shoulder to make the last bit of reach.
     math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.012 * k, fit.guard * k);
-    const sx = w.aiming ? fit.swap[0] : gun.position.x + MUZZLE[0];
-    const sy = w.aiming ? fit.swap[1] : gun.position.y + MUZZLE[1];
-    const sz = w.aiming ? fit.swap[2] : gun.position.z + MUZZLE[2];
-    const arc = w.aiming ? 0 : reach * (1 - reach);
+    const sx = gun.position.x + MUZZLE[0];
+    const sy = gun.position.y + MUZZLE[1];
+    const sz = gun.position.z + MUZZLE[2];
+    const arc = reach * (1 - reach);
     reachArm(holder, parts.armL, parts.forearmL, holder.reachL, lerp(sx, node.position.x, reach) + handling.handArc[0] * h * arc,
-      lerp(sy, node.position.y, reach) + handling.handArc[1] * h * arc, lerp(sz, node.position.z, reach) + handling.handArc[2] * h * arc, w.aiming ? 1 : reach, -1, 0);
+      lerp(sy, node.position.y, reach) + handling.handArc[1] * h * arc, lerp(sz, node.position.z, reach) + handling.handArc[2] * h * arc, lerp(0.6, 1, reach), -1, 0.2 + lift);
   };
+  const broadRifle = cave => cave.modelled && cave.template.traits.bodyShape === "beer-belly" && !shellRig(cave);
+  const magazineBeltZ = (holder, index) => holder.parts.legL.position.z
+    + (holder.weapon.spareAmmo.length === 2 ? index === fullestMagazine(holder) ? 0.095 : -0.085 : 0) * holder.traits.height;
   const poseMagazine = (holder, index) => {
     if (index >= holder.weapon.spareAmmo.length) {
       const model = holder.magazineModels[index];
@@ -1568,7 +1581,9 @@
     const magazineArmStart = magazineModel.armStart, magazineArmRest = magazineModel.armRest;
     const node = magazineModel.node, loading = (holder.weapon.spareAmmo.length > 0 && holder.weapon.reloadSpare) && holder.weapon.reloadMagazine === index;
     node.visible = !(holder.state === "sleeping" && holder.bedroll?.outdoor);
-    const swapping = holder.weapon.swapTime > 0 && holder.weapon.swapMagazine === index;
+    // A worker can cheer through a swap. Leave the spare on the belt while the cheer owns both arms.
+    const swapping = holder.weapon.swapTime > 0 && holder.weapon.swapMagazine === index
+      && !(holder.state === "working" && holder.cheer > 0 && holder.modelled && !broadRifle(holder) && !shellRig(holder));
     const shell = shellRig(holder) && !loading;
     const parent = swapping || shell ? holder.root : loading ? holder.parts.armR : holder.parts.torso;
     const attached = !node.parent;
@@ -1584,9 +1599,11 @@
       return attached;
     }
     const hip = holder.clubTorsoBounds.max[0];
-    const beltZ = holder.parts.legL.position.z + (holder.weapon.spareAmmo.length === 2 ? index === fullestMagazine(holder) ? 0.095 : -0.085 : 0) * h;
+    const beltZ = magazineBeltZ(holder, index);
     node.poseYaw = swapping ? holder.parts.torso.poseYaw : 0;
     if (swapping) {
+      // A modelled body fits the spare and its hand together once the rifle has its final place.
+      if (holder.modelled) { magazineModel.setAmmo(holder.weapon.spareAmmo[index]); return attached; }
       // The left hand brings the spare from its hip to the lowered rifle,
       // then returns the old magazine to its ranked place on the left hip.
       const parts = holder.parts, torso = parts.torso, gun = parts.gun, arm = parts.armL;
@@ -2447,40 +2464,72 @@
     if (node.quaternion) math.quat.multiply(node.quaternion, GUN_ARM, node.quaternion);
   };
   const shellRig = cave => !!cave.traits?.shell && !!cave.parts.fingersR?.skins?.closed && !!cave.parts.fingersL?.skins?.closed;
+  // Leave room for the stock and the fingers wrapped around it. A beard below
+  // the support hand can stand farther forward than the shirt.
+  const rifleClearance = cave => {
+    const { torso, head, armR } = cave.parts, h = cave.traits.height, bounds = cave.gunHeadBounds;
+    const chest = torso.position.z + cave.clubTorsoBounds.max[2] * torso.scale.z + 0.22 * h;
+    const chin = head.position.y + bounds.min[1] * head.scale.y;
+    return chin < armR.position.y - 0.16 * h ? Math.max(chest, head.position.z + bounds.max[2] * head.scale.z + 0.185 * h) : chest;
+  };
   // A modelled body's hands on its rifle, wherever the rifle has been put. Aiming, the right is round the pistol
-  // grip, and with `straight` that arm is held straight out, the rifle going out along it to the end of its reach.
-  // Carrying (`both`), the right holds the neck of the stock just behind the grip and the left the handguard,
+  // grip. With `straight` the rifle goes out to full reach before the shoulder and elbow are fitted.
+  // Carrying (`both`), the right holds the stock and the left the handguard,
   // elbows down and out, each fist's thumb toward the muzzle; the rifle then moves across the body until the two
   // fists are as far either side of its middle, and the hands take it again there.
-  const gripRifle = (cave, both, straight) => {
+  const gripRifle = (cave, both, straight, load = 0) => {
     const parts = cave.parts, gun = parts.gun, g = gun.quaternion, h = cave.traits.height * gun.scale.x, p = gun.position;
     math.quat.rotateVec(MUZZLE, g, 0, -0.14 * h, -0.184 * h);
     let rx = p.x + MUZZLE[0], ry = p.y + MUZZLE[1], rz = p.z + MUZZLE[2];
+    const bend = straight && cave.weapon.aiming && !parts.forearmR.studyElbow;
     if (straight) {
       const e = cave.elbow, s = parts.armR.position, d = Math.hypot(rx - s.x, ry - s.y, rz - s.z), k = (Math.hypot(e.y, e.z) + e.length) * cave.armScale * 0.999 / d - 1;
       const dx = (rx - s.x) * k, dy = (ry - s.y) * k, dz = (rz - s.z) * k;
       p.x += dx; p.y += dy; p.z += dz; rx += dx; ry += dy; rz += dz;
-      reachArm(cave, parts.armR, parts.forearmR, cave.reachR, rx, ry, rz, -0.8, -1, -0.4);
+      // Fit the shoulder after placing the grip. The elbow can then bend around
+      // the cheek without shifting the muzzle or rolling the forearm back into it.
+      if (bend) advanceShoulders(cave, 0.085 * cave.traits.height);
+      reachArm(cave, parts.armR, parts.forearmR, cave.reachR, rx, ry, rz, bend ? -1.2 : -0.8, -1, -0.4);
     }
     if (both && shellRig(cave)) {
-      // Let the elbows hang below the shoulders. Flaring them out forces
-      // both wrists to bend sideways to line the gloves up with the stock.
+      // Keep the gloves on the wood and let the elbows clear the curved sides of the shell.
       math.quat.rotateVec(MUZZLE, g, 0, -0.02 * h, cave.traits.shell.rifle.stock * h);
-      reachArm(cave, parts.armR, parts.forearmR, cave.reachR, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], 0, -1, 0);
+      reachArm(cave, parts.armR, parts.forearmR, cave.reachR, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], -0.6, -1, 0.2);
       math.quat.rotateVec(MUZZLE, g, 0, -0.012 * h, cave.traits.shell.rifle.guard * h);
-      reachArm(cave, parts.armL, parts.forearmL, cave.reachL, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], 0, -1, 0);
+      reachArm(cave, parts.armL, parts.forearmL, cave.reachL, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], 0.6, -1, 0.2);
       return;
     }
     if (both) {
+      // Spread the grips along the wood and bring the elbows forward around a broad chest.
+      const wide = broadRifle(cave), fitted = !wide && !parts.forearmR.studyElbow, elbowY = wide ? -0.6 : -1;
+      const stock = (wide ? -0.425 : -0.29) * h;
+      const guard = wide ? 0.28 * h : Math.max(GUARD_MIDDLE * h, GUARD_END * h - cave.fist.span);
+      if (wide) {
+        // Carry high across the chest, with the magazine tipped out over the belly. Leave enough
+        // reach for the hands to come in from the shoulders, even on a shorter baked arm.
+        const e = cave.elbow, reach = (Math.hypot(e.y, e.z) + e.length) * cave.armScale;
+        math.quat.fromEuler(g, -0.25 - 0.12 * load, Math.PI / 2 - 0.12, -0.8 + 0.24 * load);
+        setVec(p, -(stock + guard) / 2, parts.armR.position.y - 0.02 * cave.traits.height,
+          parts.armR.position.z + Math.min(0.49 * cave.traits.height, 0.88 * reach));
+      } else if (fitted) {
+        // Keep the low diagonal carry. Turn the stock across the waist before a deep
+        // torso or a low beard pushes the support hand past full extension.
+        const height = cave.traits.height, e = cave.elbow;
+        const reach = (Math.hypot(e.y, e.z) + e.length) * cave.armScale;
+        const gap = rifleClearance(cave) - p.z;
+        const fit = clamp(gap / (0.12 * height), 0, 1);
+        math.quat.fromEuler(g, -0.53 + 0.19 * fit, Math.PI - 2.23 + 0.43 * fit, 0);
+        advanceShoulders(cave, clamp(gap - 0.02 * height, 0, 0.12 * height));
+        p.z += clamp(gap, 0, Math.max(0, parts.armR.position.z + 0.74 * reach - p.z));
+      }
       math.quat.rotateVec(MUZZLE, g, 0, 0, 1);
       const bx = MUZZLE[0], by = MUZZLE[1], bz = MUZZLE[2];
       for (let pass = 0; pass < 2; pass++) {
-        math.quat.rotateVec(MUZZLE, g, 0, -0.02 * h, -0.29 * h);
-        cave.handTurnR = holdPart(cave, parts.armR, parts.forearmR, cave.reachR, g, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], -bx, -by, -bz, 0.0385 * h, 0.047 * h, STOCK_SINK, -0.8, -1, -0.4);
+        math.quat.rotateVec(MUZZLE, g, 0, -0.02 * h, stock);
+        cave.handTurnR = holdPart(cave, parts.armR, parts.forearmR, cave.reachR, g, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], -bx, -by, -bz, 0.0385 * h, 0.047 * h, STOCK_SINK, fitted ? -0.68 : -0.8, elbowY, wide ? 1 : fitted ? 0.32 : -0.4);
         const right = HOLD_AT[0];
-        // The top hand is on the handguard's wood, as far up it as keeps the thumb's side of the fist off the barrel.
-        math.quat.rotateVec(MUZZLE, g, 0, -0.012 * h, Math.max(GUARD_MIDDLE * h, GUARD_END * h - cave.fist.span));
-        cave.handTurnL = holdPart(cave, parts.armL, parts.forearmL, cave.reachL, g, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], bx, by, bz, 0.045 * h, 0.061 * h, GUARD_SINK, 0.8, -1, -0.3);
+        math.quat.rotateVec(MUZZLE, g, 0, -0.012 * h, guard);
+        cave.handTurnL = holdPart(cave, parts.armL, parts.forearmL, cave.reachL, g, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], bx, by, bz, 0.045 * h, 0.061 * h, GUARD_SINK, fitted ? 0.38 : 0.8, elbowY, wide ? 1 : fitted ? 0.4 : -0.3);
         if (pass === 0) p.x -= (right + HOLD_AT[0]) / 2;
       }
       return;
@@ -2492,9 +2541,97 @@
     // Held straight out, the whole arm turns from the shoulder, about its own line to the grip, as far as the hand
     // would turn on its forearm, so the wrist stays in line with the hand. The hand stays where it is and turns
     // only by what is left.
-    if (straight) {
+    if (straight && !bend) {
       swivelArm(cave, parts.armR, parts.forearmR, cave.reachR, cave.handTurnR);
       cave.handTurnR = handTurn(parts.armR, parts.forearmR, ax, ay, az);
+    }
+  };
+  // Keep the stock in the right palm while the left hand reaches for the spare.
+  const fitRifleSwap = cave => {
+    const w = cave.weapon, parts = cave.parts, gun = parts.gun, q = gun.quaternion, p = gun.position;
+    const h = cave.traits.height, size = h * gun.scale.x, e = cave.elbow;
+    const phase = swapPhase(w.swapTime), take = hipReach(phase), lift = swapEase((phase - 0.41) / 0.56);
+    const turn = swapEase(phase / 0.72), right = parts.armR, left = parts.armL;
+    const reach = (Math.hypot(e.y, e.z) + e.length) * cave.armScale;
+    const torso = parts.torso, bounds = cave.clubTorsoBounds;
+    const depth = Math.min(reach * 0.81, Math.max(reach * 0.62, rifleClearance(cave)));
+    // On a deep chest bring the shoulders forward with the reach, then release them on return.
+    advanceShoulders(cave, clamp(depth - 0.59 * reach - w.bashOffset, 0, 0.1 * h) * take);
+    const tx = 0.03 * h, ty = right.position.y - 0.43 * reach, tz = Math.max(depth, right.position.z + 0.57 * reach);
+    math.quat.fromEuler(GUN_SWAP_TARGET, -0.37, 1.35, -0.16);
+    math.quat.slerpTo(q, GUN_SWAP_TARGET, turn);
+    setVec(p, lerp(p.x, tx, turn), lerp(p.y, ty, turn), lerp(p.z, tz, turn));
+    math.quat.rotateVec(MUZZLE, q, 0, 0, 1);
+    const bx = MUZZLE[0], by = MUZZLE[1], bz = MUZZLE[2];
+    math.quat.rotateVec(MUZZLE, q, 0, -0.02 * size, -0.29 * size);
+    cave.handTurnR = holdPart(cave, right, parts.forearmR, cave.reachR, q,
+      p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], -bx, -by, -bz, 0.0385 * size, 0.047 * size, STOCK_SINK, parts.forearmR.studyElbow ? -0.8 : -0.68, -1, lerp(parts.forearmR.studyElbow ? -0.4 : 0.32, 0.45, take));
+
+    // Trace an arc around the torso and meet the well at the rifle's scale. On the way
+    // back the outgoing magazine returns to its new belt slot after the ammunition changes.
+    const spare = cave.magazineModels[w.swapMagazine], node = spare.node, rotation = spare.handRotation;
+    math.quat.fromEuler(rotation, torso.rotation.x, torso.rotation.y, torso.rotation.z);
+    math.quat.rotateVec(MUZZLE, rotation, bounds.max[0] * torso.scale.x + 0.039 * h, 0.035 * h * torso.scale.y, magazineBeltZ(cave, w.swapMagazine));
+    const x = torso.position.x + MUZZLE[0], y = torso.position.y + MUZZLE[1], z = torso.position.z + MUZZLE[2];
+    math.quat.rotateVec(MUZZLE, q, 0, -0.1825 * size, 0.0675 * size);
+    const arc = 4 * lift * (1 - lift), scale = lerp(h, size, lift);
+    // With two spares, one leg of the exchange can reach behind the hip.
+    const swing = w.spareAmmo.length === 2 ? 0.17 : 0.12;
+    setVec(node.position, lerp(x, p.x + MUZZLE[0], lift) + swing * h * arc,
+      lerp(y, p.y + MUZZLE[1], lift), lerp(z, p.z + MUZZLE[2], lift) + 0.14 * h * arc);
+    setVec(node.scale, scale, scale, scale);
+    math.quat.slerpTo(rotation, q, lift);
+    node.quaternion = rotation;
+
+    // Start at the supporting hand's current position, then sweep outside the hip.
+    const fore = parts.forearmL, flex = -fore.rotation.x;
+    if (!left.quaternion) math.quat.fromEuler(GUN_ARM, left.rotation.x, left.rotation.y, left.rotation.z);
+    math.quat.rotateVec(MUZZLE, left.quaternion || GUN_ARM, 0, (e.y - e.length * Math.cos(flex)) * cave.armScale, (e.z + e.length * Math.sin(flex)) * cave.armScale);
+    const out = 4 * take * (1 - take);
+    // Start with the elbow from the two-handed carry and turn it out as the hand lets go.
+    const release = fore.studyElbow ? 0 : 1 - take;
+    if (!reachArm(cave, left, fore, cave.reachL,
+      lerp(left.position.x + MUZZLE[0], node.position.x + (0.105 - 0.052 * lift) * h, take) + out * 0.105 * h,
+      lerp(left.position.y + MUZZLE[1], node.position.y + 0.07 * (1 - lift) * h, take),
+      lerp(left.position.z + MUZZLE[2], node.position.z + 0.065 * (1 - lift) * h, take) + out * 0.12 * h,
+      lerp(1, 0.38, release), -1, lerp(-0.5, 0.4, release) + 0.95 * lift)) return;
+    const start = cave.handTurnL ?? -Math.PI / 2;
+    math.quat.rotateVec(MUZZLE, rotation, 0, 1, 0);
+    const delta = handTurn(left, fore, MUZZLE[0], MUZZLE[1], MUZZLE[2]) - start;
+    cave.handTurnL = start + Math.atan2(Math.sin(delta), Math.cos(delta)) * take;
+  };
+  // Keep the stock in the right palm while the left comes off the wood. Swing out past the
+  // widest part of the shirt before coming up to the magazine. HOLD_AT is the last grip fitted.
+  const loadBroadRifle = (cave, phase) => {
+    const w = cave.weapon, parts = cave.parts, arm = parts.armL, gun = parts.gun, h = cave.traits.height;
+    const swapping = w.swapTime > 0 && w.swapMagazine < w.spareAmmo.length;
+    const take = ease.inOutQuad(Math.min(1, phase * 3));
+    const lift = ease.inOutQuad(Math.max(0, (phase * 3 - 1) / 2));
+    const arc = 4 * lift * (1 - lift), hip = cave.clubTorsoBounds.max[0] + 0.039 * h;
+    const size = h * gun.scale.x;
+    math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.1825 * size, 0.0675 * size);
+    const x = lerp(hip, gun.position.x + MUZZLE[0] + 0.1 * h, lift) + 0.18 * h * arc;
+    const y = lerp(0.035 * h, gun.position.y + MUZZLE[1], lift);
+    const beltZ = swapping ? magazineBeltZ(cave, w.swapMagazine) : parts.legL.position.z;
+    const z = lerp(beltZ, gun.position.z + MUZZLE[2], lift) + 0.18 * h * arc;
+    if (swapping) {
+      const spare = cave.magazineModels[w.swapMagazine], node = spare.node;
+      setVec(node.position, x, y, z);
+      setVec(node.scale, h, h, h);
+      math.quat.fromEuler(spare.handRotation, 0, 0, 0);
+      math.quat.slerpTo(spare.handRotation, gun.quaternion, lift);
+      node.quaternion = spare.handRotation;
+    }
+    const out = 4 * take * (1 - take);
+    reachArm(cave, arm, parts.forearmL, cave.reachL,
+      lerp(HOLD_AT[0], x + 0.09 * h, take) + 0.16 * h * out,
+      lerp(HOLD_AT[1], y + (0.15 - 0.1 * lift) * h, take),
+      lerp(HOLD_AT[2], z + (0.11 - 0.155 * lift) * h, take) + 0.18 * h * out, 1, -0.3, 0.3 + 0.6 * lift);
+    const turn = handTurn(arm, parts.forearmL, 0, 1, 0);
+    cave.handTurnL += Math.atan2(Math.sin(turn - cave.handTurnL), Math.cos(turn - cave.handTurnL)) * take;
+    if (parts.snack.visible) {
+      const e = cave.elbow, flex = -parts.forearmL.rotation.x;
+      setVec(parts.snack.position, -0.065 * h, e.y - e.length * Math.cos(flex), e.z + e.length * Math.sin(flex));
     }
   };
   const openHand = (fingers, open) => {
@@ -2534,7 +2671,8 @@
       const lean = Math.sqrt(clamp(side * arm.poseLean * 2, 0, 1));
       const pose = cave.traits.shell.stance;
       arm.rotation.x = lerp(STAND_ARM, pose.shoulder + pose.lean * lean, rest);
-      arm.rotation.z = lerp(arm.rotation.z, -side * pose.spread, rest);
+      const clearance = side < 0 && cave.weapon.equipped && cave.weapon.aiming ? 0.09 : 0;
+      arm.rotation.z = lerp(arm.rotation.z, -side * pose.spread + clearance, rest);
       fore.rotation.x = -lerp(bend, pose.elbow + pose.fold * lean, rest);
     }
   };
@@ -2634,7 +2772,7 @@
         const support = cave.traits.shell.rifle.support;
         angle = lerp(fit.turns[0], spare ? fit.turns[1] : fit.turns[2], t);
         reachArm(cave, parts.armL, parts.forearmL, cave.reachL, lerp(support[0], x + fit.reach * Math.cos(angle), t),
-          lerp(support[1], y - fit.drop, t), lerp(support[2], z + fit.reach * Math.sin(angle), t), 0.32, -1, 0);
+          lerp(support[1], y - fit.drop, t), lerp(support[2], z + fit.reach * Math.sin(angle), t), 0.8, -1, 0.55);
       }
       if (loading || parts.snack.visible) {
         const snack = parts.snack, e = cave.elbow, fore = parts.forearmL;
@@ -2669,7 +2807,7 @@
       } else if (cave.weapon.reloadSpare && cave.magazineModels[cave.weapon.reloadMagazine]) {
         wrapGrip(parts.fingersR, parts.forearmR, null, cave.magazineModels[cave.weapon.reloadMagazine].handRotation, -1, 0);
       } else if (drawn && parts.gun.visible && parts.armR.quaternion) {
-        const carry = leftSupportsGun && !loading && (!w.swapTime || !w.aiming);
+        const carry = leftSupportsGun && !loading;
         const q = parts.gun.quaternion;
         wrapGrip(parts.fingersR, parts.forearmR, parts.armR, q, carry ? 0 : -1, carry ? -1 : 0);
         if (carry && !w.swapTime && parts.armL.quaternion) wrapGrip(parts.fingersL, parts.forearmL, parts.armL, q, 0, 1);
@@ -2726,6 +2864,11 @@
     const w = cave.weapon, parts = cave.parts, gun = parts.gun, h = cave.traits.height;
     clearGunBashThrust(cave);
     clearMeleeThrust(cave);
+    const broad = broadRifle(cave);
+    if (broad && !w.reloading) {
+      const snack = cave.template.parts.snack.position;
+      setVec(parts.snack.position, snack.x, snack.y, snack.z);
+    }
     if (cave.gunSightStretch) {
       setVec(parts.armR.scale, cave.armScale, cave.armScale, cave.armScale);
       setVec(parts.fingersR.scale, 1, 1, 1);
@@ -2774,7 +2917,10 @@
     parts.gunFlash.visible = drawn && w.recoil > GUN_HOLD - GUN_FLASH_TIME;
     gun.visible = ready;
     // Only resize the shared model. Custom props and the first-person view retain their own framing.
-    const size = cave.gunSkin || !parts.gunBody.visible ? 1 : lerp(RIFLE_SCALE, 1, drawn ? sightMix : 0);
+    // A swap always uses the carry pose and scale. Leave the aim input alone so
+    // the sights and grip return as soon as the exchange finishes.
+    const swapping = w.swapTime > 0 && cave.modelled;
+    const size = cave.gunSkin || !parts.gunBody.visible ? 1 : lerp(RIFLE_SCALE, 1, drawn && !swapping ? sightMix : 0);
     setVec(gun.scale, size, size, size);
     const slungClub = (drawn || spareLoading) && (controlled || working);
     const primaryHeld = w.primaryOwned && controlled && w.primaryEquipped && !cave.camp.seat && !cave.bedTravel.mode;
@@ -3072,15 +3218,18 @@
       if (!w.reloading) parts.snack.visible = false;
       // Keep the loading hand free while workers carry their rifle for
       // the whole trip, including an empty magazine and each banana load.
-      const lowCarry = !cave.pullingChair && !w.reloading && !celebrating && (controlled ? !w.aiming : working
-        && (cave.work.phase !== "shoot" || hooks && hooks.workBodyTarget && !cave.work.targetReady) && !cave.build)
-        && !w.burstRemaining && w.recoil <= 0;
+      const lowCarry = !cave.pullingChair && !w.reloading && !celebrating && (swapping
+        || (controlled ? !w.aiming : working && (cave.work.phase !== "shoot" || hooks && hooks.workBodyTarget && !cave.work.targetReady) && !cave.build)
+          && !w.burstRemaining && w.recoil <= 0);
       leftSupportsGun = lowCarry;
       // Facing +Z, the character's right hand is armR (-X), and their
       // left hand is armL (+X). Keep the left hand high and the right low.
       const gripRight = cave.pullingChair || w.reloading || !lowCarry && (controlled || working);
       const arm = gripRight ? parts.armR : parts.armL;
-      const steadyAim = controlled && w.aiming && !w.reloading && !w.reloadHandoff;
+      const steadyAim = controlled && w.aiming && !swapping && !w.reloading && !w.reloadHandoff;
+      // Swing the free forearm clear of the torso before reaching for the spare or a round.
+      const fitArms = cave.modelled && !broad && !parts.forearmL.studyElbow;
+      if (fitArms && (steadyAim || w.reloading)) parts.armL.rotation.z = cave.armLZ + (w.reloading ? 0.23 : 0.18);
       if (!gripRight) leftSupportsGun = true;
       if (w.reloading) {
         arm.rotation.x = -Math.PI / 2; arm.rotation.y = 0;
@@ -3119,7 +3268,14 @@
       // Aim and recoil pivot the rifle around the grip held in the palm.
       math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h * gun.scale.y, -0.184 * h * gun.scale.z);
       setVec(gun.position, palmX - MUZZLE[0], palmY - MUZZLE[1], palmZ - MUZZLE[2]);
-      if (lowCarry) {
+      if (broad && (lowCarry || w.reloading || w.swapTime || w.reloadHandoff)) {
+        // The loading arm's rise is set by poseReload on both the local and remote bodies.
+        const load = w.swapTime ? Math.max(0, swapPhase(w.swapTime))
+          : w.reloading && !w.reloadHandoff ? clamp((parts.armL.rotation.x - RELOAD_LOW) / (RELOAD_HIGH - RELOAD_LOW), 0, 1) : 0;
+        advanceShoulders(cave, 0.065 * h);
+        gripRifle(cave, true, false, load);
+        if (w.swapTime || load) loadBroadRifle(cave, load);
+      } else if (lowCarry) {
         // Lower the character's right arm without stretching it.
         const rightArm = parts.armR, reach = Math.hypot(0.625, 0.15);
         math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.08 * h, 0.27 * h);
@@ -3180,6 +3336,20 @@
           setVec(gun.position, carry[0] * h, (carry[1] + fit.bash[0] * bash + (floor ? fit.floor : 0)) * h, (carry[2] + fit.bash[1] * bash) * h);
         }
         if (cave.modelled) gripRifle(cave, true);
+      } else if (broad && controlled && !sightMix && !celebrating) {
+        // Keep the barrel on the aim line. Tuck the grip back a little so the elbow can bend
+        // outside the ribs, leaving the wrist in line with the forearm.
+        const e = cave.elbow, s = parts.armR.position, reach = (Math.hypot(e.y, e.z) + e.length) * ARM;
+        const side = 0.075 - 0.28 * clamp(w.aimPitch, 0, 0.75);
+        math.quat.rotateVec(MUZZLE, gun.quaternion, side * reach, -0.08 * reach, 0.92 * reach);
+        const x = s.x + MUZZLE[0], y = s.y + MUZZLE[1], z = s.z + MUZZLE[2];
+        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h * size, -0.184 * h * size);
+        setVec(gun.position, x - MUZZLE[0], y - MUZZLE[1], z - MUZZLE[2]);
+        reachArm(cave, parts.armR, parts.forearmR, cave.reachR, x, y, z, -1.4, -0.75, 0);
+        gripRifle(cave, false);
+        const left = parts.armL.position;
+        reachArm(cave, parts.armL, parts.forearmL, cave.reachL, cave.clubTorsoBounds.max[0] + 0.14 * h, left.y - 0.41 * h, left.z + 0.21 * h, 1, -0.4, 0);
+        cave.handTurnL = -Math.PI / 2;
       } else if (shellRig(cave) && controlled && !w.reloading && !celebrating) {
         // Run the stock just inside the elbow. Leave enough bend for the
         // bash, and a little more space beside the cheek on upward shots.
@@ -3231,17 +3401,18 @@
         const turn = cave.traits.shell.rifle.swapTurn;
         math.quat.fromEuler(GUN_SWAP_TARGET, turn[0], turn[1], turn[2]);
         math.quat.slerpTo(gun.quaternion, GUN_SWAP_TARGET, blend);
-        const fit = cave.traits.shell.rifle, target = w.aiming ? fit.swapAim : fit.swapCarry;
+        const fit = cave.traits.shell.rifle, target = fit.swapCarry;
         const x = lerp(gun.position.x, target[0] * h, blend);
         const y = lerp(gun.position.y, target[1] * h, blend);
         const z = lerp(gun.position.z, target[2] * h, blend);
         setVec(gun.position, x, y, z);
-        // A swap from carry keeps the support at the stock neck. A swap
-        // from aim keeps the hand around the vertical pistol grip instead.
+        // Keep the right glove at the stock neck throughout the swap.
         const k = h * size;
-        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, (w.aiming ? -0.14 : -0.02) * k, (w.aiming ? -0.184 : cave.traits.shell.rifle.stock) * k);
-        reachArm(cave, parts.armR, parts.forearmR, cave.reachR, x + MUZZLE[0], y + MUZZLE[1], z + MUZZLE[2], w.aiming ? -1 : 0.06 * blend, -1, 0);
-      } else if (!celebrating && (w.swapTime > 0 || w.reloadHandoff)) {
+        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.02 * k, fit.stock * k);
+        reachArm(cave, parts.armR, parts.forearmR, cave.reachR, x + MUZZLE[0], y + MUZZLE[1], z + MUZZLE[2], -0.6, -1, 0.2);
+      } else if (!broad && !celebrating && cave.modelled && w.swapTime > 0) {
+        if (w.swapMagazine < w.spareAmmo.length) fitRifleSwap(cave);
+      } else if (!broad && !celebrating && (w.swapTime > 0 || w.reloadHandoff)) {
         // Lower the right hand diagonally across the body, bringing the
         // rifle's magazine toward the spare on the anatomical left hip.
         // Blend from the current carry/aim pose and keep the grip attached.
@@ -3375,9 +3546,7 @@
     if (controlled && drawn && w.bashTime > 0 && !shellRig(cave)) {
       const lunge = 0.16 * h * Math.sin(Math.PI * (1 - w.bashTime / GUN_BASH_TIME));
       gun.position.z += lunge;
-      parts.armR.position.z += lunge;
-      parts.armL.position.z += lunge;
-      w.bashOffset = lunge;
+      advanceShoulders(cave, lunge);
     }
     poseHands(cave, leftSupportsGun, elapsed);
   };
@@ -3758,7 +3927,7 @@
     const parts = cave.parts;
     // Both local and remote poses receive the same two-banana cycle.
     if (shellRig(cave)) cave.glovePhase = (2 * chew) % 1;
-    parts.armL.rotation.x = chew < 0.55 ? lerp(-0.2, -2.3, chew / 0.55) : lerp(-2.3, -0.2, (chew - 0.55) / 0.45);
+    parts.armL.rotation.x = chew < 0.55 ? lerp(RELOAD_LOW, RELOAD_HIGH, chew / 0.55) : lerp(RELOAD_HIGH, RELOAD_LOW, (chew - 0.55) / 0.45);
     if (head) parts.head.rotation.x = Math.sin(chew * Math.PI) * 0.15;
     parts.snack.visible = chew < 0.6;
     parts.snack.scale.x = parts.snack.scale.y = parts.snack.scale.z = models.BANANA_AMMO_SCALE;
@@ -4071,6 +4240,7 @@
     // measured or hung on them taken over, so the Ooga goes on with its routine, its seat, its weapon and its pet where
     // it was. What it wore comes off first and goes back on at its next equipment pass (equipment.js `clear`).
     const renewBody = (cave) => {
+      clearGunBashThrust(cave);
       if (cave.legForm || cave.legDirection) BL.appleLegs.set(cave, false);
       BL.equipment?.clear(cave);
       // A body asleep in a bed has its club and gun standing at the bed (`putBedWeapons`): they come back to it for the
@@ -8133,6 +8303,8 @@
     };
     const walkWorkTo = (cave, target, dt, followPath = true) => {
       const p = cave.root.position, work = cave.work, paths = followPath && !work.direct && pathsFor(cave);
+      // The root faces the path. Leave the last cave target's pitch behind.
+      setVec(cave.parts.head.rotation, 0, 0, 0);
       if (!paths && cave.pathing) {
         cave.pathing.tx = NaN; cave.pathing.index = cave.pathing.count;
         cave.pathing.targetX = target.x; cave.pathing.targetZ = target.z;
@@ -8369,6 +8541,7 @@
       }
       a.spot.sit = f.act === FOLLOW_SIT && !working;
       if (f.act === FOLLOW_WALK) {
+        if (working) setVec(cave.parts.head.rotation, 0, 0, 0);
         work.phase = working && f.site >= 0 ? "outbound" : "";
         a.kind = working ? "work" : "wander";
         cave.followGait += moved * 5;

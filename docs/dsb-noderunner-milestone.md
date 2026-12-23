@@ -191,7 +191,7 @@ so the cue cannot circulate after the last leader leaves.
 
 ## Live timing
 
-While near the outdoor booth with a live radio or a shared dance in progress,
+While near the outdoor booth with a live radio or watching other players there,
 visible pages with a backend ask `GET /api/dsb/timing` every three seconds.
 This is independent of the TV and song request endpoints. A dedicated
 `WorldWatch` instance named `dsb-radio-timing` measures one stream for everyone.
@@ -211,8 +211,10 @@ strength and measurement time. No recording, archive or audio response.
 Signed-in players advance that reference with room time. Other clients estimate
 the offset from the request midpoint. An expired or uncertain estimate returns
 multiplayer to the 120 BPM room count. Muting audio leaves the shared steps
-intact. The original local loop keeps its own analyser. The animation changes
-limb poses only and restores them before the next crew update.
+intact. During a shared performance the same beat drives the DJ, crowd, decks,
+meters and lamps. A late arrival sees the current phrase even if their browser
+is playing the local fallback loop. The local loop keeps its own analyser for
+solo listening. Dance poses are restored before the next crew update.
 
 To check staging, have two players join the dance at different times. Compare
 `__ooga.dsb.noderunner.stats` BPM and beat at the same instant with debug on.

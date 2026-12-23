@@ -851,7 +851,8 @@
       stepTransition(dt);
     }
     if (pulse.epoch !== -Infinity) pulse.sample(net.serverNow(), !transition && !arrival.active &&
-      (active?.id === "hub" || active?.id === "factory" || active?.id === "poker"));
+      (active?.id === "hub" || active?.id === "factory" || active?.id === "poker" ||
+       (active?.id === "dsb" && active.renderOpts?.blockSky === pulse)));
     // Hold the fully black frame while resumable pure builders run; the old visit keeps its graph and controls.
     if (transition && transition.building) { drawFade(); return; }
     // The panels hold the scene, unless a live session needs it to keep stepping.

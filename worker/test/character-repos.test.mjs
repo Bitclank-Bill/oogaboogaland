@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { verifyFallbacks } from "../../scripts/character-fallbacks.mjs";
 import { gunzipSync } from "node:zlib";
+import { runInNewContext } from "node:vm";
 import "../../src/js/character-catalog-schema.js";
 import "../../src/js/contributor-identities.js";
 
@@ -1072,7 +1073,16 @@ test("rule: only a full HQ reopens stale rooms, protecting recent visits, team w
   env.OOGATRON = { fetch: async () => Response.json(snapshot) };
   for (let i = 0; i < roomKeys.length - 1; i++) fill(i);
   assert.equal((await inactiveRooms(env)).size, 0);
+  const url = new URL("https://site.test/api/characters/published?rooms=1");
+  const list = async () => (await handleCharacterRepos(new Request(url), env, url)).json();
+  assert.deepEqual((await list()).vacant, [roomKeys.at(-1)]);
   fill(roomKeys.length - 1);
+  const retired = DB.raw.prepare("SELECT room_key FROM retired_main_rooms").all();
+  assert.equal(retired.length, 8);
+  assert.ok(retired.every(row => !roomKeys.includes(row.room_key)));
+  assert.throws(() => DB.raw.prepare("INSERT INTO retired_main_rooms VALUES (?)").run(key), /still in use/);
+  assert.throws(() => DB.raw.exec("UPDATE main_room_claims SET room_key='HQ-35' WHERE player_id=500"), /Retired mainland room/);
+  assert.throws(() => DB.raw.exec("INSERT INTO main_room_holds VALUES ('HQ-35',100,unixepoch()+100,NULL)"), /Retired mainland room/);
   DB.raw.exec("UPDATE players SET last_seen_at=unixepoch()-100 WHERE id=503; UPDATE players SET last_login_at=unixepoch()-100 WHERE id=504");
   assert.equal((await inactiveRooms({ DB })).size, 0);
   const empty = { DB, OOGATRON: { fetch: async () => Response.json({ ...snapshot, contributors: [] }) } };
@@ -1081,8 +1091,8 @@ test("rule: only a full HQ reopens stale rooms, protecting recent visits, team w
   const open = await inactiveRooms(env);
   assert.equal(open.get(key).days, 36);
   DB.raw.exec("UPDATE character_repos SET repo_id=NULL WHERE player_id IN (501,505)");
-  const url = new URL("https://site.test/api/characters/published?rooms=1");
-  const feed = await (await handleCharacterRepos(new Request(url), env, url)).json();
+  const feed = await list();
+  assert.deepEqual(feed.vacant, [], "an unlisted inactive claim can be replaced but is never vacant");
   assert.ok(!feed.keys.includes(roomKeys[1]) && feed.keys.includes(roomKeys[5]));
   assert.ok(!feed.rooms.some(row => row.owner === "owner5"));
   for (let i = 1; i <= 4; i++) assert.equal(open.has(roomKeys[i]), false);
@@ -1301,6 +1311,35 @@ test("character repos: a file with no packed copy answers its JSON at the packed
   const url = new URL(`https://site.test/api/characters/published/pack/${digest}`), reply = await handleCharacterRepos(new Request(url), env, url);
   assert.match(reply.headers.get("content-type"), /json/);
   assert.equal(await reply.text(), text);
+});
+
+test("regression: cast migration preserves distinct coordinates that round to the same Float32 through a packed read", () => {
+  const BL = {};
+  for (const name of ["math", "scene", "character-baked"])
+    runInNewContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), { window: { BL } });
+  const { bake, restore } = BL.characterBaked, { pack, unpack, validate } = globalThis.BL.characterBaked;
+  const original = JSON.parse(CANONICAL), template = restore(original, {});
+  const expected = [0.1, 0.1 + Number.EPSILON, 0, -0, 0.1];
+  template.portraitHead.verts.splice(0, expected.length, ...expected);
+  const data = JSON.parse(JSON.stringify(bake(template, null, original.character, {}, true)));
+  const id = data.build.portraitHead, mesh = data.geometries[id];
+  assert.ok(mesh.coordinates);
+  assert.equal(validate(data), null);
+  const packed = pack(data), copy = unpack(packed);
+  assert.equal(JSON.stringify(copy), JSON.stringify(data));
+  assert.deepEqual(Array.from(restore(copy, {}).portraitHead.verts.slice(0, expected.length)), expected);
+  const legacy = bake(template, null, original.character, {});
+  assert.equal(legacy.geometries[legacy.build.portraitHead].coordinates, undefined);
+
+  const b64 = a => Buffer.from(a.buffer).toString("base64");
+  const broken = overrides => {
+    data.geometries[id] = { ...mesh, ...overrides };
+    assert.match(validate(data), /geometry .* arrays/);
+  };
+  for (const bad of [NaN, Infinity, 6.01]) broken({ coordinates: b64(Float64Array.of(bad)) });
+  for (const bad of [-1, 0.5, 1, NaN, Infinity]) broken({ verts: b64(Float32Array.of(bad, 0, 0)), coordinates: b64(Float64Array.of(0)) });
+  broken({ coordinates: "!" });
+  broken({ verts: b64(Float32Array.of(0, 0, 0)), coordinates: b64(Float64Array.of(0, 1)) });
 });
 
 test("character repos: a packed file keeps negative zeros, glows, normals and unshared meshes to the byte", () => {

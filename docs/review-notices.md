@@ -7,9 +7,9 @@ holds two kinds:
   (`players.js`), runs of new lines in The Commons (`chat.js`) and requests to speak in a hosted chat (`cloud-panel.js`).
   `sheet.js` keeps these lines for the page (`notices`, `subscribeNotices`).
 - **Your updates**: reviews and merges of the visitor’s pull requests, plus **Character updated** when a new baked
-  character revision (including a pet model edit) is accepted from their own repository.
+  character revision (including a pet model edit) is accepted from their own repository, and the mainland expansion notice for custom-room owners.
   Switching companions in a [pet collection](character-repos.md#personal-pets) alone sends no receipt. The Worker keeps these for a week
-  and pushes them privately to the owner. Character receipts link to the accepted commit and confirm publication,
+  and delivers them privately to the owner. Character receipts link to the accepted commit and confirm publication,
   not on-screen rendering. An unchanged, invalid or withdrawn revision produces no receipt.
 
 The panels' own bells are gone. A closed tab still shows its own count.
@@ -101,12 +101,20 @@ Folded under it, for a player with no agent, where the Worker can save to reposi
 
 ## The Worker (`worker/src/review-notices.js`)
 
+### Mainland room update
+
+After the wider rooms go live, the release sends one bell entry per affected account.
+The entry links to [the layout change](https://github.com/OogaBoogaX/oogaboogaland/issues/1764).
+The page reads it on the usual bell refresh, including on the next sign-in. The Worker
+uses a reserved negative ID for this account-scoped entry. It shares the bell's retention,
+seen and dismissal rules.
+
 ### Character receipts
 
 The character publisher stores one receipt transactionally with an accepted revision, deduped by player, handle,
 commit and digest. Its signed-in owner can read, mark seen and dismiss it through the same bell endpoints; other
 accounts cannot. The numeric API ID is negative to keep it distinct from GitHub IDs. The most recent 30 total notices per account (reviews,
-merges and character updates together) stay for up to one week. Account deletion removes them.
+merges, room and character updates together) stay for up to one week. Account deletion removes them.
 
 ### Webhook: `POST /api/github/webhook`
 

@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseManifest, characterPath } from "../worker/src/ooga-manifest.js";
 import { checkBaked, sourceOf } from "./character-bake.mjs";
+import { expandHelpers } from "./character-helpers.mjs";
 
 const src = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const json = file => JSON.parse(readFileSync(file, "utf8"));
@@ -67,15 +68,17 @@ export const fallbackFiles = (repos) => {
     const text = readFileSync(join(dir, "character.json"), "utf8"), problem = checkBaked(text);
     if (problem) throw new Error(`${handle} ${problem}`);
     const { character, made } = JSON.parse(text);
+    const voxel = asset("voxel", "legacy/voxel.js");
+    const builder = expandHelpers(readFileSync(join(dir, "src", handle + ".js"), "utf8"), voxel.toString("utf8"));
     if (character.handle !== handle || (character.github || handle).toLowerCase() !== login
-      || made?.source !== sourceOf(readFileSync(join(dir, "src", handle + ".js"), "utf8")))
+      || made?.source !== sourceOf(builder))
       throw new Error(`Wrong owner or stale bake for ${handle}`);
     // A new live body may use a different fit or no shell at all. Never derive
     // the old body's pose from the latest revision of the owner's repository.
     const shell = JSON.parse(asset("shell", "legacy/shell.json"));
     const crown = JSON.parse(asset("crown", "legacy/fit.json"));
     const portrait = "art/" + name + ".png";
-    files.set("characters/" + handle + ".js", asset("voxel", "legacy/voxel.js"));
+    files.set("characters/" + handle + ".js", voxel);
     files.set("ooga-chat/" + portrait, asset("portrait", "portrait.png"));
     fits.push([name, { portrait, helmetMinimum: pin.helmetMinimum, reviewedBody: pin.reviewedBody, crown, digest: pin.digest, shell }]);
   }
