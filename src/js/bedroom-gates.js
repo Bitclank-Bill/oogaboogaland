@@ -44,6 +44,9 @@
   const windowBlock = cached(() => box({ w: 1, h: 1, d: 0.14, color: "#89d7ed" }));
   const slidingWindow = (root, solids, bay, architecture) => {
     const { x, y, z, angle, width, height } = bay;
+    // Each leaf travels its full width plus the depth of the grip behind
+    // the jamb. Stop drawing only once the entire leaf is inside its pocket.
+    const travel = 0.5 + 0.065 / width;
     const position = { x, y, z }, rotation = { x: 0, y: -angle, z: 0 };
     const group = createNode({ position, rotation, geometry: surround(), sightHidden: true,
       scale: { x: width, y: height, z: 1 } });
@@ -79,7 +82,7 @@
         slide = progress * progress * (3 - 2 * progress);
         if (architecture) architecture.pose(slide, architecture.drawn || 0);
         else {
-          const offset = 0.25 + 0.5 * slide;
+          const offset = 0.25 + travel * slide;
           for (let i = 0; i < 2; i++) {
             const leaf = group.children[i];
             leaf.position.x = i ? offset : -offset;
@@ -88,7 +91,7 @@
             leaf.children[0].geometry = progress ? pocketGlass : sheet;
           }
         }
-        block.visible = progress < 0.95;
+        block.visible = progress < 1;
       },
       dispose() { solids.remove(block); removeChild(root, group); }
     };
