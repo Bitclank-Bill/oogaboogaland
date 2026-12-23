@@ -9,7 +9,8 @@ const bits = (a, i, n) => {
 };
 
 export function createDetector() {
-  const header = new Uint8Array(38), levels = new Float32Array(HISTORY);
+  const header = new Uint8Array(38);
+  const gains = new Float32Array(HISTORY), lengths = new Float32Array(HISTORY), bass = new Float32Array(HISTORY);
   let used = 0, skip = 0, size = 0, frames = 0;
   let grid = null, origin = Infinity, candidate = 0;
 
@@ -18,42 +19,51 @@ export function createDetector() {
   function measure(now) {
     const count = Math.min(frames, HISTORY);
     if (count < 180) return;
-    let sum = 0, squares = 0;
-    for (let i = 0; i < count; i++) {
-      sum += levels[i];
-      squares += levels[i] * levels[i];
-    }
-    const mean = sum / count, deviation = Math.sqrt(Math.max(0, squares / count - mean * mean));
-    if (deviation < .5) { candidate = 0; return; }
+    // The encoder can spend fewer bits as its gain rises. Estimate these
+    // separately so opposite phases do not cancel a clearly repeated beat.
     let best = 0, period = 0, offset = 0;
-    for (let bpm = 80; bpm <= 170; bpm += .5) {
-      const speed = 2 * Math.PI * FRAME_MS * bpm / 60000;
-      const c = Math.cos(speed), s = Math.sin(speed);
-      let x = 0, y = 0, cos = 1, sin = 0;
+    for (const levels of [gains, lengths, bass]) {
+      let sum = 0, squares = 0;
       for (let i = 0; i < count; i++) {
-        const w = levels[(frames - 1 - i) % HISTORY] - mean;
-        x += w * cos;
-        y += w * sin;
-        const next = cos * c - sin * s;
-        sin = sin * c + cos * s;
-        cos = next;
+        sum += levels[i];
+        squares += levels[i] * levels[i];
       }
-      const score = Math.hypot(x, y) / (count * deviation);
-      if (score > best) {
-        best = score;
-        period = 60000 / bpm;
-        offset = Math.atan2(y, x) * period / (2 * Math.PI);
+      const mean = sum / count, deviation = Math.sqrt(Math.max(0, squares / count - mean * mean));
+      if (deviation < .5) continue;
+      for (let bpm = 80; bpm <= 190; bpm += .5) {
+        const speed = 2 * Math.PI * FRAME_MS * bpm / 60000;
+        const c = Math.cos(speed), s = Math.sin(speed);
+        let x = 0, y = 0, cos = 1, sin = 0;
+        for (let i = 0; i < count; i++) {
+          const w = levels[(frames - 1 - i) % HISTORY] - mean;
+          x += w * cos;
+          y += w * sin;
+          const next = cos * c - sin * s;
+          sin = sin * c + cos * s;
+          cos = next;
+        }
+        const score = Math.hypot(x, y) / (count * deviation);
+        if (score > best) {
+          best = score;
+          period = 60000 / bpm;
+          offset = Math.atan2(y, x) * period / (2 * Math.PI);
+        }
       }
     }
     // Require agreement across successive windows. Speech, quiet tracks and
     // changing songs can lose lock. Never renew a stale estimate by polling it.
     const stable = Math.abs(period - candidate) < period * .035;
-    candidate = best > .145 ? period : 0;
+    candidate = best > Math.max(.15, 3 / Math.sqrt(count)) ? period : 0;
     if (!stable || !candidate) return;
-    const at = origin + (frames - 1) * FRAME_MS - offset;
+    let at = origin + (frames - 1) * FRAME_MS - offset;
     // Keep the phrase number through small estimates of drift. All clients
     // extrapolate from this same reference, including late and muted dancers.
     const beat = grid ? grid.beat + Math.round((at - grid.at) / grid.period) : 0;
+    if (grid && now - grid.measured < 4500 && Math.abs(period - grid.period) < period * .04) {
+      const expected = grid.at + (beat - grid.beat) * grid.period;
+      at = expected + (at - expected) * .22;
+      period = grid.period + (period - grid.period) * .35;
+    }
     grid = { at, beat, period, strength: Math.min(1, best * 3), measured: now };
   }
 
@@ -62,13 +72,16 @@ export function createDetector() {
     // or mid) channel's quantizer gain, bit allocation and bass codebook.
     // These are proxies for rhythmic activity, never a PCM level or BPM tag.
     const first = (header[1] & 1 ? 32 : 48) + 20;
-    let power = 0;
+    const slot = frames % HISTORY;
+    gains[slot] = lengths[slot] = bass[slot] = 0;
     for (let i = first; i < first + 236; i += 118) {
       const length = bits(header, i, 12), gain = bits(header, i + 21, 8);
       const table = bits(header, i + (bits(header, i + 33, 1) ? 37 : 34), 5);
-      if (length) power += gain + Math.min(length, 2000) / 60 + table * .45;
+      if (!length) continue;
+      gains[slot] += gain;
+      lengths[slot] += length;
+      bass[slot] += table;
     }
-    levels[frames % HISTORY] = power;
     frames++;
     origin = Math.min(origin, now - frames * FRAME_MS);
   }

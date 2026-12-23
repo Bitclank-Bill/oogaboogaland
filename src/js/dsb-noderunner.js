@@ -17,7 +17,7 @@
         if(request!==controller||controller.signal.aborted)return;
         if(!g){grid=null;return;}
         if(!Number.isFinite(now)||!Number.isSafeInteger(g.beat)||!Number.isFinite(g.at)||Math.abs(now-g.at)>6000||
-           !Number.isFinite(g.period)||g.period<350||g.period>750||!Number.isFinite(g.strength)||g.strength<0||g.strength>1||
+           !Number.isFinite(g.period)||g.period<315||g.period>750||!Number.isFinite(g.strength)||g.strength<0||g.strength>1||
            !Number.isFinite(g.measured)||now-g.measured<0||now-g.measured>4500)return;
         offset=now-(start+end)/2;
         grid=g;

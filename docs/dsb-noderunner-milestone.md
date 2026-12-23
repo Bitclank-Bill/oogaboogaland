@@ -199,7 +199,7 @@ It has no map viewers or room connections. No player reports the beat.
 
 `worker/src/dsb-beat.js` scans the side information of the station's 192 kb/s,
 44.1 kHz stereo MPEG-1 Layer III frames and skips the audio payload. It looks
-for periodic activity between 80 and 170 BPM over the last twelve seconds.
+for periodic activity between 80 and 190 BPM over the last twelve seconds.
 Two agreeing estimates establish the beat. The response gives the server
 time and either a null grid or a beat number, timestamp, period in milliseconds,
 strength and measurement time. No recording, archive or audio response.

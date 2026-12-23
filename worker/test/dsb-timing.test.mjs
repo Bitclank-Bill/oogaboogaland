@@ -23,7 +23,7 @@ function feed(d, bytes) {
 }
 
 test("fragmented MP3 frames find a pulse across tempos and lose lock without new evidence", () => {
-  for (const bpm of [0, 90, 108, 128, 145, 160]) {
+  for (const bpm of [0, 90, 108, 128, 145, 160, 176, 188]) {
     const d = createDetector();
     d.push(Uint8Array.of(0, 255, 251, 0, 7), 0);
     feed(d, frames(bpm));
