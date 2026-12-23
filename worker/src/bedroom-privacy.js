@@ -30,15 +30,18 @@ const throughWindow = (r, p, next) => {
 
 const claims = "(SELECT player_id, room_key FROM main_room_claims WHERE room_key NOT IN (SELECT room_key FROM main_room_holds))";
 export class BedroomPrivacy {
-  constructor(island) {
-    this.island = island;
+  constructor(room) {
+    this.room = room;
     this.rooms = new Map();
-    this.owners = island.env.BEDROOM_ACCESS === "1" ? "bedroom_owners" : claims;
+    // Never edit the relationship graph. A paused account contributes
+    // no outgoing edge to either island or Ooga Chat authorization.
+    this.audibleLinks = { get: id => room.players.get(id)?.linksPaused ? undefined : room.links?.get(id) };
+    this.owners = room.env.BEDROOM_ACCESS === "1" ? "bedroom_owners" : claims;
   }
 
   // Called under the island input gate on wake, roster changes and writes.
   async refresh() {
-    const db = this.island.env.DB;
+    const db = this.room.env.DB;
     const grants = this.owners === claims ? "NULL AS guest" : "g.guest";
     const join = this.owners === claims ? "" : "LEFT JOIN bedroom_guests g ON g.owner = b.player_id";
     const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login,
@@ -69,11 +72,11 @@ export class BedroomPrivacy {
     }
     this.rooms = rooms;
     for (const r of rooms.values()) {
-      const p = this.island.players.get(r.owner);
+      const p = this.room.players.get(r.owner);
       r.present = !!p && !!p.body && !p.held && p.zone === r.zone && contains(r, p);
       if (!r.present) r.held = false;
     }
-    for (const p of this.island.players.values()) {
+    for (const p of this.room.players.values()) {
       const r = this.at(p);
       if (p.held) { p.gate = null; p.bedroom = null; continue; }
       if (p.bedroom !== r || r && (r.present || r.away || !guest(r, p))) this.cancelGrace(p);
@@ -93,7 +96,7 @@ export class BedroomPrivacy {
   // Binding callers receive account IDs, never the socket or the grant list.
   occupants(key) {
     const r = this.rooms.get(key), ids = [];
-    if (r) for (const p of this.island.players.values())
+    if (r) for (const p of this.room.players.values())
       if (p.bedroom === r && !p.held && p.body && p.zone === r.zone && stays(r, p)) ids.push(p.id);
     return ids;
   }
@@ -102,7 +105,7 @@ export class BedroomPrivacy {
     const r = this.rooms.get(key);
     if (!r) return 0;
     let moved = 0;
-    for (const p of this.island.players.values()) if ((p.bedroom === r || contains(r, p)) && (!ids || ids.includes(p.id))) {
+    for (const p of this.room.players.values()) if ((p.bedroom === r || contains(r, p)) && (!ids || ids.includes(p.id))) {
       this.depart(p, false);
       this.relocate(p, r);
       this.updateApproach(p);
@@ -120,7 +123,7 @@ export class BedroomPrivacy {
       const a = Math.atan2(r.sin, r.cos) + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 1.1 / radius;
       const x = Math.sin(a) * radius, z = -Math.cos(a) * radius;
       let clear = true;
-      for (const q of this.island.players.values()) if (q !== p && q.body && Math.abs(q.y - r.floor) < 2 &&
+      for (const q of this.room.players.values()) if (q !== p && q.body && Math.abs(q.y - r.floor) < 2 &&
         (q.x - x) ** 2 + (q.z - z) ** 2 < 1) { clear = false; break; }
       p.x = x; p.z = z;
       if (clear) break;
@@ -133,11 +136,11 @@ export class BedroomPrivacy {
     p.camera = null;
     this.cancelGrace(p);
     if (!p.held) {
-      this.island.send(p.ws, { t: "bedroom-return", x: p.x, y: p.y, z: p.z, key: r.key });
-      this.island.saveAttachment(p);
+      this.room.send(p.ws, { t: "bedroom-return", x: p.x, y: p.y, z: p.z, key: r.key });
+      this.room.saveAttachment(p);
     }
-    this.island.dirty = true;
-    this.island.scheduleFlush();
+    this.room.dirty = true;
+    this.room.scheduleFlush();
   }
 
   // Check coordinates before committing any pose, even with a false zone.
@@ -224,14 +227,14 @@ export class BedroomPrivacy {
     if (!r || p.id !== r.owner || !r.present) return;
     r.present = r.held = false;
     if (r.away || publicDoor(r) || publicPane(r)) return;
-    for (const q of this.island.players.values()) if (q.bedroom === r && guest(r, q)) {
+    for (const q of this.room.players.values()) if (q.bedroom === r && guest(r, q)) {
       this.cancelGrace(q);
       const seconds = lost ? 300 : 60;
       q.grace = Date.now() + seconds * 1000;
-      this.island.send(q.ws, { t: "bedroom-away", seconds });
+      this.room.send(q.ws, { t: "bedroom-away", seconds });
       q.graceTimer = setTimeout(() => {
         this.cancelGrace(q);
-        if (this.island.players.get(q.id) === q && q.bedroom === r) this.sync();
+        if (this.room.players.get(q.id) === q && q.bedroom === r) this.sync();
       }, seconds * 1000);
     }
   }
@@ -244,9 +247,9 @@ export class BedroomPrivacy {
   }
 
   sync() {
-    const island = this.island;
+    const room = this.room;
     for (const r of this.rooms.values()) r.next = (r.held ? 1 : 0) | (publicPane(r) ? 2 : 0);
-    for (const p of island.players.values()) {
+    for (const p of room.players.values()) {
       const r = p.bedroom;
       if (r && !stays(r, p)) { this.relocate(p, r); this.updateApproach(p); }
       if (p.gate) p.gate.next |= p.gateMask;
@@ -262,11 +265,17 @@ export class BedroomPrivacy {
       }
       r.mask = r.next;
     }
-    for (const p of island.players.values()) if (!p.held) this.send(p);
-    island.enforceStudio();
+    let changed = false;
+    for (const p of room.players.values()) {
+      const paused = !!(p.manualPause || p.autoPause && p.bedroom && secured(p.bedroom));
+      if (paused !== !!p.linksPaused) { p.linksPaused = paused; changed = true; }
+    }
+    for (const p of room.players.values()) if (!p.held) this.publish(p);
+    if (changed) room.bedroomVoiceChanged();
+    room.enforceStudio();
   }
 
-  send(p) {
+  publish(p) {
     const gates = [];
     let own;
     for (const r of this.rooms.values()) {
@@ -281,20 +290,36 @@ export class BedroomPrivacy {
       p.privateRoom = channel;
       p.privateToken = channel ? crypto.randomUUID() : null;
     }
+    const paused = [];
+    const links = this.room.links;
+    if (links?.has(p.id)) for (const id of links.get(p.id)) {
+      const other = this.room.players.get(id);
+      if (other?.linksPaused && links.get(id)?.has(p.id)) paused.push(id);
+    }
     const packet = JSON.stringify({ t: "bedrooms", gates, own, token: p.privateToken,
+      manual: !!p.manualPause, auto: !!p.autoPause, quiet: !!p.linksPaused, paused,
       name: channel?.login, inside: r?.key });
-    if (p.bedroomSent !== packet) { p.bedroomSent = packet; this.island.send(p.ws, packet); }
+    if (p.bedroomSent !== packet) { p.bedroomSent = packet; this.room.send(p.ws, packet); }
   }
 
   command(p, msg) {
-    const island = this.island;
-    if (p.held || island.players.get(p.id) !== p) return;
+    const room = this.room;
+    if (p.held || room.players.get(p.id) !== p) return;
     if (msg.op === "say") {
       const r = p.privateRoom;
       if (!r || msg.token !== p.privateToken || !secured(r) || !stays(r, p)) return;
-      const line = island.newLine(p, msg.text);
-      if (line) for (const q of island.players.values()) if (!q.held && q.privateRoom === r && stays(r, q))
-        island.send(q.ws, { t: "bedroom-line", token: q.privateToken, line });
+      const line = room.newLine(p, msg.text);
+      if (line) for (const q of room.players.values()) if (!q.held && q.privateRoom === r && stays(r, q))
+        room.send(q.ws, { t: "bedroom-line", token: q.privateToken, line });
+      return;
+    }
+    if (msg.op === "pause" || msg.op === "auto") {
+      if (p.nextPause > Date.now()) return;
+      p.nextPause = Date.now() + 300;
+      if (msg.op === "pause") p.manualPause = msg.on;
+      else p.autoPause = msg.on;
+      room.saveAttachment(p);
+      this.sync();
       return;
     }
     const r = this.rooms.get(msg.key);
@@ -310,8 +335,8 @@ export class BedroomPrivacy {
     const field = msg.op;
     if (!["locked", "dnd", "suspend", "away", "pane"].includes(field)) return;
     const lock = field === "locked" && msg.on;
-    return island.ctx.blockConcurrencyWhile(async () => {
-      const result = await island.env.DB.prepare(`INSERT INTO bedroom_privacy(player_id, ${field})
+    return room.ctx.blockConcurrencyWhile(async () => {
+      const result = await room.env.DB.prepare(`INSERT INTO bedroom_privacy(player_id, ${field})
         SELECT player_id, ?1 FROM ${this.owners} WHERE player_id = ?2 AND room_key = ?3
         ON CONFLICT(player_id) DO UPDATE SET ${field} = excluded.${field}${lock ? ", pane = 0" : ""}`)
         .bind(+msg.on, p.id, r.key).run();
@@ -324,10 +349,10 @@ export class BedroomPrivacy {
   // rechecks. Mutual links are independently authorized by the island.
   filter(plan, linked) {
     for (const [id, peers] of plan) {
-      const listener = this.island.players.get(id);
+      const listener = this.room.players.get(id);
       plan.set(id, peers.filter(source => {
-        const speaker = this.island.players.get(source);
-        if (!listener || !speaker || linked(this.island.links, id, source)) return true;
+        const speaker = this.room.players.get(source);
+        if (!listener || !speaker || linked(this.audibleLinks, id, source)) return true;
         if (listener.bedroom === speaker.bedroom)
           return !listener.bedroom?.inner || listener.behind === speaker.behind || listener.bedroom.mask & 4;
         const room = listener.bedroom || speaker.bedroom;

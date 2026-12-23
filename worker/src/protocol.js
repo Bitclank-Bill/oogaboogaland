@@ -554,6 +554,7 @@ export const parseClientMessage = (text) => {
   }
   if (msg.t === "bedroom") {
     const { op, key, on, token } = msg;
+    if (op === "pause" || op === "auto") return typeof on === "boolean" ? { t: msg.t, op, on } : null;
     if (op === "say") {
       if (typeof token !== "string" || token.length !== 36 || typeof msg.text !== "string") return null;
       const line = sanitizeChat(msg.text);

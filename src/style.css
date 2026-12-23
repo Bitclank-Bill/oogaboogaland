@@ -2660,6 +2660,8 @@ button.players-hand:focus-visible { outline: 2px solid var(--accent); outline-of
 #players-diagnostics-help.diagnostics-help-above { top: auto; bottom: 100%; }
 
 /* Native disclosure keeps advanced settings together on every panel layout. */
+#players-pause-links { flex: none; min-height: 44px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 700; }
+#players-pause-links:disabled { opacity: .8; }
 .players-settings { flex: none; }
 .players-settings:not(:has(.players-settings-content > :not([hidden]))) { display: none; }
 .players-settings > summary {

@@ -58,7 +58,10 @@ a door held open, departure grace and current channel membership in memory.
 It sends each player their own passage decisions and the physical openings.
 Only the owner receives the preferences. Secured room text goes directly
 to the current occupants. The Worker records no bedroom text or visitor
-history. Ordinary movement is still sent to draw other players.
+history. Voice-link pauses are kept on the connection, including its
+hibernation attachment. Only mutual partners receive the paused status.
+Neither the reason nor a bedroom location is included. Ordinary movement
+is still sent to draw other players.
 
 Only when all claimable bedrooms are claimed does the room service compare
 existing sign-in and session activity with Oogatron's team activity. An

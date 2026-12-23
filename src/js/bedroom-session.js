@@ -16,10 +16,12 @@
     }
     if (state?.token !== msg.token) panel?.clear();
     offlineExit = null;
+    const changed = !state || state.manual !== msg.manual || state.auto !== msg.auto || state.quiet !== msg.quiet;
     state = msg;
     gates.clear();
     for (const [key, mask, enter, pane, held] of msg.gates)
       gates.set(key, { mask, enter, pane, held, inside: msg.inside === key });
+    if (changed) BL.players?.refresh();
     panel?.render();
     window.dispatchEvent(new Event("bedroom-privacy"));
   };
@@ -102,6 +104,10 @@
   };
   BL.bedroomSession = {
     receive, disconnect, mount, gates,
+    paused(id) { return state && (state.quiet || state.paused?.includes(id)); },
+    get manual() { return !!state?.manual; },
+    get automatic() { return !!state?.auto; },
+    get quiet() { return !!state?.quiet; },
     get own() { return state?.own || null; },
     get connected() { return !!state; },
     get correction() { return correction; },

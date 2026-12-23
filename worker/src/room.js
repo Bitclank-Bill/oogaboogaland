@@ -393,7 +393,8 @@ export class Room extends DurableObject {
 
   attachment(p) {
     const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null, bedroomPose: !!p.bedroomPose } : {};
-    return { ...(p.outlook ? { outlook: p.outlook } : {}), ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...equipment, ...duel.saved(p) };
+    return { ...(p.manualPause || p.autoPause ? { manualPause: !!p.manualPause, autoPause: !!p.autoPause } : {}),
+      ...(p.outlook ? { outlook: p.outlook } : {}), ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...equipment, ...duel.saved(p) };
   }
 
   playerStatus(p) {
@@ -1168,6 +1169,7 @@ export class Room extends DurableObject {
   // Binding-only notification from character-repos.js: characters published (a digest) or withdrawn (null) from a
   // contributor's repository. Every live page fetches the file once and swaps that Ooga in place (character-live.js).
   // The editor and furniture hosts use these on the island binding only.
+  bedroomVoiceChanged() { audienceRoom.world(this); }
   bedroomRecipients(key) { return this.bedrooms?.occupants(key) || []; }
   relocateBedroom(key, ids = null) { return this.bedrooms?.evacuate(key, ids) || 0; }
 
@@ -1365,7 +1367,7 @@ export class Room extends DurableObject {
     if (this.bedrooms) {
       p.bedroomSent = null;
       if (resumed) this.bedrooms.pose(p);
-      this.bedrooms.send(p);
+      this.bedrooms.publish(p);
     }
       // A message of its own after welcome, so a page that does not know chat ignores it; empty after the room slept.
       this.send(server, { t: "chat-history", messages: p.suite ? [] : this.chat.list() });
@@ -2497,6 +2499,7 @@ export class Room extends DurableObject {
     this.sendLinks(p);
     this.tellLinks(msg.to);
     if (was === voiceLinked(this.links, p.id, msg.to)) return;
+    if (this.bedrooms) this.bedrooms.sync();
     this.enforceStudio();
     audienceRoom.world(this);
   }
@@ -2523,6 +2526,7 @@ export class Room extends DurableObject {
       this.sendLinks(p, undefined, "unlinked", wants.size);
       for (const id of wants) this.tellLinks(id);
     } else return this.sendLinks(p, undefined, "none", 0);
+    if (this.bedrooms) this.bedrooms.sync();
     this.enforceStudio();
     audienceRoom.world(this);
   }
@@ -2740,7 +2744,8 @@ export class Room extends DurableObject {
       if (listener && !seated(listener)) return new Map([[listener.id, []]]);
       participants = participants.filter(seated);
     }
-    const plan = audienceRoom.addSources(this, voicePeers(participants, this.studio, this.links, listener), listener);
+    const audible = this.bedrooms?.audibleLinks || this.links;
+    const plan = audienceRoom.addSources(this, voicePeers(participants, this.studio, audible, listener), listener);
     const result = this.siteBridge()?.plan(plan, listener, candidates) || plan;
     return this.bedrooms ? this.bedrooms.filter(result, voiceLinked) : result;
   }

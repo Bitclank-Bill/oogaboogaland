@@ -20,7 +20,7 @@ const setup = async () => {
   for (const id of [1, 2, 3]) players.set(id, { id, zone: "hq", ws: [], body: "ooga", x: 0, y: -7, z: 22 });
   const privacy = new BedroomPrivacy({
     players, env: { DB, BEDROOM_ACCESS: "1" }, ctx: { blockConcurrencyWhile: fn => fn() },
-    saveAttachment() {}, scheduleFlush() {}, enforceStudio() {}, newLine: (p, text) => ({ text }),
+    bedroomVoiceChanged() {}, saveAttachment() {}, scheduleFlush() {}, enforceStudio() {}, newLine: (p, text) => ({ text }),
     send: (ws, msg) => ws.push(typeof msg === "string" ? JSON.parse(msg) : msg)
   });
   await privacy.refresh();
@@ -131,4 +131,26 @@ test("rule: a paired entrance only follows approved approaches and a solid rear 
   assert.equal(room.mask & 5, 5);
   await set(owner, "pane", true);
   assert.equal(room.mask & 2, 0);
+});
+
+test("rule: manual and bedroom pauses preserve relationships and ordinary proximity", async () => {
+  const { privacy, owner, guest, other, move } = await setup();
+  const links = privacy.room.links = new Map([[1, new Set([3])], [3, new Set([1])]]);
+  const pause = (op, on) => {
+    owner.nextPause = 0;
+    privacy.command(owner, { op, on });
+  };
+  const mutual = (graph, a, b) => graph.get(a)?.has(b) && graph.get(b)?.has(a);
+  const heard = () => privacy.filter(new Map([[1, [2, 3]]]), mutual).get(1);
+  move(owner, 37); move(guest, 37); move(other, 22);
+  assert.deepEqual(heard(), [2, 3]);
+  pause("auto", true);
+  assert.deepEqual(heard(), [2]);
+  assert.ok(mutual(links, 1, 3));
+  pause("pause", true);
+  move(owner, 22);
+  assert.ok(owner.linksPaused);
+  assert.deepEqual(heard(), [3]);
+  pause("pause", false);
+  assert.ok(mutual(privacy.audibleLinks, 1, 3));
 });

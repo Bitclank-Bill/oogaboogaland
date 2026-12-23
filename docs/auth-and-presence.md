@@ -220,7 +220,11 @@ A private channel exists only during a secured visit. The socket must
 present its current membership token to speak. Opening a public entrance,
 unlocking, losing access or leaving invalidates the token. There is no
 replay. The voice plan filters ordinary pulls in both directions and
-rechecks active subscriptions on changes. Mutual links remain independent.
+rechecks active subscriptions on changes. A manual voice-link pause and
+an optional automatic pause during secured visits affect both directions
+of island and linked Ooga Chat audio. Pausing leaves the link graph and
+ordinary proximity permissions intact. The Online Oogas panel withholds
+the distance and camera shortcut for someone in another bedroom.
 
 ### Zones
 
