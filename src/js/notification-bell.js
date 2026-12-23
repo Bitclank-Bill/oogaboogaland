@@ -24,7 +24,7 @@
   const NO_SIGN_IN = "Notifications come with signing in, which this copy of the page can't do.";
   let desktop = null;
   const popsUp = () => document.body.dataset.ui === "next" && (desktop = desktop || window.matchMedia("(min-width: 721px) and (pointer: fine)")).matches;
-  const STATES = new Set(["approved", "changes", "commented", "watchtower", "merged", "character"]);
+  const STATES = new Set(["approved", "changes", "commented", "watchtower", "merged", "character", "room"]);
   const HEARD = { approved: "approved", changes: "asked for changes", commented: "commented", merged: "merged" };
   const CHIP = { approved: "Approved", changes: "Changes requested", commented: "Commented", merged: "Merged" };
   // Watchtower's mark: a lookout tower, drawn in the banner's stroke.
@@ -38,7 +38,9 @@
   const accept = (n) => {
     if (!object(n) || !noticeId(n.id) || !STATES.has(n.state) || !Number.isSafeInteger(n.reviewerId) || !Number.isSafeInteger(n.at)) return null;
     if (typeof n.url !== "string" || !n.url.startsWith("https://github.com/") || n.url.length > 300) return null;
-    if (n.state === "character" ? n.id >= 0 || n.number !== 0 || !characterCommit.test(n.url) : n.id <= 0 || !positive(n.number)) return null;
+    if (n.state === "room") {
+      if (n.id !== -(2 ** 52) || n.number !== 1764 || n.url !== "https://github.com/OogaBoogaX/oogaboogaland/issues/1764") return null;
+    } else if (n.state === "character" ? n.id >= 0 || n.number !== 0 || !characterCommit.test(n.url) : n.id <= 0 || !positive(n.number)) return null;
     return { id: n.id, repo: words(n.repo, 100), number: n.number, title: words(n.title, 200), reviewer: words(n.reviewer, 39),
       reviewerId: n.reviewerId, state: n.state, verdict: words(n.verdict, 80), url: n.url, at: n.at, seen: n.seen === true };
   };
@@ -48,6 +50,7 @@
   // The chip's words and tone: Watchtower's verdict as it wrote it, a reviewer's state otherwise.
   const chipOf = (n) => {
     // (a merge says into which branch, its `verdict`)
+    if (n.state === "room") return { text: "Mainland update", tone: "good" };
     if (n.state === "character") return { text: "Published", tone: "good" };
     if (n.state === "merged") return { text: n.verdict ? `Merged into ${n.verdict}` : CHIP.merged, tone: "good" };
     if (n.state !== "watchtower") return { text: CHIP[n.state], tone: n.state === "approved" ? "good" : n.state === "changes" ? "fix" : "plain" };
@@ -61,7 +64,7 @@
     return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
   };
   const where = (n) => `${n.repo && n.repo !== "oogaboogaland" ? n.repo : ""}#${n.number}`;
-  const heading = (n) => n.state === "character" ? "Character updated" : n.state === "watchtower" ? "Watchtower reviewed" : `${n.reviewer} ${HEARD[n.state]}`;
+  const heading = (n) => n.state === "room" ? "Your room just got bigger!" : n.state === "character" ? "Character updated" : n.state === "watchtower" ? "Watchtower reviewed" : `${n.reviewer} ${HEARD[n.state]}`;
   const sample = (now) => [
     { id: 9001, repo: "oogaboogaland", number: 1125, title: "Ember Den table rules and live clock", reviewer: "watchtower", reviewerId: 0, state: "watchtower", verdict: "10 required fixes", url: "https://github.com/OogaBoogaX/oogaboogaland/pull/1125", at: now - 120, seen: false },
     { id: 9005, repo: "oogaboogaland", number: 1119, title: "Merged notices under the bell", reviewer: "cave-maintainer", reviewerId: 0, state: "merged", verdict: "rock", url: "https://github.com/OogaBoogaX/oogaboogaland/pull/1119", at: now - 900, seen: false },
@@ -141,13 +144,13 @@
       } else face.textContent = n.state === "character" ? "✓" : (n.reviewer[0] || "?").toUpperCase();
       body.className = "notification-body"; top.className = "notification-top"; who.className = "notification-who"; who.textContent = heading(n);
       when.className = "notification-when"; when.dateTime = new Date(n.at * 1000).toISOString(); when.textContent = ago(n.at, now);
-      title.className = "notification-title"; title.textContent = n.state === "character" ? n.title : `${where(n)} ${n.title}`;
+      title.className = "notification-title"; title.textContent = n.state === "character" || n.state === "room" ? n.title : `${where(n)} ${n.title}`;
       const c = chipOf(n);
       chip.className = "notification-chip"; chip.dataset.tone = c.tone; chip.textContent = c.text;
       top.append(who, when); body.append(top, title, chip); link.append(face, body);
-      link.setAttribute("aria-label", n.state === "character" ? `Character updated: ${n.title}. Opens the accepted commit on GitHub` : `${heading(n)} ${where(n)}, ${n.title}: ${c.text}. Opens on GitHub`);
+      link.setAttribute("aria-label", n.state === "room" ? `${heading(n)} ${n.title} Opens on GitHub` : n.state === "character" ? `Character updated: ${n.title}. Opens the accepted commit on GitHub` : `${heading(n)} ${where(n)}, ${n.title}: ${c.text}. Opens on GitHub`);
       drop.type = "button"; drop.className = "notification-drop"; drop.textContent = "×"; drop.dataset.id = String(n.id);
-      drop.setAttribute("aria-label", n.state === "character" ? `Remove the character update notice for ${n.title}` : `Remove the ${n.state === "merged" ? "merge" : "review"} notice on ${where(n)}`);
+      drop.setAttribute("aria-label", n.state === "room" ? "Remove the room update notice" : n.state === "character" ? `Remove the character update notice for ${n.title}` : `Remove the ${n.state === "merged" ? "merge" : "review"} notice on ${where(n)}`);
       li.append(link, drop);
       return li;
     };
@@ -276,7 +279,7 @@
       if (!panel.hidden) readAll();
       else if (!quiet) {
         ring(); chime();
-        live.textContent = n.state === "character" ? "Character updated" : n.state === "merged" ? `${where(n)} merged by ${n.reviewer}` : `New review on ${where(n)}: ${n.state === "watchtower" ? chipOf(n).text : `${n.reviewer} ${HEARD[n.state]}`}`;
+        live.textContent = n.state === "room" ? heading(n) : n.state === "character" ? "Character updated" : n.state === "merged" ? `${where(n)} merged by ${n.reviewer}` : `New review on ${where(n)}: ${n.state === "watchtower" ? chipOf(n).text : `${n.reviewer} ${HEARD[n.state]}`}`;
         pop(`review${n.id}`, reviewRow(n, Math.floor(Date.now() / 1000)), n.id);
       }
       paintButton(); render();

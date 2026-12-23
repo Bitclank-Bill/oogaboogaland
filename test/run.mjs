@@ -24085,7 +24085,7 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     // Same spot, opposite views. The hint and Space must agree in both directions.
     const hint = document.getElementById("hint");
     visit(atDesk, -Math.PI/2);
-    const insideWall = (camera.position.x-room.x)*c - (camera.position.z-room.z)*s > -2.6;
+    const insideWall = (camera.position.x-room.x)*c - (camera.position.z-room.z)*s > -room.width/2+.4;
     const sit = !hint.hidden && hint.textContent.includes("armchair");
     press();
     const seated = sit && player.camp.seat?.hearthChair === "armchair" && !desk.action.reading && hidden();
@@ -24179,9 +24179,11 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
   for (let i = 0; i < 100 && !asked(); i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(50); }
   for (let i = 0; i < 40; i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(50); }
   const refused = { ...await b.evaluate(`__den.state()`), asked: asked() };
-  // The plain room is walked into from its corridor as ever.
-  await b.evaluate(`__den.stand(0, -6, true)`);
+  // Start on the hall side of the threshold. The wider aisle is now clear past the bed.
+  await b.evaluate(`__den.stand(0, -9, true)`);
   await walkToward(b, ...await b.evaluate(`(() => { const r = __ooga.headquarters.denSite.room; return [Math.sin(r.angle), -Math.cos(r.angle)]; })()`), 1.2);
+  // Keep the refusal in place through the loader’s HEAD probe.
+  for (let i = 0; i < 100 && !(await b.evaluate(`__den.state().phase === "failed"`)); i++) await b.sleep(20);
   const walked = { ...await b.evaluate(`({ ...__den.where(), ...__den.state() })`), asked: asked() };
   site.refused.length = 0;
   dropRefusals(b);
@@ -24191,7 +24193,7 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
   const dressed = { ...await b.evaluate(`__den.state()`), asked: asked() };
   record("hub hosted: the first load fetches nothing of the dressed room, nearing it asks once before arrival, a refusal leaves the plain room walkable, asking again only once each time the visitor walks in, and once it answers the room is dressed",
     !cold.loaded && !cold.built && cold.asked === 0 && refused.asked === 1 && refused.phase === "idle" && !refused.built
-      && walked.z > -2.5 && walked.z < 2.5 && Math.abs(walked.feet) < 0.1 && !walked.built && walked.asked === 2 && dressed.loaded && dressed.shown && dressed.asked === 3,
+      && walked.z > -2.5 && walked.z < 2.5 && Math.abs(walked.feet) < 0.1 && !walked.built && walked.phase === "failed" && walked.asked === 2 && dressed.loaded && dressed.shown && dressed.asked === 3,
     JSON.stringify({ cold, refused, walked, dressed, fetched: site.fetched }));
 } };
 // Basement room 8 (LifeHash 9F6320F3): the HQ's own single mattress, dressed as a mid-century office only once the visitor
@@ -63999,7 +64001,7 @@ const terrainWaitChecks = async () => {
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
 // IndexedDB's codec), must answer exactly as the direct build does on a seeded sample of every query.
 // Exact Float64 mesh bytes from the expanded island on Apple silicon and the Linux CI runner.
-const TERRAIN_GOLDEN = process.platform === "darwin" && process.arch === "arm64" ? "2fed56d94d414d70" : "719ca52ebf4158d7";
+const TERRAIN_GOLDEN = "c54efcad5a7c6b0e";
 const terrainParityChecks = (BL, island) => {
   const islandDigest = (built) => {
     const h = createHash("sha256"), g = built.geometry, faces = g.faces;

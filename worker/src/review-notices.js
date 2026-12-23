@@ -78,20 +78,27 @@ export const mergedFrom = (event) => {
 const shape = (row) => ({ id: row.id, repo: row.repo, number: row.number, title: row.title, reviewer: row.reviewer,
   reviewerId: row.reviewer_id, state: row.state, verdict: row.verdict, url: row.url, at: row.created_at, seen: !!row.seen });
 
-// A single newest-first order and cap for listing and both writers. The signed ID breaks a tie between
+// A single newest-first order and cap for listing and all writers. The signed ID breaks a tie between
 // a GitHub ID and the local sequence, which can have the same absolute value in the same second.
+const ROOM_ID = -(2 ** 52);
+const sources = [["review_notices", "id"], ["character_update_notices", "-id"], ["room_update_notices", "-id"]];
 const timeline = `SELECT *, id AS tie FROM review_notices WHERE player_id = ?1 AND created_at >= ?2
   UNION ALL
   SELECT -id, player_id, created_at, seen, '', 0, handle, '', 0, 'character', '', url, id
-  FROM character_update_notices WHERE player_id = ?1 AND created_at >= ?2`;
+  FROM character_update_notices WHERE player_id = ?1 AND created_at >= ?2
+  UNION ALL
+  SELECT -id, player_id, created_at, seen, 'oogaboogaland', 1764,
+    'Your room is now 7.5 × 9 m, 25% larger. Your number stayed the same. Please check that everything still looks and works as expected.',
+    'Ooga Booga Land', 0, 'room', '', 'https://github.com/OogaBoogaX/oogaboogaland/issues/1764', id
+  FROM room_update_notices WHERE player_id = ?1 AND created_at >= ?2`;
 const newest = `FROM (${timeline}) ORDER BY created_at DESC, tie DESC, id DESC LIMIT ?3`;
 const list = async (db, player) => (await db.prepare(`SELECT * ${newest}`)
   .bind(player, Math.floor(Date.now() / 1000) - RETAIN, CAP).all()).results.map(shape);
 
 // Run inside the writer's batch. Deleting only rows outside the shared top 30 leaves that set unchanged for the
-// second deletion, so neither table can hide a backlog that resurfaces after a user dismisses a newer notice.
+// following deletions, so no table can hide a backlog that resurfaces after a user dismisses a newer notice.
 export const retainNoticeStatements = (db, player, now) =>
-  [["review_notices", "id"], ["character_update_notices", "-id"]].map(([table, signedId]) => db.prepare(`DELETE FROM ${table}
+  sources.map(([table, signedId]) => db.prepare(`DELETE FROM ${table}
     WHERE player_id = ?1 AND ${signedId} NOT IN (SELECT id ${newest})`).bind(player, now - RETAIN, CAP));
 
 export const characterNotice = ({ id, handle, url, created_at }) => ({
@@ -122,7 +129,7 @@ export const storeNotice = async (db, n) => {
 };
 
 export const pruneReviewNotices = (db) => db
-  ? db.batch(["review_notices", "character_update_notices"].map((table) => db.prepare(`DELETE FROM ${table} WHERE created_at < ?1`).bind(Math.floor(Date.now() / 1000) - RETAIN)))
+  ? db.batch(sources.map(([table]) => db.prepare(`DELETE FROM ${table} WHERE created_at < ?1`).bind(Math.floor(Date.now() / 1000) - RETAIN)))
   : Promise.resolve();
 
 // Only the room holding the author's socket delivers the receipt.
@@ -168,7 +175,9 @@ export const createReviewsHandler = (session = getSessionFromRequest) => async (
     const ids = body && Array.isArray(body.ids) ? body.ids : null;
     if (!ids || ids.length > CAP || !ids.every(noticeId)) return json({ error: "bad ids" }, 400);
     const statements = [];
-    for (const [table, list] of [["review_notices", ids.filter((n) => n > 0)], ["character_update_notices", ids.filter((n) => n < 0).map((n) => -n)]]) {
+    for (const [table, list] of [["review_notices", ids.filter((n) => n > 0)],
+      ["character_update_notices", ids.filter((n) => n < 0 && n !== ROOM_ID).map((n) => -n)],
+      ["room_update_notices", ids.filter((n) => n === ROOM_ID).map((n) => -n)]]) {
       if (list.length) statements.push(env.DB.prepare(`UPDATE ${table} SET seen = 1 WHERE player_id = ?1 AND id IN (SELECT value FROM json_each(?2))`)
         .bind(player, JSON.stringify(list)));
     }
@@ -176,13 +185,13 @@ export const createReviewsHandler = (session = getSessionFromRequest) => async (
     return json({ ok: true });
   }
   if (method === "DELETE" && rest === "") {
-    await env.DB.batch(["review_notices", "character_update_notices"].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE player_id = ?1`).bind(player)));
+    await env.DB.batch(sources.map(([table]) => env.DB.prepare(`DELETE FROM ${table} WHERE player_id = ?1`).bind(player)));
     return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
   }
   if (method === "DELETE" && /^\/-?[1-9]\d{0,15}$/.test(rest)) {
     const n = Number(rest.slice(1));
     if (!noticeId(n)) return json({ error: "not found" }, 404);
-    const table = n < 0 ? "character_update_notices" : "review_notices";
+    const table = n === ROOM_ID ? "room_update_notices" : n < 0 ? "character_update_notices" : "review_notices";
     await env.DB.prepare(`DELETE FROM ${table} WHERE player_id = ?1 AND id = ?2`).bind(player, Math.abs(n)).run();
     return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
   }

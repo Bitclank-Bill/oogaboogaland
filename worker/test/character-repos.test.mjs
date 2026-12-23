@@ -1074,6 +1074,12 @@ test("rule: only a full HQ reopens stale rooms, protecting recent visits, team w
   for (let i = 0; i < roomKeys.length - 1; i++) fill(i);
   assert.equal((await inactiveRooms(env)).size, 0);
   fill(roomKeys.length - 1);
+  const retired = DB.raw.prepare("SELECT room_key FROM retired_main_rooms").all();
+  assert.equal(retired.length, 8);
+  assert.ok(retired.every(row => !roomKeys.includes(row.room_key)));
+  assert.throws(() => DB.raw.prepare("INSERT INTO retired_main_rooms VALUES (?)").run(key), /still in use/);
+  assert.throws(() => DB.raw.exec("UPDATE main_room_claims SET room_key='HQ-35' WHERE player_id=500"), /Retired mainland room/);
+  assert.throws(() => DB.raw.exec("INSERT INTO main_room_holds VALUES ('HQ-35',100,unixepoch()+100,NULL)"), /Retired mainland room/);
   DB.raw.exec("UPDATE players SET last_seen_at=unixepoch()-100 WHERE id=503; UPDATE players SET last_login_at=unixepoch()-100 WHERE id=504");
   assert.equal((await inactiveRooms({ DB })).size, 0);
   const empty = { DB, OOGATRON: { fetch: async () => Response.json({ ...snapshot, contributors: [] }) } };

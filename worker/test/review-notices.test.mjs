@@ -15,7 +15,7 @@ const { createWebhookHandler, createReviewsHandler, noticeFrom, mergedFrom, sign
 const database = () => {
   const sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys = ON");
-  for (const name of ["0001_init.sql", "0019_rescue_deletion.sql", "0024_review_notices.sql", "0025_review_notices_merged.sql", "0026_character_update_notices.sql"])
+  for (const name of ["0001_init.sql", "0019_rescue_deletion.sql", "0024_review_notices.sql", "0025_review_notices_merged.sql", "0026_character_update_notices.sql", "0047_room_update_notices.sql"])
     sql.exec(readFileSync(new URL(`../migrations/${name}`, import.meta.url), "utf8"));
   const statement = (query, args = []) => {
     const execute = (method) => {
@@ -172,6 +172,15 @@ test("review notices: the page reads, marks seen and removes only its own accoun
   let who = { player: { id: AUTHOR } };
   const reviews = createReviewsHandler(async () => who);
   const call = (path, method = "GET", body, origin = SITE) => reviews(new Request(`${SITE}${path}`, { method, headers: { origin, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }), env, new URL(`${SITE}${path}`));
+  DB.sql.exec("INSERT INTO room_update_notices(player_id) VALUES (7), (8)");
+  const notices = (await (await call("/api/reviews")).json()).reviews.filter(n => n.state === "room");
+  assert.equal(notices.length, 1);
+  assert.match(notices[0].title, /7.5 × 9 m/);
+  const room = notices[0].id;
+  assert.equal((await call("/api/reviews/seen", "POST", { ids: [room] })).status, 200);
+  assert.equal((await (await call("/api/reviews")).json()).reviews.find(n => n.id === room).seen, true);
+  assert.equal((await call("/api/reviews/" + room, "DELETE")).status, 204);
+  assert.deepEqual(DB.sql.prepare("SELECT player_id, seen FROM room_update_notices").all().map(r => [r.player_id, r.seen]), [[8, 0]]);
   const list = await (await call("/api/reviews")).json();
   assert.deepEqual(list.reviews.map(r => r.id).sort(), [11, 12]);
   assert.equal(list.reviews[0].seen, false);
