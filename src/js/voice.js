@@ -449,6 +449,14 @@
       share = tableGain && t !== undefined ? tableGain(t) : 1;
       if (!share || tableWatched && (t === undefined || t === watchedTable)) return share;
     } else if (casino && s.pokerVoice == null) share = casinoShare(id);
+    // Local acoustic preview only. Mutual links already took their own path
+    // above. The room still attenuates sound at unlimited hearing range.
+    const transmission = BL.mainRoom?.transmission;
+    if (transmission && share && BL.voiceBlend.world(zone)) {
+      const source = BL.net.remotes.get(id);
+      if (source && BL.voiceBlend.world(source.zone) && source.poseZone === source.zone && s.self.zone === zone)
+        share *= transmission(s.self, source);
+    }
     if (!share || !stats.radius || outdoorSource(id)) return share;
     const me = s.self, rec = BL.net.remotes.get(id);
     if (me.zone !== zone) return 1;

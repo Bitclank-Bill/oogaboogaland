@@ -6,8 +6,6 @@
   const BL = window.BL;
   const { createNode, addChild, removeChild } = BL.scene;
   const { box, merge, noShadow } = BL.models;
-  const params = new URLSearchParams(location.search);
-  const previewDoors = params.has("debug") && params.get("bedrooms") === "1";
   const palettes = {
     cedar: ["#4a251c", "#ad5b37", "#b34934", "#fac478"],
     lagoon: ["#192c33", "#975633", "#137877", "#f3b463"],
@@ -198,7 +196,7 @@
     return null;
   };
   // `showBed` redraws a bed after its `dressed` bedding is set or cleared.
-  const create = (root, hq, viewed, holds, assignBeds, { renderer, camera, showBed }) => {
+  const create = (root, hq, viewed, holds, assignBeds, { renderer, camera, showBed, previewDoors }) => {
     const doors = new Map(), sites = new Map(), visible = [], eligible = new Set();
     displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
@@ -582,6 +580,22 @@
         else if (site.group) site.group.visible = viewed(site.room);
       }
     };
+    const cameraClear = (x, y, z, tx, ty, tz, radius) => {
+      for (let i = 0; i < visible.length; i++) {
+        const gate = visible[i].gates;
+        if (gate && !gate.cameraClear(x, y, z, tx, ty, tz, radius)) return false;
+      }
+      return true;
+    };
+    const transmission = (a, b) => {
+      let gain = 1;
+      for (let i = 0; i < visible.length && gain; i++) {
+        const gate = visible[i].gates;
+        if (gate) gain *= gate.transmission(a, b);
+      }
+      return gain;
+    };
+    if (previewDoors) Object.assign(BL.mainRoom, { cameraClear, transmission });
     const cut = hide => {
       for (let i = 0; i < visible.length; i++) {
         const { group, plate } = visible[i];
@@ -592,6 +606,7 @@
     const dispose = () => {
       active = false;
       if (displayed === sites) displayed = null;
+      if (BL.mainRoom.transmission === transmission) BL.mainRoom.transmission = BL.mainRoom.cameraClear = null;
       document.removeEventListener("keydown", escape, true);
       clearInterval(interval); card.remove(); reopen.remove();
       for (const site of sites.values()) remove(site);

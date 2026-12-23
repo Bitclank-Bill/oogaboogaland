@@ -68,6 +68,7 @@
     solids.add(block);
     let progress = 0, slide = 0;
     return {
+      get blocked() { return block.visible; },
       get slide() { return slide; },
       get open() { return progress > 0; },
       move(dt, open) {
@@ -101,6 +102,39 @@
     const pane = bay ? slidingWindow(root, solids, bay, architecture) : null;
     const s = Math.sin(room.angle), c = Math.cos(room.angle);
     const doorAt = room.radius - door.z, windowAt = bay && Math.hypot(bay.x, bay.z);
+    const roomAt = room.radius - room.depth / 2, back = bay ? windowAt : room.radius + room.depth / 2;
+    const halfDoor = room.corridorWidth / 2;
+    // The private space begins at the moving panel, including the narrow
+    // passage between the panel and the bedroom proper.
+    const contains = p => {
+      if (p.y < room.floor || p.y >= room.ceiling) return false;
+      const along = p.x * s - p.z * c;
+      return along >= doorAt && along <= back && Math.abs(p.x * c + p.z * s) < (along < roomAt ? halfDoor : room.width / 2);
+    };
+    const transmission = (a, b) => {
+      const inside = contains(a);
+      if (inside === contains(b)) return 1;
+      const other = inside ? b : a;
+      // The listener or speaker is on the other side of one opening.
+      // A neighbouring wall and the slab between floors carry no sound.
+      if (other.y < room.floor || other.y >= room.ceiling) return 0;
+      const along = other.x * s - other.z * c;
+      if (along >= back) return pane ? pane.slide : 0;
+      if (along > doorAt) return 0;
+      return BL.math.clamp((-door.slide - (1.6 - halfDoor)) / room.corridorWidth, 0, 1);
+    };
+    // The ordinary camera sweep already tests the cliff. Test both moving
+    // planes along the entire segment, including a fast orbit past a pane.
+    const cameraClear = (x, y, z, tx, ty, tz, radius) => {
+      if (Math.max(y, ty) + radius < room.floor || Math.min(y, ty) - radius > room.ceiling) return true;
+      const across = x * c + z * s, along = x * s - z * c;
+      const dx = (tx - x) * c + (tz - z) * s, dz = (tx - x) * s - (tz - z) * c;
+      const clear = BL.terrain.segmentBoxClear;
+      if (door.blocked && !clear(across, y - radius, along, dx, ty - y, dz, radius, 2 * radius,
+        -1.59, room.floor, doorAt - 0.145, 1.59, room.ceiling, doorAt + 0.315)) return false;
+      return !pane || !pane.blocked || clear(across, y - radius, along, dx, ty - y, dz, radius, 2 * radius,
+        -bay.width / 2, bay.sill, windowAt - 0.07, bay.width / 2, bay.sill + bay.height, windowAt + 0.07);
+    };
     let stone = null;
     const near = (p, feet, at, width, open) => {
       if (feet < room.floor - 0.5 || feet >= room.ceiling) return false;
@@ -117,6 +151,7 @@
       return false;
     };
     return {
+      transmission, cameraClear,
       get windowSlide() { return pane ? pane.slide : 0; },
       get doorSlide() { return -door.slide / 3.2; },
       step(dt, p, feet, eye, actors) {

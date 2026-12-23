@@ -99,6 +99,7 @@
         panel.visible=progress<1;
         block.visible=distance<2.91;
       },
+      get blocked(){return block.visible;},
       get slide(){return panel.position.x;},
       get open(){return progress>0;},
       dispose(){solids.remove(block);removeChild(root,group);}
