@@ -107,7 +107,6 @@
         add("shade",x,y,z,0,1,1,1,"beach");
         for(const [px,pz,h] of feet){const base=Math.min(...[-.085,.085].flatMap(dx=>[-.085,.085].map(dz=>land.heightAt(px+dx,pz+dz))));const q=add("post",px,base-.025,pz,0,1,y+3-base,1,"beach");Object.assign(q,{bottom:0,low:base,high:h,footing:true});}
         lamp(x-2,y+2,z+1.5,0,"beach",.7);
-        add("table",x,land.heightAt(x,z)-.15,z,0,1,1,1,"beach",(land.heightAt(x+.3,z)-land.heightAt(x-.3,z))/.6,(land.heightAt(x,z+.3)-land.heightAt(x,z-.3))/.6);
         break;
       }
     }
