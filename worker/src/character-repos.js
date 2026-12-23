@@ -524,7 +524,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   const room = following ? await publication(env.DB, playerId, repoId, link.room_key, decoration, committed, alternatives) :
     decoration !== undefined && repoId ? publishRoom(env.DB, playerId, repoId, decoration, replacing?.id, committed) : [];
   if (!following && decoration && alternatives?.length && repoId)
-    room.push(provision(env.DB, playerId, repoId, decoration, alternatives, committed));
+    room.push(...provision(env.DB, playerId, repoId, decoration, alternatives, committed));
   const result = await env.DB.batch([update, ...(room || []),
     env.DB.prepare("SELECT error, head FROM character_repos WHERE player_id = ?").bind(playerId)]);
   // Earlier handle transactions stand even when another read finished

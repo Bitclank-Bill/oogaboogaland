@@ -26,10 +26,12 @@ BEGIN
 END;
 
 -- main_room_settle promotes just the primary layout before the backup
--- cascades away. Read that winner's file once more for private variations.
+-- cascades away. Invalidate an in-flight read as well as its cached head,
+-- so the winner's next sync reads the file again for private variations.
 CREATE TRIGGER bedroom_layout_settle AFTER DELETE ON main_room_backups
 WHEN EXISTS (SELECT 1 FROM main_room_claims WHERE room_key = OLD.room_key
   AND player_id = OLD.player_id AND repo_id = OLD.repo_id AND layout = OLD.layout)
 BEGIN
-  UPDATE character_repos SET head = NULL WHERE player_id = OLD.player_id AND repo_id = OLD.repo_id;
+  UPDATE character_repos SET head = NULL, sync_id = lower(hex(randomblob(16))), forced_until = 0
+    WHERE player_id = OLD.player_id AND repo_id = OLD.repo_id;
 END;

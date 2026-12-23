@@ -740,7 +740,7 @@ your placement, active layout and undo history alone.
 
 **Manage** organizes three named designs. Duplicate a layout under a new name,
 preview an inactive design or confirm a switch. Switch away before deleting a
-design. The first slot follows verified repository updates. A duplicate keeps
+design. The original Home design follows verified repository updates. A duplicate keeps
 a snapshot. A conflicting update keeps the last valid design until the owner
 reviews the new position. With lighting and interiors enabled, a duplicate
 starts with the same switch and furnishing settings. They then change
@@ -756,10 +756,15 @@ layout**. This also works for designs kept after losing a claim.
 
 The repository key starts a claim. Updates follow the current assignment,
 even when the file still names an old door. Linking a replacement repository
-keeps existing designs private until you select one. If your backup wins
-an expired hold, the next sync imports its variations even without a new commit.
-An owner cannot edit a quarantined design in the game. A corrected repository
-revision can replace it.
+keeps existing designs private until you select one. New named variations
+can fill free slots while the saved designs stay private. If your backup
+wins an expired hold, the island discards any unfinished repository read
+and imports the variations on the next sync, even without a new commit.
+
+An owner cannot edit a quarantined design in the game. If a saved copy
+is quarantined, a corrected repository publication switches back to Home
+and keeps the copy private. If Home was deleted or needs a repair, the
+room shows the corrected preset while all saved designs stay private.
 
 Migration `0053` records existing built-in interiors once. The fireside room
 follows the permanent holder of HQ 21 with a plain layout at migration time.

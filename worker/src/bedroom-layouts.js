@@ -8,7 +8,10 @@ import { revisionOf } from "./appearance-revisions.js";
 const { present, obstruction, defaults, same, conflict } = globalThis.BL.roomPlacement;
 export const editing = env => env.BEDROOM_EDITOR === "1" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.SITE_ORIGIN);
 const split = layout => {
-  const { room, placements = {}, ...base } = layout;
+  const { placements = {}, ...base } = layout;
+  // Keep the field's position for byte-identical republication of a copy.
+  // Only the current assignment may supply the value.
+  base.room = null;
   return { base, placements };
 };
 const initial = layout => {
@@ -50,11 +53,22 @@ export const parseDesigns = text => {
 export const provision = (db, id, repo, layout, alternatives, generation) => {
   const library = initial(layout);
   library.slots.push(...alternatives);
-  return db.prepare(`INSERT OR IGNORE INTO bedroom_layouts(player_id, version, designs)
-    SELECT m.player_id, ?1, ?2 FROM main_room_claims m JOIN character_repos r USING(player_id)
-    WHERE m.player_id = ?3 AND m.room_key = ?4 AND m.layout = ?5 AND m.repo_id = ?6
-      AND r.repo_id = ?6 AND r.sync_id = ?7`)
-    .bind(crypto.randomUUID(), JSON.stringify(library), id, layout.room, JSON.stringify(layout), repo, generation);
+  const winner = `SELECT m.player_id FROM main_room_claims m JOIN character_repos r USING(player_id)
+    WHERE m.player_id = ?1 AND m.room_key = ?2 AND m.layout = ?3 AND m.repo_id = ?4
+      AND r.repo_id = ?4 AND r.sync_id = ?5`;
+  const args = [id, layout.room, JSON.stringify(layout), repo, generation, crypto.randomUUID()];
+  const batch = [db.prepare(`INSERT OR IGNORE INTO bedroom_layouts(player_id, version, designs)
+    SELECT player_id, ?6, ?7 FROM (${winner})`).bind(...args, JSON.stringify(library))];
+  // A relink can retain the library earlier in this same transaction.
+  // Append only new names in free slots without replacing a saved design.
+  for (const slot of alternatives) batch.push(db.prepare(`UPDATE bedroom_layouts SET version = ?6,
+      designs = json_insert(designs, '$.slots[#]', json(?7))
+    WHERE player_id IN (${winner}) AND json_extract(designs, '$.retained')
+      AND json_array_length(designs, '$.slots') < 3
+      AND NOT EXISTS (SELECT 1 FROM json_each(designs, '$.slots')
+        WHERE json_extract(value, '$.name') = ?8 OR json_extract(value, '$.repository') = ?8)`)
+    .bind(...args, JSON.stringify(slot), slot.name));
+  return batch;
 };
 
 const displayed = (library, room) => {
@@ -86,9 +100,10 @@ const adjustment = ({ library, room_key }) => {
 };
 const privateView = row => ({ ...row.library, conflict: adjustment(row), room: row.room_key, version: row.version || row.revision,
   ...(row.kind ? { builtIn: row.kind } : {}) });
+const quarantined = (db, revision) => db.prepare("SELECT 1 FROM appearance_quarantine WHERE revision = ?").bind(revision).first();
 export const ownerLayouts = async (db, id) => {
   const row = await read(db, id);
-  if (!row?.layout || await db.prepare("SELECT 1 FROM appearance_quarantine WHERE revision = ?").bind(row.revision).first()) return null;
+  if (!row?.layout || await quarantined(db, row.revision)) return null;
   return privateView(row);
 };
 
@@ -100,7 +115,7 @@ const writes = async (db, id, row, generation = null, edit = null) => {
     edit ? row.layout : JSON.stringify({ ...row.library.source, room: row.room_key });
   // The original room file can put the door key anywhere. Moving that
   // field to the end alone must not mint a new moderation revision.
-  if (row.layout && JSON.stringify(split(JSON.parse(row.layout))) === JSON.stringify(split(JSON.parse(layout))))
+  if (row.layout && JSON.stringify({ room: null, ...JSON.parse(row.layout) }) === JSON.stringify({ room: null, ...JSON.parse(layout) }))
     layout = row.layout;
   const next = await revisionOf({ kind: "room", subject: row.room_key, token: row.token, layout });
   const batch = [db.prepare(`INSERT INTO bedroom_layouts(player_id, version, designs)
@@ -149,7 +164,6 @@ export const publication = async (db, id, repo, key, layout, generation, alterna
   const source = split(layout).base;
   const library = row.library ||= initial(layout);
   library.source = source;
-  if (library.retained) return writes(db, id, row, generation);
   const { slots } = library;
   const update = (slot, base) => {
     const placements = {};
@@ -164,11 +178,19 @@ export const publication = async (db, id, repo, key, layout, generation, alterna
   // Keep snapshots and renamed slots attached to their source. Never
   // evict a locally saved layout to make room for an imported alternative.
   const home = slots.find(slot => slot.repository === "");
-  if (home) update(home, source);
+  if (home && !library.retained) update(home, source);
   for (const candidate of alternatives) {
     const existing = slots.find(slot => slot.repository === candidate.repository);
-    if (existing) update(existing, candidate.base);
-    else if (slots.length < 3 && !slots.some(slot => slot.name === candidate.name)) slots.push(candidate);
+    if (existing) {
+      if (!library.retained) update(existing, candidate.base);
+    } else if (slots.length < 3 && !slots.some(slot => slot.name === candidate.name)) slots.push(candidate);
+  }
+  // An owner cannot switch away from a quarantined copy in the editor.
+  // Publish the corrected primary, keeping the copy private. If Home was
+  // deleted or needs repair, retain all slots and use the raw preset.
+  if (!library.retained && row.revision && await quarantined(db, row.revision)) {
+    if (home && !home.pending) library.active = slots.indexOf(home);
+    else library.retained = true;
   }
   review(library);
   return writes(db, id, row, generation);

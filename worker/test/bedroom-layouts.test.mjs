@@ -207,34 +207,63 @@ test("rule: only confirmed changes refresh admitted occupants and only affected 
   assert.deepEqual(sent[0][1], { t: "bedroom-changed", key: room });
 });
 
-test("regression: an unchanged backup imports variations on settlement and a relink keeps the old library private", async () => {
+test("regression: settlement supersedes an in-flight read and relinks import variations without replacing private designs", async t => {
+  await import("../../src/js/character-catalog-schema.js");
+  await import("../../src/js/contributor-identities.js");
+  const { syncRepository } = await import("../src/character-repos.js");
   const { parseDesigns, provision } = await import("../src/bedroom-layouts.js");
   const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  const sha = "a".repeat(40), me = { id: 1, login: "Studio" };
+  const env = { DB, BEDROOM_EDITOR: "1", SITE_ORIGIN: "http://localhost:8787" };
   DB.raw.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (1, 'Studio', 1, 1), (2, 'Holder', 1, 1);
-    INSERT INTO character_repos(player_id, repo_id, checked_at, sync_id, head) VALUES (1, 101, 1, 'sync', 'same');
+    INSERT INTO character_repos(player_id, repo_id, checked_at, sync_id, head, verified_at) VALUES (1, 101, 1, 'sync', '${sha}', unixepoch());
     INSERT INTO main_room_holds(room_key, player_id, expires_at) VALUES ('HQ-22', 2, unixepoch() + 300)`);
   const room = "HQ-22";
-  const { primary, alternatives } = parseDesigns(JSON.stringify({ format: 1, room, palette: "lagoon", lighting: "amber",
+  let file = { format: 1, room, palette: "lagoon", lighting: "amber",
     furniture: "writing-desk", art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Study",
-    layouts: [{ name: "Library", palette: "midnight" }] }));
-  await DB.batch([...publishRoom(DB, 1, 101, primary, null, "sync"), provision(DB, 1, 101, primary, alternatives, "sync")]);
+    layouts: [{ name: "Library", palette: "midnight" }] };
+  const { primary, alternatives } = parseDesigns(JSON.stringify(file));
+  await DB.batch([...publishRoom(DB, 1, 101, primary, null, "sync"), ...provision(DB, 1, 101, primary, alternatives, "sync")]);
   assert.equal(await ownerLayouts(DB, 1), null);
   const head = () => DB.raw.prepare("SELECT head FROM character_repos WHERE player_id = 1").get().head;
-  assert.equal(head(), "same");
-  DB.raw.exec("DELETE FROM main_room_holds WHERE player_id = 2");
+  const info = { id: 101, visibility: "public", full_name: "Studio/ooga", owner: { ...me, type: "User" } };
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url.endsWith("/commits/HEAD")) {
+      if (!init.headers["if-none-match"]) return new Response(sha);
+      DB.raw.exec("DELETE FROM main_room_holds WHERE player_id = 2");
+      return new Response(null, { status: 304 });
+    }
+    if (url.endsWith("/ooga.json")) return Response.json({ standard: 2, characters: [], mainRoom: true });
+    if (url.endsWith("/room.json")) return Response.json(file);
+    return Response.json(info);
+  });
+  assert.equal(head(), sha);
+  assert.match((await syncRepository(env, me)).error, /changed during publication/);
   assert.equal(head(), null);
-  await DB.batch(await publication(DB, 1, 101, room, primary, "sync", alternatives));
+  assert.equal((await syncRepository(env, me)).error, null);
+  assert.equal(head(), sha);
   const original = await ownerLayouts(DB, 1);
   assert.equal(original.slots[1].name, "Library");
-  DB.raw.exec("UPDATE character_repos SET repo_id = 202 WHERE player_id = 1");
   const replacement = { ...primary, palette: "cedar" };
-  await DB.batch(publishRoom(DB, 1, 202, replacement));
+  file = { ...replacement, room: "HQ-23", layouts: [{ name: "Library" }, { name: "Cabin", lighting: "ice" }] };
+  info.id = 202;
+  const selected = { body: info, sha };
+  assert.equal((await syncRepository(env, me, { selected })).error, null);
   const retained = await ownerLayouts(DB, 1);
   assert.ok(retained.retained);
   assert.notEqual(retained.version, original.version);
-  assert.deepEqual(retained.slots, original.slots);
+  assert.deepEqual(retained.slots.slice(0, 2), original.slots);
+  assert.equal(retained.slots[2].name, "Cabin");
+  assert.equal(retained.slots[2].base.lighting, "ice");
   assert.equal(await editLayout(DB, 1, { room, version: retained.version, action: "rename", index: 0, name: "Old" }), null);
   assert.deepEqual(JSON.parse(DB.raw.prepare("SELECT layout FROM main_room_claims").get().layout), replacement);
+  assert.equal((await syncRepository(env, me, { selected, force: true })).error, null);
+  const again = await ownerLayouts(DB, 1);
+  assert.deepEqual(again.slots, retained.slots);
+  const chosen = await editLayout(DB, 1, { room, version: again.version, action: "select", index: 2 });
+  assert.equal(chosen.active, 2);
+  assert.ok(!chosen.retained);
+  assert.equal(chosen.source.palette, "cedar");
 });
 
 test("regression: a corrected publication replaces a quarantined room while edits and repeat publications stay blocked", async () => {
@@ -253,6 +282,36 @@ test("regression: a corrected publication replaces a quarantined room while edit
   assert.equal(await publish(base), 0);
   assert.equal(await publish({ ...base, palette: "cedar" }), 1);
   assert.equal((await ownerLayouts(DB, 1)).slots[0].base.palette, "cedar");
+  const edit = async (action, index, fields) => editLayout(DB, 1, {
+    room, version: (await ownerLayouts(DB, 1)).version, action, index, ...fields });
+  const quarantineCurrent = async () => {
+    const { appearances } = await import("../src/appearance-revisions.js");
+    const [current] = await appearances(DB, "room", room);
+    DB.raw.prepare("INSERT INTO appearance_quarantine(revision,player_id,kind,subject,created_at) VALUES (?,1,'room',?,unixepoch())")
+      .run(current.revision, room);
+    assert.equal(await ownerLayouts(DB, 1), null);
+  };
+  await edit("duplicate", 0, { name: "Study" });
+  await edit("select", 1);
+  await quarantineCurrent();
+  assert.equal(await publish({ ...base, palette: "cedar" }), 0);
+  assert.equal(await publish({ ...base, palette: "midnight" }), 1);
+  const corrected = await ownerLayouts(DB, 1);
+  assert.equal(corrected.active, 0);
+  assert.equal(corrected.slots[1].base.palette, "cedar");
+  assert.equal(await edit("select", 1), null);
+  await edit("duplicate", 0, { name: "Night" });
+  await edit("select", 2);
+  await edit("delete", 0);
+  await quarantineCurrent();
+  assert.equal(await publish({ ...base, palette: "midnight", rug: "stripe" }), 1);
+  const recovered = await ownerLayouts(DB, 1);
+  assert.ok(recovered.retained);
+  assert.deepEqual(recovered.slots.map(s => s.name), ["Study", "Night"]);
+  assert.equal(await edit("select", 1), null);
+  const extra = { name: "Cabin", repository: "Cabin", base: { ...recovered.source, lighting: "ice" }, placements: {} };
+  await DB.batch(await publication(DB, 1, 101, room, { ...base, palette: "midnight", rug: "stripe" }, null, [extra]));
+  assert.equal((await edit("select", 2)).slots[2].name, "Cabin");
 });
 
 test("contract: repository alternatives stay private and preserve per-slot settings through rename, deletion and duplication", async () => {
@@ -271,7 +330,7 @@ test("contract: repository alternatives stay private and preserve per-slot setti
   assert.throws(() => parse([{ name: "Guest", room: "HQ-23" }]));
   assert.throws(() => parse([{ name: "Guest", architecture: { guests: ["Someone"] } }]));
   const { primary, alternatives } = parse([{ name: "Library", palette: "midnight" }, { name: "Cabin", palette: "cedar" }]);
-  await DB.batch([...publishRoom(DB, 1, 101, primary, null, "sync"), provision(DB, 1, 101, primary, alternatives, "sync")]);
+  await DB.batch([...publishRoom(DB, 1, 101, primary, null, "sync"), ...provision(DB, 1, 101, primary, alternatives, "sync")]);
   const active = () => JSON.parse(DB.raw.prepare("SELECT layout FROM main_room_claims WHERE player_id = 1").get().layout);
   assert.deepEqual(active(), base);
   const refreshes = [];
