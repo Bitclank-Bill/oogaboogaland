@@ -2,6 +2,7 @@
 // account details or policy responses. D1 returns just the singleton timestamp.
 import { readFileSync } from "node:fs";
 import { audit, deployment, environments, fresh, requireCheck } from "./monitors.mjs";
+import { copy, owned, prefix } from "./drill.mjs";
 
 function island(env) {
   const source = readFileSync(new URL(`../../wrangler.${env}.jsonc`, import.meta.url), "utf8");
@@ -44,9 +45,14 @@ export function cloudflare(config) {
       return stamp;
     }));
   }
-  async function inspect() {
-    const policies = await api("alerting/v3/policies");
+  const path = "alerting/v3/policies";
+  async function inspect(active, checkSource = true) {
+    const policies = await api(path);
+    const tests = policies.filter(p => p.name.startsWith(prefix));
+    requireCheck(active ? tests.length === 1 && owned(tests[0], active) && tests[0].enabled :
+      !tests.length, "unexpected or missing test policy");
     const rules = audit(policies, account, config.ALERT_RECIPIENT);
+    if (!checkSource) return rules;
     for (const { name } of Object.values(islands)) {
       const base = "workers/scripts/" + name;
       const { schedules } = await api(base + "/schedules");
@@ -54,5 +60,20 @@ export function cloudflare(config) {
     }
     return rules;
   }
-  return { inspect, timestamps };
+  async function create(rule, test) {
+    const result = await api(path, "POST", copy(rule, test));
+    requireCheck(/^[a-f0-9]{32}$/i.test(result?.id) && result.id !== rule.policy.id, "invalid test ID");
+    return result.id;
+  }
+  async function remove(test) {
+    const matches = (await api(path)).filter(p => owned(p, test));
+    requireCheck(matches.length <= 1, "ambiguous test ownership");
+    if (matches.length) {
+      const item = path + "/" + matches[0].id;
+      requireCheck(owned(await api(item), test), "test identity changed");
+      await api(item, "DELETE");
+    }
+    requireCheck(!(await api(path)).some(p => p.name.startsWith(prefix)), "test cleanup incomplete");
+  }
+  return { inspect, timestamps, create, remove };
 }
