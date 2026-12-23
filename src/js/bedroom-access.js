@@ -69,6 +69,21 @@
       busy = go.disabled = false;
     });
     go.className = "panel-primary";
+    const knocks = button("", async () => {
+      if (busy || !current()) return;
+      const enabled = knocks.getAttribute("aria-pressed") !== "true";
+      busy = knocks.disabled = true;
+      try {
+        await request(account, "knocks", { enabled });
+        setKnocks(enabled);
+        status.textContent = enabled ? "Visitors can knock." : "Knocks are off.";
+      } catch { status.textContent = "Couldn't update knocking."; }
+      busy = knocks.disabled = false;
+    });
+    const setKnocks = enabled => {
+      knocks.setAttribute("aria-pressed", String(enabled));
+      knocks.textContent = "Allow knocks · " + (enabled ? "On" : "Off");
+    };
     const list = make("div", "bedroom-list");
     const details = make("details", "bedroom-guests"), summary = make("summary", "");
     const head = make("h3", "profile-section-head", "My Room");
@@ -112,7 +127,10 @@
         place.textContent = label(data.room);
         list.replaceChildren();
         if (self) {
-          if (!term) summary.textContent = "Guests (" + data.guests.length + ")";
+          if (!term) {
+            setKnocks(data.knocks);
+            summary.textContent = "Guests (" + data.guests.length + ")";
+          }
           for (const row of data.guests) {
             const item = make("div", "bedroom-row"), who = make("span", "", row.display || row.login);
             who.append(make("small", "", "@" + row.login));
@@ -128,7 +146,7 @@
           list.append(button(row.granted ? "Remove Room Access" : "Give Room Access", () => change(row)));
         }
         if (panel.hidden) {
-          panel.replaceChildren(head, ...(self ? [go, details] : [list]), status);
+          panel.replaceChildren(head, ...(self ? [go, knocks, details] : [list]), status);
           panel.hidden = false;
         }
       } catch {
@@ -148,5 +166,14 @@
   let hub, map;
   const bind = (current, minimap) => { hub = current; map = minimap; };
   const locate = key => map.openBedroom(hub()?.bedroom(key));
-  BL.bedroomAccess = { panel, show, clear, request, label, bind, locate };
+  let listener = null;
+  const receive = msg => {
+    if (!net.state.me || !Number.isSafeInteger(msg.visitor) || msg.visitor <= 0 ||
+        typeof msg.key !== "string" || msg.key.length > 40 || !Number.isSafeInteger(msg.at)) return;
+    if (msg.t === "bedroom-knock") hub()?.knock(msg);
+    else if (typeof msg.token === "string" && /^[a-f0-9]{32}$/.test(msg.token) &&
+      typeof msg.login === "string" && /^[a-z0-9-]{1,39}$/i.test(msg.login)) listener?.(msg);
+  };
+  const listen = fn => { listener = fn; return () => { listener = null; }; };
+  BL.bedroomAccess = { panel, show, clear, request, label, bind, locate, receive, listen };
 })();

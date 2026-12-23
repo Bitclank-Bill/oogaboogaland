@@ -105,7 +105,44 @@
       if (!into) { moveList.replaceChildren(); pops.querySelector(".notification-move")?.remove(); }
       else if (node.parentNode !== into) into.append(node);
     };
-    const unseen = () => { let n = move?.needed ? 1 : 0; for (const x of reviews) if (!x.seen) n++; return n; };
+    const knocks = new Map();
+    const forget = token => {
+      const row = knocks.get(token);
+      if (!row) return;
+      clearTimeout(row.timeout);
+      knocks.delete(token);
+      row.node.remove();
+    };
+    const offKnocks = BL.bedroomAccess?.listen(msg => {
+      const user = account, life = (msg.at + 60) * 1000 - net.serverNow();
+      if (!user || life <= 0 || knocks.has(msg.token)) return;
+      if (knocks.size >= 16) forget(knocks.keys().next().value);
+      const node = document.createElement("li"), text = document.createElement("span");
+      node.className = "notification-row bedroom-request";
+      text.textContent = "@" + msg.login + " is knocking on your door.";
+      node.append(text);
+      const answer = async action => {
+        if (!knocks.has(msg.token) || account !== user) return;
+        forget(msg.token); paintButton(); render();
+        try {
+          await BL.bedroomAccess.request(user, action, { guest: msg.visitor, token: msg.token });
+          if (action === "accept" && account === user) BL.hud.toast("Room access given to @" + msg.login + ".");
+        } catch { if (account === user) BL.hud.toast("Couldn’t answer. Check your guest list."); }
+      };
+      for (const action of ["accept", "decline"]) {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "profile-voice-mute";
+        b.textContent = action === "accept" ? "Give Room Access" : "Decline";
+        b.onclick = () => answer(action);
+        node.append(b);
+      }
+      const timeout = setTimeout(() => { forget(msg.token); paintButton(); render(); }, Math.min(life, 60000));
+      knocks.set(msg.token, { node, timeout });
+      paintButton(); render(); ring(); chime();
+      live.textContent = text.textContent;
+      if (panel.hidden) BL.hud.toast(text.textContent + " Open the bell to answer.");
+    });
+    const unseen = () => { let n = knocks.size + (move?.needed ? 1 : 0); for (const x of reviews) if (!x.seen) n++; return n; };
     const api = (path, init) => fetch(path, { credentials: "same-origin", headers: { accept: "application/json", ...(init && init.body ? { "content-type": "application/json" } : {}) }, ...init });
 
     const paintButton = () => {
@@ -192,8 +229,9 @@
       const shown = sheet.notices().lines.concat(island).slice(0, ISLAND_KEEP);
       islandList.replaceChildren(...shown.map((line) => islandRow(line, now)));
       reviewList.replaceChildren(...reviews.map((n) => reviewRow(n, now)));
-      islandHead.hidden = !shown.length; reviewHead.hidden = !reviews.length;
-      empty.hidden = shown.length + reviews.length > 0 || !!move?.needed;
+      for (const row of knocks.values()) reviewList.prepend(row.node);
+      islandHead.hidden = !shown.length; reviewHead.hidden = !reviews.length && !knocks.size;
+      empty.hidden = shown.length + reviews.length + knocks.size > 0 || !!move?.needed;
       clear.disabled = !reviews.length;
     };
     const unpop = (card) => {
@@ -400,6 +438,7 @@
     const onNet = () => {
       const me = net.state.me, id = me ? me.id : 0;
       if (id !== account && !fixture) {
+        for (const token of knocks.keys()) forget(token);
         account = id; reviews = []; island = []; unpopAll(); close();
         if (account) read();
       }
@@ -463,6 +502,8 @@
 
     const dispose = () => {
       disposed = true;
+      offKnocks?.();
+      for (const token of knocks.keys()) forget(token);
       close(); unpopAll(); offNet(); offPush(); offNotices(); move.dispose();
       window.clearTimeout(ringTimer);
       button.removeEventListener("click", onClick);

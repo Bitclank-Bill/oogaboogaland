@@ -55,7 +55,11 @@ CREATE TRIGGER bedroom_replace AFTER UPDATE OF player_id ON main_room_claims
 WHEN NEW.player_id <> OLD.player_id
 BEGIN DELETE FROM bedroom_guests WHERE owner = OLD.player_id; END;
 CREATE TRIGGER bedroom_retire AFTER DELETE ON bedroom_legacy
-BEGIN DELETE FROM bedroom_guests WHERE owner = OLD.player_id; END;
+BEGIN
+  DELETE FROM bedroom_guests WHERE owner = OLD.player_id;
+  DELETE FROM bedroom_settings WHERE player_id = OLD.player_id;
+  UPDATE bedroom_knocks SET token = NULL WHERE owner = OLD.player_id;
+END;
 
 -- Only a new grant gets a receipt. Deleting the receipt leaves the grant
 -- alone. Removing the grant also removes the map link, even on re-grant.
@@ -71,4 +75,46 @@ CREATE TABLE bedroom_notices (
 CREATE INDEX bedroom_inbox ON bedroom_notices(player_id, created_at);
 CREATE TRIGGER bedroom_granted AFTER INSERT ON bedroom_guests BEGIN
   INSERT INTO bedroom_notices(owner, player_id) VALUES(NEW.owner, NEW.guest);
+END;
+
+-- Stage 2 writes dnd in its privacy transaction. A disabled bell and DND
+-- both silence knocks. Only DND silences new swap offers.
+CREATE TABLE bedroom_settings (
+  player_id INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+  knocks INTEGER NOT NULL DEFAULT 1 CHECK (knocks IN (0,1)),
+  dnd INTEGER NOT NULL DEFAULT 0 CHECK (dnd IN (0,1))
+);
+CREATE TABLE bedroom_knocks (
+  visitor INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  room_key TEXT NOT NULL,
+  owner INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL DEFAULT (unixepoch()),
+  token TEXT DEFAULT (lower(hex(randomblob(16)))),
+  PRIMARY KEY(visitor, room_key)
+);
+CREATE INDEX bedroom_knocks_owner ON bedroom_knocks(owner, at);
+CREATE INDEX bedroom_knocks_at ON bedroom_knocks(at);
+CREATE TRIGGER bedroom_quiet AFTER INSERT ON bedroom_settings
+WHEN NEW.knocks = 0 OR NEW.dnd = 1 BEGIN
+  UPDATE bedroom_knocks SET token = NULL WHERE owner = NEW.player_id;
+END;
+CREATE TRIGGER bedroom_silence AFTER UPDATE ON bedroom_settings
+WHEN NEW.knocks = 0 OR NEW.dnd = 1 BEGIN
+  UPDATE bedroom_knocks SET token = NULL WHERE owner = NEW.player_id;
+END;
+CREATE TRIGGER bedroom_answered AFTER INSERT ON bedroom_guests BEGIN
+  UPDATE bedroom_knocks SET token = NULL WHERE owner = NEW.owner AND visitor = NEW.guest;
+END;
+CREATE TRIGGER bedroom_clear_settings AFTER DELETE ON main_room_claims
+WHEN NOT EXISTS (SELECT 1 FROM main_room_transfers WHERE source = OLD.room_key AND player_id = OLD.player_id)
+BEGIN DELETE FROM bedroom_settings WHERE player_id = OLD.player_id; END;
+CREATE TRIGGER bedroom_reset_settings AFTER UPDATE OF player_id ON main_room_claims
+WHEN NEW.player_id <> OLD.player_id
+BEGIN DELETE FROM bedroom_settings WHERE player_id = OLD.player_id; END;
+CREATE TRIGGER bedroom_cancel_knocks AFTER DELETE ON main_room_claims BEGIN
+  UPDATE bedroom_knocks SET token = NULL WHERE room_key = OLD.room_key;
+END;
+CREATE TRIGGER bedroom_change_knocks AFTER UPDATE OF player_id, room_key ON main_room_claims
+WHEN NEW.player_id <> OLD.player_id OR NEW.room_key <> OLD.room_key BEGIN
+  UPDATE bedroom_knocks SET token = NULL WHERE room_key = OLD.room_key;
 END;

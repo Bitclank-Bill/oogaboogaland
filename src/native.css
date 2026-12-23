@@ -911,3 +911,7 @@ ul.profile-note-steps { padding-left: 0; list-style: none; }
 .bedroom-row + .bedroom-row { border-top: 1px solid var(--pf-edge); }
 .bedroom-row span { flex: 1; overflow-wrap: anywhere; }
 .bedroom-row small { display: block; color: var(--pf-muted); }
+.bedroom-panel .profile-voice-mute[aria-pressed="true"] { color: var(--pf-gold-bright); border-color: var(--pf-face-edge); }
+.notification-row.bedroom-request { display: flex; gap: 8px; padding: 10px; flex-wrap: wrap; }
+.bedroom-request span { flex-basis: 100%; overflow-wrap: anywhere; }
+.bedroom-request button { min-height: 40px; border: 1px solid var(--ui-muted); border-radius: 8px; background: #ffffff12; color: inherit; }

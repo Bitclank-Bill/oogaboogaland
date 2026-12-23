@@ -58,6 +58,18 @@ tier("hq-basement", -23.5, 21, [
 ]);
 tier("hq-basement", -18, 28, [["B1-16", 169.95], ["B1-17", -169.95]]);
 export const roomKeys = [...bedrooms.keys()];
+// The three built-in rooms share the doorway geometry but are never
+// repository claim candidates. Keep them out of roomKeys and capacity.
+tier("hq", -12.5, 33, [["0,-7,23.25", 180]]);
+tier("hq-basement", -23.5, 21, [["10.065472,-12.5,14.922676", 165.75], ["-3.434562,-12.5,17.669289", -165.75]]);
+export const nearBedroomDoor = (key, p, hearing = false) => {
+  const room = bedrooms.get(key);
+  if (!room || !p?.body || p.held || !p.inHub || p.zone !== room.zone || Math.abs(p.y - room.floor) > 1.5) return false;
+  const radius = room.zone === "hq" ? 24.75 : 16.25;
+  const along = p.x * room.sin - p.z * room.cos - radius, across = p.x * room.cos + p.z * room.sin;
+  return hearing ? along * along + across * across < 100 || insideBedroom(key, p) :
+    along >= -2.5 && along <= 0.8 && Math.abs(across) < 1.8;
+};
 // A bed reservation or the corridor outside the door grants no room presence.
 export const insideBedroom = (key, p) => {
   const room = bedrooms.get(key);
@@ -245,6 +257,7 @@ export const changeRoom = async (env, id, body) => {
   const args = [source, room, a.player_id, a.layout, b?.player_id ?? null, b?.layout ?? null, a.revision, b?.revision ?? null];
   if (offer) return write(db.prepare(`INSERT INTO main_room_offers(sender, recipient, source, target)
     SELECT ?3, ?5, ?1, ?2 ${check}
+      AND NOT EXISTS (SELECT 1 FROM bedroom_settings WHERE player_id = ?5 AND dnd = 1)
       AND NOT EXISTS (SELECT 1 FROM main_room_limits WHERE player_id = ?3 AND offer_after > unixepoch())
       AND NOT EXISTS (SELECT 1 FROM main_room_offers WHERE sender = ?3 OR (sender = ?5 AND recipient = ?3))`).bind(...args));
   return write(db.prepare(`INSERT INTO main_room_transfers(source, target, player_id, repo_id, layout)

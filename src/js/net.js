@@ -780,6 +780,8 @@
       for (const fn of feedSubscribers) fn(msg);
     } else if (msg.t === "highscore") {
       if (state.room === "live") for (const fn of highscoreSubscribers) fn(msg.board);
+    } else if (state.bedroomAccess && (msg.t === "bedroom-request" || msg.t === "bedroom-knock")) {
+      BL.bedroomAccess.receive(msg);
     } else if (msg.t === "review") {
       if (msg.notice && typeof msg.notice === "object") for (const fn of reviewSubscribers) fn(msg.notice);
     } else if (msg.t === "studio-mic-revoked") {

@@ -14,6 +14,10 @@ holds two kinds:
   and delivers them privately to the owner. Character receipts link to the accepted commit and confirm publication,
   not on-screen rendering. An unchanged, invalid or withdrawn revision produces no receipt.
 
+A live knock appears in the same bell with Give Room Access and Decline.
+It expires after a minute. Only a successful grant produces a receipt.
+Unlike saved updates, knocks never accumulate for offline owners.
+
 The panels' own bells are gone. A closed tab still shows its own count.
 
 ## Moving your Ooga (`src/js/character-move.js`)

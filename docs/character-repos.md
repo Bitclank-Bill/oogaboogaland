@@ -678,6 +678,14 @@ owner's name and whole days away. A new reservation protects the next hour.
 The existing decor stays until a replacement claim succeeds. Without a
 successful claim or backup, the incumbent keeps the room.
 
+In the Personal Bedrooms preview a permanent owner can add or remove
+guests and enable or silence knocks under My Room in the island profile.
+Guest lists follow the owner through moves and swaps. Losing a claim
+deletes the list. A one-hour reservation grants no guest controls.
+A visitor can knock or view the owner from the corridor. An eligible
+owner can request a swap there without guest access. Do Not Disturb
+suppresses both new requests.
+
 ### Move or swap bedrooms
 
 Sign in as the permanent owner of an HQ or B1 bedroom and walk into another

@@ -6,6 +6,29 @@ New Oogatron contributors can receive a server-verified default character before
 their file reaches a deployed bundle. Eligibility, merge-time generation and the
 PR ownership check are described in [Contributor onboarding](contributor-onboarding.md).
 
+## Personal bedroom access
+
+The island advertises `bedroomAccess` on a signed-in account only with
+`BEDROOM_ACCESS=1`. The private POST to `/api/bedroom` checks origin, session
+and the account still open in the tab. The owner alone can search, list and
+change guests. A home request resolves only that account's destination.
+A grant receipt resolves a map marker only while the grant still applies.
+
+Use `bedroomOf(db, accountId)` for the current assignment and
+`bedroomAccess(db, roomKey, accountId)` for the numeric owner and this guest's
+standing grant. A missing assignment returns null. Read at admission and
+invalidate on permission or ownership changes. Never query D1 on every pose.
+The doors stage must apply the current lock and privacy rules separately
+and write `bedroom_settings.dnd` with its privacy change. No role bypasses
+the roster. The door material for a knock is `room.doorMaterial` when fitted.
+
+The Room checks its own visitor position at the entrance. `bedroom-knock`
+is a local sound and gesture cue. `bedroom-request` reaches the owner's live
+socket only, with a one-minute answer token. A visitor gets the same response
+whether the owner is home, elsewhere or offline. New swap offers and knocks
+check Do Not Disturb in the write. A grant stays in place until removed or
+ownership ends. This stage never locks a room.
+
 ## B2 slot floor
 
 While on the Aquarium Lounge floor a page follows `/game/slots/aquarium`. A signed-out socket watches. A signed-in socket can request a pull with the cabinet id, its last serial and a listed chip stake. The host rejects stale and overlapping pulls. It reserves the exact wager from the poker bank before drawing a ticket. A durable checkpoint keeps the new meter, result and pending cash instruction together. Replays use the same sitting id and operation number for the debit and cash-out. A balance read or stake never grants free chips. The public round timestamp lets a spectator arriving mid-spin see the remaining reel stops. The room's regular seated pose shows the player in the chair.

@@ -67,6 +67,15 @@ It shares the bell's retention and dismissal rules. Removal silently deletes
 that receipt too. A map request checks the live assignment again. Neither public profiles nor repository files
 contain this list. Granting access has no effect on voice links.
 
+**Knocking.** D1 keeps the owner's knock preference and a Do Not Disturb
+flag by account. It retains a visitor and owner ID, room key, time and random
+answer token for the five-minute cooldown. The token works for one minute.
+Expired rows are removed on another knock or daily cleanup. Account deletion
+clears the related rows. Nearby players and occupants receive the visitor ID,
+time and door key for the sound and gesture. Only a connected owner gets the
+private request with the login and token. It is never replayed on sign-in.
+The visitor learns nothing about the owner's presence.
+
 **Bedroom moves and swaps.** D1 keeps a private offer with both account IDs,
 door keys, a random offer token and a 24-hour deadline. Only the two owners
 can read it. Closing the offer or changing either assignment removes it.

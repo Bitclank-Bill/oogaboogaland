@@ -300,6 +300,8 @@
         choice("Withdraw offer", () => act("withdraw", { ...payload, token: sent.token }));
       } else if (sent || offers.some(o => o.source === key)) {
         message("Go to " + home + " to review your pending offer.");
+      } else if (access && !access.swap) {
+        message("Swap requests are unavailable.");
       } else if (remaining(claim.offerAfter)) {
         message("Wait a minute before sending another offer.");
       } else {
@@ -309,12 +311,51 @@
       for (let i = count; i < buttons.length; i++) buttons[i].hidden = true;
       actions.hidden = !count;
     };
+    // This private read is independent of the public decor feed. Keep
+    // hallway swaps on the existing offer and confirmation path.
+    let access = null, accessRead = 0;
+    const doorActions = document.createElement("nav");
+    doorActions.hidden = true;
+    card.append(doorActions);
+    const readDoor = async () => {
+      const read = ++accessRead, account = BL.net.state.me?.id;
+      access = null;
+      doorActions.hidden = true;
+      doorActions.replaceChildren();
+      if (!near || !BL.net.state.bedroomAccess || !account) return;
+      const key = near.roomKey;
+      const result = await BL.bedroomAccess.request(account, "door", { key }).catch(() => null);
+      if (!active || read !== accessRead || account !== BL.net.state.me?.id || !result?.door) return;
+      const info = access = result.door;
+      const add = (label, run) => {
+        const button = document.createElement("button");
+        button.type = "button"; button.textContent = label; button.onclick = run;
+        doorActions.append(button);
+      };
+      if (info.mine) add("Manage Guests", () => BL.profileOpen(BL.net.ownCharacter()?.handle || info.login, { guests: true }));
+      else {
+        if (info.knock) add("Knock", async e => {
+          const b = e.currentTarget;
+          b.disabled = true;
+          try {
+            const response = await BL.bedroomAccess.request(account, "knock", { key });
+            if (read !== accessRead) return;
+            if (response.rang) b.textContent = "Knocked";
+            else { BL.hud.toast("Stand by the door. Wait five minutes between knocks."); b.disabled = false; }
+          } catch { b.disabled = false; BL.hud.toast("Couldn’t knock. Try again."); }
+        });
+        add("View Owner’s Profile", () => BL.profileOpen(info.login));
+      }
+      render();
+    };
     const render = () => {
       const site = sites.get(near), mine = site && site.owner === login, held = site?.expiresAt;
       const owner = own && own.owner === login && !own.expiresAt && !own.daysAway && claim?.home === own.key &&
         Array.isArray(claim.offers) && !held && !site?.daysAway;
-      const hidden = !near || !!site && !held && !mine && !site.daysAway && !owner ||
-        owner && !site && !vacant.includes(near.roomKey);
+      const privateDoor = access && (!site || !held && !site.daysAway && site.owner === access.login);
+      doorActions.hidden = !privateDoor || !!review;
+      const hidden = !near || !privateDoor && !doors.has(near.roomKey) || !privateDoor && !!site && !held && !mine && !site.daysAway && !owner ||
+        owner && !site && !privateDoor && !vacant.includes(near.roomKey);
       actions.hidden = !owner || hidden; count = 0;
       if (!owner || hidden || folded) review = null;
       card.hidden = hidden || folded;
@@ -328,6 +369,14 @@
       const pending = owner && mine && claim.offers.some(incoming);
       reopen.textContent = title.textContent + (pending ? " · Swap request ›" : " ›");
       fallback.hidden = true;
+      if (privateDoor && (!owner || !site)) {
+        primary.parentNode.hidden = true;
+        actions.hidden = true;
+        title.textContent = label + (access.mine ? " · Your room" : " · " + access.login);
+        reopen.textContent = title.textContent + " ›";
+        note.textContent = access.mine ? "Manage access from your profile." : "Bedroom of @" + access.login;
+        return;
+      }
       if (owner) { ownerCard(site, mine); return; }
       note.textContent = !login ? "Sign in with GitHub to claim a room." :
         !ready ? "Couldn’t check your account. Try again shortly." :
@@ -537,6 +586,7 @@
           sites.set(room, site); visible.push(site);
         }
         assignBeds(sites);
+        if (near && BL.net.state.bedroomAccess) readDoor();
         clearInterval(interval);
         if (timed) { interval = setInterval(tick, 1000); tick(); }
         render();
@@ -546,7 +596,7 @@
       const underground = feet < -4 && BL.net.state.characterRepos;
       if (login && login !== BL.net.state.me?.login) {
         login = claimOf = claim = own = backup = selected = review = null;
-        ready = custom = false; next = 0; ++request; render();
+        ready = custom = false; next = 0; ++request; readDoor(); render();
       }
       if (underground !== below) { below = underground; if (below) next = 0; }
       if ((underground || BL.net.state.characterRepos && BL.net.state.hostId && BL.net.state.hostId === BL.net.state.selfId) && now >= next && !document.hidden && !BL.net.idle && !busy) {
@@ -554,13 +604,15 @@
         refresh(false);
       }
       let closest = null;
-      if (underground) for (let i = 0; i < hq.hangingSigns.length; i++) {
-        const room = hq.hangingSigns[i].room;
-        if (eligible.has(room) && holds(room, p.x, feet, p.z, 1)) { closest = room; break; }
+      const signs = BL.net.state.bedroomAccess ? hq.roomSigns : hq.hangingSigns;
+      if (underground) for (let i = 0; i < signs.length; i++) {
+        const room = signs[i].room;
+        if ((eligible.has(room) || BL.net.state.bedroomAccess && !doors.has(room.roomKey)) && holds(room, p.x, feet, p.z, 1)) { closest = room; break; }
       }
       if (BL.petPresence?.home) BL.petPresence.visit(root, sites.get(closest), closest && viewed(closest) && holds(closest, p.x, feet, p.z, 0));
       if (closest !== near) {
         near = closest; review = selected = null;
+        readDoor();
         const home = !!own && !own.expiresAt && own.room === near;
         folded = home && !claim?.offers?.some(incoming);
         render();

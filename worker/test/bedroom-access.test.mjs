@@ -10,7 +10,7 @@ const setup = async t => {
   const DB = memoryD1(new URL("../migrations/", import.meta.url));
   t.after(() => DB.raw.close());
   const cast = ["owner", "guest", "other"].map(handle => ({ handle, joined_at: "2026-01-01", last_commit_at: "2026-02-01" }));
-  const { handleApi, bedroomAccess, handleReviews } = routeFixture({ cast });
+  const { handleApi, bedroomAccess, handleReviews, knockRoom } = routeFixture({ cast });
   const env = { DB, BEDROOM_ACCESS: "1", SITE_ORIGIN: origin };
   const tokens = [null];
   for (const { handle } of cast) {
@@ -27,7 +27,7 @@ const setup = async t => {
       method: "POST", headers, body: JSON.stringify({ account: id, action, ...fields })
     } : { headers }), env, url);
   };
-  return { DB, call, access: (key, player) => bedroomAccess(DB, key, player) };
+  return { DB, call, knockRoom, access: (key, player) => bedroomAccess(DB, key, player) };
 };
 
 test("contract: an offline grant is private, follows a swap and disappears silently on removal", async t => {
@@ -63,4 +63,43 @@ test("rule: moves retain guests but withdrawal and inactive replacement destroy 
   DB.raw.exec("UPDATE main_room_claims SET player_id = 2, repo_id = 2 WHERE player_id = 1");
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_guests").get().n, 0);
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_notices").get().n, 0);
+});
+
+test("rule: only a nearby visitor can knock and only the current owner can accept a live request", async t => {
+  const { DB, call, knockRoom, access } = await setup(t);
+  const visitor = { body: "guest", login: "guest", inHub: true, zone: "hq", x: -23.84, y: -12.5, z: -6.64 };
+  const cues = [], requests = [];
+  const room = {
+    players: new Map([[2, visitor]]), env: { DB, ROOM: { getByName: () => ({ bedroomRequest: async () => {} }) } },
+    background() {}, send: (_, msg) => cues.push(msg), bedroomRequest: (id, msg) => requests.push([id, msg])
+  };
+  const knock = () => knockRoom(room, 2, "HQ-21");
+  assert.equal(await knockRoom(room, 2, "HQ-33"), false);
+  assert.equal(await knock(), true);
+  assert.equal(await knock(), false);
+  assert.equal(cues.length, 1);
+  assert.equal(cues[0].token, undefined);
+  assert.equal(requests[0][0], 1);
+  const answer = () => ({ guest: 2, token: requests.at(-1)[1].token });
+  assert.equal((await call(3, "accept", answer())).status, 409);
+  assert.equal((await call(1, "decline", answer())).status, 200);
+  assert.equal((await call(1, "accept", answer())).status, 409);
+  assert.equal(await knock(), false);
+  const later = () => DB.raw.exec("UPDATE bedroom_knocks SET at = unixepoch() - 301");
+  later();
+  await call(1, "knocks", { enabled: false });
+  assert.equal(await knock(), false);
+  await call(1, "knocks", { enabled: true });
+  DB.raw.exec("UPDATE bedroom_settings SET dnd = 1");
+  assert.equal(await knock(), false);
+  DB.raw.exec("UPDATE bedroom_settings SET dnd = 0");
+  assert.equal(await knock(), true);
+  DB.raw.exec("UPDATE bedroom_knocks SET at = unixepoch() - 60");
+  assert.equal((await call(1, "accept", answer())).status, 409);
+  later();
+  assert.equal(await knock(), true);
+  assert.equal((await call(1, "accept", answer())).status, 200);
+  assert.equal((await access("HQ-21", 2)).guest, 1);
+  later();
+  assert.equal(await knock(), false);
 });

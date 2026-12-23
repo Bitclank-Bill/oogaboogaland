@@ -189,6 +189,7 @@ export default {
       ctx.waitUntil(scanInstallations(env));
       return;
     }
+    if (env.BEDROOM_ACCESS === "1") ctx.waitUntil(env.DB.prepare("DELETE FROM bedroom_knocks WHERE at <= unixepoch() - 300").run());
     ctx.waitUntil(purgeExpiredSessions(env.DB));
     ctx.waitUntil(pruneTess(env.DB));
     ctx.waitUntil(pruneCloudHopperReplays(env));

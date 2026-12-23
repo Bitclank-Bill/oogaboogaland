@@ -9350,6 +9350,7 @@
     hideSeatGlows();
     if (cloudsCopied) copyBenchesPlain();
     remotes.update(dt);
+    if (knocking.length) stepKnocks(dt);
     updatePhysics(dt);
     duels.update(dt);
     let petOwner = null, petDistance = Infinity;
@@ -12324,6 +12325,7 @@
     if (islandWorld) { islandWorld.dispose(); islandWorld = null; }
     npcSync.dispose(true);
     propSync.suspend();
+    knocking.length = 0;
     homeTrip = null; homeBeam?.clear();
     npcStatusBeams?.clear();
     pilot.suspend();
@@ -13946,6 +13948,7 @@
     remotes.dispose();
     muteHammockShots();
     pile.dispose();
+    knocking.length = 0;
     homeTrip = null; homeBeam?.dispose(); homeBeam = null;
     npcStatusBeams?.dispose(); npcStatusBeams = null;
     for (const entry of clankers.list) returnLabEquipment(entry);
@@ -14308,6 +14311,29 @@
   };
   const LANDINGS = new Set(["pile", "underground", "hq-balcony", "basement", "b1-balcony", "disc"]);
   hubScene.bedroom = key => headquarters.roomSigns.find(sign => sign.room.roomKey === key)?.room;
+  // The Room sends the same three beats to the visitor, nearby
+  // listeners and occupants. Only the private request can grant access.
+  const knocking = [];
+  hubScene.knock = msg => {
+    const room = hubScene.bedroom(msg.key);
+    if (!room) return;
+    const eye = camera.position, dx = room.entrance.x - eye.x, dz = room.entrance.z - eye.z;
+    const yaw = pilot.orbit.yaw, distance = Math.hypot(dx, dz);
+    const pan = (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / Math.max(1, distance);
+    footsteps.knock(room.doorMaterial || "timber", clamp(pan, -1, 1), distance);
+    if (knocking.length < 16) knocking.push({ id: msg.visitor, time: 0 });
+  };
+  const stepKnocks = dt => {
+    for (let i = knocking.length - 1; i >= 0; i--) {
+      const beat = knocking[i], actor = beat.id === BL.net.state.me?.id ? pilot.player : remotes.body(beat.id);
+      beat.time += dt;
+      if (beat.time >= .81) { knocking[i] = knocking[knocking.length - 1]; knocking.pop(); continue; }
+      const arm = actor?.parts?.armR;
+      if (!arm || arm.quaternion) continue;
+      const mix = Math.min(1, beat.time * 11, (.81 - beat.time) * 11);
+      arm.rotation.x = lerp(arm.rotation.x, -1.52 + .35 * Math.cos(beat.time * Math.PI * 2 / .27), mix);
+    }
+  };
   // A profile action gets its key from a fresh private home read. It
   // never adds a bedroom landing to the public navigation registry.
   let homeBeam = null, homeTrip = null;
