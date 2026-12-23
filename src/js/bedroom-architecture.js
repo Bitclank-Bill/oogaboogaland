@@ -73,8 +73,9 @@
     mesh(parent, slab(0, 0, 0, w + 1.6, 0.09, 0.12, trim), 0, h / 2 + 0.41, -0.52);
     return [mesh(parent, geo, 0, 0, -0.55), mesh(parent, geo, 0, 0, -0.55)];
   };
-  const create = (root, room, aperture, design) => {
+  const create = (root, room, aperture, design, controls) => {
     if (!BL.bedroomDesign.valid(design)) throw new Error("Invalid bedroom architecture");
+    const circuit = design.lights && BL.bedroomLights.create(root, room, design, controls);
     const style = design.window || { material: "clear" }, wall = style.material === "wall";
     const { x, y, z, width, height, angle } = aperture;
     const sx = Math.sin(angle), sz = -Math.cos(angle);
@@ -104,8 +105,30 @@
     pose(0, 0);
     addChild(root, group);
     // Reserve only while the eye is nearby. The hub's normal lamp cache keys on the remaining budget.
-    const wanted = eye => transfer && (eye.x - x) ** 2 + (eye.y - y) ** 2 + (eye.z - z) ** 2 < 15 ** 2 ? 1 : 0;
+    const edge = aperture.flare.edge;
+    const spillX = edge * sx, spillZ = edge * sz;
+    let fire = 0, inside = false, outside = false;
+    const wanted = eye => {
+      inside = (eye.x - room.x) ** 2 + (eye.y - y) ** 2 + (eye.z - room.z) ** 2 < 13 ** 2;
+      const lit = circuit?.lit || 0;
+      outside = transfer && (lit || fire) && (eye.x - spillX) ** 2 + (eye.y - y) ** 2 + (eye.z - spillZ) ** 2 < 14 ** 2;
+      return (inside ? lit + (transfer ? 1 : 0) : 0) + (outside ? 1 : 0);
+    };
     const light = opts => {
+      if (outside) {
+        const at = opts.lightCount++ * 8, lights = opts.lights;
+        lights[at] = spillX; lights[at + 1] = y; lights[at + 2] = spillZ;
+        lights[at + 3] = 4.2;
+        for (let i = 0; i < 3; i++) {
+          const hue = (tint >> (16 - 8 * i) & 255) / 255;
+          const source = (circuit ? circuit.spill[i] : 0) + fire * (i === 0 ? 1.6 : i === 1 ? 0.68 : 0.21);
+          lights[at + 4 + i] = transfer * (hue + open * (1 - hue)) * Math.min(2.4, source) * (0.8 - 0.55 * opts.day);
+        }
+        lights[at + 7] = 1;
+      }
+      if (!inside) return;
+      circuit?.light(opts);
+      if (!transfer) return;
       const sun = opts.sunDirection, facing = Math.max(0, sun.x * sx + sun.z * sz);
       const direct = opts.sunStrength * facing * (diffuse ? 0.2 + open * 0.8 : 1);
       const reach = 0.6 + direct * 1.6, side = (sun.x * sz - sun.z * sx) * direct;
@@ -121,7 +144,32 @@
       }
       lights[at + 7] = 1;
     };
-    return { room, operable: !wall, leaves, pose, wanted, light, dispose: () => removeChild(root, group) };
+    return { room, operable: !wall, leaves, pose, wanted, light, circuit,
+      firelight: level => { fire = level; },
+      dispose() { circuit?.dispose(); removeChild(root, group); } };
   };
-  BL.bedroomArchitecture = { create };
+  // The fixture is an offline visit. Re-entering a new game resets the switch positions.
+  const preview = (root, hq, pilot, preset) => {
+    const room = hq.rooms.find(r => r.roomKey === "HQ-30");
+    const aperture = hq.windows.find(w => w.kind === "room" && !w.basement && w.roomIndex === room.index);
+    const design = { window: { material: "stained", cover: "curtains" }, master: "side", lights: [
+      { kind: "wall", at: "window", switch: "window", color: "#ffb752", brightness: 1 },
+      { kind: "ceiling", at: "centre", switch: "near", color: "#ffdc9e", brightness: 0.8 },
+      { kind: "strip", at: "entry", switch: "entry", color: "#55cccc", brightness: 0.6 }
+    ] };
+    const controls = {
+      bits: BL.bedroomDesign.mask(design.lights.length),
+      can: index => BL.bedroomDesign.permitted(index, design.lights.length, true, false),
+      set(index, on) {
+        this.bits = on ? this.bits | 1 << index : this.bits & ~(1 << index);
+        site.circuit.apply(this.bits);
+      }
+    };
+    const site = create(root, room, aperture, design, controls);
+    const near = preset === "switch", a = room.angle, x = near ? -2.45 : -0.5, z = near ? 1.36 : -1.15;
+    pilot.navigate({ position: { x: room.x - x * Math.cos(a) + z * Math.sin(a), y: room.floor,
+      z: room.z - x * Math.sin(a) - z * Math.cos(a) }, yaw: -a - (near ? 0.75 : 0.12), pitch: 0.03, dist: 3.1, framed: true });
+    return site;
+  };
+  BL.bedroomArchitecture = { create, preview };
 })();

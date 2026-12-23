@@ -7105,6 +7105,8 @@
       }
     }
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {
+      const rocker = headquarters.architecture?.circuit?.nearby(x, y, z, reach);
+      if (rocker) return rocker;
       const fireside = BL.hq21.nearby(x, y - 1.1, z, reach);
       if (fireside) return fireside;
       let nearest = null, distance = Math.min(reach, 1.5) ** 2;
@@ -7135,7 +7137,7 @@
     else if (action === STAND_ACTION) crew.standPlayer(pilot.player, true);
     else if (action.kind === "architect-chair") architectCave.sit();
     else if (action.kind === "chair") headquarters.lounge.request(action, pilot.player, "sit", crew);
-    else if (action.kind === "hq-terminal") action.use();
+    else if (action.kind === "hq-terminal" || action.kind === "bedroom-switch") action.use();
     else if (action.hearthChair) BL.hq21.sit(action, crew, pilot);
     else if (action.kind === "bench" || action.kind === "hollow") crew.sitPlayer(action);
     else if (action === HAMMOCK_FULL) hud.toast("The hammock is occupied: one Ooga at a time");
@@ -7899,7 +7901,7 @@
     if (action === matrixControl.promptAction && player === matrixControl.promptPlayer && equipped === matrixControl.promptJet && recovering === matrixControl.promptRecovering) return;
     const hadPlayerPrompt = matrixControl.promptAction && matrixControl.promptPlayer;
     const previous = matrixControl.promptAction;
-    if (!action && (previous === STAND_ACTION || previous?.hearthChair || previous?.kind === "hq-terminal")) hud.hideHint();
+    if (!action && (previous === STAND_ACTION || previous?.hearthChair || previous?.kind === "hq-terminal" || previous?.kind === "bedroom-switch")) hud.hideHint();
     matrixControl.promptAction = action;
     matrixControl.promptPlayer = player;
     matrixControl.promptJet = equipped;
@@ -7931,6 +7933,9 @@
       } else if (action.kind === "chair") {
         hud.hint(COARSE ? "Tap SIT to enjoy the view" : "Space · Sit   G · Drag chair");
         hud.setAct("SIT");
+      } else if (action.kind === "bedroom-switch") {
+        hud.hint(COARSE ? "Tap " + action.label : "Space · " + (innerWidth < 440 ? action.label.split(" ")[1] : action.label));
+        hud.setAct(action.label);
       } else if (action.kind === "hq-terminal") {
         if (action.reading) hud.hideHint();
         else hud.hint((COARSE ? "Tap WATCH" : "Press Space") + " to watch the computer");
@@ -13688,11 +13693,7 @@
     });
     pilot.update(0);
     if (DEBUG && params.get("net") === "0" && params.has("bedroom") && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
-      const room = headquarters.rooms.find(r => r.roomKey === "HQ-30");
-      const aperture = headquarters.windows.find(w => w.kind === "room" && !w.basement && w.roomIndex === room.index);
-      const design = { window: { material: "stained", cover: "curtains" } };
-      headquarters.architecture = BL.bedroomArchitecture.create(root, room, aperture, design);
-      pilot.navigate({ position: { x: room.x, y: room.floor, z: room.z }, yaw: -room.angle, pitch: 0.11, dist: 3.25, framed: true });
+      headquarters.architecture = BL.bedroomArchitecture.preview(root, headquarters, pilot, params.get("bedroom"));
     }
     if (ctx.from === null && !signedInArrival && !initialGorilla) restorePositionDebug();
     if (initialGorilla) {
@@ -13853,7 +13854,10 @@
     BL.hq21.leave();
     headquarters?.mainRooms?.dispose();
     headquarters?.lounge.drop();
-    if (reuseHub && !destroy) return suspendHub();
+    if (reuseHub && !destroy) {
+      headquarters.architecture?.circuit?.suspend();
+      return suspendHub();
+    }
     headquarters?.architecture?.dispose();
     // A dressed room half built goes with the visit; its finished meshes are the builders' caches, released with the hub's.
     if (headquarters?.denSites) for (const site of headquarters.denSites) site.ready.reset();
