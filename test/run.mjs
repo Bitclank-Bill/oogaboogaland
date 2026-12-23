@@ -25639,6 +25639,19 @@ const blockThrowScore = { name: "block throw scoring controls", why: "rule: keyb
   } finally { await b.evaluate('BL.scenes.block.update = __throwUpdate; delete window.__throwUpdate; __ooga.block.showBoard()'); }
   record("block throw controls: regular/slim/wide Oogas throw from keyboard or touch; classic scores only with their block home, alternate scores while away, and the feed and waiting hint explain the result", rows.length === 9 && rows.every(({ mode, setup, result: r }) => setup.modelled && setup.enabled && (!touch || setup.hit) && r.threw && (mode === "away" ? r.score === 0 && r.captures === 0 && r.state === "dropped" && r.notice.includes("that throw can't score") : r.score === 1 && r.captures === 1 && r.gold && r.state === "home" && r.feed.includes("threw it home"))), JSON.stringify({ touch, rows }));
 } };
+// Measure the posed mesh in world space, including anything worn on the head.
+const drawnCrown = (BL, cave) => {
+  let top = -Infinity;
+  BL.scene.traverseVisible(cave.parts.head, node => {
+    if (!node.geometry) return;
+    const m = node.world, v = node.geometry.verts, point = new Float64Array(3);
+    for (let i = 0; i < v.length; i += 3) {
+      BL.math.mat4.transformPoint(point, m, v[i], v[i + 1], v[i + 2]);
+      top = Math.max(top, point[1]);
+    }
+  });
+  return top;
+};
 const blockRoofs = { name: "block roof presentation", why: "regression: a loose block fell through a cave roof; the drawn block, modelled feet and retrieving bot must agree on its surface", run: async b => {
   const rows = await b.evaluate(`(() => {
     const D = __ooga.block, S = BL.blockSim, scene = BL.scenes.block, update = scene.update, rows = [];
@@ -25659,6 +25672,14 @@ const blockRoofs = { name: "block roof presentation", why: "regression: a loose 
         const block = scene.root.children.find(n => n.geometry === BL.blockModels.block(1));
         const landed = f.state === "dropped" && f.y === top && !body.carrying;
         const drawn = block.visible && Math.abs(block.world[13] - top - .5) < .07;
+        let gap = null;
+        if (surface === "cave") {
+          const ceiling = S.ceilingAt(x, z, 0);
+          Object.assign(body, { y: ceiling - S.CONFIG.HEIGHT, grounded: false, jetting: true });
+          update(0, 0); BL.scene.updateWorld(scene.root);
+          gap = ceiling - (${drawnCrown})(BL, D.actors[0].cave);
+          body.jetting = false;
+        }
         // Land the actual chosen model beside the block, then measure both soles in world space.
         Object.assign(body, { x: x + (surface === "head" || surface === "floor" ? 2 : 0), z: z + (surface === "head" || surface === "floor" ? 0 : 2), y: top + 2, grounded: false, vy: 0 }); D.simulate(1.5); update(0, 0); BL.scene.updateWorld(scene.root);
         const cave = D.actors[0].cave, feet = [];
@@ -25672,11 +25693,12 @@ const blockRoofs = { name: "block roof presentation", why: "regression: a loose 
         const bot = sim.actors[1]; Object.assign(bot, { x: surface === "cave" ? x - Math.sign(x) * 9 : surface === "head" ? x : x + 6, z: z + (surface === "head" ? 3 : 0), y: 0, bot: true, role: "attack", fuel: S.CONFIG.JET_FUEL });
         let seconds = 0, flame = false;
         while (seconds < 30 && f.state !== "carried") { D.simulate(.1); update(0, 0); flame ||= D.actors[bot.id].jetFlame.visible; seconds += .1; }
-        rows.push({ name, map, surface, landed, drawn, stood, feet, flame, seconds, fetched: f.state === "carried" && f.carrier === bot.id });
+        rows.push({ name, map, surface, landed, drawn, stood, feet, gap, flame, seconds, fetched: f.state === "carried" && f.carrier === bot.id });
       }
     } finally { scene.update = update; D.showBoard(); }
     return rows;
   })()`);
+  record("block roofs: each model fits just under the cave roof in flight", rows.every(r => r.surface !== "cave" || r.gap >= 0 && r.gap < .015), JSON.stringify(rows));
   record("block roofs: blocks stay visible above the roof, cannot be picked up below it, regular/slim/wide Oogas land with their feet on it, and bots retrieve them using the upgraded jetpack", rows.length === 15 && rows.every(r => r.landed && r.drawn && r.stood && r.feet.every(y => Math.abs(y) < .1) && r.flame && r.fetched), JSON.stringify(rows));
 } };
 const blockZipline = { name: "block zipline controls", why: "rule: the ride control and warning lamps must agree about a rival zipline's trap for either team", run: async b => {
@@ -48520,6 +48542,30 @@ const hubTessRound = { name: "hub Tess round", why: "regression: her work spots 
 } };
 scene("hub", { label: "Tess round", query: "pos=0", steps: [hubTessRound] });
 scene("hub", { label: "gorilla population restoration", query: "status=clankin&islandworld=0", opts: { motion: true }, steps: [hubGorillaPopulation] });
+scene("hub", { label: "flight ceilings", query: "solo=1&character=w-s-bitcoin&jetpack=1&pos=0", steps: [{
+  name: "hub flight ceilings", why: "regression: the apple stopped short of HQ and clipped through it on long legs", run: async b => {
+    const rows = await b.evaluate(`(() => {
+      const B = __ooga, crew = B.crew, cave = crew.player, hq = B.island.headquarters, rows = [];
+      for (const level of [hq, hq.basement]) {
+        B.pilot.navigate({ position: { x: 6, y: level.floor, z: 0 }, yaw: 0, pitch: .2, dist: 4 });
+        B.advance(.2, 1 / 30);
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space" }));
+        B.advance(1.8, 1 / 30);
+        for (let i = 0; i < 3; i++) {
+          if (i) crew.signature();
+          B.advance(i ? 1 : .1, 1 / 30);
+          BL.scene.updateWorld(cave.root);
+          rows.push({ floor: level.floor, extended: !!cave.legForm, held: cave.jet?.thrust, gap: level.ceiling - (${drawnCrown})(BL, cave) });
+        }
+        window.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space" }));
+        B.advance(5.5, 1 / 30);
+      }
+      return rows;
+    })()`);
+    record("hub flight ceilings: held thrust meets both HQ and B1 roofs before, during and after the long-leg ability",
+      rows.every((r, i) => r.held && r.extended === (i % 3 === 1) && r.gap >= 0 && r.gap < .015), JSON.stringify(rows));
+  }
+}] });
 scene("hub", { label: "weapons", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&weapon=2&mag=1&ammo=6&jetpack=1&gorillarage=1", steps: [hubCombatGate, ...[hubAk, hubMelee, hubJetpack].map(gameCombat)] });
 // Her greeting comes once a page, to a fresh landing nothing has moved, so the guide has its own page.
 scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1&tesspopup=1", steps: [hubGuide, hubAsk, hubTourInput, hubSharedGuide] });
@@ -58220,9 +58266,9 @@ const petChecks = BL => {
 const standInChecks = (BL) => {
   const S = BL.scene, C = BL.contributors, noop = () => {}, now = Date.now(), HOUR = 3600000;
   const saved = C.roster.map((c) => [c.lastCommitAt, c.lastContributionAt, c.maintainer]), savedNet = BL.net, crews = [];
-  const make = (standIns, playerName = null) => {
+  const make = (standIns, playerName = null, ceiling = 2) => {
     const targets = new Set(), root = S.createNode(), told = { mirror: 0, guides: 0 };
-    const crew = BL.crew.create({ root, standIns, playerName, ceilingAt: playerName ? () => 2 : null, world: { level: 0 }, input: { add: (n) => targets.add(n), remove: (n) => targets.delete(n) }, hud: { setRosterRow: noop },
+    const crew = BL.crew.create({ root, standIns, playerName, ceilingAt: playerName ? () => ceiling : null, world: { level: 0 }, input: { add: (n) => targets.add(n), remove: (n) => targets.delete(n) }, hud: { setRosterRow: noop },
       game: { state: {} }, pile: { footprintEdge: 1, pileEdge: () => 1 }, viewYaw: 0, buildSpots: [], walkIn: { x: 0, z: 3 }, groundAt: () => 0, walkable: () => true,
       bedrolls: C.roster.map((_, i) => ({ x: 30 + i * 2, y: 0, z: 30 })), refreshMirrorObject: () => told.mirror++, onModelChange: () => told.guides++,
       fx: { say: noop, zzzAt: noop, burst: noop, puff: noop, spawnParticle: noop, damageNumber: noop } });
@@ -58293,6 +58339,29 @@ const standInChecks = (BL) => {
       runs[0].visual < runs[2].visual && runs[4].visual > runs[3].visual
         && runs.every(r => r.collected && r.moved && r.peak > 0 && r.peak < 0.5 && r.trace === runs[0].trace),
       JSON.stringify(runs.map(r => [r.visual, r.peak, r.moved, r.collected, r.trace === runs[0].trace])));
+    // Regression: the same cylinder left short flyers in mid-air and put long legs through the roof.
+    const flights = [sizes[0], sizes[sizes.length >> 1], sizes.at(-1), apple].map(model => {
+      const { crew } = make(false, model.traits.name, 4), actor = crew.list[0];
+      crew.control(actor);
+      crew.relocatePlayer({ x: 0, y: 0, z: 3 }, 0);
+      crew.wearJetpack(actor, BL.hubModels.jetpack(), BL.hubModels.jetFlame());
+      crew.thrust(true);
+      const gaps = [], feet = [];
+      for (let i = 0; i < 150; i++) {
+        if (model === apple && (i === 40 || i === 95)) crew.signature();
+        crew.update(1 / 60, i / 60);
+        if (i < 36) continue;
+        crew.look(0, Math.sin(i * .1), 1);
+        S.updateWorld(actor.root);
+        gaps.push(4 - drawnCrown(BL, actor));
+        feet.push(round(actor.root.position.y - actor.baseY));
+      }
+      crew.thrust(false);
+      for (let i = 0; i < 60; i++) crew.update(1 / 60, 3 + i / 60);
+      return { name: model.traits.name, min: Math.min(...gaps), max: Math.max(...gaps), feet: [...new Set(feet)], landed: !actor.root.poseOffset && !actor.hop };
+    });
+    record("crew: the posed head meets the roof while looking up and down, at identical flight heights across the cast and through both leg changes",
+      flights.every(f => f.min >= 0 && f.max < .015 && f.feet.length === 1 && f.feet[0] === flights[0].feet[0] && f.landed), JSON.stringify(flights));
     // On the island's world (what brings one back in the hub), the bodies come first: one Ooga's a frame, each with the
     // scene told of it, all while it is still hidden, so none is built in the frame that shows it.
     C.roster.forEach((c, i) => { if (i >= 6) c.lastCommitAt = c.lastContributionAt = now - 24 * 90 * HOUR; });
