@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { verifyFallbacks } from "../../scripts/character-fallbacks.mjs";
 import { gunzipSync } from "node:zlib";
+import { runInNewContext } from "node:vm";
 import "../../src/js/character-catalog-schema.js";
 import "../../src/js/contributor-identities.js";
 
@@ -1301,6 +1302,35 @@ test("character repos: a file with no packed copy answers its JSON at the packed
   const url = new URL(`https://site.test/api/characters/published/pack/${digest}`), reply = await handleCharacterRepos(new Request(url), env, url);
   assert.match(reply.headers.get("content-type"), /json/);
   assert.equal(await reply.text(), text);
+});
+
+test("regression: cast migration preserves distinct coordinates that round to the same Float32 through a packed read", () => {
+  const BL = {};
+  for (const name of ["math", "scene", "character-baked"])
+    runInNewContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), { window: { BL } });
+  const { bake, restore } = BL.characterBaked, { pack, unpack, validate } = globalThis.BL.characterBaked;
+  const original = JSON.parse(CANONICAL), template = restore(original, {});
+  const expected = [0.1, 0.1 + Number.EPSILON, 0, -0, 0.1];
+  template.portraitHead.verts.splice(0, expected.length, ...expected);
+  const data = JSON.parse(JSON.stringify(bake(template, null, original.character, {}, true)));
+  const id = data.build.portraitHead, mesh = data.geometries[id];
+  assert.ok(mesh.coordinates);
+  assert.equal(validate(data), null);
+  const packed = pack(data), copy = unpack(packed);
+  assert.equal(JSON.stringify(copy), JSON.stringify(data));
+  assert.deepEqual(Array.from(restore(copy, {}).portraitHead.verts.slice(0, expected.length)), expected);
+  const legacy = bake(template, null, original.character, {});
+  assert.equal(legacy.geometries[legacy.build.portraitHead].coordinates, undefined);
+
+  const b64 = a => Buffer.from(a.buffer).toString("base64");
+  const broken = overrides => {
+    data.geometries[id] = { ...mesh, ...overrides };
+    assert.match(validate(data), /geometry .* arrays/);
+  };
+  for (const bad of [NaN, Infinity, 6.01]) broken({ coordinates: b64(Float64Array.of(bad)) });
+  for (const bad of [-1, 0.5, 1, NaN, Infinity]) broken({ verts: b64(Float32Array.of(bad, 0, 0)), coordinates: b64(Float64Array.of(0)) });
+  broken({ coordinates: "!" });
+  broken({ verts: b64(Float32Array.of(0, 0, 0)), coordinates: b64(Float64Array.of(0, 1)) });
 });
 
 test("character repos: a packed file keeps negative zeros, glows, normals and unshared meshes to the byte", () => {

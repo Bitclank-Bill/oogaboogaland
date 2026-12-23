@@ -156,8 +156,11 @@ and worn items with the owner and compare any existing personal revision
 separately before adopting the copy.
 
 Both `export` and `add` repeat the comparison. Use `--fresh` to stage
-the exact data just compared. A bake file supplied in its place must
-match the checked data exactly before the tool writes anything.
+the exact data just compared, preserving the builder's vertex precision.
+A conventional bake file supplied in its place must match a fresh
+conventional bake and pass the same preview checks.
+Deploy readers with coordinate table support before publishing a fresh
+migration. Older readers reject unknown mesh fields.
 The output directory must be new. It contains a standard 2 manifest, the
 Worker-validated body and the personal builder in `character/<handle>/src/`.
 The tool rejects a mismatched owner, stale source stamp or equipped bake.
@@ -765,6 +768,15 @@ a pause or after a [daily limit](open-joining.md) is reached.
 Nothing else. No functions, no URLs, no fields the standard does not list.
 
 ### The packed copy
+
+A mesh ordinarily stores its `verts` as base64 Float32 positions. In a
+fresh cast migration, rounding a coordinate can move a portrait edge or
+change which face is visible. For these meshes the baker writes a base64
+Float64 `coordinates` table in first-use order. The same Float32 stream
+then holds exact integer indices into that table. The table travels in
+the packed header. Readers check the table, indices and decoded positions
+before use. Vertex, reach, drawn size and file limits stay the same.
+Existing files without the table keep their original interpretation.
 
 `character.json` is what an owner publishes, what is checked and what a digest names. What a page downloads is that file
 packed (`pack` in `character-baked.js`): the arrays as bytes instead of base64, each distinct coordinate once, corners as

@@ -131,6 +131,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (!differences) throw new Error(name + " already has an offline bake");
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
       exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text);
-    });
+    }, bake === "--fresh");
   } else throw new Error("Expected check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir> or room <checkout> <layout.json> <new-dir>");
 }

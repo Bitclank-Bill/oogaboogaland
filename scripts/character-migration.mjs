@@ -54,7 +54,7 @@ const preview = async (handle, text, digest) => {
 
 // A fresh bake rather than the source stamp establishes which bytes were
 // compared. Keep the same page for a batch, releasing each body in turn.
-export const compareCast = async (rows, report) => {
+export const compareCast = async (rows, report, exact = true) => {
   const page = await launch({ w: 800, h: 640 });
   try {
     const url = new URL("../oogaboogaland.html", import.meta.url);
@@ -71,7 +71,7 @@ export const compareCast = async (rows, report) => {
         report(handle, null);
         continue;
       }
-      const { text, hats, fixedMask } = JSON.parse(await page.evaluate(`(${bakeIn})(${name})`));
+      const { text, hats, fixedMask } = JSON.parse(await page.evaluate(`(${bakeIn})(${name},${exact})`));
       const checked = checkCharacter(text, handle, login || handle);
       if (JSON.parse(checked.text).made?.source !== source)
         throw new Error(handle + " has changed. Run npm run build before comparing");
