@@ -15074,7 +15074,8 @@ body.dsb-menu-open :is(.bottom-hud,.top-hud,#joy-move,#joy-look,#act,.weapon-hud
 .dsb-active #dsb-dance:not([hidden]) + #dsb-context { transform: translateX(4px); }
 .dsb-active #dsb-dance.dancing { background: #53e8d7; color: #102e37; }
 @media (pointer:coarse),(max-width:720px) {
-  .dsb-active #dsb-dance, .dsb-active #dsb-dance:not([hidden]) + #dsb-context { bottom: max(198px,calc(env(safe-area-inset-bottom) + 185px)); }
+  .dsb-active #dsb-dance, .dsb-active #dsb-dance:not([hidden]) + #dsb-context,
+  .dsb-active #dsb-context.sea-rose-action { bottom: max(198px,calc(env(safe-area-inset-bottom) + 185px)); }
 }
 @media (max-height:500px) and (pointer:coarse) {
   .dsb-active #dsb-dance, .dsb-active #dsb-dance:not([hidden]) + #dsb-context { bottom: max(70px,calc(env(safe-area-inset-bottom) + 60px)); width: min(126px,32vw); }
@@ -17060,7 +17061,39 @@ body.arcade-game .cloud-hopper-panel { z-index: 40; }
   transform: translateX(-50%); width: max-content; max-width: min(320px, calc(100vw - 24px));
   pointer-events: none;
 }
-body:has(#block-occasion:not([hidden])) #destination-waypoint { top: calc(11% + 58px + var(--safe-top)); }
+body:not(.dsb-active):has(#block-occasion:not([hidden])) #destination-waypoint { top: calc(11% + 58px + var(--safe-top)); }
+/* A camera view can coexist with walking directions. Give Return its own row
+   below any block caption, even when the arrival arrow folds away. */
+body.dsb-active {
+  --dsb-notice-top: max(11vh, calc(64px + var(--safe-top)));
+  --dsb-map-top: var(--dsb-notice-top);
+}
+body.dsb-active #block-occasion { top: var(--dsb-notice-top); }
+body.dsb-active:has(#block-occasion:not([hidden])) {
+  --dsb-map-top: calc(var(--dsb-notice-top) + 52px);
+}
+body.dsb-active :is(#destination-waypoint, #destination-return) { top: var(--dsb-map-top); }
+body.dsb-active #destination-return:not([hidden]) ~ #destination-waypoint {
+  top: calc(var(--dsb-map-top) + 54px);
+}
+@media (max-width: 400px) {
+  body.dsb-active #block-occasion { font-size: 12px; padding: 6px 10px; }
+}
+/* In short landscape views the centred directions would cover the walker. */
+@media (orientation: landscape) and (max-height: 510px) {
+  body.dsb-active #destination-waypoint {
+    left: auto; right: calc(12px + var(--safe-right)); transform: none; max-width: 36vw;
+  }
+  body.dsb-active #destination-return:not([hidden]) ~ #destination-waypoint { top: var(--dsb-map-top); }
+  /* Leave room for the right thumb action below the distance. */
+  body.dsb-active #destination-waypoint-arrow { width: clamp(40px, calc(50vh - 124px), 80px); }
+}
+@media (orientation: landscape) and (max-height: 360px) {
+  body.dsb-active { --dsb-notice-top: calc(52px + var(--safe-top)); }
+  body.dsb-active #block-occasion { font-size: 12px; padding: 4px 10px; }
+  body.dsb-active:has(#block-occasion:not([hidden])) { --dsb-map-top: calc(var(--dsb-notice-top) + 34px); }
+  body.dsb-active .waypoint-tag { font-size: 12px; padding: 4px 8px; }
+}
 #destination-waypoint-stop {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   min-height: 44px; max-width: 100%; margin: 0 auto; padding: 0; border: 0; border-radius: 14px;
