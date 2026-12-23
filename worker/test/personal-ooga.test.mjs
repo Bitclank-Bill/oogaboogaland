@@ -1,7 +1,7 @@
 // Offline only. A source stamp detects stale local inputs, never ownership.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportCast, stageRoom } from "../../scripts/personal-ooga.mjs";
@@ -32,6 +32,29 @@ test("contract: a personal export requires a matching owner, source and empty de
   assert.equal(text(join(out, "character", handle, "character.json")), text(file));
   assert.equal(text(join(out, "character", handle, "src", handle + ".js")), source);
   assert.throws(() => exportCast(handle, handle, file, out), { code: "EEXIST" });
+
+  const overlay = join(root, "overlay"), path = join(out, "ooga.json");
+  const add = () => exportCast(handle, handle, file, overlay, out);
+  assert.throws(add, /existing character/);
+  const original = { standard: 2, characters: ["another"], wardrobe: true, pets: true, mainRoom: true, movements: true };
+  writeFileSync(path, JSON.stringify(original));
+  assert.throws(add, /existing character/); // The undeclared source still belongs to the owner.
+  const repo = join(root, "repo");
+  mkdirSync(repo);
+  writeFileSync(join(repo, "ooga.json"), JSON.stringify(original));
+  const stage = () => exportCast(handle, handle, file, overlay, repo);
+  assert.throws(() => exportCast(handle, handle, file, join(repo, "nested"), repo), /outside/);
+  mkdirSync(join(repo, "movements"));
+  const moves = join(repo, "movements", handle + ".json");
+  writeFileSync(moves, "{}");
+  assert.throws(stage, /movements/);
+  const clip = Array(4).fill([0, 0, 0, 0]);
+  writeFileSync(moves, JSON.stringify({ format: 1, idleSeconds: 5, idle: clip, walk: clip, run: clip }));
+  stage();
+  assert.deepEqual(JSON.parse(text(join(overlay, "ooga.json"))), { ...original, characters: ["another", handle] });
+  assert.equal(text(join(repo, "ooga.json")), JSON.stringify(original));
+  assert.ok(!existsSync(join(repo, "character")));
+  assert.ok(!existsSync(join(overlay, "movements")));
 });
 
 test("rule: a room overlay preserves the personal manifest, leaves the checkout alone and accepts only approved decor", t => {

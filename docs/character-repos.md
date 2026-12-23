@@ -147,10 +147,22 @@ Worker-validated body and the personal builder in `character/<handle>/src/`.
 The tool rejects a mismatched owner, stale source stamp or equipped bake.
 Shared models, animation, collision, item rules and validation stay in OBL.
 Compare the preview, hats and poses before adopting the copy. A reviewed
-offline fallback remains in place until a separate review. If the owner
-already has a personal repository, merge the new entry with its manifest
-and preserve its other characters and optional settings. Publishing is a
+offline fallback remains in place until a separate review. Publishing is a
 separate owner decision.
+
+For an existing standard 2 checkout, use this in place of the export command.
+
+```sh
+node scripts/personal-ooga.mjs add "$login" "$handle" "untracked/character-bake/$handle.json" "$checkout" "untracked/$handle"
+```
+
+Review the proposed manifest and new character together. Keep every other
+file in the checkout. The new directory must be outside it. The tool
+preserves the other entries and flags. If movements are enabled, prepare
+the new handle's valid movement file in the checkout first. An existing
+entry or character folder under the current or former name stops the
+addition. Compare the owner's version separately and keep their changes.
+Identity-only roster entries have no appearance to export.
 
 ### Preparing a room change
 
