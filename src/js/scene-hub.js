@@ -8742,7 +8742,11 @@
       CAMERA_TRAIL[0] = CAMERA_VOLUME_FROM.x; CAMERA_TRAIL[1] = CAMERA_VOLUME_FROM.y; CAMERA_TRAIL[2] = CAMERA_VOLUME_FROM.z;
       cameraTrailPlayer = player; cameraTrailCount = cameraTrailNext = 1; cameraTrailSleeping = crew.sleeping;
     }
-    if (player && closeMix === 0 && pilot.view === "orbit" && !pilot.birdsEyeMix && cameraChair()) clampOutlookOrbit(p, player);
+    if (player && closeMix === 0 && pilot.view === "orbit" && !pilot.birdsEyeMix) {
+      const bed = player.bedroll;
+      if (bed?.personalBunk && bed.bunk && crew.sleeping) bed.interior.clampUpperOrbit(p, pilot.orbit);
+      else if (cameraChair()) clampOutlookOrbit(p, player);
+    }
     // A close-view dolly starting in rock keeps its authored path to the final head position.
     if (combatClose || pilot?.birdsEyeMix > 0 || preserveExitAngle || closeMix === 0 || cameraReentering && closeMix < 1) {
       if (pilot?.birdsEyeMix > 0 || preserveExitAngle || closeMix === 0) { cameraUnrestricted = true; cameraReentering = false; }

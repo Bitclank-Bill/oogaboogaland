@@ -233,6 +233,23 @@
         Math.abs(c * dx - s * dz) <= room.width / 2 && Math.abs(s * dx + c * dz) <= room.depth / 2;
     };
     const inside = (p, feet) => holds(p.x, feet, p.z);
+    // Keep the upper sleeper's orbit inside the furnished room. Leave space
+    // for the shelves, window dressing and the lens above the guard posts.
+    const orbitSide = room.width / 2 - 1.1, orbitBack = room.depth / 2 - .9;
+    const clampUpperOrbit = (eye, orbit) => {
+      // Don't accumulate a long zoom behind a wall that would surface on wake.
+      orbit.tDist = Math.min(orbit.tDist, 2 * orbitSide);
+      // The pillow sits in the +x,+z corner. Slide along a diagonal on
+      // the open side of the bed so neither wall can pin the eye to the head.
+      const dx = eye.x - orbit.tx, dz = eye.z - orbit.tz;
+      const slide = Math.max(0, ((c + s) * dx + (c - s) * dz + 2 * Math.SQRT2) / 2);
+      const rx = eye.x - room.x, rz = eye.z - room.z;
+      const x = BL.math.clamp(c * rx - s * rz - slide, -orbitSide, orbitSide);
+      const z = BL.math.clamp(s * rx + c * rz - slide, -orbitBack, orbitBack);
+      eye.x = room.x + x * c + z * s;
+      eye.z = room.z - x * s + z * c;
+      eye.y = BL.math.clamp(eye.y, room.floor + BL.headquartersModels.BUNK.top + .1, room.ceiling - .5);
+    };
     let seatedCrew = null, sleepingCrew = null, mattress = null;
     const apply = (bits, cue, taken) => {
       for (const item of items) {
@@ -396,7 +413,7 @@
     // A pick on any drawer or the chair selects the whole desk in the cutaway.
     const worktopNodes = row.privatePreview ? deskParts.map(({ part }) => part) : null;
     return { nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes,
-      bunk: true, sleep, canSleep, occupies, fire, inside, dispose };
+      bunk: true, sleep, canSleep, occupies, clampUpperOrbit, fire, inside, dispose };
   };
   BL.bedroomInteriors = { preview, fixture, create };
 })();
