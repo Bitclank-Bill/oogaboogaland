@@ -50344,7 +50344,10 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   // As in the Factory soak, finish the hub's idle work before the warm-up trip.
   // Otherwise the Clankers' torso welds and outfits grow during the measured visits.
   await b.evaluate("BL.clankerBody.prepareNow()");
-  await travel("dsb"); await travel("hub"); await rendered(2);
+  await travel("dsb"); await travel("hub");
+  // The hub keeps building between visits. Its initial backing-store growth also occurs
+  // without travelling. Give it three seconds of rendered frames at 60 Hz before baseline.
+  if (await rendered(180, 15000) < 180) throw new Error("The hub did not complete its warm-up");
   if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
   // Tess may be flying at one snapshot and scanning at the other. Prepare her
   // fixed beam, glint, trail and three sparks at both ends, like the window batches.
