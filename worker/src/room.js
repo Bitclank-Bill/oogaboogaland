@@ -46,6 +46,7 @@ import {
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
+import * as lighting from "./bedroom-lighting.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, STUDIO_OWNER, studioStage, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
@@ -1331,8 +1332,11 @@ export class Room extends DurableObject {
     return (this.aquarium ? "aquarium:" : "") + crypto.randomUUID();
   }
 
+  refreshBedroomLighting(key) { lighting.refresh(this, key); }
+
   // Everything a page hears as its socket opens, a new record's or a resumed one's (`resumed`, its voice kept).
   welcome(p, resumed) {
+    p.lighting = null;
     const server = p.ws, others = [];
     const catalog = this.catalog.metadata();
     for (const o of this.players.values()) if (o !== p) {
@@ -1342,6 +1346,7 @@ export class Room extends DurableObject {
     const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.catalog.enabled ? ["character-catalog-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : []), ...(this.env?.ROOM_FEEDS === "1" ? [roomFeeds.FEATURE] : [])];
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
       ...(this.chairs ? { outlook: this.chairs } : {}),
+      ...(lighting.enabled(this.env) && !this.aquarium && this.bedrooms ? { lighting: true } : {}),
       ...(this.aquarium ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
         : { features: ["broadcast-v1", PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...shared] }),
       // The account speaks from Ooga Chat on another device: this page's own voice waits for the visitor's word.
@@ -1369,6 +1374,7 @@ export class Room extends DurableObject {
   // grant outlives its connection). They host no NPCs while away. `detail` is the close's, for the inspector.
   hold(p, detail) {
     if (this.players.get(p.id) !== p || p.held) return;
+    p.lighting = null;
     const step = (t, fn) => { try { fn(); } catch (error) { this.failed("hold", p, error, { t }); } };
     this.finishExhibit(p);
     // The resume key carries the same body and voice through HOLD_MS. Keep its suite
@@ -1538,6 +1544,11 @@ export class Room extends DurableObject {
     }
     // The page's own timer sends it, so it is no sign of anyone there (`hereAt`).
     if (msg && msg.t === "feed") { p.seenAt = Date.now(); return roomFeeds.message(this, p, msg.k, readFeed); }
+    if (msg?.t === "lighting" && !this.aquarium) {
+      p.seenAt = Date.now();
+      if (msg.index !== undefined) p.hereAt = p.seenAt;
+      return lighting.command(this, p, msg);
+    }
     p.seenAt = p.hereAt = Date.now();
     if (!msg) return;
     // Kept now, so a room that sleeps until its next sweep still knows it.

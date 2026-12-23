@@ -10,6 +10,18 @@
   // even on the six-light fallback. Anchor names stay valid through a move or swap.
   const MAX_LIGHTS = 3;
   const switches = ["window", "side", "entry", "near"];
+  // Physical anchors in the standard room frame. The Worker checks the same
+  // rocker the player can reach, including after moving to another floor.
+  const anchors = (width, depth) => {
+    const side = -width / 2 + 0.44;
+    return {
+      // Leave the monitor and the shelf clear. The near rocker fits in
+      // the wall gap between the shelf and the default writing desk.
+      window: [-2.95, depth / 2 - 0.46, Math.PI], side: [side, 2.48, Math.PI / 2],
+      entry: [side, -3.26, Math.PI / 2], near: [side, 0, Math.PI / 2],
+      centre: [0, 0, 0], front: [0, -2.55, 0], rear: [0, 2.55, 0]
+    };
+  };
   const door = d => record(d, ["material", "color", "trim", "pattern", "studs"])
     && ["timber", "stone", "bronze"].includes(d.material)
     && (d.color === undefined || color(d.color)) && (d.trim === undefined || color(d.trim))
@@ -70,5 +82,5 @@
     if (requested === (OUTER | INNER)) requested = movingOrOpen === INNER ? INNER : OUTER;
     return movingOrOpen & ~requested ? 0 : requested;
   };
-  BL.bedroomDesign = { valid, mask, permitted, partitionDepth, MAX_LIGHTS, OUTER, INNER, targets };
+  BL.bedroomDesign = { valid, anchors, mask, permitted, partitionDepth, MAX_LIGHTS, OUTER, INNER, targets };
 })();

@@ -1,6 +1,7 @@
 # Personal bedroom architecture
 
-This draft runs only in the [local HQ preview](debug.md). It does not change
+This draft runs in the [local HQ preview](debug.md) and on an explicitly
+enabled loopback island with the other bedroom stages. It does not change
 the public room file format. The editor owns the complete layout and its byte
 limit. Before accepting the architecture member, run
 `BL.bedroomDesign.valid(architecture)` on both the Worker and the page.
@@ -43,8 +44,9 @@ For the private cutaway call
 with the editor's room and aperture in the same local frame. Preserve the
 island radius and entrance for the partition depth. Omit the prop registry.
 This preview has no world collision, no live registration and no socket.
-Dispose the site when switching slots or closing the preview. Omitting
-controls in either builder leaves switches read-only with the lights on.
+Dispose the site when switching slots or closing the preview. The private
+builder defaults to read-only with lights on. An installed circuit with
+a public revision waits for a snapshot from the island.
 
 The entrance controller keeps the usual LifeHash panel when there is no
 `doorFace`. Otherwise it supplies the dimensions to that builder and keeps its
@@ -100,24 +102,29 @@ The sunlight and spill are local point-light approximations. They do not trace
 individual shadows. Validate the provisional lamp budget on both device sizes
 before enabling multiple rooms.
 
-Supply initial `bits`, a local permission check `can(index)` and a setter
-`set(index, on)`. The offline sample applies a change in memory. Online,
-keep switches disabled until authoritative room state arrives. On the server
-load lighting by owner and zero-based saved slot. Check admission, current
-design, rate and reach against the live body before calling `writeLighting`.
-Supply the actor ID and verified guest flag from the server session and
-access decision. Only the requested index, on/off and expected version come
-from the player.
-At commit the write rechecks the Stage 1 owner and grant tables and the
-Stage 2 guest suspension setting. Both migrations must be present. Do Not
-Disturb alone leaves approved guest switches available. Bit zero is
-owner-only power. The following bits correspond to lights in layout order.
+## Local multiplayer
 
-Broadcast the committed bits, version and switch index to subscribed views.
-Apply a new acknowledgement with `site.circuit.apply(bits, index)` within
-the same design. It sends one switch cue at the physical rocker through the
-interior's spatial sound path. Use `site.circuit.apply(bits)` for silent
-initial and replacement snapshots. On a failed write
-refresh the authoritative snapshot. Clear the subscription at a slot change
-or move. The store has no public endpoint and needs the access migration and
-the live room controller before use. Test on staging before enabling it.
+The integrated visit needs the bedroom migrations and the shared island
+controller. On the local Worker use a loopback HTTP `SITE_ORIGIN`,
+`ENVIRONMENT=local` and set `BEDROOM_ACCESS`, `BEDROOM_PRIVACY`,
+`BEDROOM_LIGHTING`, `BEDROOM_INTERIORS` and `BEDROOM_EDITOR` to `1`.
+Use the local `bedrooms=1` game preview with a saved room and its revision.
+The standalone preview uses in-memory controls for one visit.
+
+The island socket advertises `lighting`. The page watches one nearby
+room by key and public appearance revision. It sends only a watch number,
+switch index, requested position and expected circuit version on a tap.
+The Worker checks the live player, admission, reach and rate. At commit D1
+rechecks the owner, active slot, library version, publication, moderation,
+guest grant and suspension. Bit zero is owner-only power. The other bits
+follow layout order. Approved guests can use those switches with Do Not
+Disturb on unless the owner also suspends them.
+
+Nearby subscribed players apply committed updates with
+`site.circuit.apply(bits, index)`. Only a changed rocker plays a cue through
+the interior's spatial sound path. Snapshots use `apply(bits)` and stay
+silent. A rejected command triggers a fresh read. Never replay a tap after
+a disconnect. Call `room.refreshBedroomLighting()` after a committed library
+edit or move, including deletion of an inactive slot. Two slots may share a
+public revision and still have different switch positions. Test on staging
+before any public activation.

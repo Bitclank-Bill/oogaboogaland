@@ -68,12 +68,7 @@
     const yaw = Math.PI - room.angle, s = Math.sin(yaw), c = Math.cos(yaw);
     const group = createNode({ position: { x: room.x, y: room.floor, z: room.z }, rotation: { x: 0, y: yaw, z: 0 } });
     const click = clicker(), switches = [], lamps = [], spill = new Float32Array(3);
-    const back = room.depth / 2 - 0.46, side = -room.width / 2 + 0.44;
-    const anchors = {
-      window: [-2.95, back, Math.PI], side: [side, 1.48, Math.PI / 2],
-      entry: [side, -2.94, Math.PI / 2], near: [side, -0.68, Math.PI / 2],
-      centre: [0, 0, 0], front: [0, -2.55, 0], rear: [0, 2.55, 0]
-    };
+    const anchors = BL.bedroomDesign.anchors(room.width, room.depth);
     let bits = -1, lit = 0;
     const place = (at, y) => {
       const [x, z, angle] = anchors[at];

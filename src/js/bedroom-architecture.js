@@ -160,6 +160,7 @@
       cover: amount => pose(open, amount),
       firelight: level => { fire = level; },
       dispose() {
+        this.power?.dispose();
         if (row?.architecture === this) row.architecture = null;
         if (this.sites) {
           this.sites.splice(this.sites.indexOf(this), 1);
@@ -192,7 +193,9 @@
     const aperture = hq.windows.find(w => w.kind === "room" && w.basement === room.basement && w.roomIndex === room.index);
     const sites = hq.bedroomSites ||= [];
     if (sites.some(site => site.room === room)) throw new Error("Bedroom already installed");
-    const site = create(root, room, aperture, design, controls, hq.solids.props, row);
+    const power = !controls && design.lights && row.revision && BL.bedroomPower?.create(row);
+    const site = create(root, room, aperture, design, power || controls, hq.solids.props, row);
+    if (power) site.power = power;
     const panel = site.partition?.panel;
     if (panel) {
       panel.geometry.roomLifehashSign = { stone: { x: 0, y: room.height / 2, z: 0, radius: 0.43, halfDepth: 0.17, relief: 0.17 } };
@@ -242,7 +245,7 @@
         yaw: (arrival ? 0 : Math.PI) - room.angle, pitch: -0.12, dist: 1.4, framed: true });
       return;
     }
-    const near = preset === "switch", a = room.angle, x = near ? -2.45 : -0.5, z = near ? 1.36 : -1.15;
+    const near = preset === "switch", a = room.angle, x = near ? -2.45 : -0.5, z = near ? 2.36 : -1.15;
     pilot.navigate({ position: { x: room.x - x * Math.cos(a) + z * Math.sin(a), y: room.floor,
       z: room.z - x * Math.sin(a) - z * Math.cos(a) }, yaw: -a - (near ? 0.75 : 0.12), pitch: 0.03, dist: 3.1, framed: true });
   };
