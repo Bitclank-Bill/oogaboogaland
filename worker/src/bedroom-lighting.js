@@ -86,9 +86,9 @@ const reach = (p, r, design, index) => {
   return Math.hypot(-p.x * r.cos - p.z * r.sin - x, p.x * r.sin - p.z * r.cos - r.radius - z,
     p.y - r.floor + 1.1 - 1.26) <= 1.45;
 };
-export const refresh = (room, key) => {
+export const refresh = (room, key, replacing = false) => {
   for (const p of room.players.values()) if (p.lighting && (!key || p.lighting.key === key)) {
-    room.send(p.ws, { t: "lighting", watch: p.lighting.watch, reset: true });
+    room.send(p.ws, { t: "lighting", watch: p.lighting.watch, reset: true, replacing });
     p.lighting = null;
     p.nextLightRead = 0;
   }

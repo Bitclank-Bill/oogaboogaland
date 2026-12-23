@@ -123,12 +123,48 @@ test("contract: an admitted guest moves one reachable rocker for both sockets un
   const update = { t: "lighting", index: 1, bits: 13, version: 1 };
   assert.deepEqual(owner.ws.pop(), { ...update, watch: 7 });
   assert.deepEqual(guest.ws.pop(), { ...update, watch: 8 });
-  refresh(island);
-  assert.equal(guest.ws.pop().reset, true);
+  refresh(island, "HQ-99", true);
+  assert.equal(guest.ws.length, 0);
+  refresh(island, key, true);
+  assert.deepEqual(guest.ws.pop(), { t: "lighting", watch: 8, reset: true, replacing: true });
   assert.equal(owner.lighting, null);
   await command(island, guest, { ...tap, version: 1, on: true });
   assert.equal(guest.ws.pop().denied, true);
   assert.deepEqual(await readLighting(db, 1, 0), { bits: 13, version: 1 });
+});
+
+test("regression: copying keeps the lamps steady and same-design restore accepts a silent version zero", () => {
+  const page = createContext({ BL: {} });
+  page.window = page;
+  runInContext(readFileSync(new URL("../../src/js/bedroom-power.js", import.meta.url), "utf8"), page);
+  const power = page.BL.bedroomPower, sent = [], poses = [];
+  const circuit = { apply: (bits, index) => poses.push([bits, index]) };
+  const row = { key: "HQ-12", revision: "unchanged", architecture: { circuit } };
+  const site = { power: power.create(row), room: { floor: 0, x: 0, z: 0 } };
+  page.BL.bedroomArchitecture = { nearest: () => site };
+  power.connect(data => sent.push(JSON.parse(data)));
+  const read = () => {
+    power.step({}, { x: 0, y: 2, z: 0 }, 0.1);
+    return sent.pop().watch;
+  };
+  const first = read();
+  power.receive({ watch: first, bits: 13, version: 4, master: true });
+  power.receive({ watch: first, reset: true, replacing: false });
+  assert.equal(site.power.can(0), false);
+  power.receive({ watch: first, bits: 15, version: 5, index: 1 });
+  assert.deepEqual(poses, [[13, undefined]]);
+  const copy = read();
+  power.receive({ watch: copy, bits: 13, version: 4, master: true });
+  assert.equal(site.power.can(0), true);
+  power.receive({ watch: copy, reset: true, replacing: true });
+  assert.equal(site.power.can(0), false);
+  assert.deepEqual(poses.at(-1), [0, undefined]);
+  const restored = read();
+  power.receive({ watch: restored, bits: 15, version: 0, master: true });
+  power.receive({ watch: copy, bits: 12, version: 5, index: 0 });
+  assert.deepEqual(poses.at(-1), [15, undefined]);
+  site.power.set(0, false);
+  assert.deepEqual(sent.pop(), { t: "lighting", watch: restored, index: 0, on: false, version: 0 });
 });
 
 test("regression: a live window cannot leak daylight or hearth glow while its cover snapshot is pending", () => {

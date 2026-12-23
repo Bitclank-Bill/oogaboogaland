@@ -138,8 +138,12 @@ Nearby subscribed players apply committed updates with
 `site.circuit.apply(bits, index)`. Only a changed rocker plays a cue through
 the interior's spatial sound path. Snapshots use `apply(bits)` and stay
 silent. A rejected command triggers a fresh read. Never replay a tap after
-a disconnect. Call `room.refreshBedroomLighting()` after a committed library
-edit or transfer, including deletion of an inactive slot. Moves and swaps
+a disconnect. Call `room.refreshBedroomLighting(key, true)` for each
+replaced room on selection, restore, active resolution or transfer. Clear
+the old circuit silently until the new watch confirms its state, even at
+version zero. Other library edits, including copies and slot compaction,
+use `room.refreshBedroomLighting(key, false)` to renew permissions while
+keeping the current lights steady. Moves and swaps
 keep the owner's active slot, breaker and rocker positions. A lost claim
 reserves those values until the owner selects a saved design at the new
 door. Refresh watches after guest changes too. Two slots may share a public

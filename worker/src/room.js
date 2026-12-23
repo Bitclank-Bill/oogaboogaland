@@ -1331,7 +1331,7 @@ export class Room extends DurableObject {
     return (this.aquarium ? "aquarium:" : "") + crypto.randomUUID();
   }
 
-  refreshBedroomLighting(key) { lighting.refresh(this, key); }
+  refreshBedroomLighting(key, replacing) { lighting.refresh(this, key, replacing); }
 
   // Everything a page hears as its socket opens, a new record's or a resumed one's (`resumed`, its voice kept).
   welcome(p, resumed) {

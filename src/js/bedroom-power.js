@@ -6,6 +6,9 @@
   let send = null, current = null, serial = 0, wait = 0, ready = false;
   let master = false, operate = false, version = 0;
   const clear = () => {
+    // A replacement can reuse both the site and its public revision. Return
+    // to the unpowered startup pose until the new watch confirms its bits.
+    if (current) current.architecture.circuit.apply(0);
     current = null;
     ready = false;
     wait = 0;
@@ -33,7 +36,8 @@
       if (current) clear();
       return;
     }
-    if (current === site.power.row && (wait -= dt) > 0) return;
+    if (current !== site.power.row) clear();
+    else if ((wait -= dt) > 0) return;
     current = site.power.row;
     ready = false;
     wait = 2;
@@ -41,7 +45,16 @@
   };
   const receive = msg => {
     if (!current || msg.watch !== serial) return;
-    if (msg.reset) { clear(); return; }
+    if (msg.reset) {
+      if (msg.replacing) clear();
+      else {
+        // Renew permissions after a copy or grant without blinking the lamps.
+        serial++;
+        ready = false;
+        wait = 0;
+      }
+      return;
+    }
     if (msg.denied) { ready = false; wait = 1; return; }
     if (msg.index === undefined) {
       master = msg.master;
