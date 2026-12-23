@@ -14337,7 +14337,12 @@
   // A profile action gets its key from a fresh private home read. It
   // never adds a bedroom landing to the public navigation registry.
   let homeBeam = null, homeTrip = null;
-  hubScene.travelHome = key => {
+  hubScene.travelHome = async (expected, ready) => {
+    const account = BL.net.state.me?.id;
+    if (!account || !BL.net.state.bedroomAccess) return "Sign in to travel.";
+    const { room: key } = await BL.bedroomAccess.request(account, "home");
+    if (account !== BL.net.state.me?.id || !ready()) return "Reopen your profile to travel.";
+    if (key !== expected) return "Your room changed. Reopen your profile.";
     const actor = pilot.player, room = key && hubScene.bedroom(key);
     if (homeTrip || !actor || clankerPlay.active || !hubScene.navigationReady || key && !room)
       return "Finish your current interaction first.";
@@ -14347,7 +14352,7 @@
     homeBeam ||= BL.sleepBeam.create({ root, capacity: 1 });
     const name = !room ? "pile" : room.basement ? room.balcony ? "b1-balcony" : "basement" :
       room.balcony ? "hq-balcony" : "underground";
-    homeTrip = { actor, name, room, account: BL.net.state.me.id, time: 0, incoming: false };
+    homeTrip = { actor, name, room, account, time: 0, incoming: false };
     return true;
   };
   const stepHomeTrip = dt => {
@@ -14358,7 +14363,10 @@
     }
     if (homeBeam.still || trip.time >= 0.55) {
       homeBeam.hide(0);
-      if (trip.incoming || navigate(trip.name, false, true, false, false, trip.room) !== true || homeBeam.still) {
+      if (trip.incoming) { homeTrip = null; return; }
+      const refusal = pilot.travelRefusal();
+      if (refusal) hud.toast(refusal);
+      if (refusal || navigate(trip.name, false, true, false, false, trip.room) !== true || homeBeam.still) {
         homeTrip = null; return;
       }
       trip.incoming = true; trip.time = 0;

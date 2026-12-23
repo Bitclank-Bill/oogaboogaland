@@ -9,7 +9,8 @@ const origin = "https://site.test";
 const setup = async t => {
   const DB = memoryD1(new URL("../migrations/", import.meta.url));
   t.after(() => DB.raw.close());
-  const cast = ["owner", "guest", "other"].map(handle => ({ handle, joined_at: "2026-01-01", last_commit_at: "2026-02-01" }));
+  const cast = ["owner", "guest", "other"].map(handle => ({ handle, github_login: handle,
+    joined_at: "2026-01-01T00:00:00Z", last_commit_at: "2026-02-01T00:00:00Z" }));
   const { handleApi, bedroomAccess, handleReviews, knockRoom } = routeFixture({ cast });
   const env = { DB, BEDROOM_ACCESS: "1", SITE_ORIGIN: origin };
   const tokens = [null];
@@ -22,7 +23,7 @@ const setup = async t => {
   DB.raw.exec("INSERT INTO main_room_claims VALUES ('HQ-21',1,1,NULL), ('HQ-33',3,3,NULL)");
   const call = (id, action, fields) => {
     const url = new URL(action ? "/api/bedroom" : "/api/reviews", origin);
-    const headers = { origin, cookie: "obl_session=" + tokens[id] };
+    const headers = { origin, cookie: "__Host-obl_session=" + tokens[id] };
     return (action ? handleApi : handleReviews)(new Request(url, action ? {
       method: "POST", headers, body: JSON.stringify({ account: id, action, ...fields })
     } : { headers }), env, url);
@@ -102,4 +103,17 @@ test("rule: only a nearby visitor can knock and only the current owner can accep
   assert.equal((await access("HQ-21", 2)).guest, 1);
   later();
   assert.equal(await knock(), false);
+});
+
+test("rule: a legacy bedroom stays with the numeric owner across a rename and refuses a competing claim", async t => {
+  const { DB, access } = await setup(t);
+  const key = "0,-7,23.25", owner = 289396684;
+  DB.raw.prepare("INSERT INTO players(id, login, created_at, last_login_at) VALUES (?, 'renamed', 1, 1)").run(owner);
+  DB.raw.prepare("INSERT INTO character_repos(player_id, repo_id) VALUES (?, 4)").run(owner);
+  DB.raw.prepare("INSERT INTO bedroom_guests VALUES (?, 2)").run(owner);
+  DB.raw.prepare("INSERT INTO main_room_claims VALUES ('HQ-20', ?, 4, NULL)").run(owner);
+  assert.equal(await access("HQ-20", 2), null);
+  assert.deepEqual(await access(key, 2), { owner, guest: 1 });
+  assert.throws(() => DB.raw.exec("INSERT INTO bedroom_legacy VALUES (1, 'HQ-22')"), /overlapping legacy/);
+  assert.throws(() => DB.raw.exec("INSERT INTO bedroom_legacy VALUES (2, 'HQ-21')"), /overlapping legacy/);
 });

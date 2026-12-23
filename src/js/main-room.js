@@ -313,15 +313,17 @@
     };
     // This private read is independent of the public decor feed. Keep
     // hallway swaps on the existing offer and confirmation path.
-    let access = null, accessRead = 0;
+    let access = null, accessRead = 0, knockButton = null;
     const doorActions = document.createElement("nav");
     doorActions.hidden = true;
     card.append(doorActions);
     const readDoor = async () => {
       const read = ++accessRead, account = BL.net.state.me?.id;
-      access = null;
-      doorActions.hidden = true;
-      doorActions.replaceChildren();
+      if (access) {
+        access = knockButton = null;
+        doorActions.hidden = true;
+        doorActions.replaceChildren();
+      }
       if (!near || !BL.net.state.bedroomAccess || !account) return;
       const key = near.roomKey;
       const result = await BL.bedroomAccess.request(account, "door", { key }).catch(() => null);
@@ -331,10 +333,11 @@
         const button = document.createElement("button");
         button.type = "button"; button.textContent = label; button.onclick = run;
         doorActions.append(button);
+        return button;
       };
       if (info.mine) add("Manage Guests", () => BL.profileOpen(BL.net.ownCharacter()?.handle || info.login, { guests: true }));
       else {
-        if (info.knock) add("Knock", async e => {
+        if (info.knock) knockButton = add("Knock", async e => {
           const b = e.currentTarget;
           b.disabled = true;
           try {
@@ -616,6 +619,12 @@
         const home = !!own && !own.expiresAt && own.room === near;
         folded = home && !claim?.offers?.some(incoming);
         render();
+      }
+      if (knockButton) {
+        const dx = p.x - near.entrance.x, dz = p.z - near.entrance.z;
+        const s = Math.sin(near.angle), c = Math.cos(near.angle), along = dx * s - dz * c;
+        const hide = along < -2.5 || along > .8 || Math.abs(dx * c + dz * s) >= 1.8 || Math.abs(feet - near.floor) > 1.5;
+        if (knockButton.hidden !== hide) knockButton.hidden = hide;
       }
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];

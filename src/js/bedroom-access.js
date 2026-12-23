@@ -55,15 +55,13 @@
       if (busy || !current()) return;
       busy = go.disabled = true;
       try {
-        const data = await request(account, "home");
-        if (!current()) return;
-        if (dialog.dirty()) status.textContent = "Save or discard your profile changes before travelling.";
-        else if (!hub()) status.textContent = "Return to the main island to travel.";
-        else if (data.room !== room) status.textContent = "Your room changed. Reopen your profile.";
+        const scene = hub();
+        if (!scene) status.textContent = "Return to the main island to travel.";
         else {
-          const result = hub().travelHome(room);
+          const result = await scene.travelHome(room, () => current() && hub() === scene && !dialog.dirty());
+          if (!current()) return;
           if (result === true) dialog.close();
-          else status.textContent = result;
+          else status.textContent = dialog.dirty() ? "Save or discard your profile changes before travelling." : result;
         }
       } catch { status.textContent = "Couldn't confirm your destination."; }
       busy = go.disabled = false;
