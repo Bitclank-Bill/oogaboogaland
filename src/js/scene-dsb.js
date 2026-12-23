@@ -550,14 +550,14 @@
     vacancies=BL.dsbVacancies.create({root:exterior,land,olympus});
     const cove=BL.dsbBeach.build({root:exterior,land,enrichment,nature,structures});
     const slideModels=BL.dsbSlideModels.create({root:exterior,land,sheet:olympus.sheets[1],structures});
+    const dock=slideModels.lift;
+    nature.rehome((x,z,r)=>Math.hypot(x-dock.x,z-dock.z)<3.1+r,(x,z,r)=>!enrichment.reserved(x,z,r));
     waterInteraction=BL.dsbWaterInteraction.create({root:exterior,land,water,olympus,enrichment,renderer:ctx.renderer,camera,fx});
     yield* BL.buildTasks.pause(slice);
     beach=BL.dsbBeach.create(cove,{avatar,crew,pilot,hud,fx,camera});
     atmosphere.dress(enrichment,beach.shops);
     yield* BL.buildTasks.pause(slice);
     slide=BL.dsbSlide.create({models:slideModels,land,olympus,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer:ctx.renderer});
-    const dock=slide.lift;
-    nature.rehome((x,z,r)=>Math.hypot(x-dock.x,z-dock.z)<3.1+r,(x,z,r)=>!enrichment.reserved(x,z,r));
     slideButton=document.getElementById("dsb-slide");
     collision=BL.dsbCollision.create({land,nature,detail,enrichment,town,olympus,noderunner,vacancies,structures});
     shared.shoulderObstacleActive=collision.solids.isActive;

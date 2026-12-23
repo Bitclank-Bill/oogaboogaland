@@ -427,7 +427,8 @@
     return M.merge(...parts);
   });
   const station=(group,land,structures)=>{
-    const x=-23.8,z=45.6,yaw=2.1,y=land.heightAt(x+1.86*Math.sin(yaw),z+1.86*Math.cos(yaw))+.12;
+    // Keep both ends of the platform clear of the existing roaming dogs’ routes.
+    const x=-24.9,z=43.7,yaw=2.1,y=land.heightAt(x+1.86*Math.sin(yaw),z+1.86*Math.cos(yaw))+.12;
     const dock=add(group,dockMesh(),x,y,z);dock.rotation.y=yaw;
     for(const d of [-1,1]){
       BL.dsbModels.sign(dock,"OLYMPUS",.04*d,3.54,-1.42+d*.29,.5,brass).rotation.y=d<0?Math.PI:0;
