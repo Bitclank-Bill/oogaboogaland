@@ -73,7 +73,17 @@ const read = async (db, id) => {
   row.library = row.designs ? JSON.parse(row.designs) : row.layout && initial(JSON.parse(row.layout));
   return row;
 };
-const privateView = row => ({ ...row.library, room: row.room_key, version: row.version || row.revision });
+// Only the active design has to fit before a move. Derive any repairs to
+// private copies from the current door, so moving back clears the warning.
+const adjustment = ({ library, room_key }) => {
+  if (!library.retained && library.conflict) return library.conflict;
+  for (const [index, slot] of library.slots.entries()) {
+    if (!library.retained && index === library.active) continue;
+    const item = conflict(slot.base, slot.placements, room_key);
+    if (item) return { item, index, relocation: true, base: slot.base, placements: slot.placements };
+  }
+};
+const privateView = row => ({ ...row.library, conflict: adjustment(row), room: row.room_key, version: row.version || row.revision });
 export const ownerLayouts = async (db, id) => {
   const row = await read(db, id);
   if (!row?.layout || await db.prepare("SELECT 1 FROM appearance_quarantine WHERE revision = ?").bind(row.revision).first()) return null;
@@ -84,7 +94,8 @@ export const ownerLayouts = async (db, id) => {
 // newly opened tab. The second statement runs only for this batch's winner.
 const writes = async (db, id, row, generation = null, edit = null) => {
   const version = crypto.randomUUID();
-  const layout = row.library.retained ? JSON.stringify({ ...row.library.source, room: row.room_key }) : displayed(row.library, row.room_key);
+  const layout = !row.library.retained ? displayed(row.library, row.room_key) :
+    edit ? row.layout : JSON.stringify({ ...row.library.source, room: row.room_key });
   const next = await revisionOf({ kind: "room", subject: row.room_key, token: row.token, layout });
   const batch = [db.prepare(`INSERT INTO bedroom_layouts(player_id, version, designs)
     SELECT ?1, ?2, ?3 FROM main_room_claims m JOIN players p ON p.id = m.player_id
@@ -168,7 +179,7 @@ export const editLayout = async (db, id, body) => {
   if (!row?.layout || row.room_key !== body.room || (row.version || row.revision) !== body.version) return null;
   const library = row.library, { slots } = library, { action, index, name, item, position } = body;
   if (!Number.isInteger(index) || !slots[index]) return null;
-  if (library.retained && action !== "select") return null;
+  if (library.retained && action !== "select" && action !== "resolve") return null;
   const slot = slots[index];
   if (action === "duplicate" || action === "rename") {
     if (!named(name) || slots.some(entry => entry.name === name)) return null;
@@ -187,7 +198,7 @@ export const editLayout = async (db, id, body) => {
     if (library.retained) {
       library.source = split(JSON.parse(row.layout)).base;
       delete library.retained;
-      delete library.conflict;
+      review(library);
     }
     library.active = index;
   } else if (action === "restore") {
@@ -197,14 +208,16 @@ export const editLayout = async (db, id, body) => {
     delete slot.pending;
     review(library);
   } else if (action === "place" || action === "resolve") {
-    const resolving = action === "resolve", target = resolving ? library.conflict : slot;
+    const resolving = action === "resolve", target = resolving ? adjustment(row) : slot;
     if (resolving ? index !== (target?.index ?? 0) || target?.item !== item : index !== library.active) return null;
     if (!resolving && (slot.pending || library.conflict && (library.conflict.index ?? 0) === index)) return null;
     if (!target || !present(target.base, item) || obstruction(item, position, target.base, target.placements, row.room_key)) return null;
     const { x, z, yaw } = position;
     if (same(defaults(target.base, row.room_key)[item], position)) delete target.placements[item];
     else target.placements[item] = { x, z, yaw };
-    if (resolving) {
+    // For relocations target.placements is the private slot itself. Keep
+    // the current public design and any pending repository update intact.
+    if (resolving && !target.relocation) {
       const next = conflict(target.base, target.placements, row.room_key);
       if (next) slot.pending = { item: next, base: target.base, placements: target.placements };
       else {

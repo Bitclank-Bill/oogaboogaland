@@ -236,7 +236,7 @@ export const changeRoom = async (env, id, body) => {
   if (!a || !move && !b) return false;
   if ((accept ? b : a).player_id !== id) return false;
   if (!move && (accept ? a : b).login !== other) return false;
-  if (!offer && (!fits(a, room) || b && !fits(b, source))) return false;
+  if (!fits(a, room) || accept && !fits(b, source)) return false;
   const remote = accept ? source : room;
   if (!move && (await inactiveRooms(env, remote, id)).has(remote)) return false;
 

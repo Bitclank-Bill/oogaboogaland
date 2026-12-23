@@ -175,7 +175,10 @@
         let count = 0;
         BL.scene.traverseVisible(root, node => { if (node.geometry) count++; });
         const lights = opts.lightCount || 0;
-        caption.textContent = "Private preview · " + count + " meshes · " + lights + (lights === 1 ? " light" : " lights");
+        const blocked = !state && BL.roomPlacement.conflict(row.layout, row.placements, room.roomKey);
+        caption.textContent = blocked ? BL.roomPlacement.name(blocked, row.layout) + " · " +
+          obstruction(blocked, row.placements[blocked], row.layout, row.placements, room.roomKey) :
+          "Private preview · " + count + " meshes · " + lights + (lights === 1 ? " light" : " lights");
       }
       pieces.backWall.visible = c >= 0;
       pieces.artWall.visible = s > 0;
@@ -278,7 +281,8 @@
       confirm.textContent = action || editing ? "Confirm" : "Use layout";
       cancel.disabled = locked || !dirty && !action && active();
       confirm.disabled = locked || !!reason || editing && !dirty || !action && !editing && active();
-      note.textContent = busy ? "Saving…" : reason || message || (reviewing ? "Adjust the item to accept the update." :
+      note.textContent = busy ? "Saving…" : reason || message || (reviewing && state.conflict.relocation ? "Position clear · Saves this layout only." :
+        reviewing ? "Adjust the item to accept the update." :
         dirty ? "Preview only" : !active() ? "Preview only · Your room is unchanged." : managing ? state.slots.length + " of 3 layouts" : "Position clear");
       note.classList.toggle("blocked", !!reason);
       redraw();
@@ -287,7 +291,7 @@
       release();
       index = next;
       const slot = state.slots[index];
-      reviewing = !!state.conflict && index === (state.conflict.index ?? 0) && !state.retained;
+      reviewing = !!state.conflict && index === (state.conflict.index ?? 0);
       const design = reviewing ? state.conflict : slot;
       row = { owner, layout: design.base, placements: design.placements };
       layouts.replaceChildren();
@@ -341,7 +345,8 @@
         refresh("Saved · " + past.length + " of " + HISTORY + " undo steps");
       } else {
         if (["restore", "resolve", "select"].includes(operation)) past.length = future.length = 0;
-        show(operation === "duplicate" ? state.slots.length - 1 : operation === "rename" ? index : state.active,
+        show(operation === "duplicate" ? state.slots.length - 1 : operation === "rename" ? index :
+          operation === "resolve" ? state.conflict?.index ?? index : state.active,
           "Saved", managing && operation !== "select");
       }
     };
@@ -371,7 +376,10 @@
     cancel.onclick = () => {
       if (action === "restore") show(index);
       else if (action) { action = ""; refresh(); }
-      else if (!active() && !reviewing) show(state.active);
+      else if (!active() && (!reviewing || same(draft, saved(id)))) {
+        if (state.retained) dispose();
+        else show(state.active);
+      }
       else { history = null; draft = saved(id); refresh(); }
     };
     confirm.onclick = () => {

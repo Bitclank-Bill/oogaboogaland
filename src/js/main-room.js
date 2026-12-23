@@ -370,13 +370,18 @@
       primary.parentNode.hidden = true;
       if (review) {
         const moving = action === "move", sending = action === "offer";
+        const destination = mine ? item.source : key, library = claim.library;
+        const slot = library && !library.retained && library.slots[library.active];
+        const blocked = slot && BL.roomPlacement.conflict(slot.base, slot.placements, destination);
         const question = moving ? "Move to " + target + "? " + home + " will be open to everyone immediately." :
           (sending ? "Offer " : "Trade ") + home + " for " + other + "’s " + target + "?" + (sending ? " They have 24 hours to accept." : "");
-        message(question + (claim.library ? " Your designs follow you. " : " Personal decor follows you. Built-in interiors stay at their doors. ") +
+        message(blocked ? BL.roomPlacement.name(blocked, slot.base) + " won’t fit at " + target + ". Adjust it at " + home + " or switch layouts first." :
+          question + (library ? " Your designs follow you. " : " Personal decor follows you. Built-in interiors stay at their doors. ") +
           (moving ? "Moving" : "Swapping") + " cancels pending offers and starts a 24-hour cooldown" + (moving ? "." : " for both owners."));
         choice(moving ? "Confirm move" : sending ? "Send offer" : "Confirm swap", () => act(action, payload));
+        if (blocked) buttons[0].disabled = true;
         choice("Cancel", cancel);
-        if (claim.library && !claim.library.retained) choice("Preview my room here", () => arrange(doors.get(mine ? item.source : key).room));
+        if (slot) choice("Preview my room here", () => arrange(doors.get(destination).room));
       } else if (wait) {
         message("You can move or swap again in " + wait + "." + (mine && !claim.library ? " Update your room file to publish at " + home + "." : ""));
         if (mine) copy();

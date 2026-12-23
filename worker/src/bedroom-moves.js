@@ -70,14 +70,15 @@ export const commit = async (room, id, body) => {
   const write = () => editLayout(room.env.DB, id, { ...body, action: operation });
   const state = placing && interiors ? await interiors.withLayoutEdit(room, key, item, write) : await write();
   if (!state) return null;
-  const replacing = operation === "select" || operation === "restore" || operation === "resolve" && state.active === body.index;
+  const live = !state.retained && state.active === body.index;
+  const replacing = operation === "select" || operation === "restore" || operation === "resolve" && live;
   if (replacing) {
     clear(room, key);
     await gates?.refresh();
     replaced(room, key);
     return state;
   }
-  if (placing && gates && item !== "rug" && state.active === body.index) {
+  if (placing && gates && item !== "rug" && live) {
     const slot = state.slots[state.active];
     const { footprint, defaults } = globalThis.BL.roomPlacement;
     const parts = footprint(item, slot.placements[item] || defaults(slot.base, key)[item], slot.base);
@@ -91,6 +92,6 @@ export const commit = async (room, id, body) => {
   // Only deleting a slot before the active design shifts its index. Keep
   // seats attached to that design without exposing its index in the feed.
   if (operation === "delete" && body.index <= state.active) interiors?.refreshLayout?.(room, key, state.active);
-  if (placing && state.active === body.index) changed(room, key);
+  if (placing && live) changed(room, key);
   return state;
 };

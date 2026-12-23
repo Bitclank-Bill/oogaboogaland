@@ -746,8 +746,15 @@ reviews the new position. With lighting and interiors enabled, a duplicate
 starts with the same switch and furnishing settings. They then change
 independently. Restoring the active layout returns it to the repository
 design and resets its settings to defaults, leaving other layouts alone.
-A move preview uses the owner's own decor at the new door. The
-repository key starts a claim. Subsequent updates on the same verified link
+A move preview shows only your own decor at the new door. If the active
+layout would block the new entrance or another furnishing, adjust it or
+switch layouts before moving. A saved copy can travel with you even when
+it needs adjustments. Choose **Review room update** to reposition the
+highlighted item or **Reset item** to try its starting position at this
+door. Confirming a repair keeps the copy private until you choose **Use
+layout**. This also works for designs kept after losing a claim.
+
+The repository key starts a claim. Subsequent updates on the same verified link
 follow the current assignment, even when the file still names an old door.
 
 Migration `0053` records existing built-in interiors once. The fireside room

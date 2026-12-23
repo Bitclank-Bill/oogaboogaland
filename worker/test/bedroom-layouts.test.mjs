@@ -134,6 +134,41 @@ test("rule: standard and partitioned rooms let the owner reset every furnishing 
   }
 });
 
+test("regression: a cabinet that only fits the short entrance can be repaired privately after a move or new claim", async () => {
+  for (const retained of [false, true]) {
+    const DB = memoryD1(new URL("../migrations/", import.meta.url));
+    DB.raw.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (1, 'Studio', 1, 1);
+      INSERT INTO character_repos(player_id, repo_id, checked_at) VALUES (1, 101, 1)`);
+    const source = "B1-10", room = "HQ-22", item = "cabinet";
+    const layout = { format: 1, room: source, palette: "lagoon", furniture: "writing-desk", rug: "diamond",
+      architecture: { partition: { material: "timber" } } };
+    await DB.batch(publishRoom(DB, 1, 101, layout));
+    const edit = (state, action, index, fields) => editLayout(DB, 1, { room: state.room, version: state.version, action, index, ...fields });
+    const copy = await edit(await ownerLayouts(DB, 1), "duplicate", 0, { name: "Study" });
+    const placed = await edit(copy, "place", 0, { item, position: { x: -2.8, z: 0.25, yaw: 0 } });
+    const move = () => changeRoom({ DB }, 1, { action: "move", source, room });
+    assert.equal(await move(), false);
+    assert.equal((await ownerLayouts(DB, 1)).version, placed.version);
+    if (retained) {
+      DB.raw.exec("DELETE FROM main_room_claims WHERE player_id = 1");
+      await DB.batch(publishRoom(DB, 1, 101, { format: 1, room }));
+    } else {
+      assert.ok(await edit(placed, "select", 1));
+      assert.ok(await move());
+    }
+    const read = () => DB.raw.prepare("SELECT layout FROM main_room_claims WHERE player_id = 1").get().layout;
+    const visible = read(), waiting = await ownerLayouts(DB, 1);
+    assert.equal(waiting.conflict.item, item);
+    assert.equal(await edit(waiting, "select", 0), null);
+    const repaired = await edit(waiting, "resolve", 0, { item, position: globalThis.BL.roomPlacement.defaults(layout, room).cabinet });
+    assert.equal(repaired.conflict, undefined);
+    assert.equal(!!repaired.retained, retained);
+    assert.equal(repaired.active, waiting.active);
+    assert.equal(read(), visible);
+    assert.ok(await edit(repaired, "select", 0));
+  }
+});
+
 test("rule: only confirmed changes refresh admitted occupants and only affected players leave", async () => {
   const { commit } = await import("../src/bedroom-moves.js");
   const DB = memoryD1(new URL("../migrations/", import.meta.url));
