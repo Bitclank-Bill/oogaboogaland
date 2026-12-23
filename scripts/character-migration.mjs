@@ -12,6 +12,11 @@ const preview = async (handle, text, digest) => {
     cave.baseY = cave.hip;
     cave.bodyHeight = crew.bodyHeightOf(cave.template);
     const views = {};
+    const pose = [];
+    const visit = node => {
+      pose.push(node.position, node.rotation, node.scale, node.quaternion, node.visible);
+      for (const child of node.children) visit(child);
+    };
     const draw = name => {
       const canvas = document.createElement("canvas");
       if (name === "portrait") BL.hud.renderFaceIcon(canvas, cave, null, 128);
@@ -21,6 +26,9 @@ const preview = async (handle, text, digest) => {
       blank.height = canvas.height;
       views[name] = canvas.toDataURL();
       if (views[name] === blank.toDataURL()) throw new Error(handle + " has an empty " + name + " preview");
+      pose.length = 0;
+      visit(cave.root);
+      views[name + " pose"] = JSON.stringify(pose);
     };
     draw("portrait");
     crew.poseGait(cave, crew.GAIT.stand);
@@ -71,7 +79,7 @@ export const compareCast = async (rows, report, exact = true) => {
         report(handle, null);
         continue;
       }
-      const { text, hats, fixedMask } = JSON.parse(await page.evaluate(`(${bakeIn})(${name},${exact})`));
+      const { text, hats, fixedMask } = JSON.parse(await page.evaluate(`(${bakeIn})(${name},${exact === true})`));
       const checked = checkCharacter(text, handle, login || handle);
       if (JSON.parse(checked.text).made?.source !== source)
         throw new Error(handle + " has changed. Run npm run build before comparing");

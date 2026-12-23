@@ -146,7 +146,7 @@ Use `check --all` for the whole custom cast, or list several handles after
 `check`. The survey skips identity-only entries and existing offline
 bakes. A difference exits nonzero and names what needs review. The check
 loads a fresh bake through the game's publication reader and compares
-portrait, standing, walking and seated images, wardrobe support, shared
+portrait, standing, walking and seated images and poses, wardrobe support, shared
 hat eligibility and voice with the reviewed cast. A head must take a
 shared hat unless the reviewed original and its copy both keep a one-piece
 gas mask with no removable hat and both refuse shared hats. The ordinary
@@ -157,8 +157,8 @@ separately before adopting the copy.
 
 Both `export` and `add` repeat the comparison. Use `--fresh` to stage
 the exact data just compared, preserving the builder's vertex precision.
-A conventional bake file supplied in its place must match a fresh
-conventional bake and pass the same preview checks.
+A bake file supplied in its place must match a fresh bake in the same
+encoding and pass the same image and pose checks.
 Deploy readers with coordinate table support before publishing a fresh
 migration. Older readers reject unknown mesh fields.
 The output directory must be new. It contains a standard 2 manifest, the

@@ -26,6 +26,7 @@ const read = (path, limit) => {
 };
 
 const castSource = handle => read(join(cast, handle + ".js"), 1024 * 1024);
+const readBake = file => read(file, globalThis.BL.characterBaked.LIMITS.bytes);
 const castHelpers = () => sharedHelpers(readdirSync(cast).filter(f => f.endsWith(".js")).map(f => castSource(f.slice(0, -3))));
 
 // Only fixed paths and handles checked against the cast can reach here.
@@ -82,7 +83,7 @@ export const exportCast = (login, handle, bake, out, repo, compared) => {
   if (!LOGIN.test(login) || !LOGIN.test(handle)) throw new Error("Expected a GitHub login and cast handle");
   castRow(handle);
   const source = castSource(handle);
-  const text = bake === "--fresh" ? compared : read(bake, globalThis.BL.characterBaked.LIMITS.bytes);
+  const text = bake === "--fresh" ? compared : readBake(bake);
   const checked = checkCharacter(text, handle, login);
   const { made } = JSON.parse(checked.text);
   if (!made || made.source !== sourceOf(source) || Object.keys(made.worn).length)
@@ -127,10 +128,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     });
   } else if ((command === "export" && args.length === 4) || (command === "add" && args.length === 5 && args[3])) {
     const [login, handle, bake] = args;
+    // A previously staged copy may already use coordinate tables. The
+    // input selects only the encoding. Recheck the entire file at export.
+    const exact = bake === "--fresh" || JSON.parse(checkCharacter(readBake(bake), handle, login).text)
+      .geometries.some(mesh => mesh.coordinates !== undefined);
     await compareCast([castRow(handle)], (name, differences, text) => {
       if (!differences) throw new Error(name + " already has an offline bake");
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
       exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text);
-    }, bake === "--fresh");
+    }, exact);
   } else throw new Error("Expected check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir> or room <checkout> <layout.json> <new-dir>");
 }
