@@ -6,6 +6,7 @@
   const BL = window.BL;
   const { createNode, addChild, removeChild } = BL.scene;
   const { box, merge, noShadow } = BL.models;
+  const preview = BL.bedroomInteriors?.preview;
   const palettes = {
     cedar: ["#4a251c", "#ad5b37", "#b34934", "#fac478"],
     lagoon: ["#192c33", "#975633", "#137877", "#f3b463"],
@@ -33,7 +34,7 @@
       faces: [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.36 }],
       imageSurface: { canvas, version: 1, rect: [-x, -y, w, h], background: null, tessellated: false, smooth: true } };
   };
-  const dress = (room, row) => {
+  const dress = (room, row, camera, size, interiors) => {
     const l = row.layout, [dark, wood, cloth, trim] = palettes[l.palette];
     const light = l.lighting === "ice" ? "#8fe7ff" : l.lighting === "amber" ? "#ffbe53" : dark;
     const glow = l.lighting === "off" ? 0 : 0.95, back = room.depth / 2 - 0.25, side = room.width / 2 - 0.25;
@@ -72,7 +73,7 @@
       slab(x + 0.4, 0.86, z, 0.018, 0.05, 2.48, trim);
       for (const end of [-1, 1]) {
         slab(x, 0.4, z + end * 1.08, 0.66, 0.8, 0.13, dark);
-        if (desk && end < 0) continue;
+        if (interiors || desk && end < 0) continue;
         for (let j = 0; j < 3; j++) {
           const y = 0.21 + j * 0.23;
           slab(x, y, z + end * 0.73, 0.66, 0.215, 0.54, cloth);
@@ -107,6 +108,7 @@
         for (let j = -2; j <= 2; j++) slab(x, 1.72, z + j * 0.09, 0.21, 0.71 - Math.abs(j) * 0.21, 0.1, j % 2 ? "#3c9267" : "#72b55a");
       } else if (piece === "books") {
         for (let j = 0; j < 5; j++) {
+          if (interiors && j === 2) continue;
           const h = 0.46 + (j % 3) * 0.085;
           slab(x, 1.24 + h / 2, z + (j - 2) * 0.116, 0.27, h, 0.11, [cloth, wood, "#a03537", trim, cloth][j]);
           slab(x + 0.14, 1.35, z + (j - 2) * 0.116, 0.015, 0.035, 0.09, "#ffda95");
@@ -149,6 +151,7 @@
       }), 0, 0.016, -1.38, 0, -Math.PI / 2);
     }
     picture(noShadow(merge(...parts)), 0, 0, 0, 0);
+    if (interiors) group.interiors = BL.bedroomInteriors.create(room, group, row, palettes[l.palette], panel, camera, size);
     return group;
   };
 
@@ -469,6 +472,7 @@
       if (site.group.visible) site.animate(now, camera.position);
     };
     const remove = site => {
+      site.group?.interiors?.dispose();
       if (site.ready) site.ready.reset();
       if (site.bed) { site.bed.dressed = null; showBed(site.bed); }
       if (site.group) removeChild(root, site.group);
@@ -508,7 +512,7 @@
         const shared = !fresh && await BL.roomFeeds?.read("rooms", 15000);
         // The room can take seconds to answer: ask the Worker only for a visitor still here.
         if (stale()) return;
-        const feed = shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
+        const feed = preview ? BL.bedroomInteriors.fixture() : shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
         // `now` is the server's clock when the list was read, which for a shared one was a while ago.
         const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant]);
         let account = user === claimOf ? claim : null;
@@ -523,9 +527,11 @@
         for (const row of rooms) {
           const door = doors.get(row.key), room = door?.room;
           if (!room) continue;
-          const signature = JSON.stringify(row), old = sites.get(room);
+          const interiors = preview || !!(BL.net.state.interiors && row.revision && !row.expiresAt && !row.revoked);
+          const signature = JSON.stringify(row) + (interiors ? ":interactive" : ""), old = sites.get(room);
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
-            group: row.layout?.palette ? dress(room, row) : null, interior: renderer.kind === "webgl2" ? interiorOf(row) : null };
+            group: row.layout?.palette ? dress(room, row, camera, renderer.size, interiors) : null, interior: renderer.kind === "webgl2" ? interiorOf(row) : null };
+          if (site.group?.interiors) site.interiorActions = site.group.interiors;
           if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
           if (row.expiresAt) timed = true;
           seen.set(room, site);
@@ -551,7 +557,50 @@
         render();
       } catch { /* Preserve the last good view through a failed poll. */ }
     };
-    const step = (now, p, feet) => {
+    // Walking phase already arrives with the normal body pose. Only
+    // replay a plant inside a nearby bedroom and never after a teleport.
+    const footstep = (cave, rec) => {
+      const gait = rec.visualBody ? rec.visual?.[17] : 0;
+      const phase = gait >= 1 && gait <= 629 && !rec.rest ? (gait > 315 ? 2 : 1) : 0;
+      const previous = cave.bedroomFoot;
+      cave.bedroomFoot = phase;
+      if (!phase || !previous || previous === phase) return;
+      const p = cave.root.position;
+      for (let i = 0; i < visible.length; i++) {
+        const actions = visible[i].interiorActions;
+        if (actions?.inside(p, p.y - cave.baseY)) { actions.cue(p, "foot"); break; }
+      }
+    };
+    const canvasCullAt = (eye, terrain) => {
+      // Facing the hall hides the decor before the eye leaves its tunnel.
+      for (let i = 0; i < visible.length; i++) {
+        const cull = visible[i].interiorActions?.canvasCullAt(eye, terrain);
+        if (cull) return cull;
+      }
+      return null;
+    };
+    const fireAt = focus => {
+      // A first-person target can be beyond the wall. Prefer the eye's
+      // room, keeping the target for an orbit looking in from outside.
+      const eye = camera.position;
+      let target = null;
+      for (let i = 0; i < visible.length; i++) {
+        const props = visible[i].group?.interiors;
+        if (!props) continue;
+        if (props.inside(eye, eye.y)) return props.fire;
+        if (props.inside(focus, focus.y)) target = props.fire;
+      }
+      return target;
+    };
+    const nearby = (x, feet, z, reach) => {
+      for (let i = 0; i < visible.length; i++) {
+        const action = visible[i].group?.interiors?.nearby(x, feet, z, reach);
+        if (action) return action;
+      }
+      return null;
+    };
+    const step = (now, p, feet, dt) => {
+      if (preview && !request) refresh();
       const underground = feet < -4 && BL.net.state.characterRepos;
       if (login && login !== BL.net.state.me?.login) {
         login = claimOf = claim = own = backup = selected = review = null;
@@ -577,7 +626,10 @@
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];
         if (site.interior) stepInterior(site, now, p, feet);
-        else if (site.group) site.group.visible = viewed(site.room);
+        else if (site.group) {
+          site.group.visible = viewed(site.room);
+          site.group.interiors?.step(dt, p, feet, site);
+        }
       }
     };
     const cut = hide => {
@@ -595,7 +647,7 @@
       for (const site of sites.values()) remove(site);
       sites.clear(); visible.length = 0;
     };
-    return { step, cut, dispose, refresh, sites, open, get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
+    return { step, cut, dispose, refresh, sites, open, nearby, footstep, fireAt, canvasCullAt, get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };
   BL.mainRoom = { create, observed };
 })();

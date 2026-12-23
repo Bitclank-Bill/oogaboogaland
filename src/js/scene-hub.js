@@ -84,6 +84,7 @@
   const DAY_STASH = { directStrength: 0, ambientFloor: 0, diffuseFloor: 0, torch: 0, lampFactor: 0, clear: new Float32Array(3), horizon: new Float32Array(3), zenith: new Float32Array(3), sky: new Float32Array(3), ground: new Float32Array(3), direct: new Float32Array(3) };
   const RENDER_OPTS = {
     iceAt: (eye, near) => repoIsland?.iceAt(eye, near),
+    canvasCullAt: eye => headquarters?.mainRooms?.canvasCullAt(eye, island.cutawaySource),
     singlePassLighting: true,
     crowdBatches: true,
     tightStaticBounds: true, trimPassInstances: true,
@@ -2597,8 +2598,9 @@
   };
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
-    headquarters.mainRooms.step(now, p, p.y - feet);
+    headquarters.mainRooms.step(now, p, p.y - feet, dt);
     BL.bedroomPower.step(headquarters, player && p, dt);
+    if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
     headquarters.architecture?.gates?.step(dt, p, p.y - feet, camera.position);
     for (const site of headquarters.denSites) {
@@ -2777,7 +2779,7 @@
     placed.push(disc);
     solids.add(disc);
     const dress = geometry => {
-      const node = createNode({ geometry, sightHidden: true });
+      const node = createNode({ geometry, sightHidden: true, canvasCells: true });
       addChild(root, node);
       placed.push(node);
     };
@@ -7117,6 +7119,10 @@
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {
       const rocker = BL.bedroomArchitecture.nearest(headquarters, x, y, z)?.circuit?.nearby(x, y, z, reach);
       if (rocker) return rocker;
+      if (BL.bedroomInteriors.preview || BL.net.state.interiors) {
+        const furnishing = headquarters.mainRooms.nearby(x, y - 1.1, z, reach);
+        if (furnishing) return furnishing;
+      }
       const fireside = BL.hq21.nearby(x, y - 1.1, z, reach);
       if (fireside) return fireside;
       let nearest = null, distance = Math.min(reach, 1.5) ** 2;
@@ -7148,10 +7154,12 @@
     else if (action.kind === "architect-chair") architectCave.sit();
     else if (action.kind === "chair") headquarters.lounge.request(action, pilot.player, "sit", crew);
     else if (action.kind === "hq-terminal" || action.kind === "bedroom-switch") action.use();
+    else if (action.kind === "bedroom") action.use(crew);
     else if (action.hearthChair) BL.hq21.sit(action, crew, pilot);
     else if (action.kind === "bench" || action.kind === "hollow") crew.sitPlayer(action);
     else if (action === HAMMOCK_FULL) hud.toast("The hammock is occupied: one Ooga at a time");
     else if (action.kind === "hammock") restInHammock(action);
+    else if (action.sleep && action.interior) action.interior.sleep(action, crew);
     else if (action.sleep) crew.sleepPlayer(action);
     else if (action === DEEP_DIVE) diveIntoDeep();
     else if (action === timechainIsland.gate.action) timechainIsland.gate.engage();
@@ -7911,7 +7919,7 @@
     if (action === matrixControl.promptAction && player === matrixControl.promptPlayer && equipped === matrixControl.promptJet && recovering === matrixControl.promptRecovering) return;
     const hadPlayerPrompt = matrixControl.promptAction && matrixControl.promptPlayer;
     const previous = matrixControl.promptAction;
-    if (!action && (previous === STAND_ACTION || previous?.hearthChair || previous?.kind === "hq-terminal" || previous?.kind === "bedroom-switch")) hud.hideHint();
+    if (!action && (previous === STAND_ACTION || previous?.personalBunk || previous?.hearthChair || previous?.kind === "bedroom" || previous?.kind === "bedroom-switch" || previous?.kind === "hq-terminal")) hud.hideHint();
     matrixControl.promptAction = action;
     matrixControl.promptPlayer = player;
     matrixControl.promptJet = equipped;
@@ -7945,6 +7953,9 @@
         hud.setAct("SIT");
       } else if (action.kind === "bedroom-switch") {
         hud.hint(COARSE ? "Tap " + action.label : "Space · " + (innerWidth < 440 ? action.label.split(" ")[1] : action.label));
+        hud.setAct(action.label);
+      } else if (action.kind === "bedroom") {
+        hud.hint((COARSE ? "Tap " + action.label + " · " : "Space · ") + action.hint);
         hud.setAct(action.label);
       } else if (action.kind === "hq-terminal") {
         if (action.reading) hud.hideHint();
@@ -8091,6 +8102,12 @@
     }
     return nearest && nearestDistance <= (nearest.ramp.width / 2 + clearance) ** 2 ? nearest : null;
   };
+  // A lying rig can put the inferred standing feet below the floor. Cave
+  // membership and the socket pose must agree or the zone change wakes it.
+  const presenceFeet = player => {
+    const feet = player.root.position.y - player.baseY, bed = player.bedroll;
+    return bed?.personalBunk ? Math.max(bed.room.floor, feet) : feet;
+  };
   const updatePlayerCave = (player) => {
     if (architectCave?.active) { caveEntryPlayer = null; playerCaveIndex = 0; return; }
     if (!player) {
@@ -8101,7 +8118,7 @@
     const p = player.root.position;
     // A low cushion puts the standing rig's inferred feet below the HQ floor.
     const seat = player.camp.seat;
-    setVec(PLAYER_POSITION, p.x, seat?.hearthChair ? seat.floor : p.y - player.baseY, p.z);
+    setVec(PLAYER_POSITION, p.x, seat?.hearthChair ? seat.floor : presenceFeet(player), p.z);
     if (caveEntryPlayer !== player) {
       caveEntryPlayer = player;
       playerCaveIndex = 0;
@@ -8773,6 +8790,9 @@
       if (closeMix === 0 && pilot.view === "orbit" && !pilot.birdsEyeMix && !pilot.looking) easeOutlookOrbit(p, player, chair, dt);
       else outlookPlayer = outlookChair = null;
     }
+    const bed = player?.bedroll;
+    if (bed?.personalBunk && bed.bunk && crew.sleeping && closeMix === 0 && pilot.view === "orbit" && !pilot.birdsEyeMix)
+      bed.interior.clampUpperOrbit(p, pilot.orbit);
     // A close-view dolly starting in rock keeps its authored path to the final head position.
     if (combatClose || pilot?.birdsEyeMix > 0 || preserveExitAngle || closeMix === 0 || cameraReentering && closeMix < 1) {
       if (pilot?.birdsEyeMix > 0 || preserveExitAngle || closeMix === 0) { cameraUnrestricted = true; cameraReentering = false; }
@@ -10087,7 +10107,7 @@
     } else {
       // The bed fit has already turned the root. A viewer joining the descent needs its starting heading.
       const yaw = driven.bedTravel.mode === "lie" ? driven.bedTravel.fromYaw : driven.root.rotation.y;
-      BL.net.sendPose(p.x, p.y - driven.baseY, p.z, yaw, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven), bedRest(driven));
+      BL.net.sendPose(p.x, presenceFeet(driven), p.z, yaw, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven), bedRest(driven));
       BL.net.setHealth(driven.health.value, driven.health.stunned);
     }
   };
@@ -13268,11 +13288,13 @@
         const p = cave.root.position, height = (cave.visualHeight ?? cave.bodyHeight) || 1.4;
         floatPose(cave, feet, height, 0, now);
         const bed = rec.rest && rec.rest[0] > 0 ? headquarters.bedsById[rec.rest[0]] : null;
-        if (!bed || bed.privateRoom) crew.wakeSleeper(cave);
+        const resting = bed && (!bed.privateRoom || bed.interior?.occupies(bed, rec.id) && bed.sleeper?.homeBed !== bed);
+        if (!resting) crew.wakeSleeper(cave);
         const h = hammockAt(rec.x, rec.z);
         if (cave.restBed && cave.restBed !== h) cave.restBed.upright(cave);
         if (h) h.poseRemote(cave, feet, rec, remoteShown(rec) && cave.root.visible);
-        if (bed && !bed.privateRoom) poseRemoteBed(cave, rec, bed, dt);
+        if (resting) poseRemoteBed(cave, rec, bed, dt);
+        if (BL.net.state.interiors && remoteShown(rec)) headquarters.mainRooms.footstep(cave, rec);
         if (poolEffectsActive) mempoolIsland.wake(cave.root, p.x, feet, p.z, height, 0.35);
       }
     });
