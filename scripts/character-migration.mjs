@@ -6,7 +6,13 @@ import { checkCharacter, digestOf } from "../worker/src/character-repos.js";
 
 const preview = async (handle, text, digest) => {
   const { crew, characterEquipment, characterWardrobe, characters } = window.BL;
-  const capture = () => {
+  // Keep the small contact sheet separate from the pixel and transform
+  // comparisons. Only the sheet and the names of differences leave Chrome.
+  const columns = ["portrait", "standing", "walking", "seated", "aim", "reloading"];
+  const sheet = document.createElement("canvas");
+  sheet.width = 180 * columns.length;
+  sheet.height = 480;
+  const capture = row => {
     const cave = BL.models.caveman(BL.contributors.traitsFor(handle));
     crew.preparePresentation(cave);
     cave.baseY = cave.hip;
@@ -26,6 +32,8 @@ const preview = async (handle, text, digest) => {
       blank.height = canvas.height;
       views[name] = canvas.toDataURL();
       if (views[name] === blank.toDataURL()) throw new Error(handle + " has an empty " + name + " preview");
+      const column = columns.indexOf(name);
+      if (column >= 0) sheet.getContext("2d").drawImage(canvas, column * 180 + (180 - canvas.width) / 2, row * 240 + (240 - canvas.height) / 2);
       pose.length = 0;
       visit(cave.root);
       views[name + " pose"] = JSON.stringify(pose);
@@ -41,10 +49,66 @@ const preview = async (handle, text, digest) => {
     draw("seated");
     views.hats = characterEquipment.supports(cave);
     views.wardrobe = JSON.stringify([...BL.equipmentWardrobe.SLOT.keys()].filter(id => characterWardrobe.supports(cave, id)));
+    crew.poseGait(cave, crew.GAIT.stand);
+    crew.poseEquipment(cave, true, 0);
+    for (const item of BL.equipmentHats.items) {
+      views["fits " + item.id] = characterEquipment.apply(cave, { item: item.id, version: item.current });
+      if (views.hats && !views["fits " + item.id]) throw new Error("Unable to preview hat " + item.id);
+      draw("hat " + item.id);
+    }
+    characterEquipment.clear(cave);
+    const weapon = cave.weapon;
+    const equip = name => {
+      crew.poseEquipment(cave, true, 0);
+      draw(name);
+    };
+    weapon.primaryEquipped = true;
+    equip("axe");
+    weapon.aiming = true;
+    weapon.aimPitch = 0.52;
+    for (const time of [0.18, 0.126, 0.07]) {
+      weapon.meleeTime = time;
+      crew.poseGait(cave, crew.GAIT.stand);
+      equip("chop " + time);
+    }
+    weapon.meleeTime = weapon.aimPitch = 0;
+    weapon.aiming = weapon.primaryEquipped = false;
+    weapon.equipped = true;
+    equip("rifle");
+    weapon.aiming = true;
+    equip("aim");
+    weapon.aiming = false;
+    weapon.reloading = true;
+    crew.poseReload(cave, 0.24);
+    equip("reloading");
+    weapon.spareAmmo.push(11, 7);
+    weapon.reloadSpare = true;
+    weapon.reloadMagazine = 1;
+    crew.poseReload(cave, 0.32);
+    equip("spare");
+    weapon.reloadHandoff = 1;
+    weapon.reloadHandoffTime = 0.1;
+    equip("handoff");
+    weapon.reloadHandoff = 0;
+    weapon.reloadSpare = weapon.reloading = false;
+    weapon.swapTime = 0.22;
+    equip("swap");
+    weapon.aiming = true;
+    equip("aim swap");
+    weapon.aiming = weapon.equipped = false;
+    weapon.swapTime = 0;
+    crew.poseEquipment(cave, true, 0);
+    crew.poseGait(cave, crew.GAIT.walk, 1.2, 0.4);
+    draw("walking after swap");
+    equip("stride");
+    crew.poseGait(cave, crew.GAIT.walk, 0.45, 1);
+    equip("running");
+    crew.poseGroundSit(cave);
+    draw("seated after run");
     views.voice = JSON.stringify(characters.get(handle).voice);
     return views;
   };
-  const before = capture(), fetch = window.fetch;
+  const before = capture(0), fetch = window.fetch;
   try {
     // Return the JSON representation at the normal download boundary. The
     // loader still checks ownership and content and applies its visual rules.
@@ -52,8 +116,8 @@ const preview = async (handle, text, digest) => {
       ? new Response(text, { headers: { "Content-Type": "application/json" } }) : fetch(url, options);
     await BL.characterLive.want(handle, digest);
     if (characters.get(handle).digest !== digest) throw new Error("The live reader did not apply this bake");
-    const after = capture();
-    return Object.keys(before).filter(key => before[key] !== after[key]);
+    const after = capture(1);
+    return { differences: Object.keys(before).filter(key => before[key] !== after[key]), sheet: sheet.toDataURL() };
   } finally {
     window.fetch = fetch;
     await BL.characterLive.want(handle, null);
@@ -73,7 +137,9 @@ export const compareCast = async (rows, report, exact = true) => {
       if (Date.now() - start > 30000) throw new Error("Run npm run build before checking the cast");
       await page.sleep(100);
     }
-    for (const { handle, github_login: login, source } of rows) {
+    if (!await page.evaluate("Promise.resolve(BL.deferred.load('hat-archives')).then(() => BL.characterEquipment.seeded && BL.equipmentHats.items.length)"))
+      throw new Error("Build the shared hat archives before comparing equipment");
+    for (const { handle, github_login: login, source, personal } of rows) {
       const name = JSON.stringify(handle);
       if (await page.evaluate(`!!BL.characters.get(${name})?.baked`)) {
         report(handle, null);
@@ -87,9 +153,16 @@ export const compareCast = async (rows, report, exact = true) => {
         report(handle, ["no shared hat fits"]);
         continue;
       }
-      const digest = await digestOf(checked.text);
-      const differences = await page.evaluate(`(${preview})(${name},${JSON.stringify(checked.text)},"${digest}")`);
-      report(handle, differences, checked.text);
+      const compare = async body => {
+        const digest = await digestOf(body);
+        const result = await page.evaluate(`(${preview})(${name},${JSON.stringify(body)},"${digest}")`);
+        return { ...result, digest };
+      };
+      const result = await compare(checked.text);
+      // A second, independent pass against the cast after withdrawing the
+      // candidate. The owner's version can never become the export input.
+      const existing = personal && (personal === checked.text ? result : await compare(personal));
+      report(handle, result.differences, checked.text, result, existing);
     }
   } finally {
     page.close();
