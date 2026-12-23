@@ -77,7 +77,21 @@
       geometry.clipSlab = panel.geometry.clipSlab = new Float32Array([
         Math.cos(room.angle) / edge, 0, Math.sin(room.angle) / edge, 0
       ]);
-      for (const s of [-1, 1]) addChild(panel, createNode({ geometry, position: { x: 0, y: 0, z: s * 0.065 },
+      // Canvas sorts each skin at its centre. Order the planks, rails and trim by their
+      // local relief instead of their screen depth, even looking down at the threshold.
+      const centre = createNode({ position: { x: 0, y: height / 2, z: 0 } });
+      addChild(panel, centre);
+      panel.layerAnchor = centre;
+      for (const f of panel.geometry.faces) f.layer = 0;
+      const v = geometry.verts;
+      for (let i = 1; i < v.length; i += 3) v[i] -= height / 2;
+      for (const f of geometry.faces) {
+        let z = 0;
+        for (const i of f.i) z += v[i * 3 + 2];
+        f.layer = Math.round(1000 * z / f.i.length);
+      }
+      for (const s of [-1, 1]) addChild(panel, createNode({ geometry,
+        position: { x: 0, y: height / 2, z: s * 0.065 },
         rotation: { x: 0, y: s < 0 ? Math.PI : 0, z: 0 } }));
       addChild(group, panel);
     }
