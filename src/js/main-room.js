@@ -33,7 +33,7 @@
       faces: [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.36 }],
       imageSurface: { canvas, version: 1, rect: [-x, -y, w, h], background: null, tessellated: false, smooth: true } };
   };
-  const dress = (room, row) => {
+  const dress = (room, row, pieces = null) => {
     const l = row.layout, [dark, wood, cloth, trim] = palettes[l.palette];
     const light = l.lighting === "ice" ? "#8fe7ff" : l.lighting === "amber" ? "#ffbe53" : dark;
     const glow = l.lighting === "off" ? 0 : 0.95, back = room.depth / 2 - 0.25, side = room.width / 2 - 0.25;
@@ -42,8 +42,11 @@
     const parts = [];
     const slab = (x, y, z, w, h, d, color, emissive = 0.07) =>
       parts.push(box({ w, h, d, color, emissive, offset: { x, y, z } }));
-    const picture = (geometry, x, y, z, yaw, pitch = 0) =>
-      addChild(group, createNode({ geometry, position: { x, y, z }, rotation: { x: pitch, y: yaw, z: 0 }, sightHidden: true }));
+    const picture = (geometry, x, y, z, yaw, pitch = 0) => {
+      const node = createNode({ geometry, position: { x, y, z }, rotation: { x: pitch, y: yaw, z: 0 }, sightHidden: true });
+      addChild(group, node);
+      return node;
+    };
     // Two lanterns frame the view, above the headboard and the work surface.
     for (const s of [-1, 1]) {
       slab(s * 1.6, 2.91, back, 0.38, 0.75, 0.12, dark);
@@ -62,7 +65,8 @@
     // The right wall leaves a straight route to the window, the opposite
     // ladder and the standing spot between the two bunks.
     if (l.furniture !== "none") {
-      const desk = l.furniture === "writing-desk", x = -side + 0.38, z = 1.5;
+      const separate = pieces || row.placements?.worktop, start = parts.length;
+      const desk = l.furniture === "writing-desk", x = separate ? 0 : -side + 0.38, z = separate ? 0 : 1.5;
       slab(x, 0.85, z, 0.8, 0.12, 2.48, wood);
       slab(x + 0.4, 0.86, z, 0.018, 0.05, 2.48, trim);
       for (const end of [-1, 1]) {
@@ -84,6 +88,11 @@
         }
         slab(x + 0.19, 0.94, z, 0.23, 0.055, 0.69, dark);
         for (let k = 0; k < 3; k++) slab(x + 0.13 + 0.06 * k, 0.974, z, 0.036, 0.015, 0.59, "#b4b9b1");
+      }
+      if (separate) {
+        const node = picture(noShadow(merge(...parts.splice(start))), 0, 0, 0, 0);
+        BL.roomPlacement.place(node, row.placements?.worktop || BL.roomPlacement.home.worktop);
+        if (pieces) pieces.worktop = node;
       }
     }
     const shelf = -1.55;
@@ -128,7 +137,7 @@
       }), -side + 0.064, 2.59, 1.5, Math.PI / 2);
     }
     if (l.rug !== "none") {
-      picture(panel(2.96, 3.36, 300, 340, (g, w, h) => {
+      const node = picture(panel(2.96, 3.36, 300, 340, (g, w, h) => {
         g.fillStyle = dark; g.fillRect(0, 0, w, h);
         g.fillStyle = cloth; g.fillRect(15, 15, w - 30, h - 30);
         g.lineWidth = 5; g.strokeStyle = trim; g.strokeRect(9, 9, w - 18, h - 18);
@@ -138,6 +147,8 @@
           for (let d = 24; d < 175; d += 35) g.strokeRect(-d / 2, -d / 2, d, d);
         } else for (let y = -120; y <= 120; y += 30) g.fillRect(-115, y, 230, 7);
       }), 0, 0.016, -1.38, 0, -Math.PI / 2);
+      if (row.placements?.rug) BL.roomPlacement.place(node, row.placements.rug);
+      if (pieces) pieces.rug = node;
     }
     picture(noShadow(merge(...parts)), 0, 0, 0, 0);
     return group;
@@ -588,5 +599,5 @@
     };
     return { step, cut, dispose, refresh, sites, open, get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };
-  BL.mainRoom = { create, observed };
+  BL.mainRoom = { create, observed, dress };
 })();

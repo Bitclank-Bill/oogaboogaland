@@ -1,0 +1,39 @@
+.room-editor {
+  color: #fff4da; background: #211e1b; border: 1px solid #826446;
+  width: min(950px, 96vw); max-width: none; max-height: 96dvh; padding: 0;
+  border-radius: 18px; overflow: auto; font: 15px/1.4 system-ui, sans-serif;
+  box-shadow: 0 16px 60px #000a; color-scheme: dark;
+}
+.room-editor::backdrop { background: #0c0b0ae8; }
+.room-editor [hidden] { display: none; }
+.room-editor header, .room-editor article, .room-editor nav, .room-editor .room-axes {
+  display: flex; align-items: center; gap: 8px;
+}
+.room-editor header { justify-content: space-between; padding: 16px 22px; border-bottom: 1px solid #554437; }
+.room-editor h2 { margin: 0; color: inherit; font: 750 24px/1.3 system-ui, sans-serif; }
+.room-editor small { color: #f2b767; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.room-editor article { background: #12171a; gap: 0; }
+.room-editor canvas { width: 100%; min-width: 0; height: min(70dvh, 610px); cursor: grab; touch-action: none; }
+.room-editor canvas:active { cursor: grabbing; }
+.room-editor section { flex: 0 0 355px; padding: 23px; background: #211e1b; align-self: stretch; display: grid; align-content: center; gap: 16px; }
+.room-editor :is(button, select, input) {
+  flex: 1; font: 650 14px system-ui, sans-serif; color: inherit; background: #382f27;
+  border: 1px solid #68513c; border-radius: 9px; min-height: 44px; padding: 8px; cursor: pointer;
+}
+.room-editor header button { flex: none; width: 44px; font-size: 22px; }
+.room-editor :is(input[type=number], select) { width: 100%; font-size: 16px; background: #171514; }
+.room-editor :is(button[aria-pressed=true], nav:last-child button:last-child) { background: #ffb856; color: #221910; }
+.room-editor :disabled { opacity: .55; cursor: default; }
+.room-editor button:enabled:hover { border-color: #ffcf86; }
+.room-editor label, .room-editor p { margin: 0; color: #d8c6b0; font-size: 14px; }
+.room-editor .room-axes label { flex: 1; min-width: 0; }
+.room-editor input[type=checkbox] { vertical-align: middle; width: 19px; min-height: 19px; accent-color: #ffb856; }
+.room-editor output { color: #9cdfb8; font-weight: 600; }
+.room-editor output.blocked { color: #ffab86; }
+@media (max-width: 740px) {
+  .room-editor article { display: block; }
+  .room-editor header { padding: 9px 15px; }
+  .room-editor h2 { font-size: 20px; }
+  .room-editor section { padding: 12px; gap: 8px; }
+  .room-editor canvas { height: clamp(220px, 100dvh - 506px, 48dvh); }
+}
