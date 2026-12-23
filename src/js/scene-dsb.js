@@ -181,31 +181,64 @@
   // full angle about its line of sight, generous for a wide frame; the station is asked for news only then (dsb-tv.js).
   const TV_SEEN_M=60;
   const tvSeen=()=>{if(interiors.active)return false;const w=noderunner.screen.world,c=camera.position,t=camera.target,vx=w[12]-c.x,vy=w[13]-c.y,vz=w[14]-c.z,fx=t.x-c.x,fy=t.y-c.y,fz=t.z-c.z,d=Math.hypot(vx,vy,vz);return d<TV_SEEN_M&&vx*fx+vy*fy+vz*fz>d*Math.hypot(fx,fy,fz)*Math.cos(camera.fov);};
-  // The Room enforces the deck independently. Animate the return locally, while
-  // publishing only the safe landing, never a path through the audience.
-  let toss=null;
-  const stageClosed=()=>BL.net.state.room==="live"&&BL.net.state.studio?.onAir&&!BL.net.state.studio.stageOwner;
-  const updateStage=(room,dt,time)=>{
-    const live=BL.net.state.room==="live"&&BL.net.state.studio?.onAir;
+  // Only the landing travels over the wire. The visitor and spectators play
+  // the same scoop and flight, each with their own motion preference.
+  let toss=null,guestToss=null;
+  const stageLive=()=>BL.net.state.room==="live"&&BL.net.state.studio?.onAir;
+  const stageClosed=()=>stageLive()&&!BL.net.state.studio.stageOwner;
+  const launchX=x=>Math.max(-9.6,Math.min(9.6,x));
+  const poseToss=(body,flight,dt)=>{
+    const t=flight.t=Math.min(1,flight.t+dt/1.45);
+    if(t===1)return;
+    const lift=Math.min(1,t/.15),u=Math.max(0,(t-.15)/.85),v=1-u;
+    const p=body.root.position;
+    p.x=flight.x*v+flight.to.x*u;
+    p.z=-9.44*v+flight.to.z*u;
+    p.y=body.baseY+(.6+.85*lift*lift)*v+flight.to.y*u+20*u*v;
+    BL.crew.poseGait(body,BL.crew.GAIT.fall);
+    body.root.rotation.y=Math.PI+2*Math.PI*u;
+    const kick=.55*Math.sin(6*Math.PI*u);
+    body.parts.legL.rotation.x+=kick;
+    body.parts.legR.rotation.x-=kick;
+  };
+  // The last pose before a crossing can still be on the steps. Remember it
+  // even before ON AIR, so a visitor already seated gets a throw too.
+  // Override only the drawn body. The collision actor stays at the landing.
+  const poseStudioGuest=(body,feet,rec,dt)=>{
+    const room=studioRoom();
+    if(!room||interiors.transitioning||!body.root.visible||rec.poseZone!==room.id||room.reducedMotion){
+      if(body.stageX!=null||body.stageToss)body.stageX=body.stageToss=null;
+      return;
+    }
+    const stage=BL.studioStage;
+    if(stageLive()&&(body.stageX!=null||body.stageToss)&&stage.atLanding(rec.x,rec.y,rec.z)){
+      const flight=body.stageToss??={x:launchX(body.stageX),to:rec,t:0};
+      body.stageX=null;
+      poseToss(body,flight,dt);
+      if(flight.t===1)body.stageToss=null;
+      else if(!guestToss||flight.t<guestToss.t)guestToss=flight;
+    }else{
+      body.stageToss=null;
+      const near=stage.restricted(rec.x,rec.y,rec.z)||stage.restricted(rec.x,rec.y,rec.z-2);
+      body.stageX=near?rec.x:null;
+    }
+  };
+  const updateStage=(room,dt)=>{
     const p=avatar.root.position;
     if(!toss&&stageClosed()&&crew.player===avatar&&BL.studioStage.restricted(p.x,p.y-avatar.baseY,p.z)){
       const to=BL.studioStage.landing(BL.net.state.selfId,BL.net.remotes);
-      const x=Math.max(-9.6,Math.min(9.6,p.x));
+      const x=launchX(p.x);
       input.reset();pilot.controls.reset();pilot.exitClose();
       if(avatar.camp.seat)studioSession.seat(null);
-      const still=reduced.matches;
+      const still=room.reducedMotion;
       pilot.navigate({position:still?to:{x,y:.6,z:-9.44},yaw:0,pitch:.22,dist:room.followDistance});
       BL.net.poseNow();
       hud.toast("ON AIR · Gorilla express to the back row!");
       if(!still)toss={x,to,t:0};
     }
-    room.security(dt,time,live,toss);
     if(!toss)return false;
-    const u=Math.min(1,toss.t+=dt/1.25),v=1-u;
-    p.x=toss.x*v+toss.to.x*u;
-    p.z=-9.44*v+toss.to.z*u;
-    p.y=avatar.baseY+.6*v+toss.to.y*u+21*u*v;
-    if(u===1||!live){
+    poseToss(avatar,toss,dt);
+    if(toss.t===1||!stageLive()||room.reducedMotion){
       pilot.navigate({position:toss.to,yaw:0,pitch:.22,dist:room.followDistance});
       toss=null;
     }else pilot.update(dt);
@@ -497,7 +530,7 @@
       return null;
     };
     BL.net.state.localOffset=localOffset;
-    remotes=BL.remotePlayers.create({root,crew,fx,unarmed:true,localOffset,visible:rec=>rec.zone===voiceZone()&&(!entrance||entrance.phase==="done")});
+    remotes=BL.remotePlayers.create({root,crew,fx,unarmed:true,localOffset,posed:poseStudioGuest,visible:rec=>rec.zone===voiceZone()&&(!entrance||entrance.phase==="done")});
     footsteps=BL.footsteps.create(null, footSurface);
     document.addEventListener("focusin",sheetFocus,{signal:ctx.signal});
     Object.assign(avatar.root.position,{x:-45,y:land.heightAt(-45,-43)+avatar.baseY,z:-43});avatar.root.rotation.y=0;
@@ -870,7 +903,7 @@
     studioSession.setMuted(weather.shared.state.muted);studioSession.update(dt);
     Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;
     noderunner.releasePose();snacks?.releasePose();wallets.releasePose();
-    const throwing=studioRoom()&&!interiors.transitioning&&updateStage(studioRoom(),dt,time);
+    const studio=studioRoom(),throwing=studio&&!interiors.transitioning&&updateStage(studio,dt);
     if(!interiors.active)slide.update(dt,time);
     if(!slide.active&&!throwing&&!gate.isOpen&&!menuOpen()&&!interiors.transitioning){if(!show?.ticket)pilot.readInput(dt);steerWallet(dt);if(crew.player===avatar&&!interiors.transitioning)crew.update(dt,time);if(!interiors.active&&deepWaterReturn()){Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;}pilot.update(dt);}
     wallets.update(dt,time,walletSpace);showWalletLine();
@@ -880,6 +913,8 @@
     const store=walletsRoom();if(store){const watched=crew.player||avatar;store.flicker(time,watched.root.position,watched.bodyHeight*.75-watched.baseY,interiors.transitioning?null:watched);store.lighting.lightCount=store.lamps+(wallets.flashLight(store.lighting.lights,store.lamps)?1:0);}
     // Pose the Oogas first so adopted dogs draw this frame's jetpack gauges.
     remotes.update(dt);
+    if(studio&&!interiors.transitioning)studio.security(dt,time,stageLive(),toss||guestToss);
+    guestToss=null;
     rescue.update(dt,time,renderOpts.day);
     if(bigMenuReview>0){bigMenuReview=Math.max(0,bigMenuReview-dt);if(bigMenuReview===0&&bigRoom())bigMenu.open();}
     if(inkMenuReview>0){inkMenuReview=Math.max(0,inkMenuReview-dt);if(inkMenuReview===0&&inkRoom())inkMenu.open();}

@@ -8,11 +8,11 @@ Enter DSB Studio and enable Studio sound explicitly. Listening does not request 
 
 ### ON AIR
 
-Inside DSB Studio, Yellow opens **Studio screen / audio** and chooses **Go ON AIR**. The red tally replaces the small Studio lettering and a gorilla patrols the deck. Choosing **Go off air**, leaving the Studio, releasing the body or losing the connection reopens the stage.
+Inside DSB Studio, Yellow opens **Studio screen / audio** and chooses **Go ON AIR**. If someone is on stage and Yellow has motion enabled, the panel closes when the Room confirms the switch so Yellow can see the throw. The red tally replaces the small Studio lettering and a gorilla patrols the deck. Choosing **Go off air**, leaving the Studio, releasing the body or losing the connection reopens the stage.
 
 The Room accepts the `air` command with a boolean `on` only from YellowBrokeIt's authenticated GitHub ID (328493845) with a body in the Studio. Neither the avatar, a matching display name nor hosting gives control. The panel follows the Room's `onAir` and per-connection `stageOwner` flags. This switch starts no broadcast and changes no speaking or host rules.
 
-While live, the Room returns other stage occupants to the rear landing, checks incoming poses and refuses the three stage seats. Leaving a chair ends its existing seated privileges. The audience, galleries and upstairs loft stay accessible. Current clients animate a short toss unless reduced motion is requested. Older clients may show a different local position, but the Room corrects the shared one. Disconnected solo visits have no shared stage.
+While live, the Room returns other stage occupants to the rear landing, checks incoming poses and refuses the three stage seats. Leaving a chair ends its existing seated privileges. The audience, galleries and upstairs loft stay accessible. The visitor and anyone who saw them on the stage or its approach see the gorilla toss them over the audience. Each viewer’s reduced motion setting skips the throw on their own screen. The Room shares the landing immediately, so the flight never blocks anyone in the audience. Disconnected solo visits have no shared stage.
 
 ### Program and microphone controls
 
