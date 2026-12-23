@@ -1338,7 +1338,7 @@
     // has neither a landing nor a travel action and leaves the player's pin alone.
     const openBedroom = room => {
       if (!room || !openFull()) return false;
-      bedroom = { name: "bedroom", x: room.x, z: room.z, icon: "bunk", marker: true, group: "Bunk rooms",
+      bedroom = { name: "bedroom-grant", x: room.x, z: room.z, icon: "bunk", marker: true, group: "Bunk rooms",
         layer: room.basement ? "basement" : "hq", label: BL.bedroomAccess.label(room.roomKey),
         about: room.balcony ? "Upper level · Walk to the door" : "Lower level · Walk to the door" };
       buildPlaces();

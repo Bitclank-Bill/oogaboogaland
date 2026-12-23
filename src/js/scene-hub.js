@@ -1128,7 +1128,16 @@
     const tierLimit = webgl ? BL.glRenderer.QUALITY[renderer.quality].lights : 6;
     // Moving pickup lights are rewritten after the cached mainland selection.
     const pickupReserved = Math.min(cloudHopper?.pickupLightsWanted() || 0, 2, tierLimit);
-    const limit = tierLimit - pickupReserved;
+    const eye = camera.position;
+    const bedroom = BL.bedroomArchitecture.nearest(headquarters, eye.x, eye.y, eye.z);
+    // Keep one island light and give the first burning fixture (the hearth first) a slot
+    // before the room spends the rest. The fallback shares six lights across all of them.
+    const roomFire = (BL.bedroomInteriors?.preview || BL.net.state.interiors) && headquarters?.mainRooms?.fireAt?.(camera.target);
+    const fireWanted = roomFire ? roomFire.wanted() : 0;
+    const available = tierLimit - pickupReserved - 1;
+    const reserved = bedroom && !cloudPlaying() ? bedroom.wanted(eye, available - (fireWanted ? 1 : 0)) : 0;
+    const fireReserved = Math.min(fireWanted, available - reserved);
+    const limit = tierLimit - pickupReserved - reserved - fireReserved;
     const phaseNow = daylight.phaseAt(skyHour);
     // Flipside's finish, once its world has turned over, lights the island's lanterns whatever the hour.
     const lanternsOn = phaseNow === "dusk" || phaseNow === "night" || phaseNow === "midnight" || (cloudPlaying() && !!cloudHopper.finishLights && cloudHopper.turns > 0);
@@ -1307,6 +1316,8 @@
       lampSelValid = true;
     }
     RENDER_OPTS.lightCount = lampLights;
+    if (reserved) bedroom.light(RENDER_OPTS);
+    if (fireReserved) roomFire.light(RENDER_OPTS, fireReserved);
     if (pickupReserved) RENDER_OPTS.lightCount += cloudHopper.pickupLights(lights, RENDER_OPTS.lightCount, pickupReserved);
   };
   // Both meadow pits and the HQ basin share one flame, smoke and contact profile.
@@ -2588,7 +2599,9 @@
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
     headquarters.mainRooms.step(now, p, p.y - feet);
+    BL.bedroomPower.step(headquarters, player && p, dt);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
+    headquarters.architecture?.gates?.step(dt, p, p.y - feet, camera.position);
     for (const site of headquarters.denSites) {
       const room = site.room;
       site.warming = false;
@@ -7103,6 +7116,8 @@
       }
     }
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {
+      const rocker = BL.bedroomArchitecture.nearest(headquarters, x, y, z)?.circuit?.nearby(x, y, z, reach);
+      if (rocker) return rocker;
       const fireside = BL.hq21.nearby(x, y - 1.1, z, reach);
       if (fireside) return fireside;
       let nearest = null, distance = Math.min(reach, 1.5) ** 2;
@@ -7133,7 +7148,7 @@
     else if (action === STAND_ACTION) crew.standPlayer(pilot.player, true);
     else if (action.kind === "architect-chair") architectCave.sit();
     else if (action.kind === "chair") headquarters.lounge.request(action, pilot.player, "sit", crew);
-    else if (action.kind === "hq-terminal") action.use();
+    else if (action.kind === "hq-terminal" || action.kind === "bedroom-switch") action.use();
     else if (action.hearthChair) BL.hq21.sit(action, crew, pilot);
     else if (action.kind === "bench" || action.kind === "hollow") crew.sitPlayer(action);
     else if (action === HAMMOCK_FULL) hud.toast("The hammock is occupied: one Ooga at a time");
@@ -7897,7 +7912,7 @@
     if (action === matrixControl.promptAction && player === matrixControl.promptPlayer && equipped === matrixControl.promptJet && recovering === matrixControl.promptRecovering) return;
     const hadPlayerPrompt = matrixControl.promptAction && matrixControl.promptPlayer;
     const previous = matrixControl.promptAction;
-    if (!action && (previous === STAND_ACTION || previous?.hearthChair || previous?.kind === "hq-terminal")) hud.hideHint();
+    if (!action && (previous === STAND_ACTION || previous?.hearthChair || previous?.kind === "hq-terminal" || previous?.kind === "bedroom-switch")) hud.hideHint();
     matrixControl.promptAction = action;
     matrixControl.promptPlayer = player;
     matrixControl.promptJet = equipped;
@@ -7929,6 +7944,9 @@
       } else if (action.kind === "chair") {
         hud.hint(COARSE ? "Tap SIT to enjoy the view" : "Space · Sit   G · Drag chair");
         hud.setAct("SIT");
+      } else if (action.kind === "bedroom-switch") {
+        hud.hint(COARSE ? "Tap " + action.label : "Space · " + (innerWidth < 440 ? action.label.split(" ")[1] : action.label));
+        hud.setAct(action.label);
       } else if (action.kind === "hq-terminal") {
         if (action.reading) hud.hideHint();
         else hud.hint((COARSE ? "Tap WATCH" : "Press Space") + " to watch the computer");
@@ -8024,6 +8042,9 @@
   };
   // Sample the real quarter-unit cavity around the eye, including the open apron.
   // Bounds ignore Matrix state and cliff-top height; eye height separates a lowered room from the ramp.
+  // A short shell looking down can put its eyes below the usual standing
+  // clearance. Keep the same physical camera radius and walking margin.
+  const closeFloor = player => player && crewMod.shellRig(player) ? CAMERA_STEP_FLOOR : CAMERA_FLOOR;
   const cameraSpaceAt = (x, z, opening, y) => {
     let floor = -Infinity, ceiling = Infinity;
     for (let i = 0; i < 25; i++) {
@@ -8034,7 +8055,7 @@
       floor = Math.max(floor, CAMERA_COLUMN.floor);
       ceiling = Math.min(ceiling, CAMERA_COLUMN.ceiling);
     }
-    CAMERA_SPACE.floor = floor + (pilot && pilot.player ? lerp(CAMERA_RADIUS, CAMERA_FLOOR, pilot.closeMix) : CAMERA_FLOOR);
+    CAMERA_SPACE.floor = floor + (pilot && pilot.player ? lerp(CAMERA_RADIUS, closeFloor(pilot.player), pilot.closeMix) : CAMERA_FLOOR);
     // Clearance samples can miss a voxel corner: match the full collision footprint so a roof lowers the eye first.
     // An open shaft has no floor: look above the eye, not at rock in the island's underside.
     const base = (Number.isFinite(CAMERA_SPACE.floor) ? CAMERA_SPACE.floor : y) - CAMERA_RADIUS;
@@ -8474,6 +8495,10 @@
   };
   const cameraSegmentClear = (x, y, z, toX, toY, toZ) => cameraClearAt(toX, toY, toZ) && island.voxelSegmentClearAt(x, y - CAMERA_RADIUS, z, toX, toY - CAMERA_RADIUS, toZ, CAMERA_RADIUS, CAMERA_RADIUS * 2) && entranceSegmentClear(x, y, z, toX, toY, toZ) && bedSegmentClear(x, y - CAMERA_RADIUS, z, toX, toY - CAMERA_RADIUS, toZ, CAMERA_RADIUS, CAMERA_RADIUS * 2);
   const sleepEyeFloorAt = (player) => player.bedroll.y + (player.bedroll.sleep?.pillowTop || 0) + CAMERA_RADIUS;
+  // Start the sweep on the same side of a floor as the drawn head. On long
+  // legs the unadjusted anchor can already be in the room above.
+  const cameraHeadHeight = player => player.headOffset * CLOSE_VIEW.eyeRatio +
+    (player.flightOffset && player.root.poseOffset === player.flightOffset ? player.flightOffset.y : 0);
   const cameraHeadAt = (out, player) => {
     if (player.camp.seat?.lying) {
       const head = player.sleepHead;
@@ -8485,7 +8510,7 @@
       setVec(out, head.x, Math.max(head.y, sleepEyeFloorAt(player)), head.z);
     } else {
       const p = player.root.position;
-      setVec(out, p.x, p.y - player.baseY + player.headOffset * CLOSE_VIEW.eyeRatio, p.z);
+      setVec(out, p.x, p.y - player.baseY + cameraHeadHeight(player), p.z);
     }
   };
   const combatCameraUnderground = (player, gorilla) => {
@@ -8511,7 +8536,7 @@
       const head = player.gorilla.visualHead, bounds = BL.scene.boundsOf(head.geometry);
       math.mat4.transformPoint(COMBAT_CAMERA_POINT, head.world, bounds.center[0], bounds.min[1] + (bounds.max[1] - bounds.min[1]) * 0.65, bounds.max[2] + 0.01);
       setVec(a, COMBAT_CAMERA_POINT[0], COMBAT_CAMERA_POINT[1], COMBAT_CAMERA_POINT[2]);
-    } else setVec(a, p.x, feet + player.headOffset * 0.95 + player.viewLift, p.z);
+    } else setVec(a, p.x, feet + cameraHeadHeight(player) + player.viewLift, p.z);
     if (combatCameraSegmentClear(a, a.x, a.y, a.z)) return true;
     // A posed head can press against a roof. Search only the actor's standing
     // volume, never bisect from an origin already embedded in stone.
@@ -8684,24 +8709,43 @@
     const p = player.root.position, feet = p.y - player.baseY;
     return feet < island.surfaceAt(p.x, p.z) - STEP_MAX && !mempoolIsland.coveredAt(p.x, feet + 0.5, p.z);
   };
-  // On an outlook the ordinary orbit can put the eye in the roof or behind
-  // the rock at a bend. Shorten only the displayed boom, along the chosen ray.
-  const clampOutlookOrbit = (p, player) => {
+  // Only the displayed distance changes. The player's yaw, pitch and zoom stay live.
+  const OUTLOOK_SECONDS = 0.5, OUTLOOK_EYE = { x: 0, y: 0, z: 0 };
+  let outlookPlayer = null, outlookChair = null, outlookTime = 0, outlookFrom = 1, outlookScale = 1;
+  const outlookLimit = (player, dx, dy, dz) => {
     const body = player.root.position, feet = body.y - player.baseY, hq = island.headquarters;
-    if (feet > hq.ceiling || feet < hq.basement.floor) return;
+    if (feet > hq.ceiling || feet < hq.basement.floor) return 1;
     const level = feet < hq.floor ? hq.basement : hq, radius = Math.hypot(body.x, body.z);
-    if (radius < level.room.radius) return;
+    if (radius < level.room.radius) return 1;
     const angle = Math.atan2(body.x, -body.z);
     for (const bay of level.outlooks) {
       if (feet < bay.floor || feet >= bay.floor + (level.ceiling - level.balconyFloor) || radius > bay.radius ||
           angle < bay.startAngle || angle > bay.endAngle || radius < bay.turn && Math.abs(angle) < bay.throat) continue;
-      const { tx, ty, tz } = pilot.orbit;
-      // The follow target can lag behind a player rounding the corner. Never collapse the eye onto it.
-      if (!cameraClearAt(tx, ty, tz)) return;
-      setVec(CAMERA_VOLUME_FROM, tx, ty, tz);
-      sweepCameraVolume(CAMERA_VOLUME_FROM, p, false);
-      return;
+      // The follow point eases into the chair. Sweep from its destination so a
+      // roof that only crosses the ray late in the sit cannot cause a second jump.
+      const target = pilot.orbit.target;
+      if (!cameraClearAt(target.x, target.y, target.z)) return 1;
+      setVec(OUTLOOK_EYE, target.x + dx, target.y + dy, target.z + dz);
+      sweepCameraVolume(target, OUTLOOK_EYE, false);
+      return Math.min(1, Math.hypot(OUTLOOK_EYE.x - target.x, OUTLOOK_EYE.y - target.y, OUTLOOK_EYE.z - target.z) / Math.hypot(dx, dy, dz));
     }
+    return 1;
+  };
+  const easeOutlookOrbit = (p, player, chair, dt) => {
+    if (chair !== outlookChair || player !== outlookPlayer) {
+      // A second press mid-transition starts from the distance already on screen.
+      outlookFrom = player === outlookPlayer ? outlookScale : 1;
+      outlookPlayer = player;
+      outlookChair = chair;
+      outlookTime = 0;
+    }
+    const { tx, ty, tz } = pilot.orbit, dx = p.x - tx, dy = p.y - ty, dz = p.z - tz;
+    const limit = chair ? outlookLimit(player, dx, dy, dz) : 1;
+    outlookTime = Math.min(OUTLOOK_SECONDS, outlookTime + dt);
+    const t = outlookTime / OUTLOOK_SECONDS;
+    outlookScale = lerp(outlookFrom, limit, t * t * (3 - 2 * t));
+    if (!chair && outlookTime === OUTLOOK_SECONDS) outlookPlayer = null;
+    if (outlookScale < 1) setVec(p, tx + dx * outlookScale, ty + dy * outlookScale, tz + dz * outlookScale);
   };
   const clampCamera = (p, closeMix = 0, closeClearance = CLEARANCE, smoothStep = false, dt = 0, resetSmooth = false, directView = false, freeMove = false, preserveExitAngle = false) => {
     if (architectCave?.active) {
@@ -8727,7 +8771,12 @@
       CAMERA_TRAIL[0] = CAMERA_VOLUME_FROM.x; CAMERA_TRAIL[1] = CAMERA_VOLUME_FROM.y; CAMERA_TRAIL[2] = CAMERA_VOLUME_FROM.z;
       cameraTrailPlayer = player; cameraTrailCount = cameraTrailNext = 1; cameraTrailSleeping = crew.sleeping;
     }
-    if (player && closeMix === 0 && pilot.view === "orbit" && !pilot.birdsEyeMix) clampOutlookOrbit(p, player);
+    if (outlookPlayer && (player !== outlookPlayer || !cameraPreviousValid)) outlookPlayer = outlookChair = null;
+    const chair = cameraChair();
+    if (chair || outlookPlayer) {
+      if (closeMix === 0 && pilot.view === "orbit" && !pilot.birdsEyeMix && !pilot.looking) easeOutlookOrbit(p, player, chair, dt);
+      else outlookPlayer = outlookChair = null;
+    }
     // A close-view dolly starting in rock keeps its authored path to the final head position.
     if (combatClose || pilot?.birdsEyeMix > 0 || preserveExitAngle || closeMix === 0 || cameraReentering && closeMix < 1) {
       if (pilot?.birdsEyeMix > 0 || preserveExitAngle || closeMix === 0) { cameraUnrestricted = true; cameraReentering = false; }
@@ -8770,7 +8819,7 @@
     }
     const previousCaveIndex = cameraCaveIndex;
     const undergroundAir = (freeMove || player && belowHome(player)) && (CAMERA_PREVIOUS.y < -CAMERA_RADIUS || previousCaveIndex && CAMERA_OPENINGS[previousCaveIndex - 1].headquarters);
-    const clearance = lerp(player ? CAMERA_RADIUS : CLEARANCE, Math.max(smoothStep ? CAMERA_STEP_FLOOR : CAMERA_FLOOR, closeClearance), closeMix);
+    const clearance = lerp(player ? CAMERA_RADIUS : CLEARANCE, Math.max(smoothStep ? CAMERA_STEP_FLOOR : closeFloor(player), closeClearance), closeMix);
     let opening = cameraCaveIndex ? CAMERA_OPENINGS[cameraCaveIndex - 1] : null, start = 0, exit = false;
     setVec(CAMERA_FROM, CAMERA_PREVIOUS.x, CAMERA_PREVIOUS.y, CAMERA_PREVIOUS.z);
     // Physical first-person placement follows the character's actual layer.
@@ -12572,6 +12621,7 @@
     cameraTrailPlayer = null;
     cameraTrailCount = cameraTrailNext = 0;
     cameraTrailSleeping = false;
+    outlookPlayer = outlookChair = null;
     cameraManualContact = false;
     cameraTerrainValid = false;
     cameraTerrainRecovering = false;
@@ -13692,6 +13742,10 @@
       }
     });
     pilot.update(0);
+    if (DEBUG && params.get("net") === "0" && params.has("bedroom") && params.get("bedrooms") !== "1"
+      && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+      BL.bedroomArchitecture.preview(root, headquarters, pilot, params.get("bedroom"));
+    }
     if (ctx.from === null && !signedInArrival && !initialGorilla) restorePositionDebug();
     if (initialGorilla) {
       const entry = clankers.list.find(entry => entry.owner === initialGorilla);
@@ -13851,7 +13905,11 @@
     BL.hq21.leave();
     headquarters?.mainRooms?.dispose();
     headquarters?.lounge.drop();
-    if (reuseHub && !destroy) return suspendHub();
+    if (reuseHub && !destroy) {
+      headquarters.architecture?.circuit?.suspend();
+      return suspendHub();
+    }
+    headquarters?.architecture?.dispose();
     // A dressed room half built goes with the visit; its finished meshes are the builders' caches, released with the hub's.
     if (headquarters?.denSites) for (const site of headquarters.denSites) site.ready.reset();
     while (hammocks.length) removeHammock(hammocks[hammocks.length - 1]);
@@ -14045,6 +14103,7 @@
     cameraTrailPlayer = null;
     cameraTrailCount = cameraTrailNext = 0;
     cameraTrailSleeping = false;
+    outlookPlayer = outlookChair = null;
     cameraManualContact = false;
     cameraTerrainValid = false;
     cameraTerrainRecovering = false;

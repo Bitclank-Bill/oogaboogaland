@@ -1964,6 +1964,10 @@
       if (!a.cave) continue;
       const p = a.cave.parts;
       a.cave.root.position.y = s.riding ? a.hang.hip : a.hip;
+      if (s.jetting && !s.grounded && !s.crouch) {
+        const roof = SIM.ceilingAt(s.x, s.z, s.y);
+        if (roof < Infinity) a.cave.root.position.y += BL.crew.flightLift(a.cave, roof - s.y, 0, C.HEIGHT, s.y - SIM.groundAt(s.x, s.z, s.y));
+      }
       p.armL.quaternion = null;
       p.armR.rotation.z = s.riding ? 0 : a.armZ; p.armL.rotation.z = -p.armR.rotation.z;
       p.forearmL.rotation.x = p.forearmR.rotation.x = -a.cave.elbow.rest;

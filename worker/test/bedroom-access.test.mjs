@@ -79,6 +79,16 @@ test("rule: only a nearby visitor can knock and only the current owner can accep
   };
   const knock = () => knockRoom(room, 2, "HQ-21");
   const door = async () => (await (await call(2, "door", { key: "HQ-21" })).json()).door;
+  // Detached rooms keep their private assignment without naming the owner at the door.
+  DB.raw.exec("UPDATE character_repos SET repo_id = NULL WHERE player_id = 1");
+  assert.equal(await door(), null);
+  assert.equal(await knock(), false);
+  assert.deepEqual(await (await call(1, "home")).json(), { room: "HQ-21" });
+  assert.equal((await call(1, "grant", { guest: 3 })).status, 200);
+  assert.equal((await (await call(1, "profile")).json()).guests[0].id, 3);
+  DB.raw.exec("UPDATE character_repos SET repo_id = 4 WHERE player_id = 1");
+  assert.equal((await door()).login, "owner");
+  assert.equal((await access("HQ-21", 3)).guest, 1);
   assert.equal(await knockRoom(room, 2, "HQ-33"), false);
   assert.equal(await knock(), true);
   assert.equal((await door()).cooling, 1);
@@ -128,9 +138,10 @@ test("rule: only a nearby visitor can knock and only the current owner can accep
 });
 
 test("rule: a legacy bedroom stays with the numeric owner across a rename and refuses a competing claim", async t => {
-  const { DB, access } = await setup(t);
+  const { DB, access, call } = await setup(t);
   const key = "0,-7,23.25", owner = 289396684;
   DB.raw.prepare("INSERT INTO players(id, login, created_at, last_login_at) VALUES (?, 'renamed', 1, 1)").run(owner);
+  assert.equal((await (await call(2, "door", { key })).json()).door.login, "renamed");
   DB.raw.prepare("INSERT INTO character_repos(player_id, repo_id) VALUES (?, 4)").run(owner);
   DB.raw.prepare("INSERT INTO bedroom_guests VALUES (?, 2)").run(owner);
   DB.raw.prepare("INSERT INTO main_room_claims VALUES ('HQ-20', ?, 4, NULL)").run(owner);

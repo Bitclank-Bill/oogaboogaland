@@ -36,17 +36,19 @@ import {
   outlook, rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
   NPC_FRAME_MAX, NPC_HZ, PROP_MAGIC, PROP_FEATURE, PROP_FRAME_MAX, PROP_HZ, POSE_SAVE_MS, OUTSIDE, HP_HZ, VOICE_TRACK, CHAT_HZ, CHAT_BURST, CHAT_BUCKET_KEEP, CHAT_RETRY_KEEP, CHAT_FEATURE,
   DOOR_ZONE, DOOR_ROOM, DOOR_GRANT_MS, DOOR_TRANSIT_MS, DOOR_PASS_MS, DOOR_HZ, DOOR_BURST, ROOM_LOCK_FEATURE, PIN_PASS_MS, PIN_TRIES, PIN_WAIT_MS, CONTROL_FRAMES, CONTROL_HZ, CONTROL_BURST, SHOT_HZ, SHOT_BURST, SWING_HZ, SWING_BURST, REACT_FEATURE, HAND_EMOJI_FEATURE, REACT_HZ, REACT_BURST,
-  GHOST_MAGIC, inGhostArena, watchesGhost, DANCE_FEATURE,
+  GHOST_MAGIC, inGhostArena, watchesGhost, DANCE_FEATURE, lighting,
   CHALK, CHALK_HZ, CHALK_BURST, CHALK_IDLE_MS, CHALK_SAVE_MS, CHALK_TELL_MS, CHALK_FEATURE,
   WALLET_CAP, WALLET_HZ, WALLET_BURST,
   PM_FEATURE, PM_HZ, PM_BURST, PM_INVITE_HZ, PM_INVITE_BURST, PM_CONTROL_HZ, PM_CONTROL_BURST, PM_INVITES, PM_BLOCKS, PM_ACCOUNT_KEEP,
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
   chatLog, flooding, floodList, IDLE_MS, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
   broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, roomCatalog, equipmentRoom, roomFeeds, sessionGone, cleanupPass,
+  roomRoster, ROSTER_FEATURE,
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
 import { deliverHighscores } from "./highscore-store.js";
+import { sitePrivate } from "./site-private.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, STUDIO_OWNER, studioStage, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
@@ -80,7 +82,7 @@ const cleanupJob = (job) => !!job && typeof job === "object" && typeof job.sessi
 const LOAD_MS = 2000, LOAD_CHAT = "ooga-chat";
 
 const AQUARIUM_LOCAL = new Set(["hand", "hp", "vstate", "call", "body"]);
-const AQUARIUM_MESSAGES = new Set(["gallery-lift", "back", "body", "pose", "hp", "visible", "suite", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all"]);
+const AQUARIUM_MESSAGES = new Set(["site-roster-resync", "gallery-lift", "back", "body", "pose", "hp", "visible", "suite", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all"]);
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
@@ -104,8 +106,11 @@ export class Room extends DurableObject {
     this.inspect = inspectReporter(ctx, env, "Room", () => ctx.id.name, (detail) => this.inspectState(detail));
     // The World Map's live layer (world-report.js): who stands where, told to WorldWatch as it changes.
     this.world = worldReporter(ctx, env, () => this.worldView());
+    this.pressure = this.inspect.islandPressure(env, ctx?.id?.name, Date.now());
+    this.venueWire = this.inspect.venueWire(env, ctx?.id?.name);
     this.flushDue = 0;
     this.players = new Map();
+    this.roster = roomRoster(this);
     // Accounts on a hosted chat's stage (docs/ooga-chat-hosts.md), GitHub id -> chat id: their island voice gives way.
     this.chatVoices = new Map();
     // Each live hosted chat's title and counts, as the chat last said (room-chat-members.js), for every page's Online Oogas.
@@ -293,6 +298,7 @@ export class Room extends DurableObject {
       });
       if (multiplayerRuntime(env) && env.VOICE_TRANSFER) await transferVoice.recoverTransfers(this);
       if (env.EQUIPMENT_ENABLED === "1") await this.restoring(null, () => equipmentRoom.refreshAll(this, true));
+      if (this.players.size) this.roster?.changed();
       // Stored cleanup retries from an alarm due now, never inside this block: several bounded SFU calls can accumulate, and a
       // block past 30 s resets the island's only room, presence and voice with it.
       if (this.sfu && this.cleanupJobs.length) {
@@ -411,15 +417,22 @@ export class Room extends DurableObject {
   // Every message the room sends goes through here, players' and Ooga Chat members' alike, so the inspector's `out` and
   // `outBytes` are the room's whole outbound traffic (text counted by its length, a binary frame by its bytes).
   // The one place the room writes to a socket; a test scans the room's files for any other.
-  send(ws, msg) {
+  send(ws, msg, snapshot = false) {
     let data;
     try {
       data = typeof msg === "string" || msg instanceof ArrayBuffer ? msg : JSON.stringify(msg);
       ws.send(data);
     } catch {
       // A socket closing under us is dropped by its close event.
+      if (ws !== GONE) {
+        this.inspect.meter?.failed();
+        this.venueWire?.failed();
+      }
       return false;
     }
+    this.pressure?.sent(data);
+    this.venueWire?.sent(data);
+    this.inspect.meter?.sent(data, snapshot);
     this.inspect.count("out");
     this.inspect.count("outBytes", typeof data === "string" ? data.length : data.byteLength);
     const to = this.sockets.get(ws);
@@ -456,7 +469,7 @@ export class Room extends DurableObject {
     const text = JSON.stringify(msg);
     const source = this.aquarium && AQUARIUM_LOCAL.has(msg.t) && this.players.get(msg.id);
     for (const p of this.players.values()) {
-      if (p.ws !== except && (!source || pokerSuites.together(source, p))) this.send(p.ws, text);
+      if (p.ws !== except && (!source || pokerSuites.together(source, p))) this.send(p.ws, text, msg.t === "state");
     }
     if (source) return;
     // The Commons and Online Oogas for Ooga Chat's contributors, without positions (room-commons.js).
@@ -776,7 +789,7 @@ export class Room extends DurableObject {
           pokerSuites.outside(p,i);
           this.switchSuite(p,null);
         }
-        p.suiteEntry=null;changed=true;this.saveAttachment(p);
+        p.suiteEntry=null;changed=true;this.roster?.changed();this.saveAttachment(p);
       }
       this.sendSuite(p,view);
     }
@@ -806,7 +819,7 @@ export class Room extends DurableObject {
         if(cancelled)await this.suiteChanged(cancelled);
         return;
       }
-      if(crossing && ok && !p.suite){p.suiteEntry={index,generation:view.generation};this.saveAttachment(p);}
+      if(crossing && ok && !p.suite){p.suiteEntry={index,generation:view.generation};this.roster?.changed();this.saveAttachment(p);}
       await this.suiteChanged(view);
       if(internal || p.connectionToken!==token || p.held || this.players.get(p.id)!==p)return;
       if(!ok)this.send(p.ws,{t:"suite",error:op==="enter"?"This game is private. Ask its host for an invitation.":"Suite access was declined or the session changed."});
@@ -827,6 +840,7 @@ export class Room extends DurableObject {
       this.switchSuite(p,null);
     }
     p.suite=p.suiteEntry=null;
+    this.roster?.changed();
     if(op==="leave")this.saveAttachment(p);
     this.background(this.suiteCommand(p,{op,index:old.index,generation:old.generation}));
   }
@@ -853,6 +867,7 @@ export class Room extends DurableObject {
       }
     }
     this.world.changed();
+    this.roster?.changed();
     // Revoke existing SFU subscriptions as well as changing future pulls.
     this.enforceStudio();
   }
@@ -979,6 +994,7 @@ export class Room extends DurableObject {
 
   // Every occupant carries the lock, so whichever socket a hibernated room wakes with still has it.
   shareRoomLock(room, lock) {
+    this.roster?.changed();
     for (const o of this.players.values()) if (this.roomOf(o.zone) === room) {
       o.roomLock = lock ? { room, pin: lock.pin } : null;
       o.ws.serializeAttachment(this.attachment(o));
@@ -1343,8 +1359,11 @@ export class Room extends DurableObject {
     return (this.aquarium ? "aquarium:" : "") + crypto.randomUUID();
   }
 
+  refreshBedroomLighting(key, replacing) { lighting.refresh(this, key, replacing); }
+
   // Everything a page hears as its socket opens, a new record's or a resumed one's (`resumed`, its voice kept).
   welcome(p, resumed) {
+    p.lighting = null;
     const server = p.ws, others = [];
     const catalog = this.catalog.metadata();
     for (const o of this.players.values()) if (o !== p) {
@@ -1352,24 +1371,28 @@ export class Room extends DurableObject {
         {id:o.id,login:o.login,display:o.display,zone:pokerSuites.zoneOf(o),body:null});
     }
     const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.catalog.enabled ? ["character-catalog-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : []), ...(this.env?.ROOM_FEEDS === "1" ? [roomFeeds.FEATURE] : [])];
+    if (this.roster) shared.push(ROSTER_FEATURE);
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
       ...(this.chairs ? { outlook: this.chairs } : {}),
+      ...(lighting.enabled(this.env) && !this.aquarium && this.bedrooms ? { lighting: true } : {}),
       ...(this.aquarium ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
         : { features: ["broadcast-v1", PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...shared] }),
       // The account speaks from Ooga Chat on another device: this page's own voice waits for the visitor's word.
+      ...(this.roster ? { siteRoster: this.roster.welcome(p) } : {}),
       ...(audienceRoom.elsewhere(this, p.id) || this.onChatStage(p.id) && !p.call ? { voiceElsewhere: true } : {}), ...(catalog ? { catalog } : {}),
       ...chatMembersRoom.welcome(this) });
-      // A message of its own after welcome, so a page that does not know chat ignores it; empty after the room slept.
-      this.send(server, { t: "chat-history", messages: p.suite ? [] : this.chat.list() });
-      this.sendLinks(p);
-      if (this.aquarium) {
-        if (!resumed) this.showSuites(p);
-      } else {
-        this.sendCabinets(server);
-        this.send(server, { t: "chalk-board", marks: this.chalk.marks, editor: this.chalkEditor ? this.chalkEditor.id : 0 });
-        audienceRoom.welcome(this, p);
-        duel.welcome(this, p);
-      }
+    this.roster?.welcomed(p);
+    // A message of its own after welcome, so a page that does not know chat ignores it; empty after the room slept.
+    this.send(server, { t: "chat-history", messages: p.suite ? [] : this.chat.list() });
+    this.sendLinks(p);
+    if (this.aquarium) {
+      if (!resumed) this.showSuites(p);
+    } else {
+      this.sendCabinets(server);
+      this.send(server, { t: "chalk-board", marks: this.chalk.marks, editor: this.chalkEditor ? this.chalkEditor.id : 0 });
+      audienceRoom.welcome(this, p);
+      duel.welcome(this, p);
+    }
     if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.welcome(this, p);
   }
 
@@ -1381,6 +1404,7 @@ export class Room extends DurableObject {
   // grant outlives its connection). They host no NPCs while away. `detail` is the close's, for the inspector.
   hold(p, detail) {
     if (this.players.get(p.id) !== p || p.held) return;
+    p.lighting = null;
     const step = (t, fn) => { try { fn(); } catch (error) { this.failed("hold", p, error, { t }); } };
     this.finishExhibit(p);
     // The resume key carries the same body and voice through HOLD_MS. Keep its suite
@@ -1393,6 +1417,7 @@ export class Room extends DurableObject {
     if (p.camera) { p.camera = null; this.dirty = true; this.scheduleFlush(); }
     p.ws = GONE;
     p.held = { at: Date.now(), detail, timer: setTimeout(() => this.expire(p), HOLD_MS) };
+    step("roster", () => this.roster?.changed());
     if (this.inspect.on) step("inspect", () => this.inspect.event("hold", p, { ...detail, zone: p.zone, on: Date.now() - p.joinedAt, voice: inVoice(p) }));
     step("cabinet", () => this.releaseCabinet(p));
     step("hockey", () => hockey.leave(this, p.id));
@@ -1520,20 +1545,24 @@ export class Room extends DurableObject {
   }
 
   handleMessage(ws, message) {
+    this.pressure?.incoming(message);
     const p = this.byWs(ws);
+    const meter = this.inspect.meter;
     if (!p) {
       const a = ws.deserializeAttachment();
+      meter?.incoming(a && a.community ? "community" : "unknown", message);
       if (a && a.community) { this.countLoad(LOAD_CHAT, true); return commonsRoom.message(this, ws, parseClientMessage(typeof message === "string" ? message : ""), Date.now(), message); }
       return;
     }
     this.countLoad(pokerSuites.zoneOf(p), true);
     this.inspect.count("in");
     this.inspect.count("inBytes", typeof message === "string" ? message.length : message.byteLength);
-    if (this.flooded(p, message)) return;
+    if (this.flooded(p, message)) { meter?.incoming("rejected", message); return; }
     if (this.catalog.enabled && this.catalogRoster !== this.catalog.roster()) this.catalogChanged();
     const cast = this.catalog.current();
-    if (cast && !ownedBody(cast, p.login, p.contributor, p.id)) { this.evict(p, "revoked"); return; }
+    if (cast && !ownedBody(cast, p.login, p.contributor, p.id)) { meter?.incoming("rejected", message); this.evict(p, "revoked"); return; }
     if (typeof message !== "string") {
+      meter?.incoming("binary", message);
       // Copies and the aquarium relay no NPC, prop or game frames.
       if (this.aquarium) return;
       if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === BLOCK.MAGIC) block.frame(this, p, message);
@@ -1543,6 +1572,7 @@ export class Room extends DurableObject {
       return;
     }
     const msg = parseClientMessage(typeof message === "string" ? message : "");
+    meter?.incoming(msg ? msg.t : "rejected", message);
     if (msg === false) {
       this.drop(p, "protocol", { code: CLOSE_PROTOCOL });
       ws.close(CLOSE_PROTOCOL, "unreadable message");
@@ -1550,6 +1580,11 @@ export class Room extends DurableObject {
     }
     // The page's own timer sends it, so it is no sign of anyone there (`hereAt`).
     if (msg && msg.t === "feed") { p.seenAt = Date.now(); return roomFeeds.message(this, p, msg.k, readFeed); }
+    if (msg?.t === "lighting" && !this.aquarium) {
+      p.seenAt = Date.now();
+      if (msg.index !== undefined) p.hereAt = p.seenAt;
+      return lighting.command(this, p, msg);
+    }
     p.seenAt = p.hereAt = Date.now();
     if (!msg) return;
     // Kept now, so a room that sleeps until its next sweep still knows it.
@@ -1586,6 +1621,7 @@ export class Room extends DurableObject {
       if (!p.controlBucket) p.controlBucket = { tokens: CONTROL_BURST, at: p.seenAt };
       if (!takeToken(p.controlBucket, CONTROL_HZ, p.seenAt, CONTROL_BURST)) return;
     }
+    if (msg.t === "site-roster-resync") return this.roster?.resync(p);
     if (msg.t === "gallery-lift") return this.galleryCommand(p, msg);
     if(msg.t==="lift"){
       if(msg.exit!==undefined){
@@ -1600,7 +1636,9 @@ export class Room extends DurableObject {
     if (msg.t === "studio") {
       this.studioMessage(p, msg);
     } else if (msg.t === "pose") {
-      if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)) return;
+      if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)) { meter?.refusedPose(); return; }
+      this.pressure?.pose(p, p.seenAt);
+      meter?.pose(p, p.seenAt);
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
       if (p.zone === STUDIO_ZONE && this.studio.onAir) this.returnFromStage(p);
       if(this.aquarium && !this.slotTimer && pokerSlotFloor.downstairs(p.y))this.scheduleSlotPull();
@@ -1692,6 +1730,7 @@ export class Room extends DurableObject {
       tessQueue.presence(this, p);
       this.inspect.event("zone", p, { from, to: p.zone });
       this.world.changed();
+      this.roster?.changed();
       this.roomZoneChanged(p, from);
       hockey.arrive(this, p);
       block.arrive(this, p);
@@ -1969,6 +2008,7 @@ export class Room extends DurableObject {
     step("pm", () => this.privateLeave(p));
     this.players.delete(p.id);
     this.sockets.delete(p.ws);
+    step("roster", () => this.roster?.depart(p, reason === "replaced" || reason === "closed" && detail?.said === "travel"));
     if (this.env?.EQUIPMENT_ENABLED === "1") step("equipment", () => equipmentRoom.left(this, p));
     step("world", () => this.world.changed());
     step("audience", () => audienceRoom.leave(this, p));
@@ -1983,6 +2023,8 @@ export class Room extends DurableObject {
     step("host", () => this.electHost());
     step("voices", () => this.updateVoice());
     if (!this.players.size && this.flushTimer) {
+      this.pressure?.cancel();
+      this.inspect.meter?.cancel();
       clearTimeout(this.flushTimer);
       this.flushTimer = 0;
     }
@@ -2034,7 +2076,10 @@ export class Room extends DurableObject {
     this.flushTimer = setTimeout(() => {
       this.flushTimer = 0;
       // How late the timer fired: the room's one sign of being too busy to keep its own pace.
-      this.inspect.peak("late", Date.now() - this.flushDue);
+      const at = Date.now();
+      this.inspect.peak("late", at - this.flushDue);
+      this.pressure?.tick(at, this.flushDue);
+      this.inspect.meter?.tick(at, this.flushDue);
       this.snapshot();
       this.inspect.tick();
       this.world.tick();
@@ -2057,7 +2102,7 @@ export class Room extends DurableObject {
       }
       for(const group of groups.values()){
         const data=JSON.stringify(this.stateOf(group));
-        for(const p of group)this.send(p.ws,data);
+        for(const p of group)this.send(p.ws,data,true);
       }
       return;
     }
@@ -2070,7 +2115,7 @@ export class Room extends DurableObject {
     else if (!scoped) this.broadcast(this.stateOf(all));
     else {
       const frames = new Map();
-      for (const r of all) this.send(r.ws, this.sceneFrame(all, frames, broadcastWire.scope(r.zone)));
+      for (const r of all) this.send(r.ws, this.sceneFrame(all, frames, broadcastWire.scope(r.zone)), true);
     }
   }
 
@@ -2091,7 +2136,7 @@ export class Room extends DurableObject {
     let owed = false;
     for (const r of all) {
       if (!TIERED_GROUPS.has(BLEND.group(r.zone))) {
-        this.send(r.ws, this.sceneFrame(all,full,scoped ? broadcastWire.scope(r.zone) : null));
+        this.send(r.ws, this.sceneFrame(all,full,scoped ? broadcastWire.scope(r.zone) : null), true);
         continue;
       }
       const seen = r.seen ??= new Map();
@@ -2112,7 +2157,7 @@ export class Room extends DurableObject {
         pick.push(p);
         if (s) { s.seq = seq; s.x = p.x; s.y = p.y; s.z = p.z; } else seen.set(p.id, { key, seq, x: p.x, y: p.y, z: p.z });
       }
-      if (pick.length) this.send(r.ws, JSON.stringify(this.stateOf(pick,broadcastWire.scope(r.zone))));
+      if (pick.length) this.send(r.ws, JSON.stringify(this.stateOf(pick,broadcastWire.scope(r.zone))), true);
     }
     this.inspect.count("tieredSnapshots");
     if (owed) { this.dirty = true; this.scheduleFlush(); }
@@ -2260,9 +2305,17 @@ export class Room extends DurableObject {
     if (key) this.send(p.ws, { t: "chat-ack", clientId });
   }
 
+  privateBridge() {
+    if (!multiplayerRuntime(this.env) || this.env.SITE_PM !== "1" || !this.roster || this.copy) return null;
+    return this.privateRelay ||= sitePrivate(this);
+  }
+  siteMailbox(p) { return this.privateBridge()?.mailbox(p); }
+  sitePrivateReceive(q) { return this.privateBridge()?.receive(q) || null; }
+
   // A private conversation (#188): invites, the conversation itself, and its sealed frames relayed as they come. The
   // room never reads a frame; it checks only that both ends still hold the conversation and the sender's rate.
   privateMessage(p, msg) {
+    if (this.privateBridge()) return this.privateRelay.dispatch(p, msg);
     const now = p.seenAt, q = this.players.get(msg.to), to = msg.to;
     const tell = (x, m) => this.send(x.ws, { t: "pm", ...m });
     const account = this.pmAccount(p);
@@ -2355,6 +2408,7 @@ export class Room extends DurableObject {
 
   // A player leaving ends their conversation and every invite to or from them, each told it was a leave, not a no.
   privateLeave(p) {
+    this.privateRelay?.leave(p);
     for (const q of this.players.values()) {
       if (q === p) continue;
       let changed = false;
@@ -2843,6 +2897,7 @@ export class Room extends DurableObject {
       n++;
     }
     commonsRoom.rename(this, id, display);
+    if (n) this.roster?.changed();
     this.broadcast({ t: "renamed", id, display });
     audienceRoom.world(this);
     return { renamed: n };
@@ -3639,6 +3694,7 @@ export class Room extends DurableObject {
     // A cancelled lease can leave its earlier alarm in place. Before the recorded sweep deadline that wake only
     // expires door state and reschedules; it must not turn account reads and stale checks into a high-frequency poll.
     if (sweepDue) {
+      this.inspect.meter?.sweep();
       if (this.catalog.enabled) { await this.restoring(null, () => this.catalog.refresh(this.ctx.storage)); this.catalogChanged(); }
       const cast = this.catalog.current();
       try { await this.refreshHighscores(); } catch { /* Pending D1 revisions survive until the next sweep. */ }
@@ -3651,7 +3707,9 @@ export class Room extends DurableObject {
         // Retry on a later alarm if D1 is unavailable; never infer a ban from a failed read.
         if (this.env.DB) {
           let player;
-          try { player = await getPlayer(this.env.DB, p.id); } catch { /* Retry the account check next sweep; stale eviction still applies. */ }
+          const meter = this.inspect.meter;
+          meter?.read();
+          try { player = await getPlayer(this.env.DB, p.id); } catch { meter?.readFailed(); /* Retry next sweep. */ }
           if (this.players.get(p.id) !== p) continue;
           if (player !== undefined && (!player || player.banned_at)) { this.evict(p, "revoked"); continue; }
         }
@@ -3670,6 +3728,7 @@ export class Room extends DurableObject {
     // The next sweep is counted from this wake's completion, so a pass that ran long never leaves it overdue.
     if (sweepDue) {
       this.sweepAt = Date.now() + (this.players.size || !commonsRoom.size(this) ? SWEEP_MS : MEMBER_SWEEP_MS);
+      if (this.players.size) this.roster?.changed();
       await this.ctx.storage.put("sweepAt", this.sweepAt);
     }
     const next = this.nextAlarm();
@@ -3693,10 +3752,66 @@ export class Room extends DurableObject {
     return Math.max(p.seenAt, pinged ? pinged.getTime() : 0);
   }
 
+  // Private staging control surface. Physical sockets can stay behind when their movement
+  // lease changes owner. Never attach these measurements to the new logical owner.
+  motionPressure(owner) {
+    return this.pressure?.sample(owner, Date.now());
+  }
+
+  reportIslandCpu(reading) {
+    return this.pressure?.ingest(reading, Date.now()) ?? false;
+  }
+
+  // A reconnect can already own a seat. Count only extra seats and never mutate admission state.
+  pendingAdmissions() {
+    if (this.occupiedSeats) return this.occupiedSeats() - this.players.size;
+    let pending = 0;
+    if (this.arrivals) for (const id of this.arrivals) if (!this.players.has(id)) pending++;
+    return pending;
+  }
+
+  islandOperations() {
+    const env = this.env, name = this.ctx.id.name;
+    const home = /^island:([1-9]|[12]\d|3[0-2])$/.test(name) ? Number(name.slice(7)) : 0;
+    const venue = env.DESTINATION_ADMISSION === "1" && (name === "emberden-aquarium" ||
+      name === "emberden-casino" && env.DESTINATION_CASINO === "1" ||
+      name === "timechain-sphere" && env.DESTINATION_SPHERE === "1" ||
+      name === "dsb-studio" && env.DESTINATION_STUDIO === "1" ||
+      name === "arcade" && env.DESTINATION_ARCADE === "1");
+    if (!multiplayerRuntime(env) || !["partitioned", "drain"].includes(env.MOVEMENT_HOST)
+        || !home && !venue) return { ok: false };
+    const at = Date.now();
+    let held = 0;
+    for (const player of this.players.values()) if (player.held) held++;
+    const writes = home ? this.motion?.stats?.() : null;
+    const capacity = home ? MAX_PLAYERS : this.capacity ?? MAX_PLAYERS;
+    const pending = this.pendingAdmissions(), occupied = this.players.size + pending;
+    const delivery = venue ? this.venueMotion?.stats() : null;
+    let venueMotion;
+    if (delivery) {
+      const { ticks, receivers, rows, deferred, bytes, failures } = delivery;
+      venueMotion = { ticks, receivers, rows, deferred, bytes, failures };
+    } else if (this.venueWire && !this.venueMotion) {
+      // The scheduler is lazy. Start the observation before the first
+      // admission without creating the scheduler or discarding early joins.
+      venueMotion = { ticks: 0, receivers: 0, rows: 0, deferred: 0, bytes: 0, failures: 0 };
+    }
+    return { ok: true, at, since: this.inspect.startedAt, home, venue: venue ? name : null,
+      capacity, occupied, venueMotion, wire: this.venueWire?.read(),
+      doors: this.doorQueue.length + (this.doorActive ? 1 : 0), locks: this.roomLocks.size,
+      inputBatches: writes?.inputBatches, frameWrites: writes?.frameWrites,
+      draining: env.MOVEMENT_HOST === "drain" || !!(venue && env.DESTINATION_DRAIN?.split(",").some(s => s.trim() === name)),
+      sockets: this.ctx.getWebSockets().length, connected: this.players.size - held, held, reserved: 0, pending,
+      joining: this.joins.size, releasing: this.departures?.size ?? 0, upgrading: this.arrivals?.size ?? 0,
+      cleanup: this.cleanupJobs.length, busy: this.cleanupTasks?.size ?? 0, pressure: this.pressure?.read(at) };
+  }
+
   // The room as the inspector shows it; `detail` adds a row per player while someone watches. No positions, chat,
   // tokens, session descriptions or SFU ids.
   inspectState(detail) {
     const zones = {}, rows = detail ? [] : undefined;
+    const meter = detail && this.inspect.meter;
+    let held = 0, activeBodies = 0;
     let hub = 0, hidden = 0, driving = 0, speaking = 0, listening = 0, pulled = 0, maxPulled = 0, attachMax = 0;
     for (const p of this.players.values()) {
       const zone = pokerSuites.zoneOf(p);
@@ -3704,29 +3819,71 @@ export class Room extends DurableObject {
       if (p.inHub) hub++;
       if (!p.visible) hidden++;
       if (p.body) driving++;
+      if (p.held) held++;
+      else if (p.body) activeBodies++;
       const hears = Object.keys(p.voice.mids || {}).length, voice = p.voice.track ? "speaking" : p.voice.sub ? "listening" : "off";
       if (voice === "speaking") speaking++; else if (voice === "listening") listening++;
       pulled += hears;
       maxPulled = Math.max(maxPulled, hears);
       if (!detail) continue;
-      attachMax = Math.max(attachMax, JSON.stringify(this.attachment(p)).length);
-      rows.push({ id: p.id, login: p.login, zone, body: p.body || null, hub: p.inHub, visible: p.visible, since: p.joinedAt,
+      if (meter && !p.held) attachMax = Math.max(attachMax, meter.payloadBytes(JSON.stringify(this.attachment(p))));
+      rows.push({ id: p.id, login: p.login, zone, held: !!p.held, body: p.body || null, hub: p.inHub, visible: p.visible, since: p.joinedAt,
         heard: this.heardAt(p), voice, muted: p.muted, pulled: hears, host: p.id === this.hostId });
     }
     const host = this.players.get(this.hostId);
-    return { status: this.players.size ? "live" : "empty", players: this.players.size, maxPlayers: MAX_PLAYERS, sockets: this.ctx.getWebSockets().length,
-      zones, hub, hidden, driving, host: host ? host.login : null, followers: this.followers, speaking, listening, pulled, maxPulled, pullCap: 64,
-      cleanup: this.cleanupJobs.length, cleanupCap: CLEANUP_JOBS_MAX, doors: this.doorQueue.length + (this.doorActive ? 1 : 0), tickHz: TICK_HZ,
+    const sockets = this.ctx.getWebSockets().length, commons = commonsRoom.size(this), connected = this.players.size - held;
+    const pending = this.pendingAdmissions();
+    // As in worldView, the remainder includes sockets still closing. It can also include an upgrade awaiting admission.
+    const seats = { connected, held, activeBodies, commons, otherSockets: Math.max(0, sockets - connected - commons),
+      reserved: 0, expired: 0, occupied: this.players.size + pending, joiningAccounts: this.joins.size };
+    // Recovery counters survive a new watch but reset on wake. Sample only
+    // existing memory. A roster view would itself trigger a revision check.
+    let crossing, relay, draining;
+    if (multiplayerRuntime(this.env)) {
+      const ops = this.islandOperations();
+      draining = ops.draining;
+      if (ops.venue) {
+        seats.venue = ops.venue;
+        seats.occupied = ops.occupied;
+        seats.locks = ops.locks;
+        seats.motion = ops.venueMotion;
+        seats.wire = ops.wire;
+      }
+      if (this.crossings) {
+        const { attempts, recovered, reconciled, conflicts, failed } = this.crossings;
+        crossing = { attempts, recovered, reconciled, conflicts, failed, pending,
+          upgrading: this.arrivals.size, releasing: this.departures.size };
+      }
+      if (this.roster?.summary) {
+        const { revision, ready, checks, repairs, outages } = this.roster.summary();
+        relay = { revision, ready, checks, repairs, outages };
+      }
+    }
+    return { status: this.players.size || commons ? "live" : "empty", players: this.players.size, maxPlayers: MAX_PLAYERS, sockets, seats,
+      crossing, relay, draining, pressure: this.pressure?.read(Date.now()),
+      zones, hub, hidden, driving, host: host ? host.login : null, followers: this.followers, speaking, listening, pulled, maxPulled, pullCap: this.wideReceiver?.() ? 1200 : 64,
+      cleanup: this.cleanupJobs.length, cleanupCap: this.cleanupCapacity?.() || CLEANUP_JOBS_MAX, doors: this.doorQueue.length + (this.doorActive ? 1 : 0), tickHz: TICK_HZ,
       cleanupAttempt: this.cleanupAttempt || null, cleanupBusy: this.cleanupTasks ? this.cleanupTasks.size : 0,
       alarmStarted: this.alarmStarted || 0, alarmFinished: this.alarmFinished || 0,
       alarmRegisteredAt: this.alarmRegisteredAt || 0,
-      flushPending: !!this.flushTimer, alarmAt: this.nextAlarm(), attachMax: detail ? attachMax : undefined, rows };
+      flushPending: !!this.flushTimer, alarmAt: this.nextAlarm(), attachMax: meter ? attachMax : undefined, rows,
+      sample: meter ? meter.report() : undefined };
   }
 
   // The Inspector, when a viewer connects: report now, with the rows.
   inspectWatch(until) {
     this.inspect.watch(until);
   }
+
+  // Private calls from SiteRoster. Never relay these frames to the Commons or hosted chats.
+  rosterView() {
+    if (!this.roster) throw new Error("Directory disabled");
+    const cast = this.catalog.current();
+    const view = this.roster.view(cast && (p => ownedBody(cast, p.login, p.contributor, p.id)));
+    return { ...view, chats: !this.aquarium && this.chatRosters.size > 0 };
+  }
+  rosterUpdate(frame) { return this.roster?.apply(frame) ?? false; }
+  rosterChatCount(ids) { return this.roster && !this.aquarium ? chatMembersRoom.siteCount(this, new Set(ids)) : 0; }
 
   // WorldWatch asking as a map viewer connects (world-report.js `watch`): the view now, and reports from now on.
   worldWatch() {

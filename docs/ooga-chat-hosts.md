@@ -200,8 +200,8 @@ Ooga Chats, and names none of them one by one. Ooga Chat, which has no Online Oo
 chat id to a frozen `{ title, speakers, listeners }`, and `state.chatOnline`, emptied with the socket) lists in Ooga Chats one button a chat (`players.js`): its title, whole and wrapping, and its counts under
 it ("3 speaking · 12 listening", a count of nobody left out: "1 speaking" while nobody listens; a chat always has its
 host as a speaker), "You're in
-this chat" on the one the visitor is in, busiest first and then by title. Every "N online" on the island adds the room's
-number (`cloud-panel.js` `inChats`), so nobody is counted twice. A chat pressed
+this chat" on the one the visitor is in, busiest first and then by title. For "N online", `cloud-panel.js` adds the count of app participants
+outside the site roster when synchronized. Otherwise `inChats` uses the room's count. A chat pressed
 (`cloud-panel.js` `preview`) asks the live list (`/api/chats`), says **That chat has ended** if it is no longer listed,
 and otherwise opens the chat's preview, the same pop-up the Chats list opens (`chat-hosts.js` `preview`, standing in
 the page's body while the Ooga Chat tab is hidden): its stage, its counts, the Open stage tag, **Join as listener** and

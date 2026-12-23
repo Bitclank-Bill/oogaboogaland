@@ -36,6 +36,16 @@ For the mainland room expansion, D1 keeps a one-time update notice for each affe
 custom-room owner. The notice stores the player ID, release notice ID, delivery time
 and seen flag. It follows the [bell's deletion and one-week retention rules](review-notices.md).
 
+The local bedroom lighting preview stores current electrical switch
+positions and an update version per numeric owner ID and saved design
+slot. These follow the owner through moves and remain while
+a design is retained, even after losing a room. Account deletion removes them.
+Nearby subscribers receive positions, circuit version, changed switch and
+their own controls. Slot names, library versions and the operator's identity
+stay off the lighting socket messages. A subscription lives in island memory
+and expires on disconnect or replacement. There is no switch history.
+The offline architecture preview keeps changes in memory for one visit.
+
 For a [main room](character-repos.md#main-room), OBL records the permanent
 room key, numeric player and repository IDs and the last accepted decoration.
 Reserving shows the login and deadline above the original sign for up to one
@@ -129,6 +139,8 @@ A fresh decision with no outstanding hold on that handle clears the hint. Cleari
 both. With storage unavailable the choices last for the visit. The browser
 sends no list of hidden players and shares the setting across sign-ins here.
 
+While an allowlisted operator watches, the private Inspector also marks a player row held during reconnect and reports aggregate traffic sizes by fixed message type, seat counts, snapshot timing, connection churn and sweep counts for each Room. The same Inspector retention applies. The added counters contain no message bodies, positions, voice content or new identifiers. The public map receives none of the added detail. Configured staging island socket homes also measure aggregate bytes, pose queues and flush delay between renewals without a viewer, with optional provider CPU ratios. The counters reset on wake and contain no identities or positions. The private Inspector can retain the latest sample under its existing retention policy. A private staging drain check reads counts only.
+
 ## Who is listed as a contributor
 
 Three lists in `src/js/contributor-identities.js` are public, in the source and on the page: `PLAYERS` and `INVITED`, GitHub logins that have an Ooga and have not contributed, and `CREDITED`, logins that contributed without a commit, each with the day they were credited. A login joins `CREDITED` when a merged pull request closes their public issue, or when a maintainer adds it for a design approved in public or a merged co-author. Somebody who reported a security problem privately is added only when they ask for credit (`SECURITY.md`): the line would otherwise tell everyone who reported it.
@@ -137,7 +149,11 @@ Three lists in `src/js/contributor-identities.js` are public, in the source and 
 
 **Guide me there** keeps the selected map destination in this browser’s localStorage under `ooga-map-guide` so the arrow can resume after a reload. Dismissing the guide or using Travel clears it. The key contains no coordinates or identity and stays on this device.
 
-After **Copy message for my clanker**, this browser keeps the time it was copied under the account's id (localStorage `oogaboogaland.move-asked.<id>`), only to look for the repository when the page is next loaded. It is removed once the Ooga has moved and ignored after two days. It is never sent.
+For the signed-in owner's migration notice the Worker can recheck the public manifest and ask GitHub
+whether the conventional editable file exists at that commit. It returns the layout and file status
+only to the owner. It stores neither the hint nor the file. No other player receives the checklist.
+
+After **Copy message for my clanker**, this browser keeps the time it was copied under the account's id (localStorage `oogaboogaland.move-asked.<id>`), only to recheck migration progress on reload. It is removed on completion or a publishing hold and ignored after two days. It is never sent.
 
 A Go Live chat named in Ooga Chat keeps that name in the island tab's sessionStorage (`ooga-go-live-title`) until Start a chat opens with it, then removes it. It arrives in the address's fragment, which no server receives.
 
@@ -148,6 +164,27 @@ A poker seat held while its player is away from the Ember Den is kept in this br
 The hosted slot floor uses the existing poker chip account. While a pull settles, including a timed free round, the game keeps the player id, a random sitting id and the pending debit or payout so a restart can retry it once safely. The private account record holds the spin’s end time and cabinet ID so the player can reconnect during the reveal. The record is removed on account deletion or after 30 days of inactivity. The shared floor retains each cabinet's last result and jackpot indefinitely, with no player identifier. The result includes the bet, time, serial number, selected line count and pattern or group, reel symbols or board draw, bonus route and stops, replay flag, any pending free round and deadline, payout and meter values. Spectators receive these public results. The Aquarium Room uses existing body positions to check B2 occupancy and free stools. It sends only the scheduled turn number to the slot host, which keeps the last credited turn to prevent duplicate contributions from regulars. A player's own socket also receives their available chips and settlement status. Standalone play uses the existing browser poker total. Recent plays shows up to five completed results in this browser’s memory for the slot visit. The list has no account identifier and is never saved or sent.
 
 ## Ember Den Aquarium
+
+When the staging site roster is enabled, signed-in players in registered Rooms can see the other Rooms' account IDs,
+display names and group headings, including admitted suite numbers under the same rule as the World Map.
+For public players the synchronized roster also carries their public profile handle and, when available,
+the current outfit revision. Held seats, transfer markers, private suites, pending suite entries and locked
+rooms omit both fields. The profile opens through the existing public endpoint. Neither the driven body,
+wardrobe contents nor coordinates enter the directory. The same restrictions apply to an opted-in release.
+The directory compares join times internally to resolve transfers. A reconnect hold flag stays internal for
+aggregate counts per owner in the private Inspector. It keeps player records in memory, including a
+display-only grace period of up to three seconds during travel. A disconnected client discards its directory.
+The only value written to directory storage is a revision counter. Hosted chat participation contributes an aggregate
+count. The directory receives no chat text, invitations, grant lists, coordinates, audio descriptors or session keys.
+The optional staging private conversation relay adds a random socket identifier to private directory samples.
+The directory resolves the two account IDs on demand, keeping up to 32 blocked IDs per account in memory
+for up to 2,560 accounts until eviction or sleep. The socket's existing blocks also apply. The two Rooms hold
+invitation tickets for up to a minute and mutual consent until either leaves or after 15 idle minutes. They
+exchange account logins to check pad files on acceptance. Only the two Rooms relay sealed messages. No tickets,
+message frames or partner data from this relay enter the panel, Inspector, attachments or permanent storage.
+The optional staging voice bridge adds link availability, voice, mute and call marks for public rows. The
+source Room name, publication generation and listener eligibility stay internal to the registered Rooms.
+No such marks or route are supplied for held sessions, transfer placeholders or poker suites.
 
 The two underwater floors share a separate room. By default, player positions and voice sessions stay in that room. The optional [cross-Room bridge](#voice-across-public-rooms) excludes private suites. In a private B1 suite, only other occupants of the same session receive your poses, reactions, voice and room chat, except that a player you have a mutual voice link with hears you, and you them, from anywhere in the aquarium. While a suite is unlocked the aquarium's room keeps who is in it (account ids, and for a minute anyone whose connection dropped). Suite chat is excluded from gallery history. A private game's guest list (account ids: whoever was in the room as it locked, and whoever its host allows or an invitation admits) is kept with the suite until its table empties; a page hears only whether its own player is on it. Its table also keeps the game's standings (the account id, name and login of up to 100 players who bought in, and the chips each brought and took away) until the next game is opened there: everyone in the room sees them while the game goes on, and afterwards only its players. Deleting an account removes it from both. The aquarium roster shows your name and suite number. The World Map includes each suite under the same visibility rules as the gallery. Public viewers see counts and signed-in viewers can also see names. The map receives no player coordinates. The aquarium stores the latest trip of each lift and shares it with the island room. Each record contains only the two stops, start time and travel duration.
 

@@ -31,6 +31,7 @@ export { commonsRoom };
 export { chatMembersRoom } from "./room-chat-members.js";
 export { roomCatalog } from "./room-catalog.js";
 export { equipmentRoom } from "./equipment-room.js";
+export * as lighting from "./bedroom-lighting.js";
 import * as roomFeeds from "./room-feeds.js";
 export { roomFeeds };
 // The island's bridge switches, for the Room's `call-v1` (hosted chats, docs/ooga-chat-hosts.md).
@@ -39,6 +40,7 @@ import { bridgeFeatures } from "./chat-bridge-protocol.js";
 export { inspectReporter, INSPECT_FEATURE } from "./inspect-report.js";
 // The World Map's reporter (world-report.js), likewise.
 export { worldReporter } from "./world-report.js";
+export { roomRoster, ROSTER_FEATURE } from "./room-roster.js";
 import { BACK_WHY } from "./inspect-report.js";
 // The voice cleanup queue's rules (sfu.js), here so the room takes them with the rest.
 export { sessionGone, cleanupPass } from "./sfu.js";
@@ -354,7 +356,7 @@ export const SWING_HZ = 4;
 export const SWING_BURST = 4;
 // The frames that change who sees and hears whom, each fanned out to the whole room: well over anything a page sends,
 // and low enough that one account cannot saturate the island's only room.
-export const CONTROL_FRAMES = new Set(["lift", "gallery-lift", "suite", "hub", "visible", "zone", "poker-voice", "mute", "call", "body", "audience-view", "audience-resync"]);
+export const CONTROL_FRAMES = new Set(["lift", "gallery-lift", "site-roster-resync", "suite", "hub", "visible", "zone", "poker-voice", "mute", "call", "body", "audience-view", "audience-resync"]);
 // A page in a hosted chat's voice (docs/ooga-chat-hosts.md) says so, and its Ooga carries the mark on every page.
 export const CALL_FEATURE = "call-v1";
 export const callOn = (env) => bridgeFeatures(env || {}).chats;
@@ -447,6 +449,7 @@ export const parseClientMessage = (text) => {
     const suffix = ',"bc":[' + msg.bc.join(",") + ']}';
     if (!text.endsWith(suffix) || text.length - suffix.length + 1 > MESSAGE_MAX) return false;
   } else if (text.length > MESSAGE_MAX && msg.t !== "chat" && msg.t !== "pm") return false;
+  if (msg.t === "site-roster-resync") return { t: msg.t };
   if (msg.t === "cabinet") {
     const seat = CABINETS.get(msg.id);
     if (!seat || (msg.op !== "take" && msg.op !== "leave") || !Number.isSafeInteger(msg.q) || msg.q <= 0) return null;
@@ -462,6 +465,14 @@ export const parseClientMessage = (text) => {
   if (msg.t === "hockey") return HOCKEY.parse(msg);
   if (msg.t === "bf") return BLOCK.parse(msg);
   if (msg.t === "outlook") return outlook.parse(msg);
+  if (msg.t === "lighting") {
+    const { watch, key, revision, index, on, version } = msg;
+    if (!Number.isSafeInteger(watch) || watch <= 0) return null;
+    if (index === undefined) return typeof key === "string" && key.length <= 64 &&
+      typeof revision === "string" && /^[0-9a-f]{64}$/.test(revision) ? { t: "lighting", watch, key, revision } : null;
+    return Number.isInteger(index) && index >= 0 && index <= 3 && typeof on === "boolean" &&
+      Number.isSafeInteger(version) && version >= 0 ? { t: "lighting", watch, index, on, version } : null;
+  }
   if (msg.t === "chair-invite") {
     const { to, table, seat, friend, min } = msg;
     if (!Number.isSafeInteger(to) || to <= 0 || !Number.isInteger(table) || table < 0 || table >= 9 ||

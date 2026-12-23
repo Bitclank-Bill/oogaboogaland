@@ -11,6 +11,11 @@ const eligible = `p.banned_at IS NULL
 const active = `${eligible} AND p.last_login_at > 0`;
 const homes = `SELECT b.room_key, b.player_id, p.login, p.display
   FROM bedroom_owners b JOIN players p ON p.id = b.player_id WHERE ${eligible}`;
+// Detached claims keep private ownership. Match roomRows' live repository
+// link at the door, except for the built-in bedrooms outside the claim pool.
+const doors = `${homes} AND (EXISTS (SELECT 1 FROM bedroom_legacy l WHERE l.player_id = b.player_id AND l.room_key = b.room_key)
+  OR EXISTS (SELECT 1 FROM main_room_claims m JOIN character_repos r USING(player_id, repo_id)
+    WHERE m.player_id = b.player_id AND m.room_key = b.room_key))`;
 export const bedroomOf = (db, id) => db.prepare(`${homes} AND b.player_id = ?`).bind(id).first();
 
 // The common server-side read for doors, interiors and editing. Never send
@@ -54,7 +59,7 @@ export const knockRoom = async (room, visitor, key) => {
   const [, write, answer] = await db.batch([
     db.prepare("DELETE FROM bedroom_knocks WHERE at <= unixepoch() - 300"),
     db.prepare(`INSERT OR IGNORE INTO bedroom_knocks(visitor, room_key, owner)
-      SELECT ?1, ?2, b.player_id FROM (${homes}) b WHERE b.room_key = ?2 AND b.player_id <> ?1 AND ${ringing}
+      SELECT ?1, ?2, b.player_id FROM (${doors}) b WHERE b.room_key = ?2 AND b.player_id <> ?1 AND ${ringing}
         AND NOT EXISTS (SELECT 1 FROM bedroom_guests WHERE owner = b.player_id AND guest = ?1)
         AND (SELECT count(*) FROM bedroom_knocks WHERE at > unixepoch() - 60 AND owner = b.player_id) < 16`).bind(visitor, key),
     db.prepare("SELECT owner, token, at FROM bedroom_knocks WHERE visitor = ? AND room_key = ?").bind(visitor, key)
@@ -74,7 +79,7 @@ const door = async (db, key, id) => {
     AND NOT EXISTS (SELECT 1 FROM bedroom_guests WHERE owner = b.player_id AND guest = ?2) AS knock,
     EXISTS (SELECT 1 FROM bedroom_knocks WHERE visitor = ?2 AND room_key = ?1 AND at > unixepoch() - 300) AS cooling,
     NOT EXISTS (SELECT 1 FROM bedroom_settings WHERE player_id = b.player_id AND dnd = 1) AS swap
-    FROM (${homes}) b WHERE b.room_key = ?1`).bind(key, id).first();
+    FROM (${doors}) b WHERE b.room_key = ?1`).bind(key, id).first();
   return json({ door: row });
 };
 
