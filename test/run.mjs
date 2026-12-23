@@ -24406,8 +24406,8 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const beds = H.mattresses.filter((bed) => bed.room === room);
       const hanging = H.hangingSigns.includes(door);
       const mounted = beds.length === 1 ? !hanging && node.position.y === room.floor + 4 : hanging && meta.lines[0] === code;
-      return { code, sign: meta.lines[0], count: beds.length, mounted,
-        match: !!room.roomKey && beds.every((bed) => bed.roomKey === room.roomKey && bed.sheet.pattern.hash === meta.hash) };
+      return { code, sign: meta.lines[0], count: beds.length, mounted, ids: beds.map(bed => bed.restId),
+        match: !!room.roomKey && beds.every((bed) => H.bedsById[bed.restId] === bed && bed.roomKey === room.roomKey && bed.sheet.pattern.hash === meta.hash) };
     });
     const rooms = H.denSites.map((s) => {
       const meta = H.roomSigns.find((g) => g.room === s.room).node.geometry.roomLifehashSign;
@@ -24473,7 +24473,11 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
   const original = ["9EA934A5", "B0678865", "45431C0C", "AA6A034D", "DEA95991", "449256EA",
     "4B5C768F", "E850EE95", "77296A74", "DD63F472", "462A54F1", "D31899CE", "3D3C7381", "B126710A", "9F6320F3", "45BAAB50"];
   const singles = ["45431C0C", "3D3C7381", "9F6320F3"], doors = new Map(r.doors.map((d) => [d.code, d]));
+  // In the original network order, retired rooms leave both slots empty.
+  const retired = new Set([6, 7, 42, 43, 44, 45, 62, 63, 64, 65, 80, 81, 90, 91, 92, 93]);
+  const retained = Array.from({ length: 97 }, (_, i) => i + 1).filter(id => !retired.has(id));
   record("hq office: original doors retain their LifeHash and sleeping places on every tier",
+    r.doors.flatMap(d => d.ids).join() === retained.join() &&
     doors.size === 42 && !doors.has("3C857AB8") && doors.size === r.doors.length && r.doors.reduce((n, d) => n + d.count, 0) === 81 && r.doors.every((d) => d.match && d.mounted) && original.every((key) => doors.get(key)?.count === (singles.includes(key) ? 1 : 2)),
     JSON.stringify(r.doors));
   record("hq office: the office and den show their owners and retain their original LifeHashes and single beds",
