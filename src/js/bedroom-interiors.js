@@ -393,7 +393,10 @@
       else revoke();
       fire.dispose();
     };
-    return { nearby, step, cue: fire.cue, occupied, placeWorktop, bunk: true, sleep, canSleep, occupies, fire, inside, dispose };
+    // A pick on any drawer or the chair selects the whole desk in the cutaway.
+    const worktopNodes = row.privatePreview ? deskParts.map(({ part }) => part) : null;
+    return { nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes,
+      bunk: true, sleep, canSleep, occupies, fire, inside, dispose };
   };
   BL.bedroomInteriors = { preview, fixture, create };
 })();
