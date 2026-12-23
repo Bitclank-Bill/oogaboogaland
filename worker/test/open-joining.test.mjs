@@ -992,7 +992,7 @@ test("contract: bedroom owners exchange only a live private offer and share the 
   const { publishRoom } = await import("../src/main-room.js");
   const original = { format: 1, room: source, palette: "lagoon", lighting: "amber", furniture: "writing-desk",
     art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Hello" };
-  db.exec("INSERT INTO character_repos(player_id,repo_id) VALUES(501,77),(502,88)");
+  db.exec("INSERT INTO character_repos(player_id,repo_id,checked_at) VALUES(501,77,unixepoch()),(502,88,unixepoch())");
   await env.DB.batch(publishRoom(env.DB, 501, 77, original));
   await env.DB.batch(publishRoom(env.DB, 502, 88, { format: 1, room }));
   assert.equal(await act(alice, "move"), 409, "an occupied room requires consent");
@@ -1022,6 +1022,20 @@ test("contract: bedroom owners exchange only a live private offer and share the 
   retry();
   assert.equal(await send(), 200);
   const [pending] = (await state(bob)).offers;
+  // A moderation decision between the ownership read and the final write
+  // must not let a held layout reappear under a new door's revision.
+  const feed = await call(alice, env, "/api/characters/published?rooms=1&revisions=1");
+  const revision = feed.body.rooms.find(row => row.key === source).revision, batch = env.DB.batch;
+  env.DB.batch = statements => {
+    if (statements.some(s => s.sql.includes("INSERT INTO main_room_transfers"))) {
+      env.DB.batch = batch;
+      db.prepare("INSERT INTO appearance_quarantine(revision,player_id,kind,subject,created_at) VALUES (?,501,'room',?,unixepoch())").run(revision, source);
+    }
+    return batch(statements);
+  };
+  assert.equal(await respond(bob, "accept", pending.token), 409);
+  assert.equal(claim(501).room_key, source);
+  db.prepare("DELETE FROM appearance_quarantine WHERE revision = ?").run(revision);
   assert.equal(await respond(bob, "accept", pending.token), 200);
   assert.equal(await respond(bob, "accept", pending.token), 409);
   assert.equal(claim(502).room_key, source);
