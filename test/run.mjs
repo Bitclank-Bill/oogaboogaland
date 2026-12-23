@@ -41657,6 +41657,11 @@ const cleanroomGuess = { name: "cleanroom guess", why: "playthrough: Beat the Go
     Storage.prototype.setItem = function (k, v) { stored.push(k + "=" + v); return put.call(this, k, v); };
     const modal = document.getElementById("board-modal"), text = () => document.querySelector(".guess-reader").textContent, press = (k) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })), go = () => document.querySelector(".guess-reader .sweep-go");
     const space = () => { for (const type of ["keydown", "keyup"]) { window.dispatchEvent(new KeyboardEvent(type, { key: " ", code: "Space", bubbles: true })); B.advance(0.1, 1 / 30); } };
+    // The gorilla calls out once he is in view, and not to a visitor still shut in the air shower: a line nobody could
+    // see is said again, and one that was seen is not.
+    let line = null, calls = 0; const one = C.create({ root: BL.scene.createNode(), input: { add() {} }, targets: [], fx: { say: () => { calls++; line = { placed: false }; }, speech: () => line }, host: () => null });
+    const hail = (z) => { one.update(0.1, { x: 0, y: 0, z: CM.LAYOUT.LOCK.z0 + z }); return calls; };
+    out.called = [hail(0.8), hail(-0.6), hail(-0.6), (line = null, hail(-1)), (line.placed = true, hail(-1)), (line = null, hail(-1))]; one.dispose();
     // The stand is in reach on foot with the sweep's every place filled, and shuts off none of its bay's own work.
     CM.furnish([...BL.cleanroomStations.blocks(), ...C.blocks(), ...W.everywhere()]); CM.floorOf();
     const seen = new Map(), queue = [[0, CM.LAYOUT.LOCK.z0 - 1.5]], key = (x, z) => Math.round(x * 4) + "," + Math.round(z * 4); seen.set(key(...queue[0]), queue[0]);
@@ -41681,6 +41686,7 @@ const cleanroomGuess = { name: "cleanroom guess", why: "playthrough: Beat the Go
     return out; })()`);
   record("cleanroom guess: the gorilla's stand is reached on foot and shuts nothing else off, and Space opens the game", r.reach && !r.shut.length && r.act === "PLAY" && /Bet I can guess/.test(r.intro), JSON.stringify([r.reach, r.shut, r.act, r.intro]));
   record("cleanroom guess: both rounds play to forty flips by the letter keys, each judged on a guess kept before it, and the card names the habit", r.kept.length === 40 && r.kept.every(Boolean) && r.one.n === 40 && r.one.right > 20 && r.over === 40 && r.early && r.two.n === 40 && r.two.sides === 2 && /^What gave you away/.test(r.card) && /You switched sides \d+ times out of 39/.test(r.card) && /doesn't show that flips are secure/.test(r.card) && /Never make up the randomness/.test(r.card), JSON.stringify(r));
+  record("cleanroom guess: the gorilla calls out to a visitor who is out of the air shower, until he has been seen to once", String(r.called) === "0,1,1,2,2,2", JSON.stringify(r.called));
   record("cleanroom guess: it guesses a habit and not a coin", Math.abs(r.rates[0] - 0.5) < 0.02 && r.rates[1] > 0.6, JSON.stringify(r.rates));
   record("cleanroom guess: nothing is sent or saved, the bay's own count is left alone, and closing it forgets the flips", r.sent === 0 && !r.stored.length && r.bay && r.again[0] === 0 && r.again[1] && r.gone, JSON.stringify([r.sent, r.stored, r.bay, r.again, r.gone]));
 } };

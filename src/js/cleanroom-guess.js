@@ -18,8 +18,9 @@
   const { models } = BL, { cached } = models, { createNode, addChild } = BL.scene;
   const { LAYOUT, INK } = BL.cleanroomModels, { TONE, bag, piece, close } = BL.cleanroomKit, { SANS, INK: UI } = BL.cleanroomLessons;
   const FLIPS = 40, HEADS = 1, SIDE = ["TAILS", "HEADS"];
-  // How near an Ooga stands to play and how near the gorilla calls out, the seconds between the coin's flips, and how
-  // long the button after round one waits, so a last quick press is not taken for it.
+  // How near an Ooga stands to play and how near the gorilla calls out, once they are through the air shower, whose
+  // walls would hide it; the seconds between the coin's flips, and how long the button after round one waits, so a
+  // last quick press is not taken for it.
   const REACH = 1.4, HAIL = 5, FLIP_S = 0.09, HOLD_S = 0.7;
 
   // ---- the gorilla's guess ------------------------------------------------------------------------------------------
@@ -95,7 +96,7 @@
   const create = ({ root, hud, input, targets, fx, sound, host, flipper }) => {
     // The game on the dialog now: its two rounds, which one is on (null between them), the clock of what runs by
     // itself, and what is on show. Null with the dialog shut.
-    let game = null, hailed = false;
+    let game = null, calling = false, hailed = false;
     const sheet = () => el("section", "vault-reader sweep-reader guess-reader");
     const newRound = () => ({ flips: [], right: 0, kept: guess([]) });
 
@@ -189,7 +190,11 @@
       if (game) {
         game.clock += dt;
         while (game && game.on && game.on === game.coin && game.clock >= FLIP_S) { game.clock -= FLIP_S; game.toss(); }
-      } else if (!hailed && ear.y < LAYOUT.DECK.y - 1 && Math.hypot(AT.x - ear.x, AT.z - ear.z) < HAIL) { hailed = true; fx.say(host(), "Bet I can guess your next flip.", 4); }
+      } else if (!hailed && ear.y < LAYOUT.DECK.y - 1 && ear.z < LAYOUT.LOCK.z0 - 0.3 && Math.hypot(AT.x - ear.x, AT.z - ear.z) < HAIL) {
+        // (again, if he was out of view the whole time he said it)
+        const line = calling && fx.speech(host());
+        if (!line) { calling = true; fx.say(host(), "Bet I can guess your next flip.", 4); } else if (line.placed) hailed = true;
+      }
     };
     const dispose = () => { game = null; };
     const liveGeometry = (set) => { set.add(STAND()).add(FACE()); };
