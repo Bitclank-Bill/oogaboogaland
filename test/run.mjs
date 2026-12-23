@@ -24676,6 +24676,24 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
     B.pilot.possess(B.cavemen.get("w-s-bitcoin"));
     B.pilot.exitClose(false);
     B.advance(1.5, 1 / 60);
+    const orbitSpan = () => {
+      const eye = B.camera.position, o = B.pilot.orbit;
+      return Math.hypot(eye.x - o.tx, eye.y - o.ty, eye.z - o.tz);
+    };
+    // Sitting or standing used to move the camera several metres in one frame.
+    const transition = (seat, sitting) => {
+      const start = orbitSpan();
+      let span = start, step = 0, halfway = start;
+      for (let i = 0; i < 30; i++) {
+        B.advance(1 / 60);
+        const next = orbitSpan();
+        if (i === 14) halfway = next;
+        step = Math.max(step, Math.abs(next - span));
+        span = next;
+      }
+      if (step > 0.5 || Math.abs(halfway - (start + span) / 2) > 0.01 || B.pilot.orbit.tDist !== 9 || (!sitting && Math.abs(span - 9) > 0.001))
+        failed.push({ chair: seat.i, sitting, start, halfway, step, span });
+    };
     // Crossing the north gallery used to snap a walking Ooga's orbit from 9 m to 7.48 m.
     const hq = B.island.headquarters, rim = hq.room.radius;
     B.pilot.navigate({ position: { x: 0, y: hq.gallery.floor, z: -rim + 0.72 }, yaw: 0, pitch: 0.42, dist: 9 });
@@ -24683,8 +24701,7 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW", bubbles: true }));
     for (let i = 0; i < 12; i++) {
       B.advance(1 / 60);
-      const eye = B.camera.position, o = B.pilot.orbit;
-      const span = Math.hypot(eye.x - o.tx, eye.y - o.ty, eye.z - o.tz);
+      const o = B.pilot.orbit, span = orbitSpan();
       if (B.pilot.view !== "orbit" || o.tDist !== 9 || Math.abs(span - 9) > 0.001) failed.push({ gallery: i, span });
     }
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW", bubbles: true }));
@@ -24700,19 +24717,20 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
       B.pilot.navigate({ position: p, yaw: seat.ry + Math.PI, pitch: outlook ? 0.42 : 0.25, dist: outlook ? 9 : 4 });
       B.advance(0.1);
       const sat = B.crew.sitPlayer(seat), player = B.crew.player;
-      B.advance(0.1);
       if (outlook) {
+        transition(seat, true);
         // The ordinary follow view used to put the eye behind the southwest wall or inside the roof.
         const { position: eye, target: at } = B.camera;
         if (B.pilot.view !== "orbit" || B.pilot.orbit.tDist !== 9 || Math.hypot(eye.x - at.x, eye.y - at.y, eye.z - at.z) < 1 ||
             !B.island.voxelSegmentClearAt(at.x, at.y - 0.2, at.z, eye.x, eye.y - 0.2, eye.z, 0.2, 0.4))
           failed.push({ chair: seat.i, eye: { ...eye }, at: { ...at } });
-      }
+      } else B.advance(0.1);
       const target = outlook ? Math.atan2(seat.x, seat.z) : Math.atan2(-seat.x, -seat.z);
       const facing = Math.cos(player.root.rotation.y - target);
       const held = sat && seat.sitter === player && player.camp.seat === seat && facing > 0.99 && !player.camp.burning;
       const up = B.crew.standPlayer(), at = player.root.position;
       if (!held || !up || seat.sitter || Math.hypot(at.x - p.x, at.z - p.z) > 0.01) failed.push({ p, held, up, facing });
+      if (outlook) transition(seat, false);
     }
     const chair = seats.find(s => s.kind === "chair"), player = B.crew.player, at = player.root.position;
     const key = () => {
