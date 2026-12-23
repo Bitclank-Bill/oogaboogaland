@@ -116,10 +116,6 @@ export class BedroomPrivacy {
       if (r && (!p.body || p.zone !== r.zone || !(p.bedroom === r ? stays(r, p) : admits(r, p)))) this.relocate(p, r);
       else p.bedroom = r;
       if (p.camera && (r || this.cameraInside(p.camera))) p.camera = null;
-      if (p.pet) {
-        const pet = this.at({ x: p.pet[0], y: p.pet[1], z: p.pet[2] });
-        if (pet && pet !== p.bedroom && !admits(pet, p)) p.pet = undefined;
-      }
       this.updateApproach(p);
     }
     this.sync();
@@ -133,6 +129,11 @@ export class BedroomPrivacy {
 
   cameraInside(camera) {
     return this.at({ x: camera[0] / 100, y: camera[1] / 100, z: camera[2] / 100 });
+  }
+
+  petDenied(p, pose, bodyRoom) {
+    const r = this.at({ x: pose[0], y: pose[1], z: pose[2] });
+    return r && (p.held || p.bedroomPending || !p.body || r !== bodyRoom && !admits(r, p));
   }
 
   // Binding callers receive account IDs, never the socket or the grant list.
@@ -202,10 +203,7 @@ export class BedroomPrivacy {
     // Go Live uses its own eye in centimetres. A public zone name or a
     // remote mount cannot put either end of the broadcast inside HQ rooms.
     if (msg.bc && (r || this.cameraInside(msg.bc))) msg.bc = undefined;
-    if (msg.pet) {
-      const pet = this.at({ x: msg.pet[0], y: msg.pet[1], z: msg.pet[2] });
-      if (pet && pet !== r && !admits(pet, p)) msg.pet = undefined;
-    }
+    if (msg.pet && this.petDenied(p, msg.pet, r)) msg.pet = undefined;
     return true;
   }
 
@@ -345,6 +343,15 @@ export class BedroomPrivacy {
     for (const p of room.players.values()) {
       const r = p.bedroom;
       if (r && !stays(r, p)) { this.relocate(p, r); this.updateApproach(p); }
+      // The driver can stand still in the hall while the pet is inside.
+      // Revoke its last pose even when no new movement arrives.
+      if (p.pet && this.petDenied(p, p.pet, p.bedroom)) {
+        p.pet = undefined;
+        p.snapKey = null;
+        if (!p.held) room.saveAttachment(p);
+        room.dirty = true;
+        room.scheduleFlush();
+      }
       // A previous approach may no longer be authorized when an owner
       // shuts the door or leaves. Never carry its request into the next mask.
       if (p.gate && (p.bedroom === p.gate || admits(p.gate, p))) p.gate.next |= p.gateMask;

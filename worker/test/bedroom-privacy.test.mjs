@@ -75,6 +75,34 @@ test("regression: a hall pose cannot place a pet or broadcast mount inside a cla
   assert.equal(next.bc, undefined);
 });
 
+test("regression: a stationary driver in the hall loses the pet's interior pose when passage closes", async () => {
+  const { privacy, owner, other, guest, move, set } = await setup();
+  move(owner, 37);
+  const drive = p => {
+    const next = { x: 0, y: -7, z: 22, pet: [0, -7, 32, 0, 0] };
+    assert.ok(privacy.admit(p, next));
+    Object.assign(p, next);
+    privacy.pose(p);
+  };
+  await set(owner, "held", true);
+  drive(other);
+  drive(guest);
+  assert.ok(other.pet);
+  assert.equal(other.bedroom, null);
+  assert.equal(other.privateToken, null);
+  privacy.room.dirty = false;
+  await set(owner, "held", false);
+  assert.equal(other.pet, undefined);
+  assert.equal(other.z, 22);
+  assert.ok(privacy.room.dirty);
+  assert.ok(guest.pet);
+  await set(owner, "dnd", true);
+  await set(owner, "suspend", true);
+  assert.equal(guest.pet, undefined);
+  drive(guest);
+  assert.equal(guest.pet, undefined);
+});
+
 test("regression: releasing a body, changing zones or refreshing a claim cannot reuse an interior pose", async () => {
   const { privacy, guest, other, owner, move, set } = await setup();
   assert.ok(move(owner, 37) && move(guest, 36));

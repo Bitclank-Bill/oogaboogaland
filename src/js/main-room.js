@@ -544,10 +544,20 @@
         render();
       } catch { /* Preserve the last good view through a failed poll. */ }
     };
-    const step = (now, p, feet, dt = 0, actors) => {
+    const step = (now, p, feet, dt = 0, actors, pet) => {
       // The local Worker can enforce admission even on a page opened
       // without the debug controls.
       if (!spaces.length && (previewDoors || BL.bedroomSession?.gates.size)) enablePrivacy();
+      if (spaces.length && pet?.drive) {
+        petAt.x = pet.drive[0]; petAt.y = pet.drive[1]; petAt.z = pet.drive[2];
+        if (forbidden(petAt, 0)) {
+          // Relinquish the controls before the pilot samples the pet's
+          // eyes. The follower will find a fresh spot beside its Ooga.
+          pet.stopControl();
+          pet.mode = 0;
+          pet.node.visible = pet.warm = false;
+        }
+      }
       const underground = feet < -4 && BL.net.state.characterRepos;
       if (login && login !== BL.net.state.me?.login) {
         login = claimOf = claim = own = backup = selected = review = null;
@@ -602,14 +612,14 @@
     };
     // The socket can know a claim before the public decor feed arrives.
     // The visual owner of a custom door also need not be a standard gate.
-    const spaces = [];
+    const spaces = [], petAt = { x: 0, y: 0, z: 0 };
     const enablePrivacy = () => {
       for (const sign of hq.roomSigns) {
         const room = sign.room;
         spaces.push({ room, s: Math.sin(room.angle), c: Math.cos(room.angle),
           door: Math.hypot(room.entrance.x, room.entrance.z) + 0.37, roof: null });
       }
-      Object.assign(BL.mainRoom, { cameraClear, transmission, privateAt, labelsVisible, protectView });
+      Object.assign(BL.mainRoom, { cameraClear, transmission, privateAt, labelsVisible, protectView, spaceAt });
     };
     const spaceAt = (p, pad = 0) => {
       if (p.y > -2.75 + pad || p.y < -23.51 - pad) return null;
@@ -628,7 +638,8 @@
     // through glass and open doors.
     const labelsVisible = p => {
       const room = spaceAt(p), eye = camera.position;
-      if (room !== spaceAt(eye)) return false;
+      // A pet's eye alone never makes the driver an occupant.
+      if (room !== spaceAt(eye) || room && BL.bedroomSession.gates.get(room.roomKey)?.inside === false) return false;
       return !room || sites.get(room)?.gates?.labelsVisible(eye, p) !== false;
     };
     const privateAt = p => {
@@ -656,8 +667,17 @@
     };
     // Targeted looks and pet views can replace the swept orbit entirely.
     // Recheck the last eye too, since this frame may revoke its access.
-    const protectView = (radius, overhead, heightAt) => {
-      const eye = camera.position, room = forbidden(eye, radius);
+    const protectView = (radius, overhead, heightAt, pet) => {
+      const eye = camera.position;
+      // A long muzzle can reach through a closed panel while the pet's
+      // feet are still clear. Keep its view direction on the near side.
+      if (pet?.drive && pet.node.cameraHidden &&
+          !cameraClear(pet.x, eye.y, pet.z, eye.x, eye.y, eye.z, radius)) {
+        camera.target.x += pet.x - eye.x;
+        camera.target.z += pet.z - eye.z;
+        eye.x = pet.x; eye.z = pet.z;
+      }
+      const room = forbidden(eye, radius);
       if (room) {
         const safe = haveEye && !forbidden(lastEye, radius);
         eye.x = safe ? lastEye.x : room.approach.x;
@@ -687,7 +707,7 @@
       if (displayed === sites) displayed = null;
       if (unmount) unmount();
       for (const space of spaces) if (space.roof) removeChild(root, space.roof);
-      if (BL.mainRoom.transmission === transmission) BL.mainRoom.transmission = BL.mainRoom.cameraClear = BL.mainRoom.privateAt = BL.mainRoom.labelsVisible = BL.mainRoom.protectView = null;
+      if (BL.mainRoom.transmission === transmission) BL.mainRoom.transmission = BL.mainRoom.cameraClear = BL.mainRoom.privateAt = BL.mainRoom.labelsVisible = BL.mainRoom.protectView = BL.mainRoom.spaceAt = null;
       document.removeEventListener("keydown", escape, true);
       clearInterval(interval); card.remove(); reopen.remove();
       for (const site of sites.values()) remove(site);

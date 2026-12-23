@@ -213,8 +213,13 @@ out clears the restrictions for solo play. The preview minimap omits
 another bedroom’s occupants, while ordinary poses still draw nearby bodies.
 
 The island checks the coordinates before accepting a body pose, including
-a gorilla, and checks a separate pet position before relaying it. A public
-window requires a crossing of the aperture. A claim refresh cannot turn
+a gorilla, and checks a separate pet position before relaying it. Driving
+a pet alone grants no room membership or occupant nameplates. If the pet
+loses access while the driver is outside, the island clears its last
+position without waiting for movement. Control returns to the Ooga and
+the pet follows again.
+
+A public window requires a crossing of the aperture. A claim refresh cannot turn
 old coordinates into a window visit. Leaving the zone or releasing a body
 clears its last bedroom position. The island also discards broadcast mounts
 with a body or camera inside a claimed bedroom. The island sends the physical
@@ -237,7 +242,9 @@ ordinary proximity permissions intact. The Online Oogas panel withholds
 the distance and camera shortcut for someone in another bedroom.
 
 The hub checks the final eye of a targeted or pet view against the same
-socket decisions as the ordinary camera sweep. Overhead cutaways keep a
+socket decisions as the ordinary camera sweep. The pet camera also checks
+the distance from the pet's body to its eyes so a long muzzle cannot see
+through a closed panel. Overhead cutaways keep a
 rock ceiling over other players’ rooms and entrance passages. Glass and
 open doors still give a natural view from outside.
 
