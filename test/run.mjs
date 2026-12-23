@@ -70129,7 +70129,7 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       B.pilot.navigate(S.topView);P.advance(.3);
       const spring=!context.hidden&&context.textContent.includes("Ride Slide")&&!S.rideRoot.visible;
       key(" ",true);key(" ",false);key("w",true);
-      let lastSlide=false,firstAir=null,rideFrames=0,steepFrames=0;
+      let lastSlide=false,firstAir=null,takeoff=null,rideFrames=0,steepFrames=0;
       const watch=()=>{
         if(S.state.phase==="slide"){
           const t=B.camera.target;
@@ -70138,7 +70138,10 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
           // Count time actually looking down more than 60 degrees in first person.
           if(lastSlide&&eye.y-t.y>Math.sqrt(3)*Math.hypot(t.x-eye.x,t.z-eye.z))steepFrames++;
         }
-        if(S.state.phase==="air"&&firstAir===null)firstAir=!head.cameraHidden&&distance()>A.bodyHeight*2;
+        if(S.state.phase==="air"&&firstAir===null){
+          firstAir=!head.cameraHidden&&distance()>A.bodyHeight*2;
+          takeoff=sample();
+        }
       };
       P.advance(10,watch);
       const chutePose=sample(),fast=[sprayCount(-1),sprayCount(1)];
@@ -70185,7 +70188,10 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const guest=D.remotes.body(81).root;
       const together=S.rideRoot.visible&&!S.active&&!!guest.quaternion&&!!D.remotes.body(82).root.quaternion&&
         Math.hypot(guest.position.x-chutePose.x,guest.position.z-chutePose.z)<1;
-      BL.net.remotes.delete(82);peer(81,"portlandhodl",airPose);P.advance(.2);
+      BL.net.remotes.delete(82);peer(81,"portlandhodl",takeoff);P.advance(.1);
+      const lip=S.track.end,atLip=S.rideRoot.visible&&!!guest.quaternion&&
+        Math.hypot(guest.position.x-lip.x,guest.position.y-lip.y,guest.position.z-lip.z)<2;
+      peer(81,"portlandhodl",airPose);P.advance(.2);
       const launch=S.rideRoot.visible&&!!guest.quaternion&&Math.hypot(guest.position.x-S.track.end.x,guest.position.z-S.track.end.z)>100&&
         Math.hypot(guest.position.x-airPose.x,guest.position.z-airPose.z)<1;
       peer(81,"portlandhodl",boatPose);P.advance(.2);
@@ -70194,11 +70200,11 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const normal=!guest.quaternion&&!S.rideRoot.visible;
       peer(81,"portlandhodl",chutePose);P.advance(.1);BL.net.remotes.delete(81);P.advance(.1);
       const gone=!S.rideRoot.visible&&!D.remotes.body(81)&&!S.active&&B.pilot.player===A;
-      return {together,launch,rescue,normal,gone,spring,boarding,rising,arrival,results,again,canceled,approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
+      return {together,atLip,launch,rescue,normal,gone,spring,boarding,rising,arrival,results,again,canceled,approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
     })()`);
     const {idle,stopped,launched,flying,impact,aboard,returned,obstruction}=ride;
     record("DSB slide: spectators see simultaneous riders, launch and rescue, then clear the ride on exit or disconnect",
-      ride.together&&ride.launch&&ride.rescue&&ride.normal&&ride.gone,JSON.stringify(ride));
+      ride.together&&ride.atLip&&ride.launch&&ride.rescue&&ride.normal&&ride.gone,JSON.stringify(ride));
     record("DSB slide: waterfront prompt, skippable ascent and full lift from the waterfall",ride.boarding&&ride.rising&&ride.arrival,JSON.stringify(ride));
     record("DSB slide: results match, replay resets tricks and canceling the lift restores control",ride.results&&ride.again&&ride.canceled,JSON.stringify(ride));
     record("DSB slide: ride at eye level through the ramp and reveal the rider on launch or early exit",ride.riding&&ride.restored&&ride.lastSlide&&ride.firstAir,JSON.stringify(ride));
