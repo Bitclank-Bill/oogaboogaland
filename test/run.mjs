@@ -24669,6 +24669,21 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
   const result = await b.evaluate(`(() => {
     const B = __ooga, H = B.headquarters, seats = H.seats, failed = [];
     B.pilot.possess(B.cavemen.get("w-s-bitcoin"));
+    B.pilot.exitClose(false);
+    B.advance(1.5, 1 / 60);
+    // Crossing the north gallery used to snap a walking Ooga's orbit from 9 m to 7.48 m.
+    const hq = B.island.headquarters, rim = hq.room.radius;
+    B.pilot.navigate({ position: { x: 0, y: hq.gallery.floor, z: -rim + 0.72 }, yaw: 0, pitch: 0.42, dist: 9 });
+    B.advance(0.1);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW", bubbles: true }));
+    for (let i = 0; i < 12; i++) {
+      B.advance(1 / 60);
+      const eye = B.camera.position, o = B.pilot.orbit;
+      const span = Math.hypot(eye.x - o.tx, eye.y - o.ty, eye.z - o.tz);
+      if (B.pilot.view !== "orbit" || o.tDist !== 9 || Math.abs(span - 9) > 0.001) failed.push({ gallery: i, span });
+    }
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW", bubbles: true }));
+    if (B.crew.player.root.position.z >= -rim) failed.push({ gallery: "did not cross" });
     for (const seat of seats) {
       if (H.discSeats.includes(seat)) {
         const support = H.solids.props.supportAt(seat.x, seat.z, seat.y, 0.01);
@@ -24794,7 +24809,7 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
   record("HQ travel: Map reaches both tiers of each hall and Disc, then returns to the meadow",
     result.trips.every(([place, arrived, feet, deck, support], i) => arrived === true && Math.abs(feet - [-12.5, -7, -23.5, -18, support, 0][i]) < 0.01
       && (place !== "disc" || Math.abs(deck + 37.5) <= 1.05 && Math.abs(support - deck) < 0.15)), JSON.stringify(result.trips));
-  record("HQ logs and Disc hollows face in, outlook chairs face out with a clear orbit and all have a clear exit",
+  record("HQ gallery walks keep their zoom, logs and Disc hollows face in, outlook chairs face out with a clear orbit and all have a clear exit",
     result.hq === 12 && result.disc === 24 && result.chairs === 10 && !result.failed.length, JSON.stringify(result));
 } };
 scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice, hubHearth, hubBunkLadders] });
@@ -63880,21 +63895,29 @@ const studioSessionProof = async () => {
   const ctx={window:{BL:{net,voice},addEventListener(){}},document:doc,AbortController,location:{protocol:"https:"}};
   runInNewContext(await readFile(join(root,"src/js/sound.js"),"utf8"),ctx);
   ctx.BL=ctx.window.BL;runInNewContext(await readFile(join(root,"src/js/studio-catalogue.js"),"utf8"),ctx);
+  runInNewContext(await readFile(join(root,"src/js/studio-stage.js"),"utf8"),ctx);
   runInNewContext(await readFile(join(root,"src/js/studio-session.js"),"utf8"),ctx);
-  const session=ctx.window.BL.studioSession.create({onSeatRejected:()=>calls.rejected++}),room={screen:{geometry:{}}};session.enter(room);
+  const session=ctx.window.BL.studioSession.create({onSeatRejected:()=>calls.rejected++}),room={id:"dsb-studio",screen:{geometry:{}}};session.enter(room);
   const panel=body.children[0],video=panel.querySelector("video"),snapshot={epoch:1,revision:2,source:"sample",hands:[],invited:[],seats:[],hostId:1,mode:"presentation",allowedHost:true,canSpeak:false,position:1,playing:true,at:4000,volume:.7};
   accept({t:"studio",state:snapshot});await Promise.resolve();await Promise.resolve();
   const airButton=panel.querySelector("[data-air]");
   airButton.fire("click");
   const hidden=airButton.hidden&&!calls.commands.length;
   accept({t:"studio-state",state:{...snapshot,stageOwner:true,allowedHost:false}});
+  net.remotes.set(2,{id:2,body:"visitor",zone:room.id,poseZone:room.id,x:0,y:.6,z:-12});
+  session.open();airButton.fire("click");
+  accept({t:"studio-result",action:"air",commandId:calls.commands.at(-1).commandId,ok:false});
+  const refused=session.isOpen;
   airButton.fire("click");
   const requested=!airButton.hidden&&calls.commands.at(-1)?.action==="air"&&calls.commands.at(-1).on===true&&airButton["aria-pressed"]==="false";
+  accept({t:"studio-result",action:"air",commandId:calls.commands.at(-1).commandId,ok:true});
+  const revealed=!session.isOpen;
+  net.remotes.delete(2);
   accept({t:"studio-state",state:{...snapshot,stageOwner:true,onAir:true}});
   airButton.fire("click");
   const released=airButton["aria-pressed"]==="true"&&calls.commands.at(-1).on===false;
   accept({t:"studio-state",state:snapshot});
-  record("Studio ON AIR: only the stage owner gets the control and state follows server acknowledgements",hidden&&requested&&released&&airButton.hidden);
+  record("Studio ON AIR: only the stage owner gets the control and state follows server acknowledgements",hidden&&refused&&requested&&revealed&&released&&airButton.hidden);
   const initial=video.muted&&video.currentTime===2&&calls.listen===0&&calls.enable===0&&room.screen.geometry.imageSurface.asset.load()===video;
   panel.querySelector("[data-sound]").fire("click");
   const connecting=session.stats.soundState==="connecting"&&video.muted&&!session.stats.soundEnabled;resolveSound();for(let i=0;i<8;i++)await Promise.resolve();
@@ -70659,21 +70682,68 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
     const B=__ooga,D=B.dsb,A=D.avatar,R=D.interiors.active.room,N=BL.net;
     const stage=()=>B.pilot.navigate({position:{x:0,y:.6,z:-9.7},yaw:0,pitch:.22,dist:4});
     const tick=n=>{for(let i=0;i<n;i++)BL.scenes.dsb.update(1/60,i/60);};
-    BL.net={...N,state:{...N.state,room:"live",selfId:102,studio:{onAir:true,seats:[],stageOwner:true}},sendPose:()=>{}};
+    let sent=null;
+    BL.net={...N,state:{...N.state,room:"live",selfId:102,studio:{onAir:true,seats:[],stageOwner:true}},sendPose:(x,y,z)=>{sent={x,y,z};}};
     try{
       stage();tick(3);
       const owner=A.root.position.z<-9.4;
       BL.net.state.studio.stageOwner=false;tick(34);
       const eye=B.camera.position,body=A.root.position;
       const tracked=body.y>5&&eye.z-body.z>3&&eye.z-body.z<6&&Math.abs(eye.x-body.x)<.1;
+      const safe=sent&&sent.z>=16&&sent.y===1.4;
       tick(56);
       const p=A.root.position,returned=p.z>=16&&p.z<=20&&Math.abs(p.y-A.baseY-1.4)<.01;
-      const clear=Array.from({length:14},(_,i)=>BL.studioStage.landing(i,N.remotes)).every(t=>R.walkable(t.x,t.z,t.x,t.z,t.y,A.bodyHeight,A));
+      const clear=Array.from({length:14},(_,i)=>BL.studioStage.landing(i,N.remotes)).every(t=>BL.studioStage.atLanding(t.x,t.y,t.z)&&R.walkable(t.x,t.z,t.x,t.z,t.y,A.bodyHeight,A));
       BL.net.state.studio.onAir=false;stage();tick(3);
-      return {owner,tracked,returned,clear,reopened:p.z<-9.4};
+      return {owner,tracked,safe,returned,clear,reopened:p.z<-9.4};
     }finally{BL.net=N;}
   })()`);
+  // #1732: the Room sends a landing, never an airborne pose. Watch the
+  // other player's body through the real remote pool, including a seated start.
+  const watchToss=()=>b.evaluate(`(()=>{
+    const B=__ooga,D=B.dsb,A=D.avatar,R=D.interiors.active.room,N=BL.net;
+    const id=9834,body=A.traits.name==="YellowBrokeIt"?"hotpixelgroup":"YellowBrokeIt";
+    const seat=R.stageSeats[0],to=BL.studioStage.landing(id,N.remotes);
+    const rec={id,login:body,display:body,body,zone:R.id,poseZone:R.id,x:seat.x,y:seat.floor,z:seat.z,yaw:0,hp:100,ko:false,jet:0,weapon:0};
+    const tick=n=>{for(let i=0;i<n;i++)BL.scenes.dsb.update(1/60,i/60);};
+    const studio={onAir:false,seats:[{id,seat:seat.studioId}],stageOwner:true};
+    BL.net={...N,state:{...N.state,room:"live",selfId:102,studio},sendPose:()=>{}};
+    N.remotes.set(id,rec);
+    try{
+      tick(2);
+      const guest=D.remotes.body(id),p=guest.root.position;
+      const landed=()=>Math.hypot(p.x-to.x,p.y-guest.baseY-to.y,p.z-to.z)<.01;
+      const started=p.z<-9.4;
+      studio.onAir=true;studio.seats=[];Object.assign(rec,to);
+      tick(1);
+      const instant=landed();
+      tick(33);
+      const actor=D.remotes.actors().find(a=>a.id===id);
+      const safe=!!actor&&Math.hypot(actor.x-to.x,actor.y-to.y,actor.z-to.z)<.01;
+      const flying=p.y-guest.baseY>4&&p.z>-9.4&&p.z<to.z;
+      tick(60);
+      const done=landed();
+      Object.assign(rec,{x:0,y:8.1,z:-22});tick(2);
+      Object.assign(rec,to);tick(1);
+      const loft=landed();
+      Object.assign(rec,{x:0,y:.4,z:-8.9});tick(2);
+      Object.assign(rec,to);tick(20);
+      const approach=!landed();
+      studio.onAir=false;tick(1);
+      const cancelled=landed();
+      studio.onAir=true;studio.stageOwner=false;
+      B.pilot.navigate({position:{x:0,y:.6,z:-9.7},yaw:0,pitch:.22,dist:4});tick(1);
+      const localInstant=A.root.position.z>=16;
+      studio.onAir=false;tick(1);
+      return {started,instant,safe,flying,done,loft,approach,cancelled,localInstant};
+    }finally{N.remotes.delete(id);BL.net=N;D.remotes.update(1/60);}
+  })()`);
+  const seen=await watchToss();
+  await motion("reduce");
+  const still=await watchToss();
   await motion(originalMotion?"reduce":"no-preference");
+  record("Studio ON AIR: spectators see the throw while collisions stay at the landing",seen.started&&!seen.instant&&seen.safe&&seen.flying&&seen.done&&seen.loft&&seen.approach&&seen.cancelled&&!seen.localInstant,JSON.stringify(seen));
+  record("Studio ON AIR: reduced motion skips both the local and spectator throw",still.started&&still.instant&&still.safe&&!still.flying&&still.done&&!still.approach&&still.cancelled&&still.localInstant,JSON.stringify(still));
   record("Studio ON AIR: Yellow stays, the steward returns visitors to a clear landing and the deck reopens",Object.values(air).every(Boolean),JSON.stringify(air));
   // Capture what a real sit sends, including the fitted body. Check the same envelopes
   // with the production Room policy, then play the assigned poses on the other page.
