@@ -4214,7 +4214,7 @@
   // How far the visitor is from `p`.
   const farOf = (p) => { const people = env.crew(), me = people && people.player; return me ? Math.hypot(me.root.position.x - p.x, me.root.position.z - p.z) : Infinity; };
   const heard = (C, p) => C.mine || farOf(p) < CASTERS.ear;
-  // The held rain's recording (`sounding`) and the maul's hold's (`holding`) each play once at a time: the visitor's own
+  // The held rain's sound (`sounding`) and the maul's hold's (`holding`) each play once at a time: the visitor's own
   // takes it from whoever has it, another player's only when it is free and they are near. Whether `C` has it now.
   const take = (C, what, p) => {
     if (!C.mine) { if (own[what] || !heard(C, p)) return false; for (let i = 0; i < others.length; i++) if (others[i][what]) return false; }
@@ -4361,7 +4361,7 @@
     // The wand's cast is its fireball, as the throw lets it go (`cast`); its two cuts strike as the sword's do.
     // The wand's cast, or the top sword's loadup let go as one (crew.js `loadCast`), is its fireball alone.
     if ((SWINGS[arms.active] === "spell" || cave.clubSwing === "cast") && step === undefined) return;
-    // The sword heard as it goes, each strike the next of its recorded swings; the slam's as it meets the ground. The
+    // The sword heard as it goes, each strike the next of its swings; the slam's as it meets the ground. The
     // maul's hammer whoosh at every strike as it goes, its slam's too.
     if (arms.active === "axe") { const p = cave.root.position; env.audio().maul(p.x, p.y + 1, p.z); }
     else if (!(step !== undefined && CUTS[step].slam)) { const p = cave.root.position; env.audio().sword(p.x, p.y + 1, p.z); }
