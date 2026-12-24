@@ -186,6 +186,31 @@ Review the named differences with the owner. Don't replace their builder
 or settings to force a match. The comparison covers the body only. Check
 personal outfits, movement clips, pets and special actions separately.
 
+### Finish a partial migration
+
+If your manifest already names your character, keep the original checkout intact.
+Use a clean OBL build and a new output directory outside your repository.
+
+```sh
+node scripts/personal-ooga.mjs complete your-login /path/to/ooga untracked/my-files
+```
+
+Read `README.md` and compare both sheets. Keep the report and `reference/` local.
+Only `additions/` contains proposed files. Check for alternate locations first.
+Review the current portrait rendered from your own checked-out body separately
+from the historical tile in `legacy/`. Generic Chat tiles stay shared. A missing
+editable builder can be proposed only for an identical fresh bake under its
+original name. Otherwise locate your own source and review any differences.
+
+The command leaves existing files in place, even in a partial archive. A
+different personal design can still produce a nonzero comparison result.
+Stop and review it with the owner. Never replace the live design to force
+a match. Use the declared spelling and folder, including standard 1 or a
+former name. If the layout or checkout changes, regenerate before copying.
+Compare the [archive](#legacy-archive) with `verify-legacy` and the live body
+with `verify` separately. A [pinned offline copy](#reviewed-offline-copies)
+uses its original reviewed files and separate importer instead.
+
 ### Publish only when you choose
 
 Keep the report, previews and reference local. Save the prior commit and
