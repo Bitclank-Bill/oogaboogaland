@@ -190,18 +190,23 @@
       reading.pages.scale.x = reading.pages.scale.y = scale;
     };
 
-    let rustSeat = null;
+    let tealSeat = null, rustSeat = null;
     if (simple) {
       node(seatBag(), 0, 0, 0, couch);
       // The lower rest ID still owns the rust mesh. Seat 18 shares its frame.
       const bag = (i, frame, label) => {
         const item = seat(i, frame, 0, .55, .05, label, 0, 1.16);
         item.seat.y = room.floor + .40;
-        item.seat.seatFront = .47;
+        item.seat.seatFront = .32;
+        item.seat.recline = -.19;
         item.seat.beanbag = true;
+        // Each bag has its own stretch of wall, clear of the other sitter.
+        const rust = i === 18, rack = at(side, rust ? 2.69 : -1.48);
+        item.seat.rack = { x: rack.x, y: room.floor, z: rack.z, ry: group.rotation.y,
+          weaponsX: rust ? [.54, .26, -.13] : [-.54, -.26, .13], wall: 0 };
         return item.seat;
       };
-      bag(17, couch, "on teal beanbag");
+      tealSeat = bag(17, couch, "on teal beanbag");
       rustSeat = bag(18, assembly("bed"), "on rust beanbag");
     } else {
       // Both cushions have their own exits in front of them.
@@ -459,6 +464,7 @@
     const placeWorktop = p => simple || placeFurniture("worktop", p);
     const canSleep = bed => (!simple || !rustSeat.sitter && !session?.taken[18] && (!session || row.owner === BL.net.state.me?.login)) &&
       (!session || session.held === (bed.bunk ? 21 : 20) || session.allowed(bed.bunk ? 21 : 20));
+    const beanbagFor = id => session?.taken[17] === id ? tealSeat : session?.taken[18] === id ? rustSeat : null;
     const occupies = (bed, id) => session?.taken[bed.bunk ? 21 : 20] === id;
     const sleep = (bed, crew) => {
       const player = crew.player;
@@ -595,7 +601,7 @@
     // A pick on any drawer or the chair selects the whole desk in the cutaway.
     const worktopNodes = furnitureNodes?.worktop || null;
     const interior = { homeBed: null, sleeping, nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
-      bunk: !simple, sleepingBag: simple, sleep, canSleep, occupies, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
+      bunk: !simple, sleepingBag: simple, sleep, canSleep, occupies, beanbagFor, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
     return interior;
   };
   BL.bedroomInteriors = { preview, fixture, create, sleeper };

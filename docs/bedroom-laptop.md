@@ -13,7 +13,7 @@ Use the integrated Personal Bedrooms build (#1778, #1781, #1780, #1779 and #1783
 
 ### HQ 2 furnishings
 
-The pilot owner’s unpartitioned writing desk preset with empty shelves and no explicit window cover selects the simple study. A low walnut table holds the laptop in the window corner. Both beanbags sit against the north wall, facing the projector screen. Approach either empty bag from the front and choose **Sit** to turn toward the screen. Sitting keeps the laptop open.
+The pilot owner’s unpartitioned writing desk preset with empty shelves and no explicit window cover selects the simple study. A low walnut table holds the laptop in the window corner. Both beanbags sit against the north wall, facing the projector screen. Approach either empty bag from the front and choose **Sit** to turn toward the screen. Sitting keeps the laptop open. The Ooga leans back with weapons and the removable jetpack against the wall. In first person the head turns with the view and the shoulders and lowered arms follow. Other players see the same turn. Standing returns the gear.
 
 The rust beanbag nearest the laptop also keeps the lower bed’s rest ID and the owner’s home assignment. Approach from the table side for **Sleep**. The owner’s Ooga sleeps sitting up, eyes closed, without changing sides. The returning NPC takes priority over a visitor sitting there. Sleep ends playback, closes the lid and retracts the screen. Waking opens the laptop with its idle picture.
 

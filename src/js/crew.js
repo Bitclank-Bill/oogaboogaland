@@ -1460,7 +1460,7 @@
   const weaponFlags = (cave) => {
     if (!cave || !cave.weapon) return 0;
     const w = cave.weapon, rounds = w.unlimited ? AMMO_MAX : Math.max(0, Math.min(31, w.ammo | 0));
-    if (w.equipped && seatStowsGun(cave)) return rounds << 3;
+    if (cave.camp.seat?.beanbag || w.equipped && seatStowsGun(cave)) return rounds << 3;
     return (w.equipped ? 2 : w.primaryEquipped ? 1 : 0) | (w.aiming ? 4 : 0) | rounds << 3;
   };
   // Standing and moving Oogas share one island cylinder, anchored at the
@@ -3869,12 +3869,12 @@
     if (!cave || !cave.weapon) return null;
     const w = cave.weapon, v = cave.visualData || (cave.visualData = new Int16Array(VISUAL_SIZE));
     // A body lying in a hammock sends the look its first-person view gives (pilot.js `shareRestLook`), as the head and the aim.
-    const lying = !!cave.camp?.seat?.lying;
+    const lying = !!cave.camp?.seat?.lying, bag = cave.camp?.seat?.beanbag;
     v[0] = Math.round(clamp(lying ? cave.restLookPitch : cave.parts.head.rotation.x, -1.57, 1.57) * 100);
     v[1] = Math.round(clamp(w.aimPitch, -1.57, 1.57) * 100);
-    v[2] = Math.round(clamp(lying ? cave.restLookYaw : w.aimYaw, -3.14, 3.14) * 100);
+    v[2] = Math.round(clamp(lying ? cave.restLookYaw : bag ? cave.parts.head.rotation.y : w.aimYaw, -3.14, 3.14) * 100);
     const handoff = w.reloadHandoff < 0 ? 1 : w.reloadHandoff === 1 ? 2 : w.reloadHandoff === 2 ? 3 : 0;
-    v[3] = (w.primaryOwned ? 1 : 0) | (w.secondaryOwned && !seatStowsGun(cave) ? 2 : 0) | (cave.jetpackOwned || cave.jet || cave.traits.footRockets ? 4 : 0)
+    v[3] = (w.primaryOwned ? 1 : 0) | (w.secondaryOwned && (bag || !seatStowsGun(cave)) ? 2 : 0) | (cave.jetpackOwned || cave.jet || cave.traits.footRockets ? 4 : 0)
       | (w.reloading ? 8 : 0) | (w.reloadSpare ? 16 : 0) | (w.meleeHeld ? 32 : 0) | (cave.skate > 0 && cave.skateRiding ? 8192 : 0)
       | handoff << 8 | (cave.twirlHand ? 1024 : 0) | (w.reloadMagazine ? 2048 : 0) | (w.swapMagazine ? 4096 : 0);
     v[4] = visualMillis(w.recoil, GUN_HOLD);
@@ -3894,6 +3894,7 @@
     const step = Math.min(628, Math.round((cave.gaitPhase % TAU + TAU) % TAU * 100));
     v[17] = gait === GAIT.walk ? 1 + step : gait === GAIT.ladder ? 2000 + step : gait === GAIT.fly ? 1000 : gait === GAIT.fall ? 1001 : 0;
     // Use two spare gait codes. Older pages see a stationary player, with the same position.
+    if (bag) v[17] = 1002;
     if (cave.parts.shinR && !lying) {
       const leg = cave.parts.legR;
       if (leg.geometry === leg.skins.seated) v[17] = cave.padLift > 0 ? 1100 + Math.min(99, Math.round(cave.padLift * 100)) : 1002;
@@ -4549,8 +4550,8 @@
       setVec(node.position, x, -bottom, wall - rear);
     };
     const BED_WEAPONS_X = [-0.48, 0.48];
-    const putBedWeapons = (cave) => {
-      const rest = cave.sleepWeapons, parts = cave.parts, bed = cave.bedroll;
+    const putBedWeapons = (cave, bed = cave.bedroll) => {
+      const rest = cave.sleepWeapons, parts = cave.parts;
       removeChild(parts.club.parent, parts.club); addChild(rest, parts.club);
       removeChild(parts.gun.parent, parts.gun); addChild(rest, parts.gun);
       // A top bunk's sleeper stands theirs on the floor too (`weaponsY`), just past the bunk's open side (`weaponsX`).
@@ -4564,8 +4565,9 @@
       parts.gun.visible = cave.weapon.secondaryOwned && !bed.hearth;
       parts.club.quaternion = null;
       parts.gunFlash.visible = false;
-      if (cave.jetpackOwned && !cave.jet && cave.jetpackGeometry && !builtInJetpack(cave)) makeJetpack(cave, cave.jetpackGeometry, cave.jetpackFlameGeometry);
-      if (cave.jet && !builtInJetpack(cave)) {
+      const parkJet = bed === cave.bedroll && !builtInJetpack(cave);
+      if (parkJet && cave.jetpackOwned && !cave.jet && cave.jetpackGeometry) makeJetpack(cave, cave.jetpackGeometry, cave.jetpackFlameGeometry);
+      if (parkJet && cave.jet) {
         if (cave.jet.node.parent) removeChild(cave.jet.node.parent, cave.jet.node);
         addChild(rest, cave.jet.node);
         cave.jet.node.quaternion = null;
@@ -4574,14 +4576,53 @@
       }
       // Both actual weapons stand on the floor and lean into the head wall.
       // Keeping them outside the body also excludes them from mattress fitting.
-      const wall = bed.interior?.sleepingBag ? -.75 : bed.sleep ? -bed.sleep.depth / 2 - bed.sleep.wallInset + 0.015 : -1.15;
+      const wall = bed.wall !== undefined ? bed.wall : bed.interior?.sleepingBag ? -.75 : bed.sleep ? -bed.sleep.depth / 2 - bed.sleep.wallInset + 0.015 : -1.15;
       setVec(parts.club.rotation, -0.18, 0, 0);
       math.quat.fromEuler(parts.gun.quaternion, -Math.PI / 2 - 0.18, 0, Math.PI / 2);
       const across = bed.weaponsX || BED_WEAPONS_X;
       leanBedWeapon(parts.club, parts.club.geometry, across[0], wall);
       leanBedWeapon(parts.gun, parts.gunBody.geometry, across[1], wall);
-      if (cave.jet && !builtInJetpack(cave)) leanBedWeapon(cave.jet.node, cave.jet.node.geometry, across[2] ?? 0, wall);
+      if (parkJet && cave.jet) leanBedWeapon(cave.jet.node, cave.jet.node.geometry, across[2] ?? 0, wall);
       if (ctx.refreshMirrorObject) ctx.refreshMirrorObject(cave.root);
+    };
+    // Use the bed's floor and wall fit for the actual weapons. A parked pack
+    // has no flight state, including when its owner has already taken it off.
+    const leaveBeanbag = cave => {
+      const rest = cave.sleepWeapons, p = cave.parts;
+      takeBedWeapons(cave);
+      if (rest.pack) { removeChild(rest, rest.pack); rest.pack = null; }
+      rest.rack = null;
+      if (cave.remoteSeated !== undefined) removeChild(root, rest);
+      if (!p.shinR) poseSeatedLegs(p, "stand");
+      p.head.poseTip = p.torso.poseTip = p.armL.poseTip = p.armR.poseTip = 0;
+      p.torso.poseYaw = p.armL.poseYaw = p.armR.poseYaw = 0;
+      cave.restEquipment = null;
+    };
+    const BAG_GEAR = { beanbag: true, release: leaveBeanbag };
+    const poseBeanbag = (cave, seat) => {
+      const p = cave.parts;
+      if (!cave.sleepWeapons.children) cave.sleepWeapons = createNode({ visible: false, sightHidden: true });
+      const rest = cave.sleepWeapons;
+      if (p.gun.parent !== rest || rest.rack !== seat.rack) {
+        if (!rest.parent) addChild(root, rest);
+        cave.restEquipment = BAG_GEAR;
+        rest.rack = seat.rack;
+        putBedWeapons(cave, seat.rack);
+      }
+      if (!p.shinR) poseSeatedLegs(p, "seated");
+      rest.visible = cave.root.visible;
+      rest.matrixLiving = !!cave.root.matrixLiving;
+      p.club.visible = cave.weapon.primaryOwned;
+      p.gun.visible = cave.weapon.secondaryOwned;
+      if (cave.jetpackOwned && !rest.pack && !builtInJetpack(cave)) {
+        const h = cave.traits.height;
+        rest.pack = createNode({ geometry: BL.hubModels.jetpack(), scale: { x: h, y: h, z: h } });
+        addChild(rest, rest.pack);
+        rest.pack.rotation.x = -.18;
+        leanBedWeapon(rest.pack, rest.pack.geometry, seat.rack.weaponsX[2], 0);
+      }
+      if (rest.pack) rest.pack.visible = cave.jetpackOwned;
+      lounge(cave, seat);
     };
     const resetPose = (cave) => {
       cave.root.position.y += cave.restLower; cave.restLower = 0;
@@ -4853,6 +4894,7 @@
     const clearSeat = cave => {
       const seat = cave.camp.seat;
       if (!seat) return;
+      if (cave.restEquipment === BAG_GEAR) leaveBeanbag(cave);
       seatPad(cave, 0);
       if (seat.sitter === cave) seat.sitter = null;
       if (seat.poseLegs) seat.poseLegs(cave.parts, false);
@@ -6403,6 +6445,7 @@
         cave.root.position.z += fit.seatForward * Math.cos(seat.ry);
       } else if (!seat.lying && !seat.ground && (models.deepBody(cave) || shellRig(cave))) fitDeep(cave, seat);
       if (cave.parts.shinR && !seat.lying && !seat.ground) fitLegs(cave, seat);
+      if (seat.beanbag) poseBeanbag(cave, seat);
       return true;
     };
     const beginPanic = (cave) => {
@@ -9610,7 +9653,7 @@
     };
     // Put the jetpack on a caveman's back
     const wearJetpack = (cave, geometry, flameGeometry) => {
-      if (cave.jet || ctx.jetpackAllowed && !ctx.jetpackAllowed(cave)) return null;
+      if (cave.jet || cave.camp.seat?.beanbag || ctx.jetpackAllowed && !ctx.jetpackAllowed(cave)) return null;
       if (!jetpackRefills(cave)) cave.jetRecovering = false;
       if (builtInJetpack(cave)) {
         cave.rocketJumpTime = 0;
@@ -10013,11 +10056,27 @@
       if (cave.jet && cave.jetFuel < JET_LAUNCH_FUEL && jetpackRefills(cave) && grounded(cave)) cave.jetRecovering = true;
     };
     // Call after the camera's damped angles update, keeping pose and view in lockstep.
+    // Turn the shoulders under the gaze. The hips and legs keep facing the screen.
+    const lounge = (cave, seat) => {
+      const p = cave.parts;
+      p.head.poseTip = p.torso.poseTip = p.armL.poseTip = p.armR.poseTip = seat.recline;
+      p.torso.poseYaw = p.armL.poseYaw = p.armR.poseYaw = p.head.rotation.y * .64;
+      setVec(p.armL.rotation, -.32, -.24, .38);
+      setVec(p.armR.rotation, -.32, .24, -.38);
+      if (cave.modelled) p.forearmL.rotation.x = p.forearmR.rotation.x = -.65;
+    };
     const lookPlayer = (heading, pitch, mix, viewRotation = null) => {
       if (!player || player.grabbedBy) return;
       clearHeadLook(player);
       if (player.camp.rolling) return;
       const root = player.root, head = player.parts.head, seat = player.camp.seat;
+      if (seat?.beanbag) {
+        const turn = heading - root.rotation.y;
+        head.rotation.y = clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), -1.45, 1.45) * mix;
+        head.rotation.x = pitch * mix - seat.recline;
+        lounge(player, seat);
+        return;
+      }
       // Sitting up with nothing to look at, the head faces straight out from the seat.
       if (mix <= 0) { if (seat && !seat.lying && !seat.allowWeapons) head.rotation.x = head.rotation.y = 0; return; }
       if (seat && !seat.allowWeapons) {
@@ -10289,6 +10348,7 @@
         if (cave.parts.hangers) swingHangers(cave, cave.animation.dt);
         if (cave === player) posePeek(cave, cave.animation.dt);
         poseWeapon(cave);
+        if (cave.camp.seat?.beanbag) poseBeanbag(cave, cave.camp.seat);
         if (cave.slamTuck || cave.slamNod || cave.spellLook) {
           const k = cave.slamTuck || 0, parts = cave.parts, nod = headNod(cave);
           parts.legR.rotation.x = lerp(parts.legR.rotation.x, SLAM_LEG_R, k);
@@ -10596,7 +10656,7 @@
       get combatEnabled() { return combatEnabled; },
       get weaponsEnabled() { return weaponsEnabled; },
       cavemen, list: crewList, fanSlots, stateOf, stateCounts, workingCavemen, refreshStates, embody, readyBody, resumeFromHost, sleepDiagnostics, refreshRosterRow, updateFan, rush, pokeCave, idleSay, drawDrops,
-      throwTomato, clearProjectiles, control, release, relocatePlayer, assignRooms, mayUseBed, sleepPlayer, wakePlayer, poseSleeper, wakeSleeper, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
+      throwTomato, clearProjectiles, control, release, relocatePlayer, assignRooms, mayUseBed, sleepPlayer, wakePlayer, poseSleeper, wakeSleeper, poseBeanbag, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
       actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, puff, signature, headCeiling, fitFlight, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
       get sleeping() { return !!(player && player.bedTravel.manual && player.state === "sleeping"); },
       // The driven Ooga's steering as last set, the world direction in `x` and `z`; live, not a copy.

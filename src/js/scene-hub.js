@@ -13300,11 +13300,14 @@
         floatPose(cave, feet, height, 0, now);
         const bed = rec.rest && rec.rest[0] > 0 ? headquarters.bedsById[rec.rest[0]] : null;
         const resting = bed && (!bed.privateRoom || bed.interior?.occupies(bed, rec.id) && bed.sleeper?.homeBed !== bed);
+        const bag = cave.remoteSeated && !rec.rest && headquarters.mainRooms.beanbagFor(rec.id);
+        if (!bag && cave.restEquipment?.beanbag) cave.restEquipment.release(cave);
         if (!resting) crew.wakeSleeper(cave);
         const h = hammockAt(rec.x, rec.z);
         if (cave.restBed && cave.restBed !== h) cave.restBed.upright(cave);
         if (h) h.poseRemote(cave, feet, rec, remoteShown(rec) && cave.root.visible);
         if (resting) poseRemoteBed(cave, rec, bed, dt);
+        if (bag) crew.poseBeanbag(cave, bag);
         if (BL.net.state.interiors && remoteShown(rec)) headquarters.mainRooms.footstep(cave, rec);
         if (poolEffectsActive) mempoolIsland.wake(cave.root, p.x, feet, p.z, height, 0.35);
       }
