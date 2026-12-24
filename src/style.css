@@ -15512,8 +15512,8 @@ body.dsb-menu-open :is(.bottom-hud,.top-hud,#joy-move,#joy-look,#act,.weapon-hud
 
 @media (pointer: coarse) and (orientation: portrait) and (max-width: 380px) {
   #block { --block-map-right: 4px; }
-  body[data-ui="next"] .presets[data-scene="block"] { gap: 4px; }
-  body[data-ui="next"] .presets[data-scene="block"] button { padding: 0 8px; }
+  :root body .topbar > .presets[data-scene="block"] { gap: 4px; }
+  :root body .presets[data-scene="block"] button { padding: 0 8px; }
 }
 
 @media (pointer: coarse) and (orientation: portrait) and (max-width: 380px), (pointer: coarse) and (orientation: landscape) and (max-width: 760px) {
