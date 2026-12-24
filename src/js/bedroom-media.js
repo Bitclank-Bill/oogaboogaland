@@ -35,7 +35,7 @@
     // Capture can be acknowledged after the picker has hidden the island.
     // Keep the last listener pose even before a share exists.
     const ear = { x: 0, y: 0, z: 0, fx: 0, fz: 0 };
-    let controls, end, project, seek, stream, tab, youtube, media, at, level, owner = false;
+    let controls, end, project, seek, stream, tab, youtube, media, at, level, owner = false, audience = false;
     let picking = 0, disposed = false, closeTimer, responseAt = Date.now();
     const slider = (parent, title, min, max, initial, change) => {
       const row = element(parent, "div");
@@ -205,6 +205,7 @@
           controls = end = seek = project = null;
         }
       }
+      audience = msg.viewers > 0 || msg.listeners > 0;
       summary.textContent = owner && msg.media ? msg.viewers + " watching · " + msg.listeners + " outside" : "";
       // Crossing an open threshold changes picture access. Keep the same
       // listener and its playback permission while the audio remains live.
@@ -266,7 +267,7 @@
     const refresh = setInterval(watch, 3000);
     window.addEventListener("pagehide", leave);
     write("watch");
-    const sharing = () => owner && tab && stream?.active && Date.now() - responseAt <= 12000;
+    const sharing = () => owner && audience && tab && stream?.active && Date.now() - responseAt <= 12000;
     return { site, receive, step, dispose, sharing, packet: (data, magic) => {
       if (level === 2 || magic === 0x31414c42) tab?.packet(data, magic);
     } };

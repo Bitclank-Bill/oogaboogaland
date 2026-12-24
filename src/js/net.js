@@ -27,7 +27,7 @@
 // A tab nobody has touched for IDLE_PAUSE_MS, shown or hidden, leaves the room (`paused`) and rejoins at its next input
 // or when it is looked at again (`idle`, heard by `subscribeIdle`, which game-net.js follows): every minute the room
 // and the games it wakes stay awake is billed, so a tab left open must not hold them all day. Hosting a live
-// screen capture in the local bedroom pilot defers the ordinary idle exit. In voice it is asked
+// screen capture with an audience in the local bedroom pilot defers the ordinary idle exit. In voice it is asked
 // first (still-there.js), once nobody has touched it or spoken for VOICE_ASK_MS, and leaves VOICE_ANSWER_MS later
 // unless somebody does either: a visitor quietly listening looks the same as one who has gone.
 // The room's clock: `serverNow()` estimates it from the timestamps on `welcome` and `state`, keeping the

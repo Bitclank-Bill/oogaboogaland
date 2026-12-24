@@ -137,7 +137,7 @@ same floor. The entrance passage carries audio only. The owner sees counts for b
 audiences. No microphone access, recording, saved media links or playback
 history. The island holds the source, time, projector state and recipients in memory.
 The embedded YouTube player contacts [external services](external-sources.md)
-when a viewer enters during playback. An active screen share defers the host’s ordinary ten-minute idle exit. Voice keeps its own inactivity checks. Stopping, leaving or the owner sleeping in either bunk or the sleeping beanbag ends delivery.
+when a viewer enters during playback. An active screen share defers the host’s ordinary ten-minute idle exit only while the room reports a viewer or listener. Voice keeps its own inactivity checks. Stopping, leaving or the owner sleeping in either bunk or the sleeping beanbag ends delivery.
 
 **Saved bedrooms.** With the [bedroom editor](character-repos.md#bedroom-editor)
 enabled, D1 stores a private library by numeric account ID. It includes layout

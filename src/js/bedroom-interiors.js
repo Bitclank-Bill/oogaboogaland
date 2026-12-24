@@ -475,6 +475,10 @@
     const session = preview || row.privatePreview ? null : BL.bedroomUse.create(row, apply, revoke, suspend);
     if (session) suspend();
     const sleeping = () => !!(interior.homeBed?.sleeper || mattress?.sleeper || session?.home || session?.taken[20] || session?.taken[21]);
+    // The reservation carries the island player ID. Either bunk may
+    // belong to a visitor, so match its occupant to this room's owner.
+    const ownerAt = id => id > 0 && (id === BL.net.state.selfId ? BL.net.state.me : BL.net.remotes.get(id))?.login === row.owner;
+    const ownerResting = () => session ? ownerAt(session.taken[20]) || ownerAt(session.taken[21]) : !!mattress?.sleeper;
     const occupied = id => {
       if (id === "bed") return sleeping() || !!(rustSeat && (rustSeat.sitter || session?.taken[18]));
       const frame = furniture[id];
@@ -639,8 +643,7 @@
     };
     // A pick on any drawer or the chair selects the whole desk in the cutaway.
     const worktopNodes = furnitureNodes?.worktop || null;
-    const interior = { homeBed: null, sleeping, get resting() { return session?.held >= 20 || !!mattress?.sleeper; },
-      nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
+    const interior = { homeBed: null, sleeping, ownerResting, nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
       bunk: !simple, sleepingBag: simple, sleepSeat: rustSeat, bagZ, sleep, canSleep, occupies, beanbagFor, petRug, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
     return interior;
   };

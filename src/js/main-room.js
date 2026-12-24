@@ -155,7 +155,8 @@
         if (pieces) pieces.cabinet = node;
       }
     }
-    if (l.art !== "none") {
+    // The study reserves this wall for the retractable screen.
+    if (!simple && l.art !== "none") {
       slab(-side, 2.59, 1.5, 0.12, 1.44, 2.36, wood);
       if (pieces?.artWall) picture(noShadow(parts.pop()), 0, 0, 0, 0, 0, pieces.artWall);
       picture(panel(2.21, 1.31, 384, 224, (g, w, h) => {
@@ -943,9 +944,10 @@
       }
       // The study has an owner-only rest. A visitor using an ordinary
       // bunk should never end the owner's share.
-      const asleep = laptop?.bed ? laptop.group.interiors.sleeping() : laptop === own && laptop?.group.interiors?.resting;
+      const asleep = laptop?.bed ? laptop.group.interiors.sleeping() : laptop?.group.interiors?.ownerResting();
       if (laptop) BL.bedroomLaptop.fold(laptop.group.laptop, !!asleep, dt);
-      BL.bedroomMedia.step(asleep ? null : laptop, camera, p, feet, showMedia);
+      const stop = asleep && (laptop === own || BL.bedroomInteriors.preview);
+      BL.bedroomMedia.step(stop ? null : laptop, camera, p, feet, showMedia);
       laptop?.group.projector?.step(dt);
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];

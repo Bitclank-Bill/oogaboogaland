@@ -7148,7 +7148,9 @@
       const feet = player.root.position.y - player.baseY;
       const floor = bedSupportAt(x, z, feet + 0.04, 0, PLAYER_RADIUS);
       if (Math.abs(feet - floor) < 0.08) for (const bed of headquarters.mattresses) {
-        if (!crew.mayUseBed(bed, player) || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
+        // A beanbag only offers Sleep at its table-side approach below.
+        if (bed.interior?.sleepingBag || !crew.mayUseBed(bed, player) || bed.sleeper && bed.sleeper !== player ||
+            !bed.node.visible || bed.node.parent !== root) continue;
         const dx = x - bed.x, dz = z - bed.z, lx = dx * bed.cr - dz * bed.sr, lz = dx * bed.sr + dz * bed.cr;
         // The sleep anchor can sit under one pillow of a double bed.
         const box = bed.collisionBoxes;
