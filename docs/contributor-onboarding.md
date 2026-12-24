@@ -19,9 +19,9 @@ This threshold does not remove or rewrite existing custom profiles.
 ## Files after an OBL merge
 
 The Pages workflow checks pushes to `rock` against GitHub's associated PR metadata.
-Only a merged PR targeting `rock`, whose merge commit is that push's SHA, runs
-`scripts/sync-characters.mjs --merge`. Direct pushes, scheduled Pages refreshes,
-manual deployments and merges in other repositories do not create character files.
+`scripts/sync-characters.mjs --merge` reconciles only a merged PR targeting
+`rock` whose merge commit matches that push. Direct pushes, manual page builds
+and merges in other repositories do not create character files.
 
 The reconciliation first validates new/changed character identities and adds any
 unambiguous missing `github` mapping. It then loads the merged character registry
@@ -47,10 +47,10 @@ display name, activity and sign-in time. No new account data is collected.
 A GitHub login rename can change the stone. It is decorative and never
 used for identifying or authorizing an account.
 
-The deploy job remains read-only with checkout credentials disabled. It builds
+The page build job remains read-only with checkout credentials disabled. It builds
 with the new files and uploads the page separately from reconciliation data.
 Only fingerprints cross the character handoff. The writer in `site-artifact.yml`
-rechecks merged identity mappings and queued reservations, reproduces new
+rechecks merged identity mappings and registered owners, reproduces new
 defaults by handle using current Oogatron dates, and matches retirements
 against exact local generator output. New activity while queued is safe. If the inputs no longer match, rebuild from the newer state.
 A read-only job tests the generated commit before the writer publishes the page. Its bot commit does not recursively reconcile.
