@@ -58558,6 +58558,26 @@ const frameV2Checks = BL => {
   BL.models.forgetBaked(name);
 };
 
+// Rule: an axolotl's gills (`parts.gills`) are all that sways on another player's copy: two copies, one with its gills
+// listed and one without, stand the same to the last number otherwise.
+const gillChecks = (BL) => {
+  const S = BL.scene, noop = () => {}, oldNet = BL.net, dt = 1 / 60;
+  const fx = { say: noop, zzzAt: noop, burst: noop, puff: noop, spawnParticle: noop, damageNumber: noop, hush: noop };
+  const grow = (cave, listed = true) => { const list = [-0.2, 0.2].map((x) => S.createNode({ position: { x, y: 0.06, z: -0.06 }, geometry: cave.parts.fingersL.geometry })); S.addChild(cave.parts.head, ...list); if (listed) cave.parts.gills = list; return list; };
+  // Every node but the gills: its place, its turn, whether it shows and which mesh it wears.
+  const stand = (cave, gills) => { const rows = []; const walk = (n) => { if (gills.includes(n)) return; S.updateLocal(n); rows.push(Array.from(n.local).join(), n.visible, n.geometry?.verts?.length ?? n.geometry?.characterPart ?? ""); n.children.forEach(walk); }; walk(cave.root); return rows.join("|"); };
+  const records = new Map();
+  BL.net = { serverNow: () => 0, sendSwing: () => true, remotes: records, subscribeChat: () => noop, subscribeShots: () => noop, subscribeSwings: () => noop };
+  try {
+    const pool = BL.remotePlayers.create({ root: S.createNode(), fx, crew: { cavemen: new Map(), player: null, refreshStates() {}, showShot: noop, headCeiling: () => Infinity }, visible: () => true });
+    for (const id of [71, 72]) records.set(id, { id, login: BILL, display: BILL, body: BILL, zone: "outside", x: 0, y: 0, z: 0, yaw: 0, jet: 0, weapon: 1, signature: 0 });
+    pool.update(dt); const mine = pool.body(71), other = pool.body(72), gills = grow(mine), still = grow(other, false), turns = []; let same = true;
+    for (let i = 0; i < 600; i++) { pool.update(dt); turns.push(gills[0].rotation.y); if (!(i % 20)) same &&= stand(mine, gills) === stand(other, still); }
+    record("gills: another player's copy sways them too, and is otherwise the copy it was", same && Math.max(...turns) <= 0 && Math.min(...turns) < -0.1, JSON.stringify({ same, least: Math.min(...turns), most: Math.max(...turns) }));
+    pool.dispose();
+  } finally { BL.net = oldNet; }
+};
+
 const petChecks = BL => {
   const noop=()=>{},S=BL.scene,root=S.createNode();let wall=false,missing=false,cliff=false,offsetWall=false,npcPaused=false;
   const look=BL.characters.get(BILL).look,rides=look.petRidesHat;delete look.petRidesHat;
@@ -68855,6 +68875,7 @@ const unitChecks = async () => {
       && signatureMatch({ key: "k" }, custom) && !signatureMatch(B, custom) && !signatureMatch(B, { traits: {} }));
   }
   frameV2Checks(BL);
+  gillChecks(BL);
   petChecks(BL);
   danceGearChecks(BL);
   rulersChecks(BL);

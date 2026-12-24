@@ -10650,7 +10650,7 @@
         if (cave.standIn) continue;
         if (cave.traits.gasMask || cave.maskBreath) BL.bitcoinSmoke.breathe(cave, root, ctx.fx, now,
           cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
-        if (cave.parts.torch || cave.parts.sigil || cave.traits.pixieDust) BL.characterAura.update(cave, ctx.fx, dt, now,
+        if (cave.parts.torch || cave.parts.sigil || cave.parts.gills || cave.traits.pixieDust) BL.characterAura.update(cave, ctx.fx, dt, now,
           cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
         // Only its player powers an Ooga up; left to itself it goes back to its own size.
         if (cave.traits.power || cave.power) BL.characterPower.update(cave, cave === player && poweredUp(cave), dt, headCeiling(cave));

@@ -424,7 +424,7 @@
   // Parts only some have: one node, with its parent where the page counts on it, or a list of nodes.
   const EXTRA = Object.freeze({ dog: [null, true], jetpack: [null, false], jetFlame: ["jetpack", true], board: [null, true], shield: ["forearmL", true], chuk: ["club", true] });
   const SINGLE = Object.freeze(["sigil", "shinR", "shinL", "footR", "footL", "toesR", "toesL", "fringeR", "fringeL", "fringeBack", "loin"]);
-  const LISTS = Object.freeze(["gunBananas", "nativeHat", "nativeHeadgear", "chukTrail", "boardWheels", "hangers", "torch", "sigilVeil", "kneeR", "kneeL"]);
+  const LISTS = Object.freeze(["gunBananas", "nativeHat", "nativeHeadgear", "chukTrail", "boardWheels", "hangers", "torch", "sigilVeil", "gills", "kneeR", "kneeL"]);
   // The parts whose rotation the page writes as a quaternion in place, where any other node is given one when it needs it.
   const TURNED = Object.freeze(["gun", "fingersR", "fingersL"]);
   // The smallest a part may be drawn: the page divides by a part's scale (a pet's stride, what an arm holds). The cast's
