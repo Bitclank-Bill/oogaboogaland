@@ -223,7 +223,10 @@ snapshot, publication status is unchecked. Unlisted only means absent
 from the supplied list. Check the owner's repository before migrating.
 
 Open `README.md` for comparison sheets. In `audit.json`, check the candidate
-and publication separately. A candidate mismatch exits nonzero. Publication
+and publication separately. Compare the `samples` hashes before and after
+a fitting change using the same browser and machine. The hash covers the
+sampled images, transforms and behaviour, including the cleanroom suit and
+signature key. A candidate mismatch exits nonzero. Publication
 differences call for owner review and leave the export check independent.
 Preserve the owner's edits even if the samples match. The report stages
 nothing for publication. Keep the output local.

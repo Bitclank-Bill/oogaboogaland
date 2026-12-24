@@ -33,7 +33,7 @@ export const auditCast = async (rows, out, snapshot) => {
   const lines = [
     "# Personal Ooga migration review", "",
     "Compare the reviewed cast on top with the candidate below. Offline copies are withdrawn and restored. Other candidates are freshly baked.",
-    "Sampled checks cover portraits, actions, hat fits, wardrobe support, height changes where supported, signature selection and voice.",
+    "Sampled checks cover portraits, actions, hat fits, wardrobe support, height changes where supported, cleanroom suits, signature actions and keys, and voice.",
     "Keep existing owner edits. A missing publication does not imply an empty repository. All offline fallbacks stay in OBL.",
     "See audit.json for exact differences, body digests, available wardrobe slots, shared helpers and literal references to review in OBL.",
     "", "| Character | Candidate | Publication | Wardrobe slots (candidate / published) | Shared helpers |",
@@ -51,7 +51,7 @@ export const auditCast = async (rows, out, snapshot) => {
         handle: character.handle, digest: data.digest, differences: data.differences,
         source: made?.source || null, worn: Object.keys(made?.worn || {}), companion: Number.isInteger(parts.dog),
         shell: character.look?.shell || null, hats: data.hats, wardrobe: data.wardrobe, signature: data.signature,
-        resize: data.resize, reset: data.reset
+        resize: data.resize, reset: data.reset, samples: data.samples, signatureKey: data.signatureKey
       };
     };
     const kind = row.offline ? "offline" : "fresh";

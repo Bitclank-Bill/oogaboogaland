@@ -113,6 +113,22 @@ const preview = async (handle, text, digest) => {
     draw("seated after run");
     views.voice = JSON.stringify(characters.get(handle).voice);
     views.signature = crew.signatureOf(cave);
+    views.signatureKey = crew.signatureKey(cave);
+    // Painting an actual suit needs an attached body. The icon renderer
+    // owns no persistent GPU geometry, so only the suit needs cleanup.
+    const group = BL.scene.createNode(), suit = BL.cleanroomSuit.create({ renderer: { releaseGeometry() {} } });
+    BL.scene.addChild(group, cave.root);
+    try {
+      crew.poseGait(cave, crew.GAIT.stand);
+      crew.poseEquipment(cave, true, 0);
+      suit.wear(cave, 1);
+      suit.paint();
+      if (!suit.stats().painted) throw new Error("Could not fit a cleanroom suit to " + handle);
+      draw("cleanroom");
+    } finally {
+      suit.dispose();
+      BL.scene.removeChild(group, cave.root);
+    }
     if (characterWardrobe.supports(cave, "height")) {
       // Applying a wardrobe can reset a held prop to its rest transform.
       // Finish the standing pose as the game does before drawing each frame.
@@ -143,10 +159,12 @@ const preview = async (handle, text, digest) => {
     await BL.characterLive.want(handle, digest);
     if (characters.get(handle).digest !== digest) throw new Error("The live reader did not apply this bake");
     const after = capture(1);
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(after)));
+    const samples = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
     const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
     return { differences: [...keys].filter(key => before[key] !== after[key]), sheet: sheet.toDataURL(),
       portrait: after.chatPortrait, signature: after.signature, hats: after.hats, wardrobe: JSON.parse(after.wardrobe),
-      resize: after.resize, reset: after.reset };
+      resize: after.resize, reset: after.reset, samples, signatureKey: after.signatureKey };
   } finally {
     window.fetch = fetch;
     await BL.characterLive.want(handle, prior);
@@ -169,6 +187,8 @@ export const compareCast = async (rows, report, exact = true) => {
     }
     if (!await page.evaluate("Promise.resolve(BL.deferred.load('hat-archives')).then(() => BL.characterEquipment.seeded && BL.equipmentHats.items.length)"))
       throw new Error("Build the shared hat archives before comparing equipment");
+    if (!await page.evaluate("Promise.resolve(BL.deferred.load('cleanroom-scene')).then(() => !!BL.cleanroomSuit)"))
+      throw new Error("Build the cleanroom before comparing fittings");
     for (const { handle, github_login: login, source, personal, offline } of rows) {
       const name = JSON.stringify(handle);
       const baked = await page.evaluate(`!!BL.characters.get(${name})?.baked`);
