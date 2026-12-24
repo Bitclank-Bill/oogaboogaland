@@ -40,7 +40,7 @@ const placement = (layout, key, id, simple) => layout.placements?.[id] ||
 const reachable = (p, key, layout, i, laptop) => {
   // The beanbag uses the first sofa slot. The other cushion and torch are absent.
   const simple = globalThis.BL.roomPlacement.simpleStudy(layout, laptop);
-  if (simple && i !== 10 && i !== 11 && i !== 16 && i !== 17 && i !== 20) return false;
+  if (simple && i !== 10 && i !== 11 && i !== 17 && i !== 20) return false;
   if (!present(p) || !insideBedroom(key, p)) return false;
   const f = bedroomFrame(key), y = p.y - f.floor;
   let x = -p.x * f.cos - p.z * f.sin, z = p.x * f.sin - p.z * f.cos - f.radius;

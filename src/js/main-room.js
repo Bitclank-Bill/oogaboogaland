@@ -82,15 +82,17 @@
       const laptop = row.laptop && l.furniture === "writing-desk";
       const separate = laptop || pieces || initial || row.placements?.worktop, start = parts.length;
       const desk = l.furniture === "writing-desk", x = separate ? 0 : -side + 0.38, z = separate ? 0 : 1.5;
-      slab(x, 0.85, z, 0.8, 0.12, 2.48, wood);
-      slab(x + 0.4, 0.86, z, 0.018, 0.05, 2.48, trim);
-      for (const end of [-1, 1]) {
-        slab(x, 0.4, z + end * 1.08, 0.66, 0.8, 0.13, dark);
-        if (simple || interactive || desk && end < 0) continue;
-        for (let j = 0; j < 3; j++) {
-          const y = 0.21 + j * 0.23;
-          slab(x, y, z + end * 0.73, 0.66, 0.215, 0.54, cloth);
-          slab(x + 0.35, y, z + end * 0.73, 0.06, 0.04, 0.17, trim);
+      if (!simple) {
+        slab(x, 0.85, z, 0.8, 0.12, 2.48, wood);
+        slab(x + 0.4, 0.86, z, 0.018, 0.05, 2.48, trim);
+        for (const end of [-1, 1]) {
+          slab(x, 0.4, z + end * 1.08, 0.66, 0.8, 0.13, dark);
+          if (interactive || desk && end < 0) continue;
+          for (let j = 0; j < 3; j++) {
+            const y = 0.21 + j * 0.23;
+            slab(x, y, z + end * 0.73, 0.66, 0.215, 0.54, cloth);
+            slab(x + 0.35, y, z + end * 0.73, 0.06, 0.04, 0.17, trim);
+          }
         }
       }
       if (desk && !laptop) {
@@ -105,7 +107,7 @@
         for (let k = 0; k < 3; k++) slab(x + 0.13 + 0.06 * k, 0.974, z, 0.036, 0.015, 0.59, "#b4b9b1");
       }
       if (separate) {
-        const node = picture(noShadow(merge(...parts.splice(start))), 0, 0, 0, 0);
+        const node = simple ? BL.bedroomDesk.build(picture) : picture(noShadow(merge(...parts.splice(start))), 0, 0, 0, 0);
         BL.roomPlacement.place(node, row.placements?.worktop || (initial || BL.roomPlacement.home).worktop);
         if (laptop) group.laptop = BL.bedroomLaptop.build(node, panel, picture);
         if (pieces) pieces.worktop = node;

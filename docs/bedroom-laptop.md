@@ -13,7 +13,7 @@ Use the integrated Personal Bedrooms build (#1778, #1781, #1780, #1779 and #1783
 
 ### HQ 2 furnishings
 
-The configured pilot owner’s writing desk with three empty shelf slots and no explicit window cover selects the simple study. The desk chair, beanbag, fireplace and single lower bed remain usable. In HQ 2 the beanbag faces into the room from the southwest corner. The fireplace and candle sit along the west wall north of the entrance. The wall torch is gone. The editor keeps the sofa's placement ID for the beanbag and uses just its first seat. The window has no shades, sign or lanterns. There are no drawers, cabinet, rocking chair or upper bunk. The editor keeps the standard spacing rules so the saved layout also works when the pilot is off.
+The configured pilot owner’s writing desk with three empty shelf slots and no explicit window cover selects the simple study. Approach the curved walnut desk on foot to use the laptop. There is no desk chair. The beanbag, fireplace and single lower bed remain usable. In HQ 2 the beanbag faces into the room from the southwest corner. The fireplace and candle sit along the west wall north of the entrance. The wall torch is gone. The editor keeps the sofa's placement ID for the beanbag and uses just its first seat. The window has no shades, sign or lanterns. There are no drawers, cabinet, rocking chair or upper bunk. The editor keeps the standard spacing rules so the saved layout also works when the pilot is off.
 
 Keep the required welcome text in the repository preset for the standard room. The pilot leaves it off the wall. Other owners keep their usual furnishings.
 

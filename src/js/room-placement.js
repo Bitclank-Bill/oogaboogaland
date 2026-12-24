@@ -83,7 +83,8 @@
       x: p.x + c * x + s * z, z: p.z - s * x + c * z, c, s, w, d, access
     });
     add(offset, 0, w, d);
-    if (id === "worktop") {
+    if (id === "worktop" && simple) add(.92, 0, .33, .33, true);
+    else if (id === "worktop") {
       if (layout.furniture === "writing-desk") {
         add(1.12, -0.27, 0.42, 0.42);
         add(2.05, -0.27, 0.32, 0.32, true);

@@ -68,7 +68,7 @@
       if (furnitureNodes) furnitureNodes[id] = root.children;
       return furniture[id] = { root, move, world };
     };
-    const desk = assembly("worktop", -side + .38, 1.5);
+    const desk = !simple && assembly("worktop", -side + .38, 1.5);
     const cabinet = !simple && assembly("cabinet", -side, -1.55);
     const couch = assembly("sofa", -2.42, -3.75);
     const chairFrame = !simple && assembly("rocker", 1.89, -3.57, .36 * 180 / Math.PI);
@@ -102,8 +102,8 @@
       placeSeat(item);
       return item;
     };
-    if (layout.furniture !== "none") {
-      if (!simple) for (const end of [-1, 1]) {
+    if (!simple && layout.furniture !== "none") {
+      for (const end of [-1, 1]) {
         if (end < 0 && layout.furniture === "writing-desk") continue;
         const z = end * .73;
         const drawer = noShadow(merge(
@@ -438,7 +438,7 @@
       }
       return true;
     };
-    const placeWorktop = p => placeFurniture("worktop", p);
+    const placeWorktop = p => simple || placeFurniture("worktop", p);
     const canSleep = bed => !session || session.held === (bed.bunk ? 21 : 20) || session.allowed(bed.bunk ? 21 : 20);
     const occupies = (bed, id) => session?.taken[bed.bunk ? 21 : 20] === id;
     const sleep = (bed, crew) => {

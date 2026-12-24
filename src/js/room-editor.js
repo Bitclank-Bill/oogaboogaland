@@ -309,7 +309,8 @@
         for (const key in home) if (BL.roomPlacement.present(row.layout, key, simple)) {
           const owner = { key };
           if (pieces[key]) targets.push({ node: pieces[key], owner });
-          if (key === "bed") for (const node of pieces.bed.children) targets.push({ node, owner });
+          if (key === "bed" || simple && key === "worktop")
+            for (const node of pieces[key].children) targets.push({ node, owner });
           const nodes = pieces.interiors?.furnitureNodes?.[key] || (key === "worktop" && pieces.interiors?.worktopNodes);
           if (nodes) for (const node of nodes) targets.push({ node, owner });
         }
