@@ -9,7 +9,7 @@ import { bedroomFrame, parseMainRoom } from "../src/main-room.js";
 import { parseClientMessage, interiors } from "../src/protocol.js";
 
 const key = "HQ-12";
-const fixture = async (t, placements) => {
+const fixture = async (t, placements, shelf = ["plant","books","apple"]) => {
   const DB = equipmentDatabase(), { sql } = DB;
   t.after(() => sql.close());
   sql.exec(`CREATE TABLE main_room_claims(player_id INTEGER PRIMARY KEY, room_key TEXT, layout TEXT);
@@ -25,7 +25,7 @@ const fixture = async (t, placements) => {
     INSERT INTO bedroom_guests VALUES (1,2);`);
   sql.exec(readFileSync(new URL("../migrations/0051_bedroom_interiors.sql", import.meta.url), "utf8"));
   const layout = JSON.stringify({ format: 1, room: key, palette: "lagoon", welcome: "Hello", art: "orchard",
-    rug: "diamond", lighting: "amber", furniture: "writing-desk", shelf: ["plant","books","apple"], placements });
+    rug: "diamond", lighting: "amber", furniture: "writing-desk", shelf, placements });
   sql.prepare("INSERT INTO main_room_claims VALUES (1,?,?)").run(key, layout);
   const revision = await revisionOf({ kind: "room", subject: key, token: "token", layout });
   const room = { env: { DB, SITE_ORIGIN: "http://localhost:8787", BEDROOM_ACCESS: "1", BEDROOM_INTERIORS: "1" },
@@ -102,6 +102,28 @@ test("rule: a visitor can sit but a revoked account or a stale layout cannot ope
   assert.equal((await act(owner, 10, { revision: empty })).denied, true);
   assert.equal(sql.prepare("SELECT count(*) AS n FROM bedroom_interiors").get().n, 0);
   assert.equal(await interiors.withLayoutEdit(room, key, null, () => true), true);
+});
+
+test("regression: retaining a saved design isolates its furnishings even during a pending write", async t => {
+  const { room, sql, move, act, owner } = await fixture(t);
+  room.env.BEDROOM_EDITOR = "1";
+  sql.exec(`INSERT INTO bedroom_layouts VALUES (1,'{"active":1}')`);
+  move(owner, -1.3, 1.5);
+  const opened = await act(owner, 5, { slot: 1 });
+  assert.equal(opened.version, 1);
+  const { DB } = room.env, { prepare } = DB;
+  DB.prepare = query => {
+    if (query.startsWith("INSERT INTO bedroom_interiors"))
+      sql.exec(`UPDATE bedroom_layouts SET designs='{"active":1,"retained":1}'`);
+    return prepare(query);
+  };
+  const close = await act(owner, 5, { slot: 1, version: 1, on: false });
+  assert.equal(close.ok, false);
+  assert.equal((await act(owner, -1)).denied, true);
+  sql.exec(`UPDATE bedroom_layouts SET designs='{"active":1}'`);
+  const restored = await act(owner, -1);
+  assert.equal(restored.bits, opened.bits);
+  assert.equal(restored.version, 1);
 });
 
 test("regression: committed changes reach nearby players after the sender leaves unless the layout was replaced", async t => {
@@ -198,6 +220,21 @@ test("contract: moved assemblies grant use at the new handles and lock only thei
   assert.equal((await act(guest, 10)).ok, true);
   assert.equal((await act(guest, 11, { version: 1 })).ok, true);
   assert.equal((await act(guest, 12, { version: 2 })).ok, false);
+});
+
+test("regression: the study guest keeps the teal beanbag after sitting back from a distant approach", async t => {
+  const { room, move, act, guest } = await fixture(t, { sofa: { x: -2, z: -2, yaw: 0 } }, ["none", "none", "none"]);
+  Object.assign(room.env, { ENVIRONMENT: "local", BEDROOM_EDITOR: "1", BEDROOM_LAPTOP_OWNER: "1" });
+  move(guest, -2, .3);
+  assert.equal((await act(guest, 17)).ok, true);
+  interiors.pose(room, guest);
+  move(guest, -2, -2.19);
+  interiors.pose(room, guest);
+  assert.equal(interiors.occupied(room, key, "sofa"), true);
+  assert.equal(interiors.occupied(room, key, "bed"), false);
+  move(guest, 1, 1);
+  interiors.pose(room, guest);
+  assert.equal(interiors.occupied(room, key, "sofa"), false);
 });
 
 test("rule: shared furniture honors the privacy controller and guest suspension", async t => {

@@ -1,5 +1,6 @@
 // Private bedroom permissions. No client-supplied owner, role or door can
 // authorize a change. A standing grant alone never changes a door or voice.
+import { access as bedroomsEnabled } from "./bedroom-features.js";
 import { allowed, fromSite, json, readBody, serviceSession } from "./http.js";
 import { nearBedroomDoor, refreshBedroomAccess } from "./main-room.js";
 import { editing, ownerLayouts } from "./bedroom-layouts.js";
@@ -110,7 +111,7 @@ export const changeGuest = async (db, id, guest, grant, token = null) => {
 };
 
 export const handleBedroom = async (request, env, ctx) => {
-  if (env.BEDROOM_ACCESS !== "1" || !env.DB) return json({}, 404);
+  if (!bedroomsEnabled(env) || !env.DB) return json({}, 404);
   if (request.method !== "POST") return json({}, 405, { allow: "POST" });
   if (!fromSite(request, env.SITE_ORIGIN)) return json({}, 403);
   const found = await serviceSession(request, env);

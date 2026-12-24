@@ -21,23 +21,6 @@
   --warn: #c9a44a;
   --danger: #e5533d;
   --paper: #f3efe4;
-  --wood: #8a6236;
-  --wood-dk: #5c4425;
-  --plank: #a9773f;
-  --wood-edge: #4a3319;
-  --nail: #3a2a18;
-  --stone: #3a3734;
-  --stone-dk: #2d2b28;
-  --stone-lt: #45413d;
-  --ink: #2a1a0c;
-  --ink-muted: rgba(42, 26, 12, 0.72);
-  --ink-faint: rgba(42, 26, 12, 0.5);
-  --planks: radial-gradient(circle at 9px 9px, var(--nail) 2.5px, transparent 3px), radial-gradient(circle at calc(100% - 9px) 9px, var(--nail) 2.5px, transparent 3px), radial-gradient(circle at 9px calc(100% - 9px), var(--nail) 2.5px, transparent 3px), radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), var(--nail) 2.5px, transparent 3px), repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.05) 0 2px, transparent 2px 11px), repeating-linear-gradient(180deg, var(--plank) 0 34px, var(--wood-edge) 34px 36px, var(--wood) 36px 70px, var(--wood-edge) 70px 72px);
-  /* The panels' dark sections, the reaction card, the banner's HUD buttons and every "tablet" box (tooltips, notes,
-     fields, the games' HUDs), one near-black. */
-  --slab-dark: #161412;
-  --tablet: var(--slab-dark);
-  --tablet-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -2px 0 rgba(0, 0, 0, 0.35), 0 2px 0 rgba(0, 0, 0, 0.4);
   --radius: 8px;
   --mono: ui-monospace, "Cascadia Code", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -57,16 +40,13 @@
   box-sizing: border-box;
 }
 
-/* The current look (game-menu.js, docs/hud-layout.md), the Ember Den's: dark glass with a hairline edge, system lettering,
-   quiet translucent buttons, green for what is on and gold for the one thing to press. The island sets data-ui="next" on
-   every page but one opened with ui=classic; Ooga Chat always does. The wood and stone tokens turn to the glass here, so
-   every panel and dialog built from them follows without a rule of its own. */
-body[data-ui="next"] {
+/* Shared menu, panel and game tokens. */
+:root {
   --ui-r: 12px; --ui-r-btn: 10px; --ui-r-in: 7px; --ui-r-pill: 99px;
   /* A window's resize lines: an edge's line, and a corner's, drawn just outside the window's own corner. */
   --ui-r-line: 2px; --ui-r-glow: calc(var(--ui-r) + 1px);
   /* The one margin between the screen's edges and the buttons at its top: over the rail and the equipment row, beside
-     them at both sides, and (hud.js `fitNext`) under them, as far as a panel may come up. */
+     them at both sides, and (hud.js `fitControls`) under them, as far as a panel may come up. */
   --ui-gap: 6px;
   /* The poker player rail's glass (#poker's own), which every pop-up panel shares. */
   --ui-glass: #0f1211e0; --ui-edge: #ffffff1f; --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -77,6 +57,32 @@ body[data-ui="next"] {
   --stone: #171a19; --stone-dk: #ffffff14; --stone-lt: #1f2422; --slab-dark: #ffffff08; --tablet: #121514;
   --ink: var(--ui-text); --ink-muted: #ece9e2b8; --ink-faint: #ece9e280;
   --tablet-shadow: none;
+}
+
+/* The island, studio and Ooga Chat share one ×. Keep positioning with the panel. Transparent padding
+   extends the touch target around the same face. Removal actions and the board filter are separate. */
+@media (pointer: coarse) {
+  body {
+    --ui-close-size: 44px; --ui-close-pad: 8px; --ui-close-font: 16px; --ui-close-border: 0px;
+    --ui-r-close: calc(var(--ui-r-in, 7px) + var(--ui-close-pad));
+  }
+}
+button:is(:hover, :focus-visible, .virtual-hover) {
+  --close-face: var(--ui-face-hover, #ffffff1a);
+  --close-edge: var(--ui-highlight, #ffffff4d);
+}
+button:is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close,
+  .duel-close, .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
+  .profile-close, .reaction-picker-close, .hc-pop-close, .oc-device-close, .reload-line-close, .notification-drop,
+  .notification-pop-close, .feed-debug-close, #deep-way-close, #curve-lab #curve-close, .room-editor > header > button:last-child,
+  .mx-ticket [data-exit], .mx-pass [data-back], .poker-music-close, .rail-dismiss,
+  #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button) {
+  flex: none; box-sizing: border-box; width: var(--ui-close-size, 28px); height: var(--ui-close-size, 28px);
+  min-width: 0; min-height: 0; padding: var(--ui-close-pad, 0px);
+  border: var(--ui-close-border, 1px) solid var(--close-edge, var(--ui-face-edge, #ffffff26));
+  border-radius: var(--ui-r-close, var(--ui-r-in, 7px)); background: var(--close-face, var(--ui-face, #ffffff0f)) content-box;
+  box-shadow: none; color: var(--ui-text, var(--paper)); text-align: center; letter-spacing: normal;
+  font: 400 var(--ui-close-font, 18px)/1 var(--ui-font, system-ui, sans-serif); cursor: pointer;
 }
 
 /* The microphone dialog uses the voice-handoff title, slab and actions, and the same planked frame as the chat
@@ -118,14 +124,14 @@ body[data-ui="next"] {
 
 /* The one slider the island's Sound panel, the hangar's, the Ember Den's pages and Ooga Chat's Sound share: a 6px
    track whose accent runs to --fill (set from script on every change) and a paper thumb. */
-:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 0; background: transparent; cursor: pointer; }
-:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-runnable-track {
+:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 0; background: transparent; cursor: pointer; }
+:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 3px;
   background: linear-gradient(to right, var(--accent) var(--fill, 100%), rgba(243, 239, 228, 0.16) var(--fill, 100%));
   box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.5);
 }
-:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-thumb {
+:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 16px;
   height: 16px;
@@ -135,9 +141,9 @@ body[data-ui="next"] {
   background: var(--paper);
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
 }
-:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(243, 239, 228, 0.16); }
-:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
-:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--wood-edge); border-radius: 50%; background: var(--paper); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
+:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(243, 239, 228, 0.16); }
+:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--wood-edge); border-radius: 50%; background: var(--paper); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
 
 button,
 input,
@@ -594,20 +600,13 @@ details:not(.chat-about) > summary::-webkit-details-marker { display: none; }
 
 /* Ooga Chat's mark (native-icons.js `cloud`) is drawn on 11 pixels where the other tab icons use 9, so it takes 11/9 of
    their box, reaching evenly into the tab's side padding, and its pixels match theirs. */
-.sheet-toggle svg.cloud-icon,
 .oc-tab svg.cloud-icon {
   flex: none;
   width: calc(100% * 11 / 9);
   margin: 0 calc(100% / -9);
 }
-/* Its outer dots: a pixel nearer the middle on a side-docked panel's tab, where the wide ones read too spread. */
-.cloud-icon .cloud-near,
-.sheet:not([data-dock="bottom"]) .cloud-icon .cloud-wide { display: none; }
-.sheet:not([data-dock="bottom"]) .cloud-icon .cloud-near { display: inline; }
 
-/* A Character Profile (character-profile.js), the island's and Ooga Chat's alike, in the new layout's look (style.css,
-   `body[data-ui="next"]`, the Ember Den's): dark glass with a hairline edge, system lettering, quiet translucent
-   buttons and gold for the one thing to press. Its own tokens, so it looks the same on a page without the new layout's. */
+/* Character profiles on the island and in Ooga Chat. */
 .profile-dialog {
   --pf-glass: #0f1211f0; --pf-edge: #ffffff1f; --pf-text: #ece9e2; --pf-muted: #a9a59c; --pf-faint: #ece9e280;
   --pf-face: #ffffff0f; --pf-face-edge: #ffffff26; --pf-face-hover: #ffffff1a; --pf-gold: #dfbe77; --pf-gold-bright: #f4dda2;
@@ -631,8 +630,6 @@ details:not(.chat-about) > summary::-webkit-details-marker { display: none; }
 .profile-dialog button { font-family: var(--pf-font); }
 .profile-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 16px; }
 .profile-title { flex: 1; margin: 0; font-size: 15px; font-weight: 650; letter-spacing: normal; text-transform: none; text-shadow: none; }
-.profile-close { width: 32px; height: 32px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 17px; line-height: 1; cursor: pointer; }
-.profile-close:hover, .profile-close:focus-visible { background: var(--pf-face-hover); outline: none; border-color: var(--ui-highlight, var(--pf-gold-bright)); }
 .profile-main { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; padding: 0 14px 14px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .profile-side, .profile-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .profile-form[hidden], .profile-body[hidden] { display: none; }
@@ -795,7 +792,6 @@ ul.profile-note-steps { padding-left: 0; list-style: none; }
 .oc-action-icon svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* The profile opens above the room. Only the public GitHub and X destinations get provider marks. */
 .profile-dialog .profile-head { padding: 10px 14px 10px 18px; }
-.profile-dialog .profile-close { border-radius: 50%; height: 40px; width: 40px; }
 .profile-dialog .profile-body.slab { border-radius: var(--pf-r); }
 .profile-dialog .profile-body { gap: 13px; padding: 16px; background: #ffffff04; }
 .profile-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
