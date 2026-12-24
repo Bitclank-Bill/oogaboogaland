@@ -644,7 +644,7 @@
     // A pick on any drawer or the chair selects the whole desk in the cutaway.
     const worktopNodes = furnitureNodes?.worktop || null;
     const interior = { homeBed: null, sleeping, ownerResting, nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
-      bunk: !simple, sleepingBag: simple, sleepSeat: rustSeat, bagZ, sleep, canSleep, occupies, beanbagFor, petRug, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
+      bunk: !simple, sleepingBag: simple, sleepSeat: rustSeat, bagZ, sleep, canSleep, occupies, beanbagFor, rugOwner: owner, petRug, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
     return interior;
   };
   BL.bedroomInteriors = { preview, fixture, create, sleeper };
