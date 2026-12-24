@@ -4745,7 +4745,7 @@ const changedArgs = (args) => {
   return [...args.filter((a) => a !== "changed" && a !== "--list"), ...picked, "unit"];
 };
 const ARGS = process.argv.slice(2).includes("changed") ? changedArgs(process.argv.slice(2)) : process.argv.slice(2);
-for (const a of ARGS) if (!SCENES.includes(a) && !["--browser-only", "unit", "poker-unit", "cloud-hopper-arcade", "cloud-hopper-record", "cloud-hopper-controller", "highscores-unit", "chat-unit", "integration-unit", "ooga-chat-app", "equipment-app", "farmer-unit", "svrn-unit", "svrn-review", "vacancy-unit", "rescue-unit", "wallets-unit", "portal-unit", "water-baseline", "water-review", "water-unit", "stackchain-review", "stackchain-unit", "dsb-menus-unit", "maxis-unit", "exterior-unit", "rulers-unit", "ink-unit", "big-unit", "perf", "full", "poker-protocol"].includes(a)) throw new Error(`Unknown argument "${a}" (unit | perf | full | poker-protocol | --browser-only <scene> | ${SCENES.join(" | ")})`);
+for (const a of ARGS) if (!SCENES.includes(a) && !["--browser-only", "unit", "poker-unit", "cloud-hopper-arcade", "cloud-hopper-record", "cloud-hopper-controller", "highscores-unit", "chat-unit", "integration-unit", "ooga-chat-app", "equipment-app", "farmer-unit", "svrn-unit", "svrn-review", "vacancy-unit", "rescue-unit", "wallets-unit", "portal-unit", "water-baseline", "water-review", "water-unit", "stackchain-review", "stackchain-unit", "dsb-menus-unit", "dance-unit", "maxis-unit", "exterior-unit", "rulers-unit", "ink-unit", "big-unit", "perf", "full", "poker-protocol"].includes(a)) throw new Error(`Unknown argument "${a}" (unit | perf | full | poker-protocol | --browser-only <scene> | ${SCENES.join(" | ")})`);
 const ONLY = process.env.ONLY || ""; // Optional comma-separated substrings within the requested scenes.
 const onlyMatches = value => ONLY.split(",").some(part => value.includes(part));
 const FULL = ARGS.includes("full");
@@ -49351,7 +49351,7 @@ const hubInOogaChat = (phone) => ({ name: phone ? "in ooga chat phone" : "in oog
       chip: document.getElementById("players-count").textContent, online: BL.cloudPanel.online(),
       wide: panel.scrollWidth > panel.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth + 1 };
   })()`);
-  await b.evaluate(`document.querySelector("#players-list .players-group:last-child")?.scrollIntoView({ block: "end" })`);
+  await b.evaluate(`document.querySelector("#players-list .players-group:last-of-type")?.scrollIntoView({ block: "end" })`);
   const first = await look();
   await b.screenshot(join(shots, `in-ooga-chat-${w}.png`));
   // A chat pressed: its preview, with its stage, the Open stage tag and its counts.
@@ -58593,6 +58593,71 @@ const petFollowChecks = BL => {
 // or flying, trots round it held to the head through turns and flight, keeps there through a landing, wears no
 // jetpack, and hops down to checked ground beside its owner (never into a wall) when the jetpack comes off; remote
 // copies do the same from the room's `jet` alone. Riding reuses its state: the same quaternion and seat every frame.
+// Regression: joining the DSB dance used to move the body and leave its jetpack standing in the air behind it.
+const danceGearChecks = BL => {
+  const noop=()=>{},S=BL.scene,M=BL.math.mat4,inverse=M.create(),at=M.create(),rows=[];
+  const look=BL.characters.get(BILL).look,rides=look.petRidesHat;look.petRidesHat=true;
+  const oldNet=BL.net,records=new Map(),root=S.createNode();
+  BL.net={serverNow:()=>Date.now(),sendSwing:()=>true,remotes:records,subscribeShots:()=>noop,subscribeSwings:()=>noop};
+  const band=BL.dsbPerformance.create({root:S.createNode(),ground:()=>0,floor:0,camera:null});
+  const state=n=>JSON.stringify([n.position,n.rotation,n.scale,n.poseYaw,n.poseLean,n.poseLeanY,n.poseTip,n.poseOffset||null,n.quaternion?[...n.quaternion]:null]);
+  // Each frame: the last pose off, the game's own update, then the dance, as scene-dsb.js runs them.
+  const harbor={off:()=>band.releasePose(),on:(cave,i)=>{band.update(1/60,null,true,0,9,true,(i+1)/30,i<180?1:2);band.dance(cave);}};
+  const measure=(name,cave,gear,holder,step,dance=harbor)=>{
+    let slip=0,moved=0,untouched=true;
+    // The flame burns only in flight; lit here, since a hidden node keeps its last place.
+    const place=(n,out)=>{n.visible=true;S.updateWorld(root);M.invert(inverse,holder.world);M.multiply(at,inverse,n.world);out.set(at);};
+    const seat=gear.map(()=>M.create()),now=M.create(),world=gear.map(()=>new Float64Array(3));
+    for(let i=0;i<360;i++){
+      dance.off();step();
+      const own=gear.map(state);
+      gear.forEach((n,k)=>{place(n,seat[k]);world[k].set([n.world[12],n.world[13],n.world[14]]);});
+      dance.on(cave,i);
+      gear.forEach((n,k)=>{place(n,now);for(let j=0;j<16;j++)slip=Math.max(slip,Math.abs(now[j]-seat[k][j]));
+        moved=Math.max(moved,Math.hypot(n.world[12]-world[k][0],n.world[13]-world[k][1],n.world[14]-world[k][2]));});
+      dance.off();
+      gear.forEach((n,k)=>{if(n.parent===cave.root&&state(n)!==own[k])untouched=false;});
+    }
+    rows.push({name,slip:+slip.toFixed(5),moved:+moved.toFixed(3),untouched,ok:slip<1e-4&&moved>.05&&untouched});
+  };
+  const reworn=[];let feet=null;
+  for(const [name,handle] of [["modelled","YellowBrokeIt"],["jointed legs","mhodl"],["shell","w-s-bitcoin"],["long shell","w-s-bitcoin"],["skateboard",OTTO],["hat pet",BILL],["foot rockets","2140data"]]){
+    const C=BL.crew.create({root,world:{level:0},playerName:handle,input:{add:noop,remove:noop},hud:{setRosterRow:noop},game:{state:{assignments:{},inventory:[]}},viewYaw:0,groundAt:()=>0,walkable:()=>true,
+      fx:{say:noop,zzzAt:noop,burst:noop,puff:noop,spawnParticle:noop,damageNumber:noop}});
+    const A=C.cavemen.get(handle);A.root.visible=true;Object.assign(A.root.position,{x:0,y:A.baseY,z:0});C.control(A);C.parkWeapons(A);
+    const wear=()=>{C.setJetpackOwnership(A,true,BL.hubModels.jetpack(),BL.hubModels.jetFlame());return C.wearJetpack(A,BL.hubModels.jetpack(),BL.hubModels.jetFlame());};
+    let t=0;const step=()=>{t+=1/60;C.update(1/60,t);},P=A.parts,pack=wear();
+    if(name==="long shell")C.signature(A);
+    for(let i=0;i<120;i++)step();
+    const loose=A.root.children.filter(n=>n.visible&&n.geometry&&(n===P.gun||n===P.club||n===P.shield)).length;
+    if(name==="foot rockets"){
+      const before=state(pack);band.update(1/60,null,true,0,9,true,.75,2);band.dance(A);feet=state(pack)===before;band.releasePose();
+    }else{
+      measure(name,A,name==="skateboard"?[pack,P.board]:[pack,...pack.children],BL.crew.shellRig(A)?P.head:P.torso,step);
+      if(name==="hat pet"&&A.pet.mode===4){
+        measure("pet on the hat",A,[A.pet.node],P.head,step);
+        const party=BL.partyDance.create();
+        measure("pet at the Block Party",A,[A.pet.node],P.head,step,{off:()=>party.undance(),on:(cave,i)=>party.dance(cave,1/60,false,3,{beat:i/30,I:1})});
+      }
+      // Taken off mid-dance, the old pack leaves nothing held; put on again as scene-dsb.js does, it has the seat it had.
+            step();const seated=state(pack);band.dance(A);C.removeJetpack(A);band.releasePose();const again=wear();step();
+      reworn.push({name,seated,now:state(again),off:!pack.parent&&!pack.poseOffset&&!pack.poseLean});
+    }
+    if(name==="long shell"&&!A.legForm)rows.push({name,short:true,ok:false});
+    if(loose)rows.push({name:name+" weapons",loose,ok:false});
+    C.dispose();
+  }
+  // Another player's Ooga, its pack put on by the remote pool.
+  const pool=BL.remotePlayers.create({root,crew:{cavemen:new Map(),player:null,refreshStates(){},showShot:noop},visible:()=>true});
+  records.set(82,{id:82,login:"dancer",display:"Dancer",body:"w-s-bitcoin",zone:"dsb-outside",x:0,y:0,z:0,yaw:0,jet:1,weapon:0});
+  const tick=()=>pool.update(1/60);for(let i=0;i<30;i++)tick();
+  const R=pool.body(82);measure("another player",R,[R.jet.node],R.parts.head,tick);
+  pool.dispose();BL.net=oldNet;if(rides===undefined)delete look.petRidesHat;else look.petRidesHat=rides;
+  record("DSB dance: a worn jetpack with its flame and gauge, a stowed skateboard and a hat pet keep their place on the dancing body, its own or another player's, and stopping leaves each seat untouched",
+    rows.length===9&&rows.every(r=>r.ok),JSON.stringify(rows));
+  record("DSB dance: foot rockets stay with the feet, and a pack taken off and put on mid-dance returns to its own seat",feet===true&&reworn.length===6&&reworn.every(r=>r.off&&r.now===r.seated),JSON.stringify({feet,reworn}));
+};
+
 const petRideChecks = BL => {
   const noop=()=>{},S=BL.scene,M=BL.math.mat4,root=S.createNode();let wall=false;
   // Character changes are queued separately; exercise the engine opt-in independently of that bundle.
@@ -59348,9 +59413,10 @@ const rescueChecks = BL => {
     const look=(x,y,z,tx,ty,tz)=>{Object.assign(camera.position,{x,y,z});Object.assign(camera.target,{x:tx,y:ty,z:tz});};
     const ground=(x,z,feet)=>I.active?I.groundAt(x,z):Math.max(land.groundAt(x,z),W.ground(x,z));
     const standable=(x,y,z)=>dry(x,z)&&(!!I.active||y-land.groundAt(x,z)<.9)&&(I.active?I.walkable(x,z,x,z,y,.6,DOG):W.walkable(x,z,x,z,y,.6,DOG));
+    const raised=(x,y,z)=>!I.active&&y>LEVEL+.05&&y-land.groundAt(x,z)>=.9,roofSegment=(ax,az,bx,bz,y)=>W.walkable(ax,az,bx,bz,y,.6,DOG);
     const flyClear=(ax,az,bx,bz,y)=>land.heightAt(bx,bz)<=y&&(y>LEVEL+.25||land.groundAt(bx,bz)>LEVEL);
     const children=W.root.children.length,kept2={poops:[],scooped:0};
-    const make=(r,s=kept2)=>D.create({root:W.root,crew:W.crew,fx,hud:{toast:t=>toasts.push(t)},pile:{eat:()=>world.level>=1&&!!world.level--},yard:BL.rescueRoom.YARD,door:[3.56,54.19],ground,standable,flyClear,
+    const make=(r,s=kept2)=>D.create({root:W.root,crew:W.crew,fx,hud:{toast:t=>toasts.push(t)},pile:{eat:()=>world.level>=1&&!!world.level--},yard:BL.rescueRoom.YARD,door:[3.56,54.19],ground,standable,raised,roofSegment,flyClear,
       addTarget:(n,o)=>{targets.add(n);owned.set(n,o);},removeTarget:n=>{targets.delete(n);owned.delete(n);},pickGeometry:BL.rescueRoom.PICK,strays:{homes,renderer:r,clearSegment:dogClear},camera,store:s,onRelease:e=>released.push(e)});
     const sys=make(renderer),added=W.root.children.slice(children),batches=added.filter(n=>n.instanceData),jet=added.find(n=>!n.instanceData);
     const T=sys.debug,run=(seconds,at,day=1,s=sys)=>{for(let t=0;t<seconds;t+=.1)s.update(.1,t,day,at);};
@@ -59432,6 +59498,7 @@ const rescueChecks = BL => {
     const M=BL.models,kit=BL.rescueModels;M.setScope("dsb");const bed=kit.geometry("bed"),bedShared=kit.geometry("bed")===bed;M.release("dsb",["hub"]);const bedRebuilt=kit.geometry("bed")!==bed;M.setScope(null);
     record("Rescue caches: the kit's meshes are shared within a visit and dropped when DSB Land is left",bedShared&&bedRebuilt);
     rescueFlightChecks(BL);
+    rescueRoofChecks(BL);
   }finally{globalThis.localStorage=storage;}
   rescueMenuChecks(BL);
 };
@@ -59444,23 +59511,23 @@ const rescueFlightChecks = BL => {
   const house=(x,z)=>x>10&&x<16&&z>-3&&z<3,sea=x=>x>26&&x<40,terrain=(x,z)=>sea(x)?-3:.5;
   const ground=(x,z,feet)=>house(x,z)&&feet+STEP>=ROOF?ROOF:terrain(x,z);
   const clearSegment=(ax,az,bx,bz,y)=>!sea(bx)&&!house(bx,bz)&&Math.abs(ground(bx,bz,y)-y)<=STEP;
-  const standable=(x,y,z)=>!sea(x)&&!house(x,z)&&y-terrain(x,z)<.9;
+  const standable=(x,y,z)=>!sea(x)&&!house(x,z)&&y-terrain(x,z)<.9,raised=(x,y,z)=>y-terrain(x,z)>=.9,roofSegment=(ax,az,bx,bz)=>house(bx,bz);
   let blockedDescent=false;
   const flyClear=(ax,az,bx,bz,y)=>!(house(bx,bz)&&y<ROOF)&&y>=terrain(bx,bz)&&(!sea(bx)||y>.25)&&!(blockedDescent&&y>terrain(bx,bz)+.05&&y<ROOF+1);
   const root=S.createNode(),cave={root:{position:{x:0,y:1.1,z:-5},rotation:{x:0,y:Math.PI/2,z:0},visible:true},baseY:.6,jetFuel:1,jet:{thrust:false},traits:{name:"tester",display:"Tester"}};
   const camera={position:{x:0,y:30,z:-40},target:{x:20,y:0,z:0}},store={poops:[],scooped:0};
-  const sys=D.create({root,crew:{player:cave},fx:{say:noop,sayAt:noop,burst:noop},hud:{toast:t=>toasts.push(t)},pile:{eat:()=>true},yard:BL.rescueRoom.YARD,door:[0,0],ground,standable,flyClear,
+  const sys=D.create({root,crew:{player:cave},fx:{say:noop,sayAt:noop,burst:noop},hud:{toast:t=>toasts.push(t)},pile:{eat:()=>true},yard:BL.rescueRoom.YARD,door:[0,0],ground,standable,raised,roofSegment,flyClear,
     addTarget:noop,removeTarget:noop,pickGeometry:BL.rescueRoom.PICK,strays:{homes:new Float32Array(0),renderer:{quality:"high"},clearSegment},camera,store,onRelease:noop});
   const T=sys.debug,p=cave.root.position,feet=()=>p.y-cave.baseY,bad=[],abreast={along:0,across:[Infinity,-Infinity],up:0};let flew=false,jetShown=false;
   // One tenth of a second: the Ooga moved by `move` (its feet put on what lies under them unless it flies), the dog's
-  // whereabouts checked: never inside the house, never under the water, on the ground never up on the roof.
+  // whereabouts checked: never inside the house, never under the water, on the ground never up on the roof unless its Ooga stands there.
   const tick=(move,label)=>{move();
     // Equipment visibility is asserted below, so keep the follow-camera in range
     // throughout the long sea crossing rather than culling the dog off screen.
     camera.position.x=p.x;camera.position.z=p.z-40;camera.target.x=p.x;camera.target.z=p.z;
     sys.update(.1,0,1,D.CHORA);const d=T.dog(),onGround=["follow","sit","eat","poop","sleep"].includes(d.state);
     flew||=d.state==="fly";jetShown||=d.jet&&d.flame;
-    if(house(d.x,d.z)&&d.y<ROOF-.01||d.y<(sea(d.x)?0:terrain(d.x,d.z))-.01||onGround&&(house(d.x,d.z)||sea(d.x)||d.y>terrain(d.x,d.z)+.01))bad.push({label,...d});};
+    if(house(d.x,d.z)&&d.y<ROOF-.01||d.y<(sea(d.x)?0:terrain(d.x,d.z))-.01||onGround&&(house(d.x,d.z)&&!(house(p.x,p.z)&&Math.abs(feet()-ROOF)<.01)||sea(d.x)||d.y>ground(d.x,d.z,feet())+.01))bad.push({label,...d});};
   const walk=(x,z)=>()=>{const dx=x-p.x,dz=z-p.z,d=Math.hypot(dx,dz),k=Math.min(1,.42/(d||1));p.x+=dx*k;p.z+=dz*k;cave.root.rotation.y=Math.atan2(dx,dz);p.y=terrain(p.x,p.z)+cave.baseY;};
   sys.adopt(cave,{name:"Rex",breed:1,adoptedAt:1,hunger:0});
   for(let i=0;i<20;i++)tick(()=>{},"start");
@@ -59501,17 +59568,17 @@ const rescueFlightChecks = BL => {
   for(let i=0;i<60;i++)tick(()=>{},"landed");
   const landed=T.dog(),down=landed.state==="follow"&&landed.jet&&!landed.flame&&Math.hypot(landed.x-p.x,landed.z-p.z)<3&&T.stats().dogJet===1;
   record("Rescue descent: releasing thrust falls faster each frame without flames or horizontal hovering, then follows on foot",gravityFall&&down,JSON.stringify({aloft,falling,landed}));
-  // Onto the roof: the dog lands on the ground beside the house and waits under it.
+  // Onto the roof from the ground: the dog lands up there beside it.
   Object.assign(p,{x:13,z:0,y:ROOF+cave.baseY});cave.root.rotation.y=Math.PI/2;
   for(let i=0;i<60;i++)tick(()=>{},"roof");
-  const below=T.dog(),waits=below.state==="follow"&&!house(below.x,below.z)&&below.y===terrain(below.x,below.z)&&Math.hypot(below.x-p.x,below.z-p.z)<6;
-  // A clearance refusal holds the descent above safe ground beside the roof. Its recovery timer must accumulate
+  const above=T.dog(),joins=above.state==="follow"&&house(above.x,above.z)&&above.y===ROOF&&Math.hypot(above.x-p.x,above.z-p.z)<3;
+  // A clearance refusal holds the descent above the roof. Its recovery timer must accumulate
   // across frames, rather than being cleared with the far strays' elapsed-time counters after every thought.
   p.y=ROOF+cave.baseY+4;for(let i=0;i<60;i++)tick(()=>{},"above roof");
   const beforeBlocked=T.dog();blockedDescent=true;p.y=ROOF+cave.baseY;
   for(let i=0;i<60;i++)tick(()=>{},"blocked descent");
   const recovered=T.dog();blockedDescent=false;
-  record("Rescue landing: a blocked descent beside a rooftop recovers onto safe ground within six seconds",beforeBlocked.state==="fly"&&recovered.state==="follow"&&standable(recovered.x,recovered.y,recovered.z)&&Math.hypot(recovered.x-p.x,recovered.z-p.z)<6,JSON.stringify({beforeBlocked,recovered}));
+  record("Rescue landing: a blocked descent onto a rooftop recovers beside its Ooga within six seconds",beforeBlocked.state==="fly"&&recovered.state==="follow"&&house(recovered.x,recovered.z)&&recovered.y===ROOF&&Math.hypot(recovered.x-p.x,recovered.z-p.z)<3,JSON.stringify({beforeBlocked,recovered}));
   // The same descent after a high jump, without a jetpack, still lands and catches up on foot.
   cave.jet=null;Object.assign(p,{x:2,z:-8,y:1.1});for(let i=0;i<20;i++)tick(()=>{},"jump start");
   for(let i=0;i<12;i++)tick(()=>{p.y+=.5;},"jump rise");
@@ -59538,8 +59605,91 @@ const rescueFlightChecks = BL => {
   const crossingLanded=T.dog();
   record("Rescue falling roof crossing: an empty-tank dog keeps horizontal pace and gravity above a roof, clears its footprint and lands beside its Ooga",crossing&&crossedRoof&&!house(crossingEnd.x,crossingEnd.z)&&crossingLanded.state==="follow"&&standable(crossingLanded.x,crossingLanded.y,crossingLanded.z)&&Math.hypot(crossingLanded.x-p.x,crossingLanded.z-p.z)<3,JSON.stringify({crossingTop,crossingEnd,crossingLanded,crossedRoof}));
   sys.dispose();
-  record("Rescue flight: the own dog walks round a house, flies next to its jetpacked Ooga over it and the sea without passing through a wall or under the water, poops nothing in the air, lands beside it on dry ground, and waits on the ground under an Ooga on a roof",
-    worn&&removed&&equipped&&!bad.length&&beside&&flew&&jetShown&&alongside&&aloft.state==="fly"&&aloft.x>26&&after===0&&down&&waits,JSON.stringify({worn,removed,equipped,bad:bad.slice(0,4),beside,round,flew,jetShown,abreast,aloft,after,landed,below,p}));
+  record("Rescue flight: the own dog walks round a house, flies next to its jetpacked Ooga over it and the sea without passing through a wall or under the water, poops nothing in the air, lands beside it on dry ground, and joins it on a roof",
+    worn&&removed&&equipped&&!bad.length&&beside&&flew&&jetShown&&alongside&&aloft.state==="fly"&&aloft.x>26&&after===0&&down&&joins,JSON.stringify({worn,removed,equipped,bad:bad.slice(0,4),beside,round,flew,jetShown,abreast,aloft,after,landed,above,p}));
+};
+// Regression #1750: the own dog flew down from every roof its Ooga landed on. On ground of its own making, dry land at
+// 0.5 m and the sea beyond x = 26 (the water at 0), with solid boxes for roofs and the dog's queries as DSB Land answers
+// them: the dog shares a roof with room on it, and never flickers or hangs in the air over one without.
+const rescueRoofChecks = BL => {
+  const D=BL.rescueDogs,S=BL.scene,noop=()=>{},STEP=BL.pilot.WALK.step,ROOF=4;let DT=1/30;
+  const box=(x0,x1,z0,z1,bottom,top)=>({x0,x1,z0,z1,bottom,top});
+  // A house with a hut on its roof and an awning on its side; a taller neighbour across a gap; one roof wholly under a
+  // canopy; a post too small for two; and in the sea a platform and another post, further than a landing from any shore.
+  // Then a garden wall too thin for a dog with a terrace at its end, and a roof with a parapet along one side.
+  const boxes=[box(10,16,-3,3,.5,ROOF),box(12.5,13.5,1,3,ROOF,ROOF+2),box(16,17.5,-1,1,2.4,2.5),box(10,16,5,9,.5,7),
+    box(0,4,12,16,.5,3),box(-.5,4.5,11.5,16.5,4.6,4.7),box(-5.4,-4.6,-.4,.4,.5,3),box(34,38,-2,2,-3,2),box(44.6,45.4,-.4,.4,-3,3),box(-16,-12,-2,2,.5,1.6),
+    box(-20,-14.3,-12.15,-11.85,.5,1.7),box(-14.3,-11,-13.5,-10.5,.5,1.7),box(-2,4,-20,-16,.5,ROOF),box(-4,6,-16.3,-16,.5,ROOF+1.8)];
+  const sea=x=>x>26,terrain=x=>sea(x)?-3:.5,near=(b,x,z)=>Math.hypot(x-Math.max(b.x0,Math.min(b.x1,x)),z-Math.max(b.z0,Math.min(b.z1,z)));
+  const ground=(x,z,feet,actor)=>{let y=terrain(x);for(const b of boxes)if(b.top<=feet+STEP+1e-7&&near(b,x,z)<=(actor?.bodyRadius||.3))y=Math.max(y,b.top);return y;};
+  const roofSegment=(ax,az,bx,bz,y)=>{const f=ground(bx,bz,y),top=Math.max(y,f)+STEP;return !boxes.some(b=>b.bottom<=top&&b.top>top+1e-7&&near(b,bx,bz)<.3);};
+  const clearSegment=(ax,az,bx,bz,y)=>!sea(bx)&&roofSegment(ax,az,bx,bz,y),standable=(x,y,z)=>!sea(x)&&y-terrain(x)<.9&&roofSegment(x,z,x,z,y),raised=(x,y,z)=>y>.05&&y-terrain(x)>=.9;
+  const flyClear=(ax,az,bx,bz,y)=>y>=terrain(bx)&&(!sea(bx)||y>.25)&&!boxes.some(b=>b.bottom<y+.6&&b.top>y+1e-5&&near(b,bx,bz)<.3);
+  const root=S.createNode(),cave={root:{position:{x:0,y:0,z:0},rotation:{x:0,y:Math.PI/2,z:0},visible:true},baseY:.6,bodyRadius:.4,hopV:0,jetFuel:1,jet:{thrust:false,power:0},traits:{name:"tester",display:"Tester"}};
+  const p=cave.root.position,camera={position:{x:0,y:30,z:-40},target:{x:0,y:0,z:0}};
+  const sys=D.create({root,crew:{player:cave},fx:{say:noop,sayAt:noop,burst:noop},hud:{toast:noop},pile:{eat:()=>true},yard:BL.rescueRoom.YARD,door:[0,0],ground,standable,raised,roofSegment,flyClear,
+    addTarget:noop,removeTarget:noop,pickGeometry:BL.rescueRoom.PICK,strays:{homes:new Float32Array(0),renderer:{quality:"high"},clearSegment},camera,store:{poops:[],scooped:0},onRelease:noop});
+  const T=sys.debug,entry={name:"Rex",breed:1,adoptedAt:1,hunger:0},feet=()=>p.y-cave.baseY,up=d=>d.state==="fly"||d.state==="land",floor=()=>ground(p.x,p.z,feet(),cave);
+  // One frame, and what the dog did in it: every change of state, its furthest single step, and any place it can't be.
+  let log={};const reset=()=>{log={states:[],longest:0,bad:[]};};reset();
+  const tick=move=>{if(move)move();Object.assign(camera.position,{x:p.x,z:p.z-30});Object.assign(camera.target,{x:p.x,z:p.z});
+    const was=T.dog();entry.hunger=0;sys.update(DT,0,1,D.CHORA);const d=T.dog();
+    if(d.state!==log.states.at(-1))log.states.push(d.state);
+    if(!up(d)&&!up(was))log.longest=Math.max(log.longest,Math.hypot(d.x-was.x,d.y-was.y,d.z-was.z));
+    if(boxes.some(b=>d.x>b.x0+.01&&d.x<b.x1-.01&&d.z>b.z0+.01&&d.z<b.z1-.01&&d.y<b.top-.01&&d.y+.3>b.bottom)||!up(d)&&(d.y<.05||Math.abs(ground(d.x,d.z,d.y)-d.y)>.01))log.bad.push(d);};
+  const wait=(s,move)=>{for(let t=0;t<s;t+=DT)tick(move);return T.dog();};
+  const stand=(x,z,y=20)=>{Object.assign(p,{x,z});p.y=ground(x,z,y,cave)+cave.baseY;cave.hopV=0;Object.assign(cave,{jet:{thrust:false,power:0},jetFuel:1});};
+  const fall=()=>{cave.hopV=0;for(let n=0;n<300&&feet()>floor()+1e-6;n++)tick(()=>{cave.hopV-=9.8*DT;p.y=Math.max(floor()+cave.baseY,p.y+cave.hopV*DT);});cave.hopV=0;p.y=floor()+cave.baseY;};
+  const walk=(x,z,speed=4)=>{for(let n=0;n<600&&Math.hypot(x-p.x,z-p.z)>.05;n++)tick(()=>{const dx=x-p.x,dz=z-p.z,d=Math.hypot(dx,dz),k=Math.min(1,speed*DT/d);p.x+=dx*k;p.z+=dz*k;cave.root.rotation.y=Math.atan2(dx,dz);if(cave.hopV===0&&feet()-floor()<STEP)p.y=floor()+cave.baseY;});};
+  // Up from the ground at (x, z), across to (tx, tz) and down with the pack off.
+  const fly=(x,z,tx,tz)=>{stand(x,z,0);wait(1);cave.jet.thrust=true;for(let n=0;n<60;n++)tick(()=>{p.y+=.15;});for(let n=0;n<400&&Math.hypot(tx-p.x,tz-p.z)>.05;n++)tick(()=>{const dx=tx-p.x,dz=tz-p.z,k=Math.min(1,.2/Math.hypot(dx,dz));p.x+=dx*k;p.z+=dz*k;});wait(1);cave.jet.thrust=false;fall();};
+  const gap=d=>Math.hypot(d.x-p.x,d.z-p.z),on=(d,b,y=b.top)=>d.state==="follow"&&Math.abs(d.y-y)<.001&&d.x>b.x0&&d.x<b.x1&&d.z>b.z0&&d.z<b.z1&&gap(d)<3;
+  const [house,,,tall,shaded,,post,platform,buoy]=boxes;
+  stand(6,0,0);sys.adopt(cave,entry);
+  // Landed on, with the pack worn, taken off and empty: on the roof within three seconds and there ten seconds later.
+  // At several frame rates, so the landing doesn't depend on where a frame leaves the dog above the roof.
+  const flat=[];
+  for(const [pack,fps] of [["off",30],["unworn",60],["empty",24],["off",15]]){DT=1/fps;fly(6,0,13,-1);if(pack==="unworn")cave.jet=null;if(pack==="empty")cave.jetFuel=0;const landed=wait(3);reset();const later=wait(10);flat.push({pack,landed,later,states:[...log.states],bad:log.bad.length});}
+  record("Rescue roof: a dog lands on the roof its Ooga landed on and stays there with it, the pack off, taken off or empty",flat.every(f=>on(f.landed,house)&&on(f.later,house)&&f.states.length===1&&!f.later.flame&&!f.bad),JSON.stringify(flat));
+  DT=1/30;
+  // Round the roof along its edges and the hut on it, then the lip itself, where the Ooga's middle is past the edge.
+  reset();for(const [x,z] of [[10.2,-2.8],[10.2,2.8],[11.8,2.8],[11.8,0],[14.4,0],[14.4,2.8],[15.8,2.8],[15.8,-2.8],[10.2,-2.8],[13,-3.35]])walk(x,z);
+  const round=wait(3);
+  record("Rescue roof: the dog follows its Ooga about a roof, never off the edge, through the hut on it or in the air",on(round,house)&&log.states.length===1&&!log.bad.length&&log.longest<BL.crew.COMPANION_FOLLOW.run*DT+.01,JSON.stringify({round,log,p}));
+  T.poop();const squat=wait(3);
+  record("Rescue roof: no pile is left on a roof",on(squat,house)&&T.stats().poops===0,JSON.stringify(squat));
+  // Off the edge on foot, and up on the roof again while the dog waits elsewhere: far off on the ground, and right below.
+  walk(13,-1);wait(2);walk(13,-4);fall();const down=wait(4),followed=down.state==="follow"&&down.y===.5&&gap(down)<3;
+  const late=[];for(const [x,z] of [[4,-8],[9.6,-1]]){stand(9.4,-1,0);wait(1);T.place(T.dog().slot,x,z,0);for(let n=0;n<4;n++)tick(()=>{p.x+=.4;p.y=ROOF+cave.baseY;});const d=wait(6);late.push({...d,on:on(d,house)});}
+  stand(-14,0);wait(2);const step=T.dog();walk(-9,0);const stepped=wait(4),low1=Math.abs(step.y-1.6)<.001&&stepped.y===.5&&stepped.state==="follow"&&gap(stepped)<3;
+  record("Rescue roof: the dog comes down after an Ooga that walks off, and flies up to one it finds on a roof",followed&&low1&&late.every(d=>d.on),JSON.stringify({down,late,step,stepped}));
+  // The dog reaches the roof well before a slowly sinking Ooga, and once more with its Ooga carried on past the edge.
+  stand(6,0,0);wait(1);cave.jet.thrust=true;for(let n=0;n<90;n++)tick(()=>{p.y+=.12;p.x+=.07;});cave.jet.thrust=false;
+  for(let n=0;n<600&&feet()>ROOF+1e-6;n++)tick(()=>{p.y=Math.max(ROOF+cave.baseY,p.y-.03);});const first=wait(1),landedFirst=on(first,house);
+  cave.jet.thrust=true;for(let n=0;n<40;n++)tick(()=>{p.y+=.1;});cave.jet.thrust=false;reset();
+  for(let n=0;n<600&&feet()>.5+1e-6;n++)tick(()=>{p.y=Math.max(.5+cave.baseY,p.y-.1);p.x=Math.min(19,p.x+.3);});const past=wait(4);
+  record("Rescue roof: a dog that lands first waits for its Ooga, and one falling past a roof its Ooga isn't on ends up on the ground beside it",landedFirst&&past.state==="follow"&&past.y===.5&&gap(past)<3&&!log.bad.length,JSON.stringify({first,past,log}));
+  // From one roof to a taller one next door.
+  fly(6,0,13,-1);wait(2);fly(6,7,13,7);const over=wait(3),taller=on(over,tall);
+  stand(-.9,14,0);wait(1);Object.assign(p,{x:1.5,y:shaded.top+cave.baseY});const covered=wait(6),shade=on(covered,shaded);
+  fly(20,0,36,0);const deck=wait(4);
+  record("Rescue roof: a taller roof, one under a canopy and a platform in the sea all take the dog",taller&&shade&&on(deck,platform),JSON.stringify({over,covered,deck}));
+  // No room beside its Ooga: the ground under it, or with no ground in reach its Ooga's own feet, and it settles.
+  const settle=(x,z,tx,tz)=>{fly(x,z,tx,tz);wait(6);reset();return {dog:wait(12),states:[...log.states],bad:log.bad.length};};
+  const low=settle(-8,0,-5,0);stand(36,0);wait(1);cave.jet.thrust=true;for(let n=0;n<60;n++)tick(()=>{p.y+=.1;});for(let n=0;n<90;n++)tick(()=>{p.x+=.1;});cave.jet.thrust=false;fall();wait(6);reset();
+  const lone={dog:wait(12),states:[...log.states],bad:log.bad.length};
+  record("Rescue roof: with no room up there the dog waits on the ground below, or where there is none at its Ooga's feet, without flickering or hanging in the air",low.dog.state==="follow"&&low.dog.y===.5&&low.states.length===1&&!low.bad&&lone.dog.state==="follow"&&lone.dog.y===buoy.top&&gap(lone.dog)<1&&lone.states.length===1&&!lone.bad,JSON.stringify({low,lone,post,p}));
+  // On the thin wall the nearest room is the terrace, further off than a dog likes to be: it sits there, not taking off for it.
+  const garden=settle(-20,-8,-16.5,-12),terrace=boxes[11];
+  record("Rescue roof: a dog on the nearest spot there is stays put, however far that is from its Ooga",on(garden.dog,terrace)&&gap(garden.dog)>2.5&&garden.states.length===1&&!garden.bad,JSON.stringify(garden));
+  // Over the parapet and down: the dog has to rise past it, clear of the roof, before it can come down.
+  fly(1,-24,1,-17);const perched=on(wait(3),boxes[12]);reset();
+  const dropped=[];for(const x of [1,-1,3]){fly(1,-24,x,-17);wait(3);for(let n=0;n<20;n++)tick(()=>{p.z+=.15;p.y=Math.max(p.y,ROOF+1.8+cave.baseY);});fall();dropped.push(wait(8));}
+  record("Rescue roof: the dog rises over a parapet after an Ooga that has gone down beyond it, and lands",perched&&dropped.every(d=>d.state==="follow"&&d.y===.5)&&gap(dropped.at(-1))<3&&!log.bad.length,JSON.stringify({perched,dropped,states:log.states.length,bad:log.bad}));
+  // Adopted and restored up there, and given back up there: gone at once, never left standing on the roof.
+  stand(13,-1);sys.setOwn(cave,entry);const adopted=wait(1),restored=on(adopted,house);sys.releaseOwn();sys.update(DT,0,1,D.CHORA);
+  record("Rescue roof: a dog turns up beside an Ooga already on a roof, and one given back up there leaves",restored&&T.stats().dogs===6,JSON.stringify({adopted,stats:T.stats()}));
+  sys.dispose();
 };
 // The adoption dialog through a minimal DOM: six portraits, the visitor's own Ooga named, no one else's to choose, Enter adopts the sanitized name, Escape and dispose leave nothing.
 const rescueMenuChecks = BL => {
@@ -68456,6 +68606,7 @@ const unitChecks = async () => {
     console.log("Rendered seven actual room views to "+out+" (visual export, no browser assertions)");return;
   }
   if(ARGS.includes("stackchain-unit")){stackchainChecks(BL);menuShellChecks(BL);return;}
+  if(ARGS.includes("dance-unit")){danceGearChecks(BL);return;}
   if(ARGS.includes("dsb-menus-unit")){stackchainChecks(BL);memeFactoryChecks(BL);menuShellChecks(BL);maxisChecks(BL);rulersChecks(BL);inkChecks(BL);bigBitcoinChecks(BL);return;}
   waterNightlifePackingChecks(BL);
   dsbNightlifeSelectionChecks(BL);
@@ -68507,6 +68658,7 @@ const unitChecks = async () => {
   }
   frameV2Checks(BL);
   petChecks(BL);
+  danceGearChecks(BL);
   rulersChecks(BL);
   if(ARGS.includes("rulers-unit"))return;
   inkChecks(BL);
@@ -70095,6 +70247,14 @@ scene("dsb",{label:"rescue flight",query:"&view=rescue-door&weather=clear&time=1
   const pier=await followPier(false);
   record("Rescue browser: the adopted dog runs the extended east pier without snapping or stepping into the sea",
     pier.z>85&&pier.state==="follow"&&Math.abs(pier.y-1.35)<.001&&!pier.bad&&pier.longest<=pier.limit,JSON.stringify(pier));
+  // #1750: up off the Meme Factory House's roof and back down on it on real keys, then off its edge on foot.
+  await b.evaluate(`(()=>{const D=__ooga.dsb;__ooga.pilot.navigate({position:{x:14.4,y:D.groundAt(14.4,55.4,30),z:55.4},yaw:Math.PI/4,pitch:.3,dist:7});for(let i=0;i<8;i++)BL.scenes.dsb.update(1/15,i/15);})()`);
+  const roofTicks=n=>b.evaluate(`(()=>{const D=__ooga.dsb,A=D.avatar,seen=new Set();for(let i=0;i<${n};i++){BL.scenes.dsb.update(1/15,i/15);seen.add(D.rescue.dogs.dog().state);}
+    const p=A.root.position,d=D.rescue.dogs.dog(),feet=p.y-A.baseY;return {feet,high:feet-D.land.groundAt(p.x,p.z),dog:d,near:Math.hypot(d.x-p.x,d.z-p.z),up:d.y-D.land.groundAt(d.x,d.z),seen:[...seen]};})()`);
+  await key("keyDown","z","KeyZ");const lifted=await roofTicks(12);await key("keyUp","z","KeyZ");await roofTicks(60);const perched=await roofTicks(60);
+  await key("keyDown","s","KeyS");await roofTicks(30);await key("keyUp","s","KeyS");const off=await roofTicks(90);
+  record("Rescue browser: the dog lands on a roof with its Ooga, stays there with the pack off, and comes down after it",
+    lifted.seen.includes("fly")&&perched.high>3&&perched.up>3&&perched.near<3&&perched.seen.length===1&&perched.dog.state==="follow"&&off.high<.9&&off.up<.9&&off.near<4&&off.dog.state==="follow",JSON.stringify({lifted,perched,off}));
 }}]});
 // On a phone: the adoption dialog with its six puppies, name and Adopt on screen and under a thumb.
 // Signed out in debug: a thumb on "Adopt a puppy" opens the same usable form.
@@ -70764,8 +70924,18 @@ const dsbRadioTvCorrection = { name:"dsb radio TV correction", why:"regression: 
   const click = id => dsbClick(b, "#" + id, true);
   await b.key("m");await b.key("m");await step();
   await b.evaluate('window.__correction={audio:__ooga.dsb.noderunner.audio,tv:__ooga.dsb.tv};__ooga.dsb.tv.close()');
+  const seat='(()=>{const n=__ooga.dsb.avatar.jet.node;return JSON.stringify([n.position,n.rotation,n.scale,n.poseLean||0,n.poseOffset||null]);})()',seated=await b.evaluate(seat);
   await click("dsb-dance");await step();
   record("DSB dance: a visitor can join at the booth",await b.evaluate('document.getElementById("dsb-dance").textContent==="Stop dancing"'));
+  // Regression: the pack stood still behind the dancer, and one put on mid-dance was seated against a raised arm.
+  // Element 5 is left out: a torso breathes by stretching upward, with or without a dance.
+  const worn=await b.evaluate(`(()=>{const D=__ooga.dsb,A=D.avatar,M=BL.math.mat4,inverse=M.create(),at=M.create(),first=M.create();let slip=0,moved=0,home=null;
+    const old=A.jet.node;BL.scenes.dsb.onKey(new KeyboardEvent("keydown",{key:"j"}));const off=!A.jet&&!old.parent;BL.scenes.dsb.onKey(new KeyboardEvent("keydown",{key:"j"}));
+    const holder=BL.crew.shellRig(A)?A.parts.head:A.parts.torso;
+    for(let i=0;i<120;i++){BL.scenes.dsb.update(1/60,2+i/60);BL.scene.updateWorld(A.root);const n=A.jet.node;M.invert(inverse,holder.world);M.multiply(at,inverse,n.world);
+      if(!i){first.set(at);home=[n.world[12],n.world[13]];}for(let j=0;j<16;j++)if(j!==5)slip=Math.max(slip,Math.abs(at[j]-first[j]));moved=Math.max(moved,Math.hypot(n.world[12]-home[0],n.world[13]-home[1]));}
+    return {off,slip,moved};})()`);
+  record("DSB dance: a jetpack put on mid-dance stays on the moving back",worn.off&&worn.slip<1e-3&&worn.moved>.001,JSON.stringify(worn));
   const sampleParty=()=>b.evaluate(`(()=>{
     const D=__ooga.dsb,N=D.noderunner,net=BL.net,old=net.serverNow,{room,dance}=net.state;
     const peer={id:82,body:"portlandhodl",login:"peer",display:"Peer",bodyKind:"ooga",zone:"dsb-outside",poseZone:"dsb-outside",...N.dropOff,yaw:0,dance:1};
@@ -70794,6 +70964,8 @@ const dsbRadioTvCorrection = { name:"dsb radio TV correction", why:"regression: 
     sync.first.arm===sync.first.own&&sync.next.arm===sync.next.own&&sync.next.arm!==sync.first.arm&&sync.next.lamp!==sync.first.lamp&&
     sync.first.arm===sync.repeat.arm&&sync.first.lamp===sync.repeat.lamp,JSON.stringify(sync));
   await click("dsb-dance");await step();
+  const unseated=await b.evaluate(seat);
+  record("DSB dance: stopping puts the jetpack back in the seat it had",unseated===seated,unseated+" from "+seated);
   record("DSB dance: stopping restores the invitation and a queued track alone never starts a circle",await b.evaluate('document.getElementById("dsb-dance").textContent==="Join the Dance"&&!__ooga.dsb.tv.requested'));
   await click("dsb-dance");await step();
   await click("dsb-context");await step();
