@@ -305,9 +305,7 @@
       conversation.announce("");
       latest.hidden = true;
     };
-    const refreshFaces = () => {
-      for (const face of log.querySelectorAll(".oc-author-face[data-handle]")) paintFace(face);
-    };
+    const refreshFaces = key => repaint(log, paintFace, key);
     const refreshAuthors = () => {
       for (const author of log.querySelectorAll(".oc-author-profile")) authorAction(author, menus);
     };
@@ -374,5 +372,9 @@
     }
     if (badges[line.role]) by.append(make("span", "oc-author-role", badges[line.role]));
   };
-  BL.commonsLog = { create, stream, decorate };
+  const repaint = (log, paintFace, key) => {
+    for (const face of log.querySelectorAll(".oc-author-face[data-handle]"))
+      if (!key || face.dataset.handle.toLowerCase() === key) paintFace(face);
+  };
+  BL.commonsLog = { create, stream, decorate, repaint };
 })();

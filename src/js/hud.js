@@ -676,6 +676,7 @@
     });
     const rosterRows = rosterPanel.rows, setRosterRow = rosterPanel.setRow, showOnline = rosterPanel.showOnline;
     listeners.push(() => rosterPanel.dispose());
+    listeners.push(BL.characterLive.subscribe(handle => rosterPanel.faceChanged(false, handle)));
     listeners.push(BL.net.subscribeClouds(() => { for (const row of rosterRows.values()) showOnline(row); }));
     // Contribution data and its age stay live even in rooms with only one local Ooga.
     // Preserve the scene's presence flags when refreshing activity across the whole panel.
@@ -2563,7 +2564,9 @@
         if (i >= count) { if (r.li.parentNode) r.li.remove(); continue; }
         const row = rows[i];
         if (!r.li.parentNode) list.append(r.li);
-        if (r.cave !== row.cave) {
+        if (r.cave !== row.cave || r.head !== row.cave?.portraitHead || r.template !== row.cave?.template) {
+          r.head = row.cave?.portraitHead;
+          r.template = row.cave?.template;
           r.cave = row.cave;
           if (row.cave) renderFaceIcon(r.canvas, row.cave, null, 68);
           else r.canvas.getContext("2d").clearRect(0, 0, r.canvas.width, r.canvas.height);
