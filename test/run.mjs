@@ -49339,7 +49339,7 @@ const hubInOogaChat = (phone) => ({ name: phone ? "in ooga chat phone" : "in oog
       chip: document.getElementById("players-count").textContent, online: BL.cloudPanel.online(),
       wide: panel.scrollWidth > panel.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth + 1 };
   })()`);
-  await b.evaluate(`document.querySelector("#players-list .players-group:last-child")?.scrollIntoView({ block: "end" })`);
+  await b.evaluate(`document.querySelector("#players-list .players-group:last-of-type")?.scrollIntoView({ block: "end" })`);
   const first = await look();
   await b.screenshot(join(shots, `in-ooga-chat-${w}.png`));
   // A chat pressed: its preview, with its stage, the Open stage tag and its counts.
