@@ -82,9 +82,10 @@ export const commit = async (room, id, body) => {
   }
   if (placing && gates && item !== "rug" && live) {
     const slot = state.slots[state.active];
-    const { footprint, defaults, simpleStudy } = globalThis.BL.roomPlacement;
+    const { footprint, defaults, simpleStudy, studyPlacements } = globalThis.BL.roomPlacement;
     const simple = simpleStudy(slot.base, laptop);
-    const parts = footprint(item, slot.placements[item] || defaults(slot.base, key, simple)[item], slot.base, simple);
+    const placed = simple ? studyPlacements(slot.base, slot.placements, key) : slot.placements;
+    const parts = footprint(item, placed[item] || defaults(slot.base, key, simple)[item], slot.base, simple);
     const r = gates.rooms.get(key);
     const affected = gates.occupants(key).filter(actor => intersects(r, room.players.get(actor), parts));
     if (affected.length) clear(room, key, affected);

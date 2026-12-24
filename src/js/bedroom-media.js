@@ -99,6 +99,7 @@
       surface.version++;
     };
     const reset = () => {
+      release();
       tab?.dispose(); youtube?.dispose();
       tab = youtube = media = null;
       if (projector) projector.nativePlayer = false;
@@ -107,7 +108,7 @@
     const stop = () => {
       picking++;
       write("stop");
-      release(); reset();
+      reset();
       note("Playback stopped.");
       render();
     };
@@ -214,7 +215,7 @@
         if (media?.op === "tab") {
           clearTimeout(closeTimer);
           if (owner && !stream) { stop(); return; }
-          tab = BL.bedroomTab.create(site, surface, stream, send, stop, note);
+          tab = BL.bedroomTab.create(site, surface, stream, send, stop, note, watch);
           if (tab.crop) {
             fill = tab.browser;
             zoom.input.value = 100;
@@ -234,7 +235,7 @@
       render();
     };
     const step = (camera, p, feet) => {
-      if (tab) tab.update(camera, p, feet, screen.world);
+      if (tab) tab.update(camera, p, feet);
       if (youtube) youtube.update(camera, projector?.image.visible ? projector.image.world : screen.world);
     };
     const dispose = () => {
@@ -243,13 +244,20 @@
       clearInterval(refresh);
       window.removeEventListener("pagehide", leave);
       write("leave");
-      release(); reset();
+      reset();
       showMedia(null); viewer.remove(); canvas.remove();
     };
-    const refresh = setInterval(() => {
-      if (Date.now() - responseAt > 12000) { leave(); return; }
+    // The capture clock also renews the lease while the host is in the
+    // source tab. Coalesce ticks with the normal room subscription.
+    let lastWatch = Date.now();
+    const watch = () => {
+      const now = Date.now();
+      if (now - responseAt > 12000) { leave(); return; }
+      if (now - lastWatch < 2800) return;
+      lastWatch = now;
       write("watch");
-    }, 3000);
+    };
+    const refresh = setInterval(watch, 3000);
     window.addEventListener("pagehide", leave);
     write("watch");
     return { site, receive, step, dispose, packet: (data, magic) => {

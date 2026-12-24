@@ -113,7 +113,7 @@
     return dx * dx + dz * dz < margin * margin;
   };
   const threshold = { x: 0, z: -4.25, c: 1, s: 0, w: 1.3, d: 0.25 };
-  const obstruction = (id, p, layout, placements = {}, key, simple) => {
+  const blocked = (id, p, layout, placements, key, simple) => {
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z) || !Number.isFinite(p.yaw) ||
         Math.abs(p.yaw) > 360) return "Invalid position";
     const parts = footprint(id, p, layout, simple);
@@ -153,10 +153,31 @@
         if (!clear(b, other))
           return (b.access || other.access ? "Leave space beside " : "Blocked by ") + name(neighbour, layout, simple).toLowerCase();
     }
-    // A saved override also has to fit when the local pilot is switched off.
-    // Reset stores no override, so the ordinary layout gets its own default.
-    if (simple) return obstruction(id, same(p, initial[id]) ? defaults(layout, key)[id] : p, layout, placements, key);
     return "";
+  };
+  // Saved positions belong to the ordinary room. Derive the study view
+  // without discarding those positions. Each fallback can change a
+  // neighbour's clearance, so repeat until no further override is removed.
+  const studyPlacements = (layout, saved, key) => {
+    const placed = { ...saved };
+    let changed;
+    do {
+      changed = false;
+      for (const id in placed) if (!present(layout, id, true) || blocked(id, placed[id], layout, placed, key, true)) {
+        delete placed[id];
+        changed = true;
+      }
+    } while (changed);
+    return placed;
+  };
+  const obstruction = (id, p, layout, placements = {}, key, simple) => {
+    if (simple) {
+      const reason = blocked(id, p, layout, studyPlacements(layout, placements, key), key, true);
+      if (reason) return reason;
+      // Reset stores no override. The ordinary room uses its own default.
+      if (same(p, defaults(layout, key, true)[id])) p = defaults(layout, key)[id];
+    }
+    return blocked(id, p, layout, placements, key, false);
   };
   const conflict = (layout, placements, key) => Object.keys(placements).find(id =>
     !present(layout, id) || obstruction(id, placements[id], layout, placements, key));
@@ -164,5 +185,5 @@
   // Explicit books, ornaments or window covers keep the full furnishing set.
   const simpleStudy = (layout, laptop) => !!laptop && layout?.furniture === "writing-desk" &&
     !layout.architecture?.partition && !layout.architecture?.window?.cover && layout.shelf.every(item => item === "none");
-  BL.roomPlacement = { simpleStudy, mantelScale, dimensions, conflict, home, defaults, bounds, name, present, place, position, same, obstruction, footprint, covers };
+  BL.roomPlacement = { simpleStudy, studyPlacements, mantelScale, dimensions, conflict, home, defaults, bounds, name, present, place, position, same, obstruction, footprint, covers };
 })();

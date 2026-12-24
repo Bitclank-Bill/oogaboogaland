@@ -107,7 +107,7 @@
       const top = createNode({ geometry: pieces.bed.geometry, position: { x: 0, y: BL.headquartersModels.BUNK.upper, z: 0 } });
       addChild(pieces.bed, frame, top);
     }
-    position(pieces, "bed", row.placements?.bed || BL.roomPlacement.defaults(row.layout, row.key, bag).bed);
+    position(pieces, "bed", (root.studyPlacements || row.placements)?.bed || BL.roomPlacement.defaults(row.layout, row.key, bag).bed);
     addChild(root, floor, backWall, pieces.artWall, pieces.bedWall, pieces.bed);
     return root;
   };
@@ -307,7 +307,11 @@
     close.onclick = dispose;
 
     const initial = key => BL.roomPlacement.defaults(row.layout, room.roomKey, simple)[key];
-    const saved = key => row.placements[key] || initial(key);
+    let shown;
+    const saved = key => shown[key] || initial(key);
+    const positions = () => {
+      shown = simple ? BL.roomPlacement.studyPlacements(row.layout, row.placements, room.roomKey) : row.placements;
+    };
     // Use the same mesh picker as the island, scoped to this private scene.
     // A desk above a rug wins the ray at the visible surface, even after a turn.
     const ray = {};
@@ -378,13 +382,16 @@
       const slot = state.slots[index];
       reviewing = !profile && !!state.conflict && index === (state.conflict.index ?? 0);
       const design = reviewing ? state.conflict : slot;
-      row = { owner, laptop, layout: design.base, placements: design.placements, builtIn: state.builtIn };
+      // A pending conflict is against the ordinary room. Show that room
+      // so even a cabinet or rocker omitted by the study can be repaired.
+      row = { owner, laptop: laptop && !reviewing, layout: design.base, placements: design.placements, builtIn: state.builtIn };
       layouts.replaceChildren();
       for (const [i, entry] of state.slots.entries())
         layouts.add(new Option(entry.name + (!state.retained && i === state.active ? " · Active" : ""), i));
       layouts.selectedIndex = index;
       name.value = slot.name;
       simple = BL.roomPlacement.simpleStudy(row.layout, row.laptop);
+      positions();
       furniture.replaceChildren();
       for (const key in home) if (BL.roomPlacement.present(row.layout, key, simple) &&
           (BL.bedroomInteriors || key !== "sofa" && key !== "rocker" && key !== "fireplace"))
@@ -427,6 +434,8 @@
         to.push(history ? history.pop() : step);
         history = null;
         row.placements = state.slots[index].placements;
+        positions();
+        if (simple) release();
         draft = saved(id);
         refresh("Saved · " + past.length + " of " + HISTORY + " undo steps");
       } else {

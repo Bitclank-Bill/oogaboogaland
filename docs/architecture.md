@@ -127,7 +127,12 @@ device rate. Other surfaces skip local playback to avoid recapturing game
 audio unless the browser confirms both playback suppression and own-audio
 restriction. A same-origin worklet
 relays stereo PCM at 48 kHz, using a second context only for a rate conversion.
+While the host page is hidden, the staged `hidden-clock-worker.js` drives
+frame capture and lease renewal. Page timers provide a slower fallback.
+Stopping the share releases the clock and the capture tracks.
 Visitors keep the same audio context when crossing an open threshold.
+Each share computes source positions from local transforms up through the
+room, so hall listeners can hear before the renderer visits the furniture.
 The laptop uses a stereo panner. Projection crossfades to separate left and
 right channels panned from the wall speakers. Outside, sound comes
 from the opening and fades over eight metres. Gate transmission, master

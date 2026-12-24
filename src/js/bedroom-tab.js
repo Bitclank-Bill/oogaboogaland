@@ -89,7 +89,18 @@
     };
   };
 
-  const create = (site, surface, stream, send, stop, status) => {
+  // These fixtures stay put for the life of the share. Walk their local
+  // transforms up through the room before any visibility-dependent draw.
+  const origin = (node, group) => {
+    const m = BL.math.mat4, local = m.create(), p = [0, 0, 0];
+    for (let n = node; n; n = n.parent) {
+      m.fromTRS(local, n.position, n.rotation, n.scale);
+      m.transformPoint(p, local, p[0], p[1], p[2]);
+      if (n === group) break;
+    }
+    return { x: p[0], y: p[1], z: p[2] };
+  };
+  const create = (site, surface, stream, send, stop, status, watch) => {
     const room = site.room, s = Math.sin(room.angle), c = Math.cos(room.angle);
     // The sliding panel sits 37 cm behind the entrance, as in hq21-door.
     const door = Math.hypot(room.entrance.x, room.entrance.z) + .37;
@@ -112,7 +123,7 @@
     const audio = stream?.getAudioTracks()[0];
     const settings = audio?.getSettings();
     const monitor = !stream || browser || !!(settings?.suppressLocalAudioPlayback && settings.restrictOwnAudio);
-    let pending = 0, refreshFrame;
+    let pending = 0, refreshFrame, clock = null, visibility;
     if (stream) {
       const mini = document.createElement("canvas");
       mini.width = 640; mini.height = 360;
@@ -168,6 +179,36 @@
       } else refreshFrame = setInterval(() => {
         if (video.readyState >= 2) draw(performance.now());
       }, 100);
+      // A hidden page loses video callbacks and its timers can slow to
+      // one per minute. Use the staged island clock for both frames and
+      // membership renewals. Keep the ordinary timers as a fallback.
+      if (BL.hiddenClock?.url && typeof Worker === "function") {
+        visibility = () => {
+          if (clock) {
+            clock.onmessage = clock.onerror = null;
+            clock.terminate();
+            clock = null;
+          }
+          if (!active || !document.hidden) return;
+          try {
+            clock = new Worker(BL.hiddenClock.url);
+            clock.onmessage = () => {
+              if (!active || !document.hidden) return;
+              watch();
+              const now = performance.now();
+              if (active && now >= next && video.readyState >= 2) draw(now);
+            };
+            clock.onerror = event => {
+              event.preventDefault();
+              clock.terminate();
+              clock = null;
+            };
+            clock.postMessage(50);
+          } catch { clock?.terminate(); clock = null; }
+        };
+        document.addEventListener("visibilitychange", visibility);
+        visibility();
+      }
       video.play().catch(() => { if (active) stop(); });
     }
     let signal = false;
@@ -243,7 +284,9 @@
         if (active) status("Shared audio unavailable. Check the local site build and audio settings.");
       }
     };
-    const point = { x: 0, y: 0, z: 0 }, ear = { x: 0, y: 0, z: 0 };
+    const laptop = origin(site.group.laptop, site.group), ear = { x: 0, y: 0, z: 0 };
+    const speakerL = projector && origin(projector.left, site.group);
+    const speakerR = projector && origin(projector.right, site.group);
     const mix = (output, pan, gain, t, ease, width = 0) => {
       if (output.width !== width) {
         output.width = width;
@@ -253,8 +296,7 @@
       output.speaker.pan.setTargetAtTime(pan, t, .05);
       output.gain.gain.setTargetAtTime(gain, t, ease);
     };
-    const place = (world, camera, t, wall) => {
-      point.x = world[12]; point.y = world[13]; point.z = world[14];
+    const place = (point, camera, t, wall) => {
       const through = site.gates ? BL.mainRoom.transmission?.(point, ear) ?? 0 : 0;
       const dx = point.x - ear.x, dz = point.z - ear.z;
       const distance = Math.hypot(dx, dz);
@@ -290,14 +332,14 @@
       mix(left, -1, gain * (1 - Math.max(0, balance)), t, ease, width);
       mix(right, 1, gain * (1 + Math.min(0, balance)), t, ease, width);
     };
-    const update = (camera, listener, feet, screen) => {
+    const update = (camera, listener, feet) => {
       if (!right || ctx.state !== "running") return;
       const t = ctx.currentTime;
       ear.x = listener.x; ear.y = feet + 1.45; ear.z = listener.z;
       if (projector?.on) {
-        place(projector.left.world, camera, t, left);
-        place(projector.right.world, camera, t, right);
-      } else place(screen, camera, t, null);
+        place(speakerL, camera, t, left);
+        place(speakerR, camera, t, right);
+      } else place(laptop, camera, t, null);
     };
     let pictures = 0;
     const packet = async (data, magic) => {
@@ -318,6 +360,7 @@
     };
     const dispose = () => {
       active = false;
+      if (visibility) { document.removeEventListener("visibilitychange", visibility); visibility(); }
       crop?.dispose(); clearTimeout(pending); clearInterval(refreshFrame);
       if (video) { video.cancelVideoFrameCallback?.(frame); video.pause(); video.srcObject = null; video.remove(); }
       if (stream) for (const track of stream.getTracks()) { track.onended = null; track.stop(); }

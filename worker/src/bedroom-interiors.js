@@ -237,6 +237,7 @@ export const command = async (room, p, m) => {
     const layout = i >= 0 && JSON.parse(row.layout);
     const laptop = i >= 0 && pilot(room.env, row.owner);
     const bag = laptop && globalThis.BL.roomPlacement.simpleStudy(layout, true);
+    if (bag) layout.placements = globalThis.BL.roomPlacement.studyPlacements(layout, layout.placements, m.key);
     const granted = (!bag || i !== 20 || p.id === row.owner) && i >= 0 && !room.interiorEdits?.has(m.key) && admitted(room, p, m.key) && !p.interior && row.slot === m.slot && (row.operate || chair(i)) &&
       reachable(p, m.key, layout, i, laptop);
     let ok = false;

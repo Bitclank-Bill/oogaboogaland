@@ -101,6 +101,33 @@ test("contract: placements follow the account through moves and stale-key update
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_layouts").get().n, 0);
 });
 
+test("regression: converting to a study can repair a hidden cabinet without losing the ordinary rug position", async () => {
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  DB.raw.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (1, 'Studio', 1, 1);
+    INSERT INTO character_repos(player_id, repo_id, checked_at) VALUES (1, 101, 1)`);
+  const room = "HQ-22", base = { format: 1, room, palette: "cedar", lighting: "amber", furniture: "writing-desk",
+    art: "none", rug: "diamond", shelf: ["books", "none", "none"], welcome: "Home" };
+  await DB.batch(publishRoom(DB, 1, 101, base));
+  const edit = (state, action, item, position) => editLayout(DB, 1, { room, version: state.version, index: 0, action, item, position }, true);
+  const rug = { x: 0, z: 2, yaw: 0 };
+  const moved = await edit(await ownerLayouts(DB, 1), "place", "rug", rug);
+  assert.ok(await edit(moved, "place", "cabinet", { x: -3.5, z: -1.25, yaw: 0 }));
+  const study = { ...base, shelf: ["none", "none", "none"], architecture: { master: "near",
+    lights: [{ kind: "ceiling", at: "centre", switch: "window", color: "#ffdd88", brightness: 1 }] } };
+  await DB.batch(await publication(DB, 1, 101, room, study, null));
+  const waiting = await ownerLayouts(DB, 1);
+  assert.equal(waiting.conflict.item, "cabinet");
+  const { home, studyPlacements } = globalThis.BL.roomPlacement;
+  const repaired = await edit(waiting, "resolve", "cabinet", home.cabinet);
+  assert.ok(!repaired.conflict);
+  const slot = repaired.slots[0];
+  assert.deepEqual(studyPlacements(slot.base, slot.placements, room), {});
+  assert.deepEqual(slot.placements, { rug });
+  const fit = { x: -2, z: 0, yaw: 0 };
+  const updated = await edit(repaired, "place", "rug", fit);
+  assert.deepEqual(studyPlacements(slot.base, updated.slots[0].placements, room), { rug: fit });
+});
+
 test("rule: standard and partitioned rooms let the owner reset every furnishing without blocking its neighbours", async () => {
   const { defaults, obstruction } = globalThis.BL.roomPlacement;
   for (const room of ["HQ-22", "B1-10"]) for (const partition of [false, true]) {

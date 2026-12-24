@@ -39,11 +39,13 @@
     const interactive = interiors || row.privatePreview;
     const l = row.layout, [dark, wood, cloth, trim] = palettes[l.palette];
     const simple = BL.roomPlacement.simpleStudy(l, row.laptop);
+    if (simple) row = { ...row, placements: BL.roomPlacement.studyPlacements(l, row.placements, row.key) };
     const initial = (simple || row.portable && l.architecture?.partition) && BL.roomPlacement.defaults(l, row.key, simple);
     const light = l.lighting === "ice" ? "#8fe7ff" : l.lighting === "amber" ? "#ffbe53" : dark;
     const glow = l.lighting === "off" ? 0 : 0.95, back = room.depth / 2 - 0.25, side = room.width / 2 - 0.25;
     const group = createNode({ position: { x: room.x, y: room.floor, z: room.z },
       rotation: { x: 0, y: Math.PI - room.angle, z: 0 }, visible: false });
+    if (simple) group.studyPlacements = row.placements;
     const parts = [];
     // Keep the built-in lanterns and shelf strip on the master supply.
     // Rooms without a circuit still bake them into the existing mesh.
@@ -827,7 +829,7 @@
           const bag = site?.group?.interiors?.sleepingBag;
           const initial = (bag || site?.portable && site.layout?.architecture?.partition) &&
             BL.roomPlacement.defaults(site.layout, site.key, bag);
-          positionBed(bed, site?.placements?.bed || initial?.bed, hq.ladders, bag);
+          positionBed(bed, (site?.group?.studyPlacements || site?.placements)?.bed || initial?.bed, hq.ladders, bag);
           if (bag && !bed.bunk) {
             site.bed = bed;
             site.group.interiors.homeBed = bed;

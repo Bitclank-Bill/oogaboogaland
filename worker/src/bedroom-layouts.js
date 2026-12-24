@@ -258,7 +258,9 @@ export const editLayout = async (db, id, body, laptop = false) => {
     if (resolving ? index !== (target?.index ?? 0) || target?.item !== item : index !== library.active) return null;
     if (!resolving && (slot.pending || library.conflict && (library.conflict.index ?? 0) === index)) return null;
     if (!target) return null;
-    const simple = globalThis.BL.roomPlacement.simpleStudy(target.base, laptop);
+    // Publication and relocation conflicts name ordinary furnishings,
+    // including items hidden by the study. Match the editor's repair view.
+    const simple = !resolving && globalThis.BL.roomPlacement.simpleStudy(target.base, laptop);
     if (!present(target.base, item, simple) || obstruction(item, position, target.base, target.placements, row.room_key, simple)) return null;
     const { x, z, yaw } = position;
     if (same(defaults(target.base, row.room_key, simple)[item], position)) delete target.placements[item];
