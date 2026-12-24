@@ -1,7 +1,4 @@
-// The Commons (the island's text chat, formerly shown as Ooga Chat; #660 kept every `chat-*` id, key and message), the
-// tab before Ooga Chat's cloud: one live conversation for every signed-in player on the island, on the
-// page the Worker serves (docs/auth-and-presence.md). Like Online Oogas, the tab is hidden while signed
-// out. Contributor sign-in lives in the Contributing Oogas panel. The room names each speaker and holds
+// The Commons, a shared conversation for signed-in players. The room names each speaker and holds
 // the last CHAT_KEEP lines in its memory alone, not persisted to the database: a reload fetches the room history, and a
 // room that slept forgets it; an open page keeps what it saw until reload or explicit logout.
 // The conversation (the log, its drawing and following, the composer, sending, its receipt and retry) is
@@ -52,7 +49,7 @@
     status: $("chat-status"), statusText: $("chat-status-text"), announcement: $("chat-announcement") },
   { keep: CHAT_KEEP, send: (text, clientId) => net.sendChat(text, clientId), unicode: () => net.state.chatUnicode,
     decorate: (row, line) => BL.commonsLog.decorate(row, line, null, paintFace),
-    escape: () => BL.sheet.tabFor(panel)?.focus({ preventScroll: true }) });
+    escape: () => (full ? fullButton : $("rail-menu")).focus({ preventScroll: true }) });
 
   // The emoji button between the input and Send opens the reaction picker (reaction-bar.js `insert`) to put an emoji in
   // the draft at the caret, as typing it would; it works while the input does.
@@ -167,13 +164,11 @@
     displayInput.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.isComposing || e.keyCode === 229 || displayComposing) return;
-      if (e.key === "Escape") { e.preventDefault(); BL.sheet.tabFor(panel)?.focus({ preventScroll: true }); }
+      if (e.key === "Escape") { e.preventDefault(); (full ? fullButton : $("rail-menu")).focus({ preventScroll: true }); }
     });
   }
-  // Choosing the tab with a mouse puts the cursor in the input; on a touch screen that would raise the keyboard
-  // over the log, so there the input waits for a tap. Heard after hud.js's own click on the tab.
-  document.addEventListener("click", (e) => {
-    if (!e.target.closest || !e.target.closest(".sheet [data-tab='chat']")) return;
+  // On a phone let the visitor tap the composer before opening the keyboard.
+  panel.addEventListener("sheetview", () => {
     updateShowing();
     if (showing && conversation.stats.live && fine.matches) {
       const field = panel.dataset.view === "room" ? $("bedroom-input") : panel.dataset.view === "private" ? $("pm-input") : input;
