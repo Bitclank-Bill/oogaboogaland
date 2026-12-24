@@ -4620,10 +4620,10 @@
         rest.rack = seat.rack;
         putBedWeapons(cave, seat.rack);
       }
-      // Short legs stretch out on the raised lip. Extended legs keep the
-      // seated knee bend, lifting the heels just clear of the floor.
+      // Raise extended knees a little more so the shins clear the soft
+      // front of the bag with the hips tucked against the back.
       if (!p.shinR) poseSeatedLegs(p, "ground");
-      p.legR.poseTip = p.legL.poseTip = p.legR.long ? -.105 : -.22;
+      p.legR.poseTip = p.legL.poseTip = p.legR.long ? -.32 : -.22;
       p.legL.poseYaw = .13; p.legR.poseYaw = -.13;
       rest.visible = cave.root.visible;
       rest.matrixLiving = !!cave.root.matrixLiving;
@@ -6975,7 +6975,7 @@
         travel.armRZ = -.12; travel.armLZ = .12;
         travel.pitch = travel.compression = 0;
         travel.restY = .40 + cave.traits.height * .08;
-        travel.restZ = .08;
+        travel.restZ = bed.interior.bagZ;
         math.quat.fromAxisAngle(cave.sleepTargetRotation, 0, 1, 0, bed.node.rotation.y);
         r.quaternion = cave.sleepRotation;
         return;

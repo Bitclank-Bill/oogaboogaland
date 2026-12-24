@@ -21,21 +21,24 @@
   };
 
   // Both bags have a soft centre and a raised back toward local -z.
+  const bagZ = -.19;
   const cushion = rust => {
     const geo = noShadow(BL.models.geometry()), n = 48;
     const inks = (rust ? ["#66352a", "#a14b32", "#b75b39", "#d7764a", "#f2aa6d"] :
       ["#163d42", "#245961", "#317275", "#438984", "#86c2ac"]).map(BL.math.hexToRgb);
     const { w: rx, d: rz } = BL.roomPlacement.dimensions(rust ? "bed" : "sofa", true);
     let last;
-    for (const [r, h, lift, tone] of [[.76, .01, 0, 0], [.95, .09, 0, 1], [1, .21, .1, 1],
+    for (const [r, h, lift, tone, tuck = 0] of [[.76, .01, 0, 0], [.95, .09, 0, 1], [1, .21, .1, 1],
       [.985, .236, .14, 4], [.98, .25, .15, 2], [.88, .34, .45, 2],
-      [.76, .32, .35, 3], [.61, .26, .14, 3], [.42, .245, 0, 3], [.18, .245, 0, 3]]) {
+      [.76, .32, .35, 3, .045], [.61, .26, .14, 3, .055], [.42, .245, 0, 3], [.18, .245, 0, 3]]) {
       const ring = [];
       for (let i = 0; i < n; i++) {
         const a = i * 2 * Math.PI / n, x = Math.cos(a), z = Math.sin(a);
         const fold = i % 6 ? 1 : .975, back = Math.max(0, -z);
-        const y = h * 1.64 + 1.3 * lift * back * back;
-        ring.push(BL.models.pushVert(geo, rx * r * x * fold, y, rz * r * z * fold));
+        // Round the inner back into the lumbar curve and dip the front under the calves.
+        const front = Math.max(0, z);
+        const y = h * 1.64 + 1.3 * lift * back * back - .22 * lift * front * front;
+        ring.push(BL.models.pushVert(geo, rx * r * x * fold, y, rz * r * z * fold + tuck * back * back));
       }
       if (last) for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
@@ -100,7 +103,9 @@
     };
     const placeSeat = item => {
       const { frame } = item.handle, { dx, dz, angle } = item.exit;
-      Object.assign(item.seat, { x: item.x, z: item.z, ry: group.rotation.y + frame.root.rotation.y + angle,
+      // Keep the interaction target near the front while the hips settle into the back.
+      const hips = simple ? frame.world(0, bagZ) : item;
+      Object.assign(item.seat, { x: hips.x, z: hips.z, ry: group.rotation.y + frame.root.rotation.y + angle,
         walkAt: frame.world(dx, dz) });
     };
     const seat = (index, frame, x, y, z, name, dx, dz, angle = 0) => {
@@ -197,7 +202,7 @@
       const bag = (i, frame, label) => {
         const item = seat(i, frame, 0, .55, .14, label, 0, 1.16);
         item.seat.y = room.floor + .44;
-        item.seat.seatFront = .32;
+        item.seat.seatFront = 0; // The soft lip supports the legs without pushing the hips forward.
         item.seat.recline = -.48;
         item.seat.beanbag = true;
         // Each bag has its own stretch of wall, clear of the other sitter.
@@ -622,7 +627,7 @@
     // A pick on any drawer or the chair selects the whole desk in the cutaway.
     const worktopNodes = furnitureNodes?.worktop || null;
     const interior = { homeBed: null, sleeping, nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
-      bunk: !simple, sleepingBag: simple, sleep, canSleep, occupies, beanbagFor, petRug, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
+      bunk: !simple, sleepingBag: simple, bagZ, sleep, canSleep, occupies, beanbagFor, petRug, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
     return interior;
   };
   BL.bedroomInteriors = { preview, fixture, create, sleeper };
