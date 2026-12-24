@@ -7,17 +7,23 @@ import { checkCharacter, digestOf } from "../worker/src/character-repos.js";
 const preview = async (handle, text, digest) => {
   const { crew, characterEquipment, characterWardrobe, characters } = window.BL;
   // Keep the small contact sheet separate from the pixel and transform
-  // comparisons. Only the sheet and the names of differences leave Chrome.
+  // comparisons. Keep the Chat-size portrait for the owner's local files.
   const columns = ["portrait", "standing", "walking", "seated", "aim", "reloading"];
   const sheet = document.createElement("canvas");
   sheet.width = 180 * columns.length;
   sheet.height = 480;
   const capture = row => {
     const cave = BL.models.caveman(BL.contributors.traitsFor(handle));
+    const chat = document.createElement("canvas");
+    BL.hud.renderFaceIcon(chat, cave, null, 80);
+    const blankChat = document.createElement("canvas");
+    blankChat.width = blankChat.height = 80;
+    if (chat.width !== 80 || chat.height !== 80 || chat.toDataURL() === blankChat.toDataURL())
+      throw new Error(handle + " has an invalid Chat portrait");
     crew.preparePresentation(cave);
     cave.baseY = cave.hip;
     cave.bodyHeight = crew.bodyHeightOf(cave.template);
-    const views = {};
+    const views = { chatPortrait: chat.toDataURL() };
     const pose = [];
     const visit = node => {
       pose.push(node.position, node.rotation, node.scale, node.quaternion, node.visible);
@@ -117,7 +123,8 @@ const preview = async (handle, text, digest) => {
     await BL.characterLive.want(handle, digest);
     if (characters.get(handle).digest !== digest) throw new Error("The live reader did not apply this bake");
     const after = capture(1);
-    return { differences: Object.keys(before).filter(key => before[key] !== after[key]), sheet: sheet.toDataURL() };
+    return { differences: Object.keys(before).filter(key => before[key] !== after[key]), sheet: sheet.toDataURL(),
+      portrait: after.chatPortrait, hats: after.hats, wardrobe: JSON.parse(after.wardrobe) };
   } finally {
     window.fetch = fetch;
     await BL.characterLive.want(handle, null);

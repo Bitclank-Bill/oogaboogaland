@@ -92,7 +92,9 @@ const builderFor = (handle, source) => {
   return builder;
 };
 
-export const exportCast = (login, handle, bake, out, repo, compared) => {
+const png = url => Buffer.from(url.split(",")[1], "base64");
+
+export const exportCast = (login, handle, bake, out, repo, compared, portrait) => {
   if (!LOGIN.test(login) || !LOGIN.test(handle)) throw new Error("Expected a GitHub login and cast handle");
   castRow(handle);
   const source = castSource(handle);
@@ -104,9 +106,9 @@ export const exportCast = (login, handle, bake, out, repo, compared) => {
   if (checked.text !== compared) throw new Error("The supplied bake differs from the compared body");
   const path = characterPath(2, handle);
   const manifest = repo ? addition(repo, out, login, handle) : { standard: 2, characters: [handle] };
-  stage(out, manifest, [
-    [path, checked.text], [join(dirname(path), "src", handle + ".js"), builderFor(handle, source)]
-  ]);
+  const files = [[path, checked.text], [join(dirname(path), "src", handle + ".js"), builderFor(handle, source)]];
+  if (portrait) files.push([join(dirname(path), "portrait.png"), png(portrait)]);
+  stage(out, manifest, files);
 };
 
 // A login selects the cast entry. Only the Worker can verify the actual
@@ -155,7 +157,7 @@ const migrate = async (login, target, out) => {
     const ready = !existing && !differences.length;
     const write = (name, data) => writeFileSync(join(out, name), data, { flag: "wx" });
     const sheet = (file, sample) => {
-      write(file, Buffer.from(sample.sheet.split(",")[1], "base64"));
+      write(file, png(sample.sheet));
       return [
         "![Cast above, comparison below](" + file + ")",
         sample.differences.length ? "Review these differences\n\n- " + sample.differences.join("\n- ") : "All sampled images, poses, equipment checks and voice matched.",
@@ -176,6 +178,7 @@ const migrate = async (login, target, out) => {
       if (sourceOf(source) !== row.source) throw new Error("The cast changed during comparison");
       mkdirSync(join(out, "reference"));
       write(join("reference", handle + ".js"), builderFor(handle, source));
+      write(join("reference", "portrait.png"), png(result.portrait));
     } else if (ready) {
       notes.push("## Before publishing", repo
         ? "Check your repository and default branch. If your checkout changed, regenerate this comparison. Review the manifest diff and add only the files from publish. Preserve every other file."
@@ -184,7 +187,7 @@ const migrate = async (login, target, out) => {
         "After sync compare the public body digest for " + handle + " with the fresh export. To undo, revert the migration or remove just this newly added handle from the manifest and check sync again.");
     } else notes.push("Stop and review the differences. No files prepared for publication.");
     notes.push("Samples cover the body only. Check personal outfits, movement clips, pets and any other custom actions separately. See docs/character-repos.md in OBL.");
-    if (ready) exportCast(login, handle, "--fresh", join(out, "publish"), repo, text);
+    if (ready) exportCast(login, handle, "--fresh", join(out, "publish"), repo, text, result.portrait);
     write("README.md", notes.join("\n\n") + "\n");
     const differs = differences.length || existing?.differences.length;
     if (differs) process.exitCode = 1;
@@ -228,10 +231,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     // input selects only the encoding. Recheck the entire file at export.
     const exact = bake === "--fresh" || JSON.parse(checkCharacter(readBake(bake), handle, login).text)
       .geometries.some(mesh => mesh.coordinates !== undefined);
-    await compareCast([castRow(handle)], (name, differences, text) => {
+    await compareCast([castRow(handle)], (name, differences, text, result) => {
       if (!differences) throw new Error(name + " already has an offline bake");
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
-      exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text);
+      exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text, result.portrait);
     }, exact);
   } else throw new Error("Expected migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir> or room <checkout> <layout.json> <new-dir>");
 }

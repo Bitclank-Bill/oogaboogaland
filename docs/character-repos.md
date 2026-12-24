@@ -217,7 +217,7 @@ Use `check --all` for the whole custom cast, or list several handles after
 `check`. The survey skips identity-only entries and existing offline
 bakes. A difference exits nonzero and names what needs review. The check
 loads a fresh bake through the game's publication reader and compares
-portrait, standing, walking, running and seated images and poses, each
+portraits at both game and Chat sizes, standing, walking, running and seated images and poses, each
 current shared hat and its fit, axe swings, rifle aim, reloads and swaps,
 wardrobe support and voice with the reviewed cast. A head must take a
 shared hat unless the reviewed original and its copy both keep a one-piece
@@ -234,7 +234,9 @@ encoding and pass the same image and pose checks.
 Deploy readers with coordinate table support before publishing a fresh
 migration. Older readers reject unknown mesh fields.
 The output directory must be new. It contains a standard 2 manifest, the
-Worker-validated body and the personal builder in `character/<handle>/src/`.
+Worker-validated body, an 80 by 80 `character/<handle>/portrait.png` and
+the personal builder in `character/<handle>/src/`. This portrait is a local
+candidate for offline review. Publishing it does not change Chat’s atlas.
 The tool rejects a mismatched owner, stale source stamp or equipped bake.
 Shared models, animation, collision, item rules and validation stay in OBL.
 The reviewed offline fallback stays in place until a separate review.
@@ -254,7 +256,7 @@ entry or character folder under the current or former name stops the
 addition. Compare the owner's version separately and keep their changes.
 Identity-only roster entries have no appearance to export.
 
-Where reviewed builders share identical routines, the export can leave a
+Where reviewed builders share identical routines or constants, the export can leave a
 `// OBL helper` line in their place. Keep these lines in the personal source.
 The [local author command](#local-authoring-with-a-reviewed-fallback) expands
 each name and hash from that handle's reviewed island file before baking.

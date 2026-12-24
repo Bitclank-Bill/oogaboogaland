@@ -18,11 +18,11 @@ const scratch = t => {
 const text = path => readFileSync(path, "utf8");
 
 test("contract: shared helpers stay in OBL and restore the exact authoring source for wardrobe fits", () => {
-  const first = "  const arms = k => k.arms;\n  const legs = k => k.boots;\n";
+  const first = "  const CROWN = [1, 2];\n  const arms = k => k.arms;\n  const legs = k => k.boots;\n";
   const other = first.replace("k.boots", "k.feet");
   const shared = sharedHelpers([first, other]);
   const personal = personalSource(first, shared);
-  assert.ok(!personal.includes("k.arms") && personal.includes("k.boots"));
+  assert.ok(!personal.includes("[1, 2]") && !personal.includes("k.arms") && personal.includes("k.boots"));
   assert.equal(expandHelpers(personal, first), first);
   assert.equal(expandHelpers(personal.replace("k.boots", "k.shoes"), first), first.replace("k.boots", "k.shoes"));
   assert.throws(() => expandHelpers(personal, first.replace("k.arms", "k.paws")), /changed OBL helper/);
@@ -44,7 +44,9 @@ test("contract: a personal export requires a matching owner, source and empty de
   writeFileSync(file, compared);
   assert.throws(() => exportCast(handle, handle, file, out, null, compared + " "), /compared body/);
   assert.ok(!existsSync(out));
-  exportCast(handle, handle, file, out, null, compared);
+  const portrait = readFileSync(new URL("../../src/ooga-chat/art/w-s-bitcoin.png", import.meta.url));
+  exportCast(handle, handle, file, out, null, compared, "data:image/png;base64," + portrait.toString("base64"));
+  assert.deepEqual(readFileSync(join(out, "character", handle, "portrait.png")), portrait);
   assert.deepEqual(JSON.parse(text(join(out, "ooga.json"))), { standard: 2, characters: [handle] });
   assert.equal(text(join(out, "character", handle, "character.json")), text(file));
   assert.equal(text(join(out, "character", handle, "src", handle + ".js")), source);
