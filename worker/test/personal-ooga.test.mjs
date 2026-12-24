@@ -143,7 +143,10 @@ test("contract: a renamed owner's checked-out body must match the current handle
   assert.deepEqual(inspect(), { "src/Bitcoin-Bill.js": "review", "portrait.png": "review", "legacy/voxel.js": "match",
     "legacy/fit.json": "match", "legacy/portrait.png": "match" });
   rmSync(join(installed, "fit.json"));
-  assert.equal(inspect()["legacy/fit.json"], "missing");
+  writeFileSync(join(dir, "src", former + ".js"), "  // OBL helper arms stale");
+  const stale = inspect();
+  assert.equal(stale["src/Bitcoin-Bill.js"], "review");
+  assert.equal(stale["legacy/fit.json"], "missing");
   assert.deepEqual(fill().additions, [[join("characters", former, "legacy/fit.json"), text(join(folder, "fit.json"))]]);
   assert.equal(text(join(dir, "portrait.png")), "my drawing");
   assert.equal(text(body), original);

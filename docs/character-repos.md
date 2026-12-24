@@ -254,7 +254,8 @@ The portrait is compared byte for byte with a fresh rendering of the owner's
 body. The legacy files use the original cast. For a reviewed offline copy
 the portrait and archive use the island's existing file pins instead.
 
-Each file shows `match`, `missing` or `review`. Missing or differing files
+Each file shows `match`, `missing` or `review`. An unresolved helper marks
+the source for review and leaves the other checks running. Missing or differing files
 give a nonzero result. A custom portrait, a different PNG encoding or a
 builder saved elsewhere may be intentional. Preserve these and check with
 the owner. Only use [complete](#finish-a-partial-migration) for missing files.

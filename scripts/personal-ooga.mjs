@@ -6,7 +6,7 @@ import { constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readdi
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sourceOf } from "./character-bake.mjs";
-import { expandHelpers, personalSource, sharedHelpers } from "./character-helpers.mjs";
+import { expandHelpers, HelperReferenceError, personalSource, sharedHelpers } from "./character-helpers.mjs";
 import { compareCast } from "./character-migration.mjs";
 import { auditCast } from "./character-audit.mjs";
 import fallbackPins from "../src/character-fallbacks.json" with { type: "json" };
@@ -277,8 +277,13 @@ export const verifyFiles = (login, repo, row, archived, portrait) => {
     const bytes = read(join(dir, path), 1024 * 1024, null);
     let same;
     if (path === source) {
-      const expanded = expandHelpers(bytes.toString("utf8"), fallback);
-      same = sourceOf(expanded) === JSON.parse(row.personal).made?.source;
+      try {
+        const expanded = expandHelpers(bytes.toString("utf8"), fallback);
+        same = sourceOf(expanded) === JSON.parse(row.personal).made?.source;
+      } catch (error) {
+        if (!(error instanceof HelperReferenceError)) throw error;
+        same = false;
+      }
     } else same = pin ? createHash("sha256").update(bytes).digest("hex") === expected.get(path)
       : bytes.equals(Buffer.from(expected.get(path)));
     checks.push({ path, status: same ? "match" : "review" });
