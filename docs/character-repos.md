@@ -445,6 +445,13 @@ first and the current checkout after `--compare`. Both need a declared room.
 node scripts/room-preview.mjs "$login" untracked/room-update untracked/review --compare "$checkout" --door="$door"
 ```
 
+Open `untracked/review/index.html` locally to see the two versions side
+by side. Select either picture to enlarge it. Keep the report folder
+together and outside the personal repository. **From Home** means that
+a variation inherits that setting. An explicit override can match Home
+today and still appear in the table because it will stay fixed if Home
+changes later.
+
 The preview draws both sets at the same door. The `current-` pictures
 follow the original file order and the `room-` pictures follow the proposal.
 `comparison.json` pairs them by exact layout name and lists settings that
@@ -454,7 +461,8 @@ and an addition. Removing a name from a file does not delete a saved design.
 An earlier door key can remain after a move. Check the current assignment
 and active layout on the island. Use `--door` for a local preview at
 that key without editing either file. It is required when the file keys
-differ. Otherwise the preview defaults to the file key. Editor settings, saved copies and guest lists stay with OBL.
+differ. Otherwise the preview defaults to the file key. Editor settings,
+saved copies and guest lists stay with OBL.
 The command never reserves a room or checks live availability. The Worker
 decides eligibility and assignment at publication. Until the owner wants a
 room, leave `mainRoom` absent. A personal builder stays local. New objects,

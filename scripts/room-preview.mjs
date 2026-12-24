@@ -1,11 +1,11 @@
 // Render the public room file through the editor's detached preview.
 // Only validated decor enters the disposable page. No session or editor writes.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
 import { launch, dispose } from "../test/browser.mjs";
 import { LOGIN } from "../worker/src/contributor-policy.js";
-import { parseArgs } from "node:util";
-import { previewPlan } from "./room-comparison.mjs";
+import { comparisonPage, previewPlan } from "./room-comparison.mjs";
 
 const [login, checkout, out, ...args] = process.argv.slice(2);
 if (!out || !LOGIN.test(login))
@@ -63,13 +63,20 @@ try {
     if (!png?.startsWith("data:image/png;base64,")) throw new Error("Missing preview");
     frames.push(Buffer.from(png.split(",")[1], "base64"));
   }
+  const label = comparison && await page.evaluate(`BL.bedroomAccess.label(${JSON.stringify(comparison.door)})`);
   mkdirSync(out);
   for (const [i, picture] of pictures.entries()) {
     const file = join(out, picture.image);
     writeFileSync(file, frames[i], { flag: "wx" });
     console.log(file, JSON.stringify(picture.name));
   }
-  if (comparison) writeFileSync(join(out, "comparison.json"), JSON.stringify(comparison, null, 2) + "\n", { flag: "wx" });
+  if (comparison) {
+    writeFileSync(join(out, "comparison.json"), JSON.stringify(comparison, null, 2) + "\n", { flag: "wx" });
+    copyFileSync(new URL("./room-comparison.css", import.meta.url), join(out, "comparison.css"), constants.COPYFILE_EXCL);
+    const index = join(out, "index.html");
+    writeFileSync(index, comparisonPage(comparison, label), { flag: "wx" });
+    console.log(index, label);
+  }
 } finally {
   page.close();
   await dispose();

@@ -294,7 +294,7 @@ test("rule: a room overlay preserves the personal manifest, leaves the checkout 
   assert.throws(() => designRoom(dest, key, join(dest, "nested")), /outside/);
   assert.throws(() => designRoom(root, key, revised), { code: "EEXIST" });
   assert.ok(!existsSync(bad));
-  const { previewPlan } = await import("../../scripts/room-comparison.mjs");
+  const { comparisonPage, previewPlan } = await import("../../scripts/room-comparison.mjs");
   const compare = (checkout, door) => previewPlan(checkout, bad, { compare: dest, door });
   const { comparison, pictures } = compare(revised);
   assert.deepEqual(comparison.layouts.map(row => row.status), ["Unchanged", "Changed", "Unchanged"]);
@@ -319,6 +319,10 @@ test("rule: a room overlay preserves the personal manifest, leaves the checkout 
   assert.equal(rows[2].proposed, "room-2.png");
   assert.deepEqual(rows[2].edits.map(edit => edit.field).sort(), ["art", "lighting"]);
   assert.equal(rows[2].edits.find(edit => edit.field === "art").from.inherited, true);
+  const page = comparisonPage(atDoor.comparison, "HQ 13");
+  assert.ok(page.includes("Rain &amp; &lt;snow&gt;") && !page.includes(name));
+  assert.match(page, /Check your assignment/);
+  assert.match(page, /From Home/);
   assert.equal(verifyRoom(moved).primary.room, "B1-10");
   assert.ok(!existsSync(bad));
   rmSync(staged);
