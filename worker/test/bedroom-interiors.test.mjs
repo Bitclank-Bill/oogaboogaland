@@ -104,6 +104,28 @@ test("rule: a visitor can sit but a revoked account or a stale layout cannot ope
   assert.equal(await interiors.withLayoutEdit(room, key, null, () => true), true);
 });
 
+test("regression: retaining a saved design isolates its furnishings even during a pending write", async t => {
+  const { room, sql, move, act, owner } = await fixture(t);
+  room.env.BEDROOM_EDITOR = "1";
+  sql.exec(`INSERT INTO bedroom_layouts VALUES (1,'{"active":1}')`);
+  move(owner, -1.3, 1.5);
+  const opened = await act(owner, 5, { slot: 1 });
+  assert.equal(opened.version, 1);
+  const { DB } = room.env, { prepare } = DB;
+  DB.prepare = query => {
+    if (query.startsWith("INSERT INTO bedroom_interiors"))
+      sql.exec(`UPDATE bedroom_layouts SET designs='{"active":1,"retained":1}'`);
+    return prepare(query);
+  };
+  const close = await act(owner, 5, { slot: 1, version: 1, on: false });
+  assert.equal(close.ok, false);
+  assert.equal((await act(owner, -1)).denied, true);
+  sql.exec(`UPDATE bedroom_layouts SET designs='{"active":1}'`);
+  const restored = await act(owner, -1);
+  assert.equal(restored.bits, opened.bits);
+  assert.equal(restored.version, 1);
+});
+
 test("regression: committed changes reach nearby players after the sender leaves unless the layout was replaced", async t => {
   const { room, sql, move, act, owner, guest } = await fixture(t);
   move(guest, 2.87, -1.05);

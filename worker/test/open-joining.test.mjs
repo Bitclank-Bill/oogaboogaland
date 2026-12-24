@@ -461,7 +461,21 @@ test("rule: an account whose files cannot be deleted stays, to be deleted again"
   assert.equal((await ask()).status, 503);
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM players WHERE id = 501").get().n, 1);
   env.CHARACTERS.delete = remove;
-  assert.equal((await ask()).status, 204);
+  // After deletion commits, even a failed island refresh must leave the
+  // browser signed out and let the remaining account cleanup run.
+  const forgotten = [];
+  let attempted = false;
+  Object.assign(env, { ENVIRONMENT: "production", PERSONAL_BEDROOMS: "1" });
+  env.ROOM.getByName = name => ({
+    async refreshBedrooms() { attempted = true; throw new Error("island unavailable"); },
+    async charactersPublished() {},
+    async forgetVoiceLinks(id) { forgotten.push([name, id]); }
+  });
+  const result = await ask();
+  assert.equal(attempted, true);
+  assert.equal(result.status, 204);
+  assert.match(result.headers.get("set-cookie"), /Max-Age=0/i);
+  assert.deepEqual(forgotten, [["island", 501], ["emberden-aquarium", 501]]);
   assert.deepEqual([files.size, DB.raw.prepare("SELECT count(*) AS n FROM players WHERE id = 501").get().n], [0, 0]);
 });
 

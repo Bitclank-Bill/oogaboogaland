@@ -83,7 +83,8 @@ const query = env => {
     JOIN players h ON h.id = b.player_id JOIN players a ON a.id = ?1
     ${editor ? "LEFT JOIN bedroom_layouts d ON d.player_id = b.player_id" : ""}
     LEFT JOIN bedroom_interiors s ON s.owner = b.player_id AND s.slot = ${slot}
-    WHERE b.room_key = ?2 AND json_extract(m.layout, '$.palette') IS NOT NULL
+    WHERE b.room_key = ?2 ${editor ? "AND coalesce(json_extract(d.designs, '$.retained'), 0) = 0" : ""}
+      AND json_extract(m.layout, '$.palette') IS NOT NULL
       AND a.banned_at IS NULL AND h.banned_at IS NULL AND a.last_login_at > 0
       AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id IN (a.id,h.id))
       AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision = ?3)`;

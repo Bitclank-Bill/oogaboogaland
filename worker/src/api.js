@@ -77,7 +77,8 @@ const me = async (request, env, ctx) => {
     catch { return json({ error: "account cleanup unavailable" }, 503, { "retry-after": "5" }); }
     // What a read under way published since is named by the rows still, which are read as they go.
     const repos = characterReposEnabled(env), [published] = await deletePlayer(env.DB, found.player.id, repos ? [publishedDigests(env, found.player.id)] : []);
-    await refreshBedroomAccess(env);
+    // The account is already gone. An unavailable island must not stop the remaining cleanup.
+    await refreshBedroomAccess(env).catch(() => {});
     if (repos) {
       await dropFiles(env, published.results.map((r) => r.digest));
       await announce(env, published.results.map(({ handle }) => ({ handle, digest: null })));

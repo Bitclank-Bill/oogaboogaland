@@ -725,14 +725,14 @@ owner's name and whole days away. A new reservation protects the next hour.
 The existing decor stays until a replacement claim succeeds. Without a
 successful claim or backup, the incumbent keeps the room.
 
-In the Personal Bedrooms preview a permanent owner can add or remove
+A permanent bedroom owner can add or remove
 guests and enable or silence knocks under My Room in the island profile.
 Guest lists follow the owner through moves and swaps. Losing a claim
 deletes the list. A one-hour reservation grants no guest controls.
 A visitor can knock or view the owner from the corridor. An eligible
 owner can request a swap there without guest access. Do Not Disturb
-suppresses both new requests. In the combined local doors preview,
-use the door card or My Room to turn Do Not Disturb on or off. Turning
+suppresses both kinds of requests. Use the door card or **My Room**
+to turn Do Not Disturb on or off. Turning
 it off restores the owner's choice about knocks. Removing a guest while
 the door is secured returns them to the hall.
 
@@ -762,11 +762,11 @@ swap. The card shows the time left. Failed, withdrawn, declined and expired
 requests leave your room and cooldown unchanged. Temporary holds, backups
 and rooms open for inactive-owner replacement keep their existing rules.
 
-Personal decor moves with you. Built-in interiors stay at their doors under
-the same display rules. In your new room, choose **Copy update prompt** to
-get help changing just the `room` key in `main-room/room.json` before you
-publish more changes. The island leaves your repository untouched. A file
-that still names your old door cannot undo the move or replace its new owner.
+Your decor, saved layouts and any built-in design assigned to your account
+follow you. In your new room, choose **Edit room** to adjust the layout
+or **Review room update** to resolve a pending change. You can keep the
+previous door key in `main-room/room.json`. The island leaves your repository
+untouched and applies updates to the door you currently own.
 
 ### Bedroom editor
 
