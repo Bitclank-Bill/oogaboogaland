@@ -4,7 +4,8 @@
   "use strict";
   const BL = window.BL;
   const { bevelBox, box, cached, lathe, merge, moved, noShadow, turnedZ } = BL.models;
-  const scale = 4.25, top = 3.66, width = BL.bedroomLaptop.width * scale, height = BL.bedroomLaptop.height * scale;
+  const width = 5.6, scale = width / BL.bedroomLaptop.width, height = BL.bedroomLaptop.height * scale;
+  const top = 3.91, centre = top - (height + .16) / 2;
   const black = "#181b25", metal = "#424956", brass = "#c18b50";
   const block = (w, h, d, color, x = 0, y = 0, z = 0) =>
     bevelBox({ w, h, d, color, emissive: .11, offset: { x, y, z } });
@@ -34,19 +35,22 @@
       rail: noShadow(block(.087, .063, width + .22, black))
     };
   });
-  const build = (screen, picture) => {
+  const build = (screen, picture, depth) => {
+    // The midpoint from the outer cloth edge to the corner gives a
+    // speaker the same clearance on both sides, including its cabinet.
+    const speaker = (depth + width + .16) / 4;
     const kit = hardware();
     picture(kit.body, 3.32, 3.72, 0, 0);
     const lamp = picture(kit.lamp, 3.32, 3.72, 0, 0);
     picture(kit.roller, -3.55, top + .09, 0, 0);
     const cloth = picture(kit.cloth, -3.51, top, 0, 0);
     const rail = picture(kit.rail, -3.51, top, 0, 0);
-    const image = picture(screen.geometry, -3.48, top - (height + .16) / 2, 0, Math.PI / 2);
+    const image = picture(screen.geometry, -3.48, centre, 0, Math.PI / 2);
     image.scale.x = image.scale.y = scale;
     lamp.visible = image.visible = cloth.visible = false;
     let travel = 0;
-    return { on: false, image, left: picture(kit.speaker, -3.53, 1.94, 2.99, 0),
-      right: picture(kit.speaker, -3.53, 1.94, -2.99, 0),
+    return { on: false, image, left: picture(kit.speaker, -3.53, centre, speaker, 0),
+      right: picture(kit.speaker, -3.53, centre, -speaker, 0),
       step(dt) {
         const target = this.on ? 1 : 0;
         if (travel === target) return;

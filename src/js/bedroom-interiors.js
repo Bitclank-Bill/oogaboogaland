@@ -21,7 +21,8 @@
   };
 
   // Both bags have a soft centre and a raised back toward local -z.
-  const bagZ = -.19;
+  const bagZ = -.19, seam = .975, rise = 1.64;
+  const outerRim = [.88, .34, .45, 2], rim = [.76, .32, .35, 3, .045], innerRim = [.61, .26, .14, 3, .055];
   const cushion = rust => {
     const geo = noShadow(BL.models.geometry()), n = 48;
     const inks = (rust ? ["#66352a", "#a14b32", "#b75b39", "#d7764a", "#f2aa6d"] :
@@ -29,15 +30,15 @@
     const { w: rx, d: rz } = BL.roomPlacement.dimensions(rust ? "bed" : "sofa", true);
     let last;
     for (const [r, h, lift, tone, tuck = 0] of [[.76, .01, 0, 0], [.95, .09, 0, 1], [1, .21, .1, 1],
-      [.985, .236, .14, 4], [.98, .25, .15, 2], [.88, .34, .45, 2],
-      [.76, .32, .35, 3, .045], [.61, .26, .14, 3, .055], [.42, .245, 0, 3], [.18, .245, 0, 3]]) {
+      [.985, .236, .14, 4], [.98, .25, .15, 2], outerRim,
+      rim, innerRim, [.42, .245, 0, 3], [.18, .245, 0, 3]]) {
       const ring = [];
       for (let i = 0; i < n; i++) {
         const a = i * 2 * Math.PI / n, x = Math.cos(a), z = Math.sin(a);
-        const fold = i % 6 ? 1 : .975, back = Math.max(0, -z);
+        const fold = i % 6 ? 1 : seam, back = Math.max(0, -z);
         // Round the inner back into the lumbar curve and dip the front under the calves.
         const front = Math.max(0, z);
-        const y = h * 1.64 + 1.3 * lift * back * back - .22 * lift * front * front;
+        const y = h * rise + 1.3 * lift * back * back - .22 * lift * front * front;
         ring.push(BL.models.pushVert(geo, rx * r * x * fold, y, rz * r * z * fold + tuck * back * back));
       }
       if (last) for (let i = 0; i < n; i++) {
@@ -207,6 +208,12 @@
         item.seat.beanbag = true;
         item.seat.neck = { x: 0, y: 0, z: 0 };
         item.seat.feet = { x: 0, y: 0, z: 0 };
+        // Rest each palm on the side seam of the same ring that draws the cushion.
+        const radius = BL.roomPlacement.dimensions(i === 18 ? "bed" : "sofa", true).w * seam;
+        const slope = ring => rise * (ring[1] - rim[1]) / (radius * (ring[0] - rim[0]));
+        item.seat.rim = { x: radius * rim[0], y: rim[1] * rise, z: -bagZ, inner: slope(innerRim), outer: slope(outerRim) };
+        item.seat.handL = {};
+        item.seat.handR = {};
         // Each bag has its own stretch of wall, clear of the other sitter.
         const rust = i === 18, rack = at(room.width / 2, rust ? 2.69 : -1.48);
         item.seat.rack = { x: rack.x, y: room.floor, z: rack.z, ry: group.rotation.y,

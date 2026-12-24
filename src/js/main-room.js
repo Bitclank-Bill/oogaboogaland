@@ -110,7 +110,7 @@
         const node = simple ? BL.bedroomDesk.build(picture) : picture(noShadow(merge(...parts.splice(start))), 0, 0, 0, 0);
         BL.roomPlacement.place(node, row.placements?.worktop || (initial || BL.roomPlacement.home).worktop);
         if (laptop) group.laptop = BL.bedroomLaptop.build(node, panel, picture, simple);
-        if (simple) group.projector = BL.bedroomProjector.build(group.laptop, picture);
+        if (simple) group.projector = BL.bedroomProjector.build(group.laptop, picture, room.depth);
         if (pieces) pieces.worktop = node;
       }
     }

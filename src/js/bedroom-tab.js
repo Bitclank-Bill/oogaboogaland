@@ -198,9 +198,14 @@
           const speaker = ctx.createStereoPanner(), gain = ctx.createGain();
           speaker.pan.value = channel ? 1 : -1;
           gain.gain.value = 0;
-          split.connect(speaker, channel);
+          // Add a little of this channel minus the opposite channel to
+          // the laptop. Mono and centre material pass through unchanged.
+          const direct = ctx.createGain(), cross = ctx.createGain();
+          cross.gain.value = 0;
+          split.connect(direct, channel).connect(speaker);
+          split.connect(cross, 1 - channel).connect(speaker);
           speaker.connect(gain).connect(ctx.destination);
-          return { speaker, gain };
+          return { speaker, gain, direct, cross };
         };
         left = route(0);
         right = route(1);
@@ -211,7 +216,12 @@
       }
     };
     const point = { x: 0, y: 0, z: 0 }, ear = { x: 0, y: 0, z: 0 };
-    const mix = (output, pan, gain, t, ease) => {
+    const mix = (output, pan, gain, t, ease, width = 0) => {
+      if (output.width !== width) {
+        output.width = width;
+        output.direct.gain.setTargetAtTime(1 + width, t, .05);
+        output.cross.gain.setTargetAtTime(-width, t, .05);
+      }
       output.speaker.pan.setTargetAtTime(pan, t, .05);
       output.gain.gain.setTargetAtTime(gain, t, ease);
     };
@@ -224,8 +234,8 @@
       const fx = camera.target.x - camera.position.x, fz = camera.target.z - camera.position.z;
       const facing = Math.hypot(fx, fz);
       const pan = (dz * fx - dx * fz) / Math.max(.001, distance * facing);
-      // Keep the wall speakers distinct even from the opposite beanbags.
-      let bearing = wall ? BL.math.clamp(2 * pan, -1, 1) : pan;
+      // The widely spaced wall speakers follow their physical bearings.
+      let bearing = pan;
       let outside = 0;
       if (through && !site.gates.contains(ear)) {
         const opening = ear.x * s - ear.z * c >= back ? back : door;
@@ -245,11 +255,12 @@
         mix(wall, BL.math.clamp(bearing, -1, 1), gain * Math.SQRT1_2, t, ease);
         return;
       }
-      // Balance the laptop by attenuating only the far ear. Each channel
-      // stays on its own side, at unity within two metres indoors.
+      // Reserve peak headroom for opposite-polarity channels. At full
+      // volume the original signal already uses all available headroom.
+      const width = local > 0 ? Math.min(.12, (1 - local) / (2 * local)) : 0;
       const balance = bearing * (.012 * beyond + .38 * outside);
-      mix(left, -1, gain * (1 - Math.max(0, balance)), t, ease);
-      mix(right, 1, gain * (1 + Math.min(0, balance)), t, ease);
+      mix(left, -1, gain * (1 - Math.max(0, balance)), t, ease, width);
+      mix(right, 1, gain * (1 + Math.min(0, balance)), t, ease, width);
     };
     const update = (camera, listener, feet, screen) => {
       if (!right || ctx.state !== "running") return;

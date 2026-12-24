@@ -4628,6 +4628,7 @@
       cave.restEquipment = null;
     };
     const clearLounge = p => {
+      p.armL.quaternion = p.armR.quaternion = null;
       p.head.poseOffset = p.legL.poseOffset = p.legR.poseOffset = null;
       p.legL.poseTip = p.legR.poseTip = 0;
       p.legL.poseYaw = p.legR.poseYaw = 0;
@@ -8233,7 +8234,7 @@
         math.quat.copy(cave.sleepRotation, cave.sleepTargetRotation);
       }
       moveSleeper(cave, dt, progress);
-      if (cave.parts.loin?.studyWrap) BL.oogaRig.restPose(cave);
+      if (cave.parts.loin?.studyWrap && !bed.interior?.sleepSeat) BL.oogaRig.restPose(cave);
     };
     // Its weapons and pack stand at the bed as a sleeper's do; the pool's pack goes back on as it was worn.
     const parkSleeperGear = (cave) => {
@@ -10092,6 +10093,58 @@
       setVec(cave.root.position, position.x, position.y + cave.baseY, position.z);
       if (cave.jet && cave.jetFuel < JET_LAUNCH_FUEL && jetpackRefills(cave) && grounded(cave)) cave.jetRecovering = true;
     };
+    const bagWrist = math.mat4.create(), bagPalm = math.mat4.create(), bagStart = math.quat.create();
+    const shoulderTurn = .16;
+    // Undo the recline and shoulder turn before reaching. The palm stays
+    // on the seam in seat space while the elbow follows the shoulder.
+    const reachRim = (cave, seat, arm, fore, q, side, y) => {
+      const rim = seat.rim, c = Math.cos(seat.recline), s = Math.sin(seat.recline);
+      const cy = Math.cos(arm.poseYaw), sy = Math.sin(arm.poseYaw);
+      const x = side * rim.x, z = c * rim.z - s * y;
+      reachArm(cave, arm, fore, q, cy * x - sy * z, c * y + s * rim.z, sy * x + cy * z, side, -.4, -.12);
+    };
+    // Fit the open glove once at the middle and both ends of the turn.
+    // Use the skin, since a hand's pivot can be well above its fingertips.
+    const restArm = (cave, seat, arm, fore, hand, q, fit, side, turn, k) => {
+      if (fit.geometry !== hand.geometry || fit.arm !== arm.geometry) {
+        fit.geometry = hand.geometry;
+        fit.arm = arm.geometry;
+        const v = hand.geometry.verts || BL.compactGeometry.storageOf(hand.geometry).verts;
+        const top = seat.rim.y - (seat.y - seat.floor) - cave.traits.height * .08;
+        arm.poseTip = seat.recline;
+        BL.scene.updateLocal(hand);
+        for (let i = -1; i <= 1; i++) {
+          arm.poseYaw = shoulderTurn * i;
+          let y = top + SIT_FIST * cave.traits.height;
+          for (let j = 0; j < 3; j++) {
+            reachRim(cave, seat, arm, fore, q, side, y);
+            BL.scene.updateLocal(arm);
+            BL.scene.updateLocal(fore);
+            math.mat4.multiply(bagWrist, arm.local, fore.local);
+            math.mat4.multiply(bagPalm, bagWrist, hand.local);
+            let low = Infinity;
+            for (let n = 0; n < v.length; n += 3) {
+              const x = v[n], h = v[n + 1], z = v[n + 2];
+              const across = side * (bagPalm[0] * x + bagPalm[4] * h + bagPalm[8] * z + bagPalm[12]) - seat.rim.x;
+              // The cloth rises more steeply inside the seam than outside.
+              const slope = across < 0 ? seat.rim.inner : seat.rim.outer;
+              low = Math.min(low, bagPalm[1] * x + bagPalm[5] * h + bagPalm[9] * z + bagPalm[13] - slope * across);
+            }
+            y += top - low;
+          }
+          fit[i + 1] = y;
+        }
+        arm.poseTip = seat.recline * k;
+        arm.poseYaw = shoulderTurn * turn;
+      }
+      reachRim(cave, seat, arm, fore, q, side, lerp(fit[1], fit[turn < 0 ? 0 : 2], Math.abs(turn)));
+      if (k < 1) {
+        math.quat.fromEuler(bagStart, -.2, 0, side * .12);
+        math.quat.slerpTo(bagStart, q, k);
+        math.quat.copy(q, bagStart);
+        fore.rotation.x = lerp(-.65, fore.rotation.x, k);
+      }
+    };
     // Call after the camera's damped angles update, keeping pose and view in lockstep.
     const lounge = (cave, seat, k = 1) => {
       const p = cave.parts, tilt = seat.recline * k, head = p.head;
@@ -10103,22 +10156,25 @@
       head.poseOffset = seat.neck;
       head.poseTip = 0;
       p.torso.poseTip = p.armL.poseTip = p.armR.poseTip = tilt;
-      // The backrest stops the shoulders long before the head finishes
-      // turning. Swing the trailing arm forward to keep its hand on the rim.
       const turn = Math.sin(head.rotation.y) * k;
-      p.torso.poseYaw = p.armL.poseYaw = p.armR.poseYaw = .16 * turn;
+      p.torso.poseYaw = p.armL.poseYaw = p.armR.poseYaw = shoulderTurn * turn;
       setVec(seat.feet, 0, -.026 * k, .18 * k);
       p.legR.poseOffset = p.legL.poseOffset = p.legR.long ? null : seat.feet;
       p.legR.poseTip = p.legL.poseTip = (p.legR.long ? -.32 : -.10) * k;
       p.legL.poseYaw = .13 * k; p.legR.poseYaw = -.13 * k;
       p.armL.quaternion = p.armR.quaternion = null;
-      const rest = -.2 + .06 * k;
-      setVec(p.armL.rotation, rest - .24 * Math.max(0, turn), -.24 * k, .12 + .32 * k);
-      setVec(p.armR.rotation, rest + .24 * Math.min(0, turn), .24 * k, -.12 - .32 * k);
-      if (cave.modelled) p.forearmL.rotation.x = p.forearmR.rotation.x = -.65;
       openHand(p.fingersL, true); openHand(p.fingersR, true);
       poseFingers(p.armL, p.fingersL, false, -1);
       poseFingers(p.armR, p.fingersR, false, 1);
+      if (cave.modelled) {
+        restArm(cave, seat, p.armL, p.forearmL, p.fingersL, cave.reachL, seat.handL, 1, turn, k);
+        restArm(cave, seat, p.armR, p.forearmR, p.fingersR, cave.reachR, seat.handR, -1, turn, k);
+        if (p.forearmR.studyElbow) BL.oogaRig.poseGrip(cave);
+      } else {
+        const rest = -.2 + .06 * k;
+        setVec(p.armL.rotation, rest - .24 * Math.max(0, turn), -.24 * k, .12 + .32 * k);
+        setVec(p.armR.rotation, rest + .24 * Math.min(0, turn), .24 * k, -.12 - .32 * k);
+      }
     };
     const lookPlayer = (heading, pitch, mix, viewRotation = null) => {
       if (!player || player.grabbedBy) return;
@@ -10436,7 +10492,7 @@
       }
       if (cave.ladder && cave.ladder.plane) ladderPose(cave);
       if (cave.parts.loin?.studyWrap && (cave.animation.due || cave.bedTravel.mode)) {
-        BL.oogaRig.restPose(cave);
+        if (!cave.bedroll?.interior?.sleepSeat) BL.oogaRig.restPose(cave);
         BL.oogaRig.drape(cave, cave.animation.dt);
       }
       if (weaponContactsEnabled() && bashBefore > GUN_BASH_IMPACT && w.bashTime <= GUN_BASH_IMPACT && cave === player && w.equipped && !w.reloading && !w.swapTime && !w.reloadHandoff && !cave.health.stunned && !cave.camp.seat && !cave.bedTravel.mode) {
