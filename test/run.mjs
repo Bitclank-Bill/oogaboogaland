@@ -10380,6 +10380,13 @@ const gameRulesChecks = async (pokerClub) => {
       }
       record("block parachute: climbing to a tower's top puts it away, on every map", rows.every((r) => r.up && r.flight === 0), JSON.stringify(rows));
     }
+    {
+      // P in a live round can't hold it for everyone: it says so, and the Ooga stands still. Alone, it is paused as ever.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), say = (live) => { let said = ""; new Function("center", "live", `let phase = "play", paused = false, trigger = false, aiming = false; const move = {}, controls = { reset() {} }, locked = () => false, COARSE = false, el = { center: {} }, liveRound = () => live; ${src.match(/const setPaused = [\s\S]*?\n  \};/)[0]} setPaused(true);`)((w) => { said = w; }, live); return said; };
+      const gate = src.match(/else if \(phase === "play"\) \{\s+if \((.*?)\) \{ controls\.read\(\); move\.x = move\.z = move\.sprint = move\.jump = move\.jet = move\.crouch = 0; \}/)[1];
+      const still2 = (paused, panel) => new Function("paused", "panelLive", `return ${gate};`)(paused, () => panel), seen = { live: say(true), solo: say(false), held: still2(true, false), panel: still2(false, true), free: !still2(false, false) };
+      record("block pause: in a live round it says the match runs on and holds the Ooga still; alone it says paused", /still running/.test(seen.live) && !/PAUSED/.test(seen.live) && /^PAUSED/.test(seen.solo) && seen.held && seen.panel && seen.free, JSON.stringify(seen));
+    }
     // A round of two pages, and the frame that carries one page's sim to the other.
     const pairUp = (tag, arena) => {
       const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena), G = session(52, arena);

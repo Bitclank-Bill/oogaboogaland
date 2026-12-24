@@ -429,7 +429,8 @@
     controls.reset();
     if (on) {
       if (locked()) document.exitPointerLock();
-      center(COARSE ? "PAUSED · Main menu for the board" : "PAUSED · P or click to play on · Escape for the board", 0);
+      // A live round runs on for everyone: only the visitor's own Ooga stops.
+      center((liveRound() ? "The match is still running" : "PAUSED") + (COARSE ? " · Main menu for the board" : " · P or click to play on · Escape for the board"), 0);
     } else el.center.hidden = true;
   };
   const TIPS = ["Hold Space in the air to jetpack back to the island.", "Every block you mine wins a pair of Golden AKs, for you or a teammate.", "Hook the block on its stand from across the field.", "Grabbed by a gorilla? Mash Space to fill the meter before it drains.", "A netted carrier's block can be taken by a touch.", "Paint knocks a carrier flat and drops the block."];
@@ -2437,7 +2438,7 @@
     if (round) round.lobbyTick(dt);
     if (phase === "play" && paused && !liveRound()) controls.read();
     else if (phase === "play") {
-      if (panelLive()) { controls.read(); move.x = move.z = move.sprint = move.jump = move.jet = move.crouch = 0; }
+      if (panelLive() || paused) { controls.read(); move.x = move.z = move.sprint = move.jump = move.jet = move.crouch = 0; }
       else readInput(dt);
       // The rules ask what's in hand when an Ooga is splatted.
       if (!round || round.role !== "guest") sim.actors[0].wield = tool;
