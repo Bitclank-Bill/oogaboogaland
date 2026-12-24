@@ -1,10 +1,10 @@
 // Offline only. A source stamp detects stale local inputs, never ownership.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { auditRows, exportCast, ownerCast, stageRoom, verifyBody } from "../../scripts/personal-ooga.mjs";
+import { auditRows, checkLegacy, exportCast, ownerCast, stageRoom, verifyBody } from "../../scripts/personal-ooga.mjs";
 import { digestOf } from "../src/character-repos.js";
 import { sourceOf } from "../../scripts/character-bake.mjs";
 import { expandHelpers, personalSource, sharedHelpers } from "../../scripts/character-helpers.mjs";
@@ -106,6 +106,36 @@ test("contract: a renamed owner's checked-out body must match the current handle
   const row = ownerCast(handle.toLowerCase(), root);
   assert.equal(row.handle, handle);
   assert.equal(row.personal, JSON.stringify(data));
+  // This former-name checkout has a different body. Archive the reviewed
+  // cast and preserve the owner's actual builder, body and manifest.
+  const out = scratch(t), target = join(out, "proposal");
+  const picture = readFileSync(new URL("../../src/ooga-chat/art/w-s-bitcoin.png", import.meta.url));
+  const archived = "data:image/png;base64," + picture.toString("base64");
+  const legacy = dest => checkLegacy(handle, root, row, archived, dest);
+  assert.throws(() => legacy(join(root, "nested")), /outside/);
+  legacy(target);
+  const folder = join(target, "characters", former, "legacy");
+  assert.ok(!existsSync(join(target, "ooga.json")) && !existsSync(join(target, "characters", former, "character.json")));
+  assert.equal(text(body), original);
+  assert.deepEqual(readFileSync(join(folder, "portrait.png")), picture);
+  const fit = JSON.parse(text(join(folder, "fit.json")));
+  assert.deepEqual(Object.keys(fit), ["hat"]);
+  assert.equal(fit.hat.except, "bitcoin-bill-mail-helm");
+  const reviewed = text(new URL("../../src/characters/Bitclank-Bill.js", import.meta.url));
+  assert.equal(expandHelpers(text(join(folder, "voxel.js")), reviewed), reviewed);
+  const installed = join(dir, "legacy");
+  assert.ok(!existsSync(installed));
+  cpSync(folder, installed, { recursive: true });
+  legacy();
+  assert.throws(() => legacy(join(out, "duplicate")), /existing legacy/);
+  writeFileSync(join(installed, "fit.json"), JSON.stringify({ ...fit, reviewedBody: true }));
+  assert.throws(() => legacy(), /fit.json/);
+  cpSync(join(folder, "fit.json"), join(installed, "fit.json"));
+  writeFileSync(join(installed, "voxel.js"), "throw new Error('never load');");
+  assert.throws(() => legacy(), /voxel.js/);
+  rmSync(installed, { recursive: true });
+  symlinkSync(folder, installed, "dir");
+  assert.throws(() => legacy(), /legacy directory/);
   const digest = await digestOf(row.personal);
   const snapshot = (...characters) => writeFileSync(list, JSON.stringify({ standard: 1, characters }));
   snapshot({ handle, digest });

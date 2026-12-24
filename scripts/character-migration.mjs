@@ -1,8 +1,43 @@
 // Compare the reviewed cast with a fresh publication in a disposable local
 // page. The browser never opens a personal repository or its author code.
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { launch, dispose } from "../test/browser.mjs";
+import fallbackPins from "../src/character-fallbacks.json" with { type: "json" };
 import { bakeIn } from "./character-bake.mjs";
 import { checkCharacter, digestOf } from "../worker/src/character-repos.js";
+
+// Only the island's own Chat atlas. Keep a historical tile separate from
+// today's rendered portrait. Never attribute the generic face to a player.
+const tiles = async (png, { size, columns, fallback, cells }, handles) => {
+  const bytes = Uint8Array.from(atob(png), ch => ch.charCodeAt(0));
+  const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+  try {
+    if (size !== 80 || image.width !== columns * size || image.height !== Math.ceil((fallback + 1) / columns) * size)
+      throw new Error("Chat portrait sheet and index disagree");
+    const canvas = document.createElement("canvas"), result = {};
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    for (const handle of handles) {
+      const name = handle.toLowerCase();
+      if (!Object.hasOwn(cells, name)) continue;
+      const index = cells[name];
+      if (!Number.isInteger(index) || index < 0 || index >= fallback) throw new Error("Invalid Chat cell for " + handle);
+      ctx.clearRect(0, 0, size, size);
+      ctx.drawImage(image, index % columns * size, Math.floor(index / columns) * size, size, size, 0, 0, size, size);
+      result[handle] = canvas.toDataURL();
+    }
+    return result;
+  } finally { image.close(); }
+};
+
+const archivedFaces = (page, rows) => {
+  const chat = new URL("../src/ooga-chat/", import.meta.url), window = {};
+  runInNewContext(readFileSync(new URL("ooga-chat-faces.js", chat), "utf8"), { window });
+  const png = readFileSync(new URL("art/ooga-faces.png", chat), "base64");
+  const handles = rows.filter(row => !row.offline).map(row => row.handle);
+  return page.evaluate(`(${tiles})("${png}",${JSON.stringify(window.BL.oogaChatFaces)},${JSON.stringify(handles)})`);
+};
 
 const preview = async (handle, text, digest) => {
   const { crew, characterEquipment, characterWardrobe, characters } = window.BL;
@@ -113,6 +148,22 @@ const preview = async (handle, text, digest) => {
     draw("seated after run");
     views.voice = JSON.stringify(characters.get(handle).voice);
     views.signature = crew.signatureOf(cave);
+    views.signatureKey = crew.signatureKey(cave);
+    // Painting an actual suit needs an attached body. The icon renderer
+    // owns no persistent GPU geometry, so only the suit needs cleanup.
+    const group = BL.scene.createNode(), suit = BL.cleanroomSuit.create({ renderer: { releaseGeometry() {} } });
+    BL.scene.addChild(group, cave.root);
+    try {
+      crew.poseGait(cave, crew.GAIT.stand);
+      crew.poseEquipment(cave, true, 0);
+      suit.wear(cave, 1);
+      suit.paint();
+      if (!suit.stats().painted) throw new Error("Could not fit a cleanroom suit to " + handle);
+      draw("cleanroom");
+    } finally {
+      suit.dispose();
+      BL.scene.removeChild(group, cave.root);
+    }
     if (characterWardrobe.supports(cave, "height")) {
       // Applying a wardrobe can reset a held prop to its rest transform.
       // Finish the standing pose as the game does before drawing each frame.
@@ -143,10 +194,12 @@ const preview = async (handle, text, digest) => {
     await BL.characterLive.want(handle, digest);
     if (characters.get(handle).digest !== digest) throw new Error("The live reader did not apply this bake");
     const after = capture(1);
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(after)));
+    const samples = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
     const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
     return { differences: [...keys].filter(key => before[key] !== after[key]), sheet: sheet.toDataURL(),
       portrait: after.chatPortrait, signature: after.signature, hats: after.hats, wardrobe: JSON.parse(after.wardrobe),
-      resize: after.resize, reset: after.reset };
+      resize: after.resize, reset: after.reset, samples, signatureKey: after.signatureKey };
   } finally {
     window.fetch = fetch;
     await BL.characterLive.want(handle, prior);
@@ -169,6 +222,12 @@ export const compareCast = async (rows, report, exact = true) => {
     }
     if (!await page.evaluate("Promise.resolve(BL.deferred.load('hat-archives')).then(() => BL.characterEquipment.seeded && BL.equipmentHats.items.length)"))
       throw new Error("Build the shared hat archives before comparing equipment");
+    if (!await page.evaluate("Promise.resolve(BL.deferred.load('cleanroom-scene')).then(() => !!BL.cleanroomSuit)"))
+      throw new Error("Build the cleanroom before comparing fittings");
+    const legacy = await page.evaluate("BL.characterLegacy && JSON.stringify([...BL.characterLegacy])");
+    if (legacy !== JSON.stringify(Object.entries(fallbackPins.legacy)))
+      throw new Error("Stale legacy fittings. Run npm run build before comparing");
+    const portraits = await archivedFaces(page, rows);
     for (const { handle, github_login: login, source, personal, offline } of rows) {
       const name = JSON.stringify(handle);
       const baked = await page.evaluate(`!!BL.characters.get(${name})?.baked`);
@@ -196,6 +255,7 @@ export const compareCast = async (rows, report, exact = true) => {
         return { ...result, digest };
       };
       const result = await compare(checked.text);
+      result.archived = Object.hasOwn(portraits, handle) ? portraits[handle] : null;
       // A second, independent pass against the cast after withdrawing the
       // candidate. The owner's version can never become the export input.
       const existing = personal && (personal === checked.text ? result : await compare(personal));

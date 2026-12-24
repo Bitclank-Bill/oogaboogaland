@@ -1028,7 +1028,7 @@
       }
       if (el.primary.hidden !== (!available || !!gorillaEntry)) el.primary.hidden = !available || !!gorillaEntry;
       if (available && geometry !== primaryGeometry) {
-        renderPrimaryIcon(el.primaryIcon, geometry, ownerName === "timechainb");
+        renderPrimaryIcon(el.primaryIcon, geometry, BL.characterLegacy.get(ownerName)?.fit?.tallIcon);
         primaryGeometry = geometry;
       }
       if (selected !== primarySelected || aiming !== primaryAiming) {

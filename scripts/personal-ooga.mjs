@@ -18,13 +18,13 @@ import rows from "../worker/src/characters.gen.json" with { type: "json" };
 
 const cast = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "characters");
 const json = value => JSON.stringify(value, null, 2) + "\n";
-const read = (path, limit) => {
+const read = (path, limit, encoding = "utf8") => {
   if (!lstatSync(path).isFile()) throw new Error("Expected a regular file");
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.size > limit) throw new Error("Expected a bounded regular file");
-    return readFileSync(fd, "utf8");
+    return readFileSync(fd, encoding);
   } finally { closeSync(fd); }
 };
 
@@ -97,7 +97,17 @@ const builderFor = (source, helpers = castHelpers()) => {
 
 const png = url => Buffer.from(url.split(",")[1], "base64");
 
-export const exportCast = (login, handle, bake, out, repo, compared, portrait) => {
+// A historical archive is independent of the editable builder and the
+// freshly rendered portrait. No review flags, item rules or identity grants.
+const legacyFiles = (handle, builder, archived) => {
+  const files = [["voxel.js", builder]];
+  const fit = fallbackPins.legacy[handle]?.fit;
+  if (fit) files.push(["fit.json", json(fit)]);
+  if (archived) files.push(["portrait.png", png(archived)]);
+  return files;
+};
+
+export const exportCast = (login, handle, bake, out, repo, compared, portrait, archived) => {
   if (!LOGIN.test(login) || !LOGIN.test(handle)) throw new Error("Expected a GitHub login and cast handle");
   castRow(handle);
   const source = castSource(handle);
@@ -109,7 +119,10 @@ export const exportCast = (login, handle, bake, out, repo, compared, portrait) =
   if (checked.text !== compared) throw new Error("The supplied bake differs from the compared body");
   const path = characterPath(2, handle);
   const manifest = repo ? addition(repo, out, login, handle) : { standard: 2, characters: [handle] };
-  const files = [[path, checked.text], [join(dirname(path), "src", handle + ".js"), builderFor(source)]];
+  const builder = builderFor(source);
+  const files = [[path, checked.text], [join(dirname(path), "src", handle + ".js"), builder]];
+  if (!Object.hasOwn(offlineSources, handle))
+    for (const [file, bytes] of legacyFiles(handle, builder, archived)) files.push([join(dirname(path), "legacy", file), bytes]);
   if (portrait) files.push([join(dirname(path), "portrait.png"), png(portrait)]);
   stage(out, manifest, files);
 };
@@ -133,7 +146,48 @@ export const ownerCast = (login, repo) => {
   for (const dir of [dirname(dirname(path)), dirname(path)])
     if (!lstatSync(dir).isDirectory()) throw new Error("Expected a character directory");
   const personal = checkCharacter(readBake(path), named, login).text;
-  return { ...row, personal, named };
+  return { ...row, personal, named, standard: manifest.standard };
+};
+
+// Re-open the checkout after rendering. A previous handle keeps its own
+// directory and current body. Only a missing archive can be proposed.
+export const checkLegacy = (login, repo, row, archived, out) => {
+  if (out) outside(repo, out);
+  const { handle, named, source, personal, standard } = ownerCast(login, repo);
+  if (!personal || handle !== row.handle || named !== row.named || source !== row.source || personal !== row.personal || standard !== row.standard)
+    throw new Error("Expected the same declared character and checkout");
+  if (Object.hasOwn(offlineSources, handle)) throw new Error("Use the reviewed offline importer for " + handle);
+  const parent = dirname(characterPath(standard, named)), dir = join(repo, parent, "legacy");
+  const builder = builderFor(castSource(handle)), files = legacyFiles(handle, builder, archived);
+  if (out) {
+    if (readdirSync(join(repo, parent)).some(name => name.toLowerCase() === "legacy"))
+      throw new Error("Preserve the existing legacy folder and verify it separately");
+    mkdirSync(out);
+    const target = join(out, parent, "legacy");
+    mkdirSync(target, { recursive: true });
+    for (const [file, bytes] of files) writeFileSync(join(target, file), bytes, { flag: "wx" });
+    return;
+  }
+  if (!lstatSync(dir).isDirectory()) throw new Error("Expected a legacy directory");
+  if (readdirSync(dir).length !== files.length) throw new Error("Review the legacy file list for " + handle);
+  for (const [file, bytes] of files) {
+    const expected = Buffer.from(bytes);
+    if (!read(join(dir, file), 1024 * 1024, null).equals(expected))
+      throw new Error("Review legacy/" + file + " for " + handle);
+  }
+};
+
+const legacy = async (login, repo, out) => {
+  const row = ownerCast(login, repo);
+  if (!row.personal) throw new Error("Use migrate for a new character");
+  // Compare only the reviewed cast. A later personal design may legitimately
+  // differ from this historical copy and is never a source for it.
+  await compareCast([{ ...row, personal: undefined }], (handle, differences, text, result) => {
+    if (!differences) throw new Error("Use the reviewed offline importer for " + handle);
+    if (differences.length) throw new Error(handle + " needs review: " + differences.join(", "));
+    checkLegacy(login, repo, row, result.archived, out);
+    console.log(handle, out ? "review the proposed legacy folder in " + out : "legacy files match the reviewed cast");
+  });
 };
 
 // Compare a downloaded public list to the exact checked JSON, including
@@ -186,11 +240,13 @@ const migrate = async (login, target, out) => {
       notes.push("## Before publishing", repo
         ? "Check your repository and default branch. If your checkout changed, regenerate this comparison. Review the manifest diff and add only the files from publish. Preserve every other file."
         : "Confirm you have no existing or linked repository or unpublished edits. Only for a new repository, use the contents of publish at the root of " + login + "/ooga on rock.",
+        "Keep legacy separate from the editable builder. It records the reviewed fallback and any archived Chat tile. These files do not change live equipment permissions.",
         "Keep this report and the previews local. Save your prior revision. Only publish if you approve the result. A public default branch can go live automatically.",
         "After sync compare the public body digest for " + handle + " with the fresh export. To undo, revert the migration or remove just this newly added handle from the manifest and check sync again.");
     } else notes.push("Stop and review the differences. No files prepared for publication.");
     notes.push("Samples cover the body only. Check personal outfits, movement clips, pets and any other custom actions separately. See docs/character-repos.md in OBL.");
-    if (ready) exportCast(login, handle, "--fresh", join(out, "publish"), repo, text, result.portrait);
+    if (ready) exportCast(login, handle, "--fresh", join(out, "publish"), repo, text, result.portrait, result.archived);
+    if (existing && !differences.length) notes.push("For a missing offline archive, use the legacy command in OBL. Keep the checked-out body and portrait.");
     write("README.md", notes.join("\n\n") + "\n");
     const differs = differences.length || existing?.differences.length;
     if (differs) process.exitCode = 1;
@@ -249,6 +305,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [command, ...args] = process.argv.slice(2);
   if (command === "room" && args.length === 3) stageRoom(...args);
   else if (command === "migrate" && args.length === 3) await migrate(...args);
+  else if ((command === "legacy" && args.length === 3 && args[2]) || (command === "verify-legacy" && args.length === 2))
+    await legacy(...args);
   else if (command === "verify" && args.length === 3) console.log(await verifyBody(...args));
   else if (command === "audit" && (args.length === 1 || args.length === 2))
     await auditCast(await auditRows(args[1]), args[0], !!args[1]);
@@ -278,7 +336,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     await compareCast([castRow(handle)], (name, differences, text, result) => {
       if (!differences) throw new Error(name + " already has an offline bake");
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
-      exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text, result.portrait);
+      exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text, result.portrait, result.archived);
     }, exact);
-  } else throw new Error("Expected audit <new-dir> [snapshot-dir], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir> or room <checkout> <layout.json> <new-dir>");
+  } else throw new Error("Expected legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir> or room <checkout> <layout.json> <new-dir>");
 }
