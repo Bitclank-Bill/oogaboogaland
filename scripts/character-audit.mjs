@@ -1,0 +1,74 @@
+// Read-only cast survey. Keep publication differences separate from the
+// export gate. A player's later design is never a migration input.
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { compareCast } from "./character-migration.mjs";
+
+// Literal references are leads for manual review. Some are identity or
+// permissions, some are artwork. Never transfer them to the player's repo.
+const references = rows => {
+  const names = new Map(), found = new Map();
+  for (const { handle, github_login: login } of rows) {
+    const hits = new Set();
+    found.set(handle, hits);
+    for (const name of [handle, login, globalThis.BL.contributorIdentities.formerOf(login || handle)])
+      if (name) names.set(name.toLowerCase(), hits);
+  }
+  for (const dir of ["src/js", "src/ooga-chat", "worker/src"]) {
+    const base = new URL("../" + dir + "/", import.meta.url);
+    for (const file of readdirSync(base).sort()) {
+      if (!file.endsWith(".js") || file.endsWith(".gen.js")) continue;
+      const content = readFileSync(new URL(file, base), "utf8");
+      for (const match of content.matchAll(/(["'])([a-z0-9-]{1,39})\1/gi))
+        names.get(match[2].toLowerCase())?.add(dir + "/" + file);
+    }
+  }
+  return found;
+};
+
+export const auditCast = async (rows, out, snapshot) => {
+  mkdirSync(out);
+  const write = (name, data) => writeFileSync(join(out, name), data, { flag: "wx" });
+  const files = references(rows), records = [], byName = new Map(rows.map(row => [row.handle, row]));
+  const lines = [
+    "# Personal Ooga migration review", "",
+    "Compare the reviewed cast on top with the candidate below. Offline copies are withdrawn and restored. Other candidates are freshly baked.",
+    "Sampled checks cover portraits, actions, hat fits, wardrobe support, height changes where supported, signature selection and voice.",
+    "Keep existing owner edits. A missing publication does not imply an empty repository. All offline fallbacks stay in OBL.",
+    "See audit.json for exact differences, body digests, available wardrobe slots, shared helpers and literal references to review in OBL.",
+    "", "| Character | Candidate | Publication | Wardrobe slots (candidate / published) | Shared helpers |",
+    "| --- | --- | --- | --- | --- |"
+  ];
+  await compareCast(rows, (handle, differences, text, result, existing) => {
+    const row = byName.get(handle);
+    if (!differences) throw new Error("Missing offline source for " + handle);
+    const sample = (label, data, body) => {
+      const path = handle + "-" + label;
+      write(path + ".png", Buffer.from(data.sheet.split(",")[1], "base64"));
+      write(path + "-portrait.png", Buffer.from(data.portrait.split(",")[1], "base64"));
+      const { character, parts, made } = JSON.parse(body);
+      return {
+        handle: character.handle, digest: data.digest, differences: data.differences,
+        source: made?.source || null, worn: Object.keys(made?.worn || {}), companion: Number.isInteger(parts.dog),
+        shell: character.look?.shell || null, hats: data.hats, wardrobe: data.wardrobe, signature: data.signature,
+        resize: data.resize, reset: data.reset
+      };
+    };
+    const kind = row.offline ? "offline" : "fresh";
+    const candidate = result && sample(kind, result, text);
+    const publication = existing && sample("published", existing, row.personal);
+    const status = !result ? "blocked" : !snapshot ? "unchecked" : !publication ? "unlisted"
+      : publication.digest === candidate.digest ? "identical body"
+      : publication.differences.length ? "review differences" : "different body, samples match";
+    records.push({ handle, source: row.source, helpers: row.helpers, references: [...files.get(handle)],
+      kind, differences, candidate, status, publication });
+    const link = (label, title) => "[" + title + "](" + handle + "-" + label + ".png)";
+    const check = candidate ? link(kind, kind + (differences.length ? " review" : " match")) : differences.join(", ");
+    const slots = candidate ? candidate.wardrobe.length + (publication ? " / " + publication.wardrobe.length : "") : "–";
+    lines.push("| " + [handle, check, publication ? link("published", status) : status, slots, row.helpers.length].join(" | ") + " |");
+    if (differences.length) process.exitCode = 1;
+    console.log(handle, kind, differences.length ? differences.join(", ") : "matches", status);
+  });
+  write("audit.json", JSON.stringify(records, null, 2) + "\n");
+  write("README.md", lines.join("\n") + "\n");
+};

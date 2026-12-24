@@ -165,7 +165,7 @@ before deciding whether to share anything.
 | --- | --- |
 | No repository | A complete standard 2 proposal in `publish/` if the samples match |
 | Standard 2 with no character | Only the proposed manifest and new character in `publish/`. Keep the other files. See the movement requirement below |
-| A declared body in either layout, including a former handle | A second comparison against your checked-out JSON and the island builder in `reference/` for inspection. No replacement, even on an exact match |
+| A declared body in either layout, including a former handle | A second comparison against your checked-out JSON and the island builder and portrait in `reference/` for inspection. No replacement, even on an exact match |
 | A roster entry without an appearance, or an existing approved offline bake | No new migration. Keep your personal version |
 
 A different body digest can reflect edits the poses don't show. Preserve
@@ -199,6 +199,41 @@ the migration on the default branch. For a first body you can instead
 remove that handle from the manifest, keeping the file and other settings.
 Confirm the earlier digest or withdrawal after sync.
 
+### Audit the whole custom cast
+
+After both builds, run this in the same clean OBL checkout.
+
+```sh
+node scripts/personal-ooga.mjs audit untracked/cast-review
+```
+
+Use a new directory each time. The report includes every custom appearance,
+including reviewed offline bodies. It checks that expanding shared references
+reproduces each builder exactly. It compares fresh bodies through the game
+reader. For an offline body, it checks the built digest and legacy source,
+withdraws the body and restores it. The legacy builder can differ from the
+source used to make that body.
+
+Optionally add a directory as the last argument. Save the full public
+list there as `published.json` and each listed custom body from
+`/api/characters/published/<digest>` as `<digest>.json`. The audit checks
+the owner, handle (including a known rename) and body digest before
+rendering. A missing file or invalid input stops the audit. With no
+snapshot, publication status is unchecked. Unlisted only means absent
+from the supplied list. Check the owner's repository before migrating.
+
+Open `README.md` for comparison sheets. In `audit.json`, check the candidate
+and publication separately. A candidate mismatch exits nonzero. Publication
+differences call for owner review and leave the export check independent.
+Preserve the owner's edits even if the samples match. The report stages
+nothing for publication. Keep the output local.
+
+Review the shared helper names, fit and wardrobe evidence, and matching
+quoted names in top-level JS files under `src/js`, `src/ooga-chat` and
+`worker/src` (excluding `.gen.js`). These references can include roles,
+credits or artwork and miss indirect dependencies. No result authorizes
+removing a fallback, transferring permissions or changing the Chat atlas.
+
 ### Individual checks and exports
 
 Start with the owner’s approval and the current reviewed cast file. Use the
@@ -219,7 +254,8 @@ bakes. A difference exits nonzero and names what needs review. The check
 loads a fresh bake through the game's publication reader and compares
 portraits at both game and Chat sizes, standing, walking, running and seated images and poses, each
 current shared hat and its fit, axe swings, rifle aim, reloads and swaps,
-wardrobe support and voice with the reviewed cast. A head must take a
+wardrobe slots, a height change and reset where supported, signature action
+selection and voice with the reviewed cast. A head must take a
 shared hat unless the reviewed original and its copy both keep a one-piece
 gas mask with no removable hat and both refuse shared hats. The ordinary
 character baker still requires a compatible head for new designs.

@@ -7,6 +7,9 @@ import { fileURLToPath } from "node:url";
 import { sourceOf } from "./character-bake.mjs";
 import { expandHelpers, personalSource, sharedHelpers } from "./character-helpers.mjs";
 import { compareCast } from "./character-migration.mjs";
+import { auditCast } from "./character-audit.mjs";
+import fallbackPins from "../src/character-fallbacks.json" with { type: "json" };
+import offlineSources from "../src/characters-baked/sources.json" with { type: "json" };
 import { checkCharacter, digestOf } from "../worker/src/character-repos.js";
 import { MANIFEST_BYTES, characterPath, parseManifest } from "../worker/src/ooga-manifest.js";
 import { MAIN_ROOM_BYTES, MAIN_ROOM_PATH, parseMainRoom } from "../worker/src/main-room.js";
@@ -86,8 +89,8 @@ const castRow = handle => {
   return { ...row, source: sourceOf(castSource(handle)) };
 };
 
-const builderFor = (handle, source) => {
-  const builder = personalSource(source, castHelpers());
+const builderFor = (source, helpers = castHelpers()) => {
+  const builder = personalSource(source, helpers);
   if (expandHelpers(builder, source) !== source) throw new Error("Shared helpers changed the reviewed source");
   return builder;
 };
@@ -106,7 +109,7 @@ export const exportCast = (login, handle, bake, out, repo, compared, portrait) =
   if (checked.text !== compared) throw new Error("The supplied bake differs from the compared body");
   const path = characterPath(2, handle);
   const manifest = repo ? addition(repo, out, login, handle) : { standard: 2, characters: [handle] };
-  const files = [[path, checked.text], [join(dirname(path), "src", handle + ".js"), builderFor(handle, source)]];
+  const files = [[path, checked.text], [join(dirname(path), "src", handle + ".js"), builderFor(source)]];
   if (portrait) files.push([join(dirname(path), "portrait.png"), png(portrait)]);
   stage(out, manifest, files);
 };
@@ -177,7 +180,7 @@ const migrate = async (login, target, out) => {
       const source = castSource(handle);
       if (sourceOf(source) !== row.source) throw new Error("The cast changed during comparison");
       mkdirSync(join(out, "reference"));
-      write(join("reference", handle + ".js"), builderFor(handle, source));
+      write(join("reference", handle + ".js"), builderFor(source));
       write(join("reference", "portrait.png"), png(result.portrait));
     } else if (ready) {
       notes.push("## Before publishing", repo
@@ -195,6 +198,45 @@ const migrate = async (login, target, out) => {
   });
 };
 
+// A snapshot is optional. Read only bodies named by a matching cast row,
+// with the same owner, former-name and size checks as an individual export.
+export const auditRows = async dir => {
+  const published = new Map(), helpers = castHelpers(), selected = [];
+  if (dir) {
+    const snapshot = JSON.parse(read(join(dir, "published.json"), 1024 * 1024));
+    if (snapshot?.standard !== 1 || !Array.isArray(snapshot.characters)) throw new Error("Expected a publication list");
+    for (const item of snapshot.characters) {
+      if (typeof item?.handle !== "string" || !LOGIN.test(item.handle) || typeof item.digest !== "string"
+        || !/^[a-f0-9]{64}$/.test(item.digest) || published.has(item.handle.toLowerCase()))
+        throw new Error("Invalid or duplicate publication");
+      published.set(item.handle.toLowerCase(), item);
+    }
+  }
+  for (const entry of rows) {
+    if (!entry.custom_character || !hasAppearance(entry)) continue;
+    const { handle } = entry, row = castRow(handle), login = row.github_login || handle;
+    const builder = builderFor(castSource(handle), helpers);
+    row.helpers = Array.from(builder.matchAll(/^  \/\/ OBL helper (\w+) /gm), match => match[1]);
+    if (Object.hasOwn(offlineSources, handle)) {
+      row.offline = readBake(join(cast, "..", "characters-baked", handle + ".json"));
+      const pin = fallbackPins.characters[handle];
+      if (pin && await digestOf(JSON.stringify(JSON.parse(row.offline))) !== pin.digest)
+        throw new Error("Offline body differs from the reviewed digest for " + handle);
+    }
+    const item = published.get(handle.toLowerCase());
+    if (item) {
+      const body = readBake(join(dir, item.digest + ".json"));
+      const named = JSON.parse(body)?.character?.handle;
+      if (item.handle !== handle || typeof named !== "string" || (named !== handle && named !== globalThis.BL.contributorIdentities.formerOf(login)))
+        throw new Error("Unexpected publication name for " + handle);
+      row.personal = checkCharacter(body, named, login).text;
+      if (await digestOf(row.personal) !== item.digest) throw new Error("Publication digest mismatch for " + handle);
+    }
+    selected.push(row);
+  }
+  return selected;
+};
+
 // A two-file overlay for a reviewed checkout. The owner's local code may
 // produce the input JSON. Only OBL's fixed decor vocabulary can cross over.
 export const stageRoom = (repo, layout, out) => {
@@ -208,6 +250,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (command === "room" && args.length === 3) stageRoom(...args);
   else if (command === "migrate" && args.length === 3) await migrate(...args);
   else if (command === "verify" && args.length === 3) console.log(await verifyBody(...args));
+  else if (command === "audit" && (args.length === 1 || args.length === 2))
+    await auditCast(await auditRows(args[1]), args[0], !!args[1]);
   else if (command === "check" && args.length) {
     const all = args.length === 1 && args[0] === "--all";
     const selected = all ? [] : [...new Set(args)].map(castRow);
@@ -236,5 +280,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
       exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text, result.portrait);
     }, exact);
-  } else throw new Error("Expected migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir> or room <checkout> <layout.json> <new-dir>");
+  } else throw new Error("Expected audit <new-dir> [snapshot-dir], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir> or room <checkout> <layout.json> <new-dir>");
 }
