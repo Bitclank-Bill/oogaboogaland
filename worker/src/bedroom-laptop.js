@@ -10,6 +10,7 @@ export const parseLaptop = msg => {
   if (typeof key !== "string" || !key.length || key.length > 48) return null;
   if (op === "youtube" && typeof id === "string" && /^[\w-]{11}$/.test(id) &&
       Number.isInteger(start) && start >= 0 && start <= 604800) return { t: "laptop", op, key, id, start };
+  if (op === "project" && typeof msg.on === "boolean") return { t: "laptop", op, key, on: msg.on };
   if (op === "tab" && typeof msg.audio === "boolean") return { t: "laptop", op, key, audio: msg.audio };
   if (op === "watch" || op === "leave" || op === "stop") return { t: "laptop", op, key };
   return null;
@@ -36,7 +37,7 @@ const present = (room, p) => !p.held && p.inHub && !!p.body &&
   !p.cabinet && !p.bedroomPending && room.players.get(p.id) === p;
 const live = (room, p) => present(room, p) && p.bedroomPose;
 const owns = (room, p, r) => r && r.owner === p.id && p.bedroom === r && live(room, p) &&
-  insideBedroom(r.key, p) && pilot(room.env, p.id);
+  !(p.interior?.key === r.key && p.interior.i === 20) && insideBedroom(r.key, p) && pilot(room.env, p.id);
 
 // Each opening carries audio only on its own side. Outside the glass a
 // jetpack rider can leave the HQ zone. Require a fresh accepted outdoor pose.
@@ -81,8 +82,20 @@ export class BedroomLaptop {
     if (!owns(room, p, r)) return;
     if (msg.op === "stop") { this.stop(); return; }
     if (p.watchKey !== key || p.watchUntil < Date.now()) return;
-    if (p.laptopStartAt > Date.now()) return;
-    p.laptopStartAt = Date.now() + 500;
+    if (msg.op === "project") {
+      if (p.laptopProjectAt > Date.now()) return;
+      p.laptopProjectAt = Date.now() + 300;
+      if (this.source?.host === p) {
+        if (!msg.on && this.source.msg.op === "project") return this.stop();
+        this.source.projecting = msg.on;
+        this.sync(p);
+        return;
+      }
+      if (!msg.on) return;
+    } else {
+      if (p.laptopStartAt > Date.now()) return;
+      p.laptopStartAt = Date.now() + 500;
+    }
     const request = ++this.serial;
     return this.start(p, r, msg, request);
   }
@@ -95,7 +108,8 @@ export class BedroomLaptop {
       if (live(room, p)) room.send(p.ws, { t: "laptop", key: r.key, error: true });
       return;
     }
-    this.source = { host: p, gate: r, revision, at: Date.now(), msg };
+    const projecting = msg.op === "project" || this.source?.host === p && this.source.projecting;
+    this.source = { host: p, gate: r, revision, at: Date.now(), msg, projecting };
     this.nextPicture = this.nextSound = 0;
     this.verifyAt = Date.now() + 5000;
     this.timer ||= setInterval(() => this.sync(), 250);
@@ -115,6 +129,8 @@ export class BedroomLaptop {
         });
       }
     }
+    // The idle desktop can be projected before a tab or link is chosen.
+    const media = source?.msg.op === "project" ? null : source?.msg;
     let viewers = 0, listeners = 0;
     for (const q of room.players.values()) {
       if (!q.watchKey || q === source?.host) continue;
@@ -124,19 +140,21 @@ export class BedroomLaptop {
       if (level === 2) viewers++;
       if (level === 1) listeners++;
       const owner = !!owns(room, q, r);
-      if (reply === q || q.laptopLevel !== level || q.laptopOwner !== owner || q.laptopSource !== (level ? source : null)) {
+      const projecting = !!(level && source.projecting);
+      if (reply === q || q.laptopProjecting !== projecting || q.laptopLevel !== level || q.laptopOwner !== owner || q.laptopSource !== (level ? source : null)) {
+        q.laptopProjecting = projecting;
         q.laptopLevel = level;
         q.laptopSource = level ? source : null;
         q.laptopOwner = owner;
-        if (!q.held) room.send(q.ws, { t: "laptop", key: q.watchKey, owner, level,
-          ...(level ? { at: source.at, media: source.msg } : {}) });
+        if (!q.held) room.send(q.ws, { t: "laptop", key: q.watchKey, owner, level, projecting,
+          ...(level ? { at: source.at, media } : {}) });
       }
       if (q.watchUntil < now) q.watchKey = null;
     }
     if (source && (reply === source.host || viewers !== source.viewers || listeners !== source.listeners)) {
       source.viewers = viewers; source.listeners = listeners;
       room.send(source.host.ws, { t: "laptop", key: source.gate.key, level: 2, owner: true,
-        viewers, listeners, at: source.at, media: source.msg });
+        viewers, listeners, at: source.at, media, projecting: source.projecting });
     }
   }
 

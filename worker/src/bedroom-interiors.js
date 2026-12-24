@@ -38,9 +38,9 @@ const anchors = {
 const placement = (layout, key, id, simple) => layout.placements?.[id] ||
   globalThis.BL?.roomPlacement?.defaults?.(layout, key, simple)?.[id] || anchors[id];
 const reachable = (p, key, layout, i, laptop) => {
-  // Only the inset hearth and the lower bed have actions in the study.
+  // The study keeps the hearth, one guest seat and the owner’s lower rest ID.
   const simple = globalThis.BL.roomPlacement.simpleStudy(layout, laptop);
-  if (simple && i !== 10 && i !== 20) return false;
+  if (simple && i !== 10 && i !== 17 && i !== 20) return false;
   if (!present(p) || !insideBedroom(key, p)) return false;
   const f = bedroomFrame(key), y = p.y - f.floor;
   let x = -p.x * f.cos - p.z * f.sin, z = p.x * f.sin - p.z * f.cos - f.radius;
@@ -53,6 +53,8 @@ const reachable = (p, key, layout, i, laptop) => {
   }
   if (i === 21) return Math.abs(y - 1.745) < .13 && Math.abs(x) < .8 && Math.abs(z) < 1.3;
   if (y > .35) return false;
+  if (simple && i === 20) return Math.hypot(x, z + 1.66) < 1.1;
+  if (simple && i === 17) return Math.hypot(x, z - .05) <= 2.3;
   if (i === 20) return Math.hypot(x + 1.225, z) < 1.1;
   if (simple) return Math.hypot(x + .105, z) <= 2.3;
   if (id === "worktop") {
@@ -230,8 +232,10 @@ export const command = async (room, p, m) => {
     }
     const i = m.i;
     const layout = i >= 0 && JSON.parse(row.layout);
-    const granted = i >= 0 && !room.interiorEdits?.has(m.key) && admitted(room, p, m.key) && !p.interior && row.slot === m.slot && (row.operate || chair(i)) &&
-      reachable(p, m.key, layout, i, pilot(room.env, row.owner));
+    const laptop = i >= 0 && pilot(room.env, row.owner);
+    const bag = laptop && globalThis.BL.roomPlacement.simpleStudy(layout, true);
+    const granted = (!bag || i !== 20 || p.id === row.owner) && i >= 0 && !room.interiorEdits?.has(m.key) && admitted(room, p, m.key) && !p.interior && row.slot === m.slot && (row.operate || chair(i)) &&
+      reachable(p, m.key, layout, i, laptop);
     let ok = false;
     if (granted && i < 13) {
       const result = await write(room.env, p, m, row);
@@ -254,7 +258,7 @@ export const command = async (room, p, m) => {
       if (!home && !occupancy(room, m.key, revision).some(([index]) => index === i)) {
         // No await between the vacancy check and this socket's reservation.
         const f = bedroomFrame(m.key);
-        const bed = rest && placement(layout, m.key, "bed");
+        const bed = rest && placement(layout, m.key, "bed", bag);
         const x = bed ? -bed.x * f.cos + (f.radius + bed.z) * f.sin : p.x;
         const z = bed ? -bed.x * f.sin - (f.radius + bed.z) * f.cos : p.z;
         p.interior = { key: m.key, revision, slot: row.slot, i, rest, x, z, until: Date.now() + 20000 };

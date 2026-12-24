@@ -129,15 +129,27 @@
     return { base, keyboard, lid };
   });
 
-  const build = (parent, panel, picture) => {
+  const build = (parent, panel, picture, low) => {
     const hardwareParts = hardware();
-    const base = picture(hardwareParts.base, 0, 0, 0, Math.PI / 2, 0, parent);
+    const base = picture(hardwareParts.base, 0, low ? BL.bedroomDesk.height - .91 : 0, 0, Math.PI / 2, 0, parent);
     picture(hardwareParts.keyboard, 0, .957, -.071, 0, -Math.PI / 2, base);
     const lid = picture(hardwareParts.lid, 0, .957, -.27, 0, -.105, base);
     const display = panel(width, height, 960, 540, sunset);
     display.faces[0].emissive = 1;
     display.imageSurface.pixelScreen = true;
-    return picture(display, 0, .336, .012, 0, 0, lid);
+    const screen = picture(display, 0, .336, .012, 0, 0, lid);
+    screen.fold = 0;
+    return screen;
   };
-  BL.bedroomLaptop = { build, sunset, width, height };
+  const fold = (screen, asleep, dt) => {
+    const target = asleep ? 1 : 0;
+    if (screen.fold === target) return;
+    screen.fold = BL.math.clamp(screen.fold + (asleep ? 2 : -2) * dt, 0, 1);
+    const t = screen.fold * screen.fold * (3 - 2 * screen.fold), lid = screen.parent;
+    lid.rotation.x = -.105 + (Math.PI / 2 + .105) * t;
+    lid.position.y = .957 + .014 * t;
+    lid.position.z = -.27 - .038 * t;
+    screen.visible = !asleep;
+  };
+  BL.bedroomLaptop = { build, fold, sunset, width, height };
 })();

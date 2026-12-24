@@ -95,13 +95,14 @@
     plank(0, 1, 4.29, 2.2, 0.12, 0.38, trim);
     plank(0, 3.95, 4.5, 7.8, 0.14, 0.32, beam);
     backWall.geometry = BL.models.merge(...parts);
-    pieces.bed = createNode({ geometry: BL.headquartersModels.mattress(room) });
+    const bag = pieces.interiors?.sleepingBag;
+    pieces.bed = createNode({ geometry: bag ? BL.bedroomInteriors.sleeper() : BL.headquartersModels.mattress(room) });
     if (pieces.interiors?.bunk) {
       const frame = createNode({ geometry: BL.headquartersModels.bunkFrame() });
       const top = createNode({ geometry: pieces.bed.geometry, position: { x: 0, y: BL.headquartersModels.BUNK.upper, z: 0 } });
       addChild(pieces.bed, frame, top);
     }
-    position(pieces, "bed", row.placements?.bed || BL.roomPlacement.defaults(row.layout, row.key).bed);
+    position(pieces, "bed", row.placements?.bed || BL.roomPlacement.defaults(row.layout, row.key, bag).bed);
     addChild(root, floor, backWall, pieces.artWall, pieces.bedWall, pieces.bed);
     return root;
   };

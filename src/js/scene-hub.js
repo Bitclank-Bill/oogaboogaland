@@ -9101,7 +9101,7 @@
   // metadata while the renderer switches back to the plain mesh at distance.
   const showBedding = (item) => {
     const geometry = item.near ? item.bed.dressed || item.geometry : headquartersModels.plainMattress();
-    item.bed.node.geometry = geometry;
+    item.bed.node.geometry = item.bed.interior?.sleepingBag && item.bed.dressed || geometry;
     if (item.top) item.top.node.geometry = geometry;
     if (item.stone) item.stone.visible = item.near;
   };
@@ -9109,6 +9109,7 @@
     const item = headquarters.lazyBeds.find((item) => item.bed === bed);
     if (!item) bed.node.geometry = bed.dressed || headquartersModels.mattress(bed.room);
     else if (item.geometry) showBedding(item);
+    else bed.node.geometry = bed.dressed || headquartersModels.plainMattress();
   };
   const updateLazyBedding = () => {
     if (!LAZY_BEDDING || !headquarters) return;

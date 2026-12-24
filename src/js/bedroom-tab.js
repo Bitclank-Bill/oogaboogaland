@@ -25,7 +25,8 @@
     const back = Math.hypot(room.back.x, room.back.z);
     const canvas = surface.canvas, g = canvas.getContext("2d");
     let active = true, video, frame, encoding = false, decoding = false, next = 0;
-    let ctx, transport, pcm, gain, speaker, source, sender, volume = 1;
+    const projector = site.group.projector;
+    let ctx, transport, pcm, laptop, left, right, source, sender, volume = 1;
     const paint = (image, w, h) => {
       const k = Math.min(canvas.width / w, canvas.height / h);
       g.fillStyle = "#050810";
@@ -70,7 +71,7 @@
       if (!ctx) return;
       if (ctx !== transport) await Promise.all([ctx.resume(), transport.resume()]);
       else await ctx.resume();
-      if (active && gain) status(stream && !signal ? "Audio ready. Waiting for sound from the tab." : "Audio follows open doors and windows.");
+      if (active && laptop) status(stream && !signal ? "Audio ready. Waiting for sound from the tab." : "Audio follows open doors and windows.");
     };
     const startAudio = async () => {
       try {
@@ -103,12 +104,25 @@
             pcm.port.postMessage(data, [data]);
           };
         }
-        // A single stereo path avoids mixing delayed HRTF audio with
-        // the source. Stay outside the island's outgoing soundscape mix.
-        speaker = ctx.createStereoPanner();
-        gain = ctx.createGain();
-        gain.gain.value = 0;
-        (source || pcm).connect(speaker).connect(gain).connect(ctx.destination);
+        // Keep the original stereo monitor intact on the laptop. Feed
+        // one channel to each wall speaker after upmixing mono captures.
+        const route = (input, channel) => {
+          const speaker = ctx.createStereoPanner(), gain = ctx.createGain();
+          gain.gain.value = 0;
+          input.connect(speaker, channel);
+          speaker.connect(gain).connect(ctx.destination);
+          return { speaker, gain };
+        };
+        const monitor = source || pcm;
+        laptop = route(monitor, 0);
+        if (projector) {
+          const stereo = ctx.createGain(), split = ctx.createChannelSplitter(2);
+          stereo.channelCountMode = "explicit";
+          stereo.channelCount = 2;
+          monitor.connect(stereo).connect(split);
+          left = route(split, 0);
+          right = route(split, 1);
+        }
         if (ctx.state !== "running" || transport.state !== "running") status("Use Enable audio to listen.");
         else if (stream && !signal) status("Audio ready. Waiting for sound from the tab.");
       } catch {
@@ -116,10 +130,8 @@
       }
     };
     const point = { x: 0, y: 0, z: 0 }, ear = { x: 0, y: 0, z: 0 };
-    const update = (camera, listener, feet, screen) => {
-      if (!gain || ctx.state !== "running") return;
-      point.x = screen[12]; point.y = screen[13]; point.z = screen[14];
-      ear.x = listener.x; ear.y = feet + 1.45; ear.z = listener.z;
+    const place = (output, world, camera, wall, t) => {
+      point.x = world[12]; point.y = world[13]; point.z = world[14];
       const through = site.gates ? BL.mainRoom.transmission?.(point, ear) ?? 0 : 0;
       let dx = point.x - ear.x, dz = point.z - ear.z;
       let distance = Math.hypot(dx, dz);
@@ -136,13 +148,32 @@
       }
       const fx = camera.target.x - camera.position.x, fz = camera.target.z - camera.position.z;
       const norm = Math.max(.001, distance * Math.hypot(fx, fz));
-      const t = ctx.currentTime;
       const local = BL.sound.muted ? 0 : BL.sound.master * volume;
       const pan = BL.math.clamp((dz * fx - dx * fz) / norm, -1, 1);
-      const spatial = .012 * beyond + .75 * outside;
+      const spatial = wall ? 1 : .012 * beyond + .75 * outside;
       const fade = 1 - outside * outside * (3 - 2 * outside);
-      speaker.pan.setTargetAtTime(pan * spatial, t, .035);
-      gain.gain.setTargetAtTime(local * through * (1 - .01 * beyond) * fade, t, .035);
+      output.speaker.pan.setTargetAtTime(pan * spatial, t, .035);
+      const level = local * through * (1 - .01 * beyond) * fade;
+      output.gain.gain.setTargetAtTime(wall ? level * Math.SQRT1_2 : level, t, .035);
+    };
+    let projecting = false;
+    const update = (camera, listener, feet, screen) => {
+      if (!laptop || ctx.state !== "running") return;
+      const t = ctx.currentTime;
+      ear.x = listener.x; ear.y = feet + 1.45; ear.z = listener.z;
+      const on = !!projector?.on;
+      if (projecting !== on) {
+        projecting = on;
+        if (projecting) laptop.gain.gain.setTargetAtTime(0, t, .035);
+        else {
+          left.gain.gain.setTargetAtTime(0, t, .035);
+          right.gain.gain.setTargetAtTime(0, t, .035);
+        }
+      }
+      if (projecting) {
+        place(left, projector.left.world, camera, true, t);
+        place(right, projector.right.world, camera, true, t);
+      } else place(laptop, screen, camera, false, t);
     };
     let pictures = 0;
     const packet = async (data, magic) => {

@@ -20,6 +20,36 @@
     return { keys: [key], rooms: [{ key, owner, layout }] };
   };
 
+  // Stitched fabric panels sag into a soft well. On the longer bag the
+  // centre and raised head end meet the island's existing sleep contacts.
+  const cushion = long => {
+    const geo = noShadow(BL.models.geometry()), n = 48;
+    const inks = (long ? ["#66352a", "#a14b32", "#b75b39", "#d7764a", "#f2aa6d"] :
+      ["#163d42", "#245961", "#317275", "#438984", "#86c2ac"]).map(BL.math.hexToRgb);
+    const rx = long ? .78 : .61, rz = long ? 1.22 : .68;
+    let last;
+    for (const [r, h, lift, tone] of [[.76, .01, 0, 0], [.95, .09, 0, 1], [1, .21, .1, 1],
+      [.985, .236, .14, 4], [.98, .25, .15, 2], [.88, .34, .45, 2],
+      [.76, .32, .35, 3], [.61, .26, .14, 3], [.42, .245, 0, 3], [.18, .245, 0, 3]]) {
+      const ring = [];
+      for (let i = 0; i < n; i++) {
+        const a = i * 2 * Math.PI / n, x = Math.cos(a), z = Math.sin(a);
+        const fold = i % 6 ? 1 : .975, back = Math.max(0, -z);
+        const y = long ? h + lift * (.46 * x * x + .27 * back) : h * 1.64 + lift * back * back;
+        ring.push(BL.models.pushVert(geo, rx * r * x * fold, y, rz * r * z * fold));
+      }
+      if (last) for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        BL.models.face(geo, [last[i], ring[i], ring[j], last[j]], inks[tone === 4 || i % 6 ? tone : tone - 1], { emissive: .19 });
+      }
+      else BL.models.face(geo, ring, inks[0]);
+      last = ring;
+    }
+    BL.models.face(geo, last.reverse(), inks[3], { emissive: .19 });
+    return geo;
+  };
+  const sleeper = BL.models.cached(() => cushion(true)), seatBag = BL.models.cached(() => cushion(false));
+
   const create = (room, group, row, palette, panel, camera, size) => {
     const layout = row.layout, simple = BL.roomPlacement.simpleStudy(layout, row.laptop);
     const [dark, wood, cloth, trim] = palette, items = [];
@@ -50,7 +80,7 @@
     };
     const desk = !simple && assembly("worktop", -side + .38, 1.5);
     const cabinet = !simple && assembly("cabinet", -side, -1.55);
-    const couch = !simple && assembly("sofa", -2.42, -3.75);
+    const couch = assembly("sofa", -2.42, -3.75);
     const chairFrame = !simple && assembly("rocker", 1.89, -3.57, .36 * 180 / Math.PI);
     const mantel = assembly("fireplace", side - .38, -1.05);
     if (simple) mantel.root.scale.z = BL.roomPlacement.mantelScale;
@@ -161,7 +191,12 @@
       reading.pages.scale.x = reading.pages.scale.y = scale;
     };
 
-    if (!simple) {
+    if (simple) {
+      node(seatBag(), 0, 0, 0, couch);
+      const bag = seat(17, couch, 0, .55, .05, "on guest beanbag", 0, -1.12, .30);
+      bag.seat.y = room.floor + .40;
+      bag.seat.seatFront = .47;
+    } else {
       // Both cushions have their own exits in front of them.
       const sofa = [
         slab(0, .26, 0, 2.04, .37, .96, dark), slab(0, .77, -.41, 2.14, 1.16, .17, wood)
@@ -390,7 +425,7 @@
     const session = preview || row.privatePreview ? null : BL.bedroomUse.create(row, apply, revoke, suspend);
     if (session) suspend();
     const occupied = id => {
-      if (id === "bed") return !!(mattress && mattress.sleeper || session?.home || session?.taken[20] || session?.taken[21]);
+      if (id === "bed") return !!(mattress?.sleeper || session?.home || session?.taken[20] || session?.taken[21]);
       const frame = furniture[id];
       if (!frame) return false;
       for (let i = 0; i < items.length; i++) {
@@ -414,7 +449,8 @@
       return true;
     };
     const placeWorktop = p => simple || placeFurniture("worktop", p);
-    const canSleep = bed => !session || session.held === (bed.bunk ? 21 : 20) || session.allowed(bed.bunk ? 21 : 20);
+    const canSleep = bed => !session || (!simple || row.owner === BL.net.state.me?.login) &&
+      (session.held === (bed.bunk ? 21 : 20) || session.allowed(bed.bunk ? 21 : 20));
     const occupies = (bed, id) => session?.taken[bed.bunk ? 21 : 20] === id;
     const sleep = (bed, crew) => {
       const player = crew.player;
@@ -544,7 +580,7 @@
     // A pick on any drawer or the chair selects the whole desk in the cutaway.
     const worktopNodes = furnitureNodes?.worktop || null;
     return { nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
-      bunk: !simple, sleep, canSleep, occupies, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
+      bunk: !simple, sleepingBag: simple, sleep, canSleep, occupies, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
   };
-  BL.bedroomInteriors = { preview, fixture, create };
+  BL.bedroomInteriors = { preview, fixture, create, sleeper };
 })();

@@ -6,7 +6,7 @@
   let send = null, visit = null;
   const mount = site => {
     const stage = document.getElementById("stage"), screen = site.group.laptop;
-    const surface = screen.geometry.imageSurface, canvas = surface.canvas;
+    const surface = screen.geometry.imageSurface, canvas = surface.canvas, projector = site.group.projector;
     const write = (op, extra) => send?.(JSON.stringify({ t: "laptop", key: site.key, op, ...extra }));
     const element = (parent, tag, text) => {
       const node = document.createElement(tag);
@@ -35,7 +35,7 @@
     const status = element(body, "p");
     status.setAttribute("role", "status");
     const note = text => { status.textContent = text; };
-    let controls, link, end, seek, stream, tab, youtube, media, at, level, owner = false;
+    let controls, link, end, project, seek, stream, tab, youtube, media, at, level, owner = false;
     let picking = 0, disposed = false, nearby = false, closeTimer, responseAt = Date.now();
     const sound = element(body, "section"), row = element(sound, "div");
     sound.className = "bedroom-volume";
@@ -110,6 +110,7 @@
       }
     };
     const ownerControls = () => {
+      if (projector) project = button(body, "", () => write("project", { on: !projector.on }));
       controls = element(body, "section");
       const form = element(controls, "form");
       link = element(form, "input");
@@ -140,7 +141,11 @@
       end = button(header, "Stop", stop);
     };
     const render = () => {
-      panel.hidden = !media && !stream && !(owner && nearby);
+      panel.hidden = !media && !stream && !(owner && (nearby || projector?.on));
+      if (project) {
+        project.textContent = projector.on ? "Turn projector off" : "Turn projector on";
+        project.setAttribute("aria-pressed", String(projector.on));
+      }
       toggle.textContent = media ? youtube ? "YouTube" : level === 1 ? "Laptop audio" : "Live tab" : "Laptop";
       if (controls) {
         controls.hidden = !!(media || stream);
@@ -155,13 +160,14 @@
       if (msg.key !== site.key || disposed) return;
       responseAt = Date.now();
       if (msg.error) { release(); note("The room could not confirm your desk. Try again."); render(); return; }
+      if (projector) projector.on = !!msg.projecting;
       if (msg.owner !== owner) {
         owner = msg.owner;
         if (owner) ownerControls();
         else {
           picking++; release();
-          controls.remove(); end.remove(); seek.remove();
-          controls = link = end = seek = null;
+          controls.remove(); end.remove(); seek.remove(); project?.remove();
+          controls = link = end = seek = project = null;
           body.hidden = true;
           toggle.setAttribute("aria-expanded", "false");
         }
@@ -185,23 +191,24 @@
           note(media.audio ? "Audio follows open doors and windows." : "No audio track. Share again with tab audio enabled.");
         } else if (media?.op === "youtube") {
           youtube = BL.bedroomYoutube.create(stage, media, at);
-          note(owner ? "Use Seek everyone for shared changes. Player controls are local. If embedding fails, stop and share a tab." :
+          note(owner ? "Use Seek everyone for shared changes. Share a tab for mirrored video and spatial audio." :
             "Player controls are local. Sync to room rejoins the shared timeline.");
         }
       }
       render();
     };
     const step = (camera, p, feet) => {
-      const close = Math.hypot(screen.world[12] - p.x, screen.world[14] - p.z) < 3.5;
+      const close = Math.hypot(screen.world[12] - p.x, screen.world[14] - p.z) < (projector ? 4.5 : 3.5);
       if (nearby !== close) {
         nearby = close;
         render();
       }
       if (tab) tab.update(camera, p, feet, screen.world);
-      if (youtube) youtube.update(camera, screen.world);
+      if (youtube) youtube.update(camera, projector?.image.visible ? projector.image.world : screen.world);
     };
     const dispose = () => {
       disposed = true;
+      if (projector) projector.on = false;
       clearInterval(refresh);
       window.removeEventListener("pagehide", leave);
       write("leave");

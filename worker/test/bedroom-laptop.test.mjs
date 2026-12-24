@@ -28,9 +28,21 @@ test("contract: a guest cannot publish and each opening carries only nearby audi
   for (const p of players.values()) command(p, "watch");
   assert.deepEqual(sent.filter(row => row.msg.owner).map(row => row.ws), [1]);
   assert.equal(parseLaptop({ key, op: "youtube", id: "https://example.com", start: 0 }), null);
+  assert.equal(parseLaptop({ key, op: "project", on: 1 }), null);
+  await command(guest, "project", { on: true });
   await command(guest, "tab", { audio: true });
   assert.equal(laptop.source, null);
+  await command(owner, "project", { on: true });
+  assert.ok(sent.some(row => row.ws === 2 && row.msg.projecting && !row.msg.media));
   await command(owner, "tab", { audio: true });
+  const start = laptop.source.at;
+  command(guest, "project", { on: false });
+  assert.equal(laptop.source.projecting, true);
+  sent.length = 0;
+  owner.laptopProjectAt = 0;
+  command(owner, "project", { on: false });
+  for (const id of [1, 2, 3]) assert.ok(sent.some(row => row.ws === id && row.msg.projecting === false &&
+    row.msg.media.op === "tab" && row.msg.at === start));
   command(guest, "stop");
   const picture = new ArrayBuffer(240), sound = new ArrayBuffer(16388);
   sent.length = 0;

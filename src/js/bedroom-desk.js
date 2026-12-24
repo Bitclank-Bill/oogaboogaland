@@ -1,23 +1,23 @@
-// The pilot's walnut desk. The lip and the grain follow the same rounded outline.
+// The pilot's low walnut table. The lip and the grain follow the same rounded outline.
 // +x faces the visitor. The flat surface stays just below the laptop's feet.
 (() => {
   "use strict";
   const BL = window.BL;
   const { geometry, pushVert, face, noShadow, cached } = BL.models;
   const { hexToRgb } = BL.math;
-  const height = .91, bevel = .022;
+  const height = .56, bevel = .022;
 
   // Sweep across the two round ends and the shallow scoop at the front.
   const outline = (inset, row) => {
     const radius = .19 - inset;
     const end = (sign, i) => {
       const a = i * Math.PI / 12, x = .23 + radius * Math.cos(a);
-      row(-x, x, sign * (1.05 + radius * Math.sin(a)));
+      row(-x, x, sign * (.58 + radius * Math.sin(a)));
     };
     for (let i = 6; i >= 0; i--) end(-1, i);
     for (let i = -4; i <= 4; i++) {
       const bend = .5 + .5 * Math.cos(i * Math.PI / 5);
-      row(-.42 + inset, .42 - inset - .022 * bend, i * .21);
+      row(-.42 + inset, .42 - inset - .022 * bend, i * .116);
     }
     for (let i = 0; i <= 6; i++) end(1, i);
   };
@@ -54,7 +54,7 @@
       pushVert(geo, right, -z, 0);
       if (i) face(geo, [i, i + 1, i - 1, i - 2], white, { emissive: .21 });
     });
-    geo.imageSurface = { canvas, version: 1, rect: [-.42, -1.24, .84, 2.48], smooth: true };
+    geo.imageSurface = { canvas, version: 1, rect: [-.42, -.77, .84, 1.54], smooth: true };
     geo.chrome = -.25;
     return geo;
   });
@@ -72,7 +72,7 @@
     let last;
     for (const [y, inset, color] of [[.755, .105], [.798, .085, "#492319"], [.812, .05, "#321713"],
       [.83, .012, "#58301f"], [.845, .003, "#75442d"], [.859, 0, "#482317"],
-      [.865, 0, "#ce8b50"], [.892, 0, "#602e1e"], [.905, .006, "#985b36"], [height, bevel, "#825035"]]) {
+      [.865, 0, "#ce8b50"], [.892, 0, "#602e1e"], [.905, .006, "#985b36"], [.91, bevel, "#825035"]]) {
       const front = [], back = [];
       outline(inset, (left, right, z) => {
         back.push(pushVert(geo, left, y, z));
@@ -97,12 +97,18 @@
         const ring = [];
         for (let i = 0; i < 12; i++) {
           const a = i * Math.PI / 6;
-          ring.push(pushVert(geo, sx * x + r * Math.cos(a), y, sz * z + r * Math.sin(a)));
+          ring.push(pushVert(geo, sx * x + r * Math.cos(a), y, sz * z * .55 + r * Math.sin(a)));
         }
         if (last) join(last, ring, color);
         else face(geo, ring, [65, 34, 17]);
         last = ring;
       }
+    }
+    // Shorten the legs while retaining the rolled edge and inlay.
+    const v = geo.verts;
+    for (let i = 1; i < v.length; i += 3) {
+      if (v[i] <= .758) v[i] *= (height - .152) / .758;
+      else v[i] -= .91 - height;
     }
     geo.chrome = -.16;
     return geo;
@@ -112,5 +118,5 @@
     picture(top(), 0, height, 0, 0, -Math.PI / 2, desk);
     return desk;
   };
-  BL.bedroomDesk = { build };
+  BL.bedroomDesk = { build, height };
 })();

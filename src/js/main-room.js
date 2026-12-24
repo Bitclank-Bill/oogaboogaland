@@ -38,7 +38,8 @@
   const dress = (room, row, pieces = null, camera, size, interiors) => {
     const interactive = interiors || row.privatePreview;
     const l = row.layout, [dark, wood, cloth, trim] = palettes[l.palette];
-    const initial = row.portable && l.architecture?.partition && BL.roomPlacement.defaults(l, row.key);
+    const simple = BL.roomPlacement.simpleStudy(l, row.laptop);
+    const initial = (simple || row.portable && l.architecture?.partition) && BL.roomPlacement.defaults(l, row.key, simple);
     const light = l.lighting === "ice" ? "#8fe7ff" : l.lighting === "amber" ? "#ffbe53" : dark;
     const glow = l.lighting === "off" ? 0 : 0.95, back = room.depth / 2 - 0.25, side = room.width / 2 - 0.25;
     const group = createNode({ position: { x: room.x, y: room.floor, z: room.z },
@@ -56,7 +57,6 @@
       addChild(parent, node);
       return node;
     };
-    const simple = BL.roomPlacement.simpleStudy(l, row.laptop);
     if (!simple) {
       // Two lanterns frame the view, above the headboard and the work surface.
       for (const s of [-1, 1]) {
@@ -109,7 +109,8 @@
       if (separate) {
         const node = simple ? BL.bedroomDesk.build(picture) : picture(noShadow(merge(...parts.splice(start))), 0, 0, 0, 0);
         BL.roomPlacement.place(node, row.placements?.worktop || (initial || BL.roomPlacement.home).worktop);
-        if (laptop) group.laptop = BL.bedroomLaptop.build(node, panel, picture);
+        if (laptop) group.laptop = BL.bedroomLaptop.build(node, panel, picture, simple);
+        if (simple) group.projector = BL.bedroomProjector.build(group.laptop, picture);
         if (pieces) pieces.worktop = node;
       }
     }
@@ -249,7 +250,7 @@
   };
   // Keep both rest IDs, the ladder, weapons and the wake-up point on the
   // same transform. Never move the cached communal navigation endpoint.
-  const positionBed = (bed, placement, ladders) => {
+  const positionBed = (bed, placement, ladders, bag) => {
     if (!placement && !bed.originalWalk) return;
     // The hearth restores the stock mattress and aisle when it leaves.
     // Do that before capturing walkAt and moving the new preset's bed.
@@ -281,6 +282,11 @@
       bed.originalWalk = bed.walkAt;
       bed.walkAt = { ...bed.walkAt };
       if (bed.standAt) bed.standAt = bed.walkAt;
+    }
+    if (bag) {
+      bed.walkAt.x = bed.x + 1.66 * bed.sr;
+      bed.walkAt.z = bed.z + 1.66 * bed.cr;
+      return;
     }
     const side = bed.sleep.width / 2 + 0.5;
     bed.walkAt.x = bed.x + side * bed.cr;
@@ -741,8 +747,15 @@
         if (editor && (editingRoom !== own?.room || !claim?.library || own?.owner !== login)) editor.dispose();
         if (changed) for (const bed of hq.mattresses) {
           const site = sites.get(bed.room);
-          const initial = site?.portable && site.layout?.architecture?.partition && BL.roomPlacement.defaults(site.layout, site.key);
-          positionBed(bed, site?.placements?.bed || initial?.bed, hq.ladders);
+          const bag = site?.group?.interiors?.sleepingBag;
+          const initial = (bag || site?.portable && site.layout?.architecture?.partition) &&
+            BL.roomPlacement.defaults(site.layout, site.key, bag);
+          positionBed(bed, site?.placements?.bed || initial?.bed, hq.ladders, bag);
+          if (bag && !bed.bunk) {
+            site.bed = bed;
+            bed.dressed = BL.bedroomInteriors.sleeper();
+            showBed(bed);
+          }
         }
         assignBeds(sites);
         if (near && BL.net.state.bedroomAccess) readDoor();
@@ -828,7 +841,10 @@
         const hide = along < -2.5 || along > .8 || Math.abs(dx * c + dz * s) >= 1.8 || Math.abs(feet - near.floor) > 1.5;
         if (knockButton.hidden !== hide) knockButton.hidden = hide;
       }
-      BL.bedroomMedia.step(laptop, camera, p, feet);
+      const asleep = laptop?.bed && (laptop.bed.sleeper?.state === "sleeping" || laptop.group.interiors.occupied("bed"));
+      if (laptop) BL.bedroomLaptop.fold(laptop.group.laptop, !!asleep, dt);
+      BL.bedroomMedia.step(asleep ? null : laptop, camera, p, feet);
+      laptop?.group.projector?.step(dt);
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];
         if (site.interior) stepInterior(site, now, p, feet);

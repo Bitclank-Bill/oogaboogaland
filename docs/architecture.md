@@ -116,11 +116,13 @@ On a direct return, the director starts restoring buffers in slices as the outgo
 ### Bedroom laptop preview
 
 The local [bedroom pilot](bedroom-laptop.md) uses the writing desk's transform.
-The screen is a versioned canvas on an ordinary depth-tested image surface.
+The laptop and retractable wall screen share a depth-tested canvas and its
+version counter. One native YouTube player can move between those surfaces.
 The host monitors the captured tab at the device rate. A same-origin worklet
 relays stereo PCM at 48 kHz, using a second context only for a rate conversion.
 Visitors keep the same audio context when crossing an open threshold.
-One stereo panner keeps the mix centred at the desk. Outside, sound comes
+The laptop uses a stereo panner. Projection crossfades to separate left and
+right channels panned from the wall speakers. Outside, sound comes
 from the opening and fades over eight metres. Gate transmission, master
 volume, laptop volume and mute apply before playback. Tab audio stays
 outside the outgoing soundscape mix. Fullscreen uses the host's muted

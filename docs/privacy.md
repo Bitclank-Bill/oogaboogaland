@@ -114,9 +114,9 @@ see. Admitted viewers in the room receive the picture. Nearby visitors may
 receive tab audio within eight metres of an open door or window on the
 same floor. The entrance passage carries audio only. The owner sees counts for both
 audiences. No microphone access, recording, saved media links or playback
-history. The island holds the current source, time and recipients in memory.
+history. The island holds the source, time, projector state and recipients in memory.
 The embedded YouTube player contacts [external services](external-sources.md)
-when a viewer enters during playback. Stopping or leaving ends delivery.
+when a viewer enters during playback. Stopping, sleeping or leaving ends delivery.
 
 **Saved bedrooms (local editor only).** With the [local editor](character-repos.md#local-bedroom-editor)
 enabled, D1 stores a private library by numeric account ID. It includes layout
