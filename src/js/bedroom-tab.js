@@ -99,7 +99,7 @@
     const canvas = surface.canvas, g = canvas.getContext("2d");
     let active = true, video, frame, crop, encoding = false, decoding = false, next = 0;
     const projector = site.group.projector;
-    let ctx, transport, pcm, laptop, left, right, source, sender, volume = 1;
+    let ctx, transport, pcm, left, right, source, sender, volume;
     const paint = (image, w, h) => {
       const k = crop?.scale(canvas.width, canvas.height) ?? Math.min(canvas.width / w, canvas.height / h);
       g.fillStyle = "#050810";
@@ -155,7 +155,7 @@
       if (!ctx) return;
       if (ctx !== transport) await Promise.all([ctx.resume(), transport.resume()]);
       else await ctx.resume();
-      if (active && laptop) status(stream && !signal ? "Audio ready. Waiting for sound from the tab." : "Audio follows open doors and windows.");
+      if (active && left) status(stream && !signal ? "Audio ready. Waiting for sound from the tab." : "Audio follows open doors and windows.");
     };
     const startAudio = async () => {
       try {
@@ -188,25 +188,22 @@
             pcm.port.postMessage(data, [data]);
           };
         }
-        // Keep the original stereo monitor intact on the laptop. Feed
-        // one channel to each wall speaker after upmixing mono captures.
-        const route = (input, channel) => {
+        // Upmix mono before splitting. A panner on the whole stereo stream
+        // would fold the far channel into the near one as the listener turns.
+        const stereo = ctx.createGain(), split = ctx.createChannelSplitter(2);
+        stereo.channelCountMode = "explicit";
+        stereo.channelCount = 2;
+        (source || pcm).connect(stereo).connect(split);
+        const route = channel => {
           const speaker = ctx.createStereoPanner(), gain = ctx.createGain();
+          speaker.pan.value = channel ? 1 : -1;
           gain.gain.value = 0;
-          input.connect(speaker, channel);
+          split.connect(speaker, channel);
           speaker.connect(gain).connect(ctx.destination);
           return { speaker, gain };
         };
-        const monitor = source || pcm;
-        laptop = route(monitor, 0);
-        if (projector) {
-          const stereo = ctx.createGain(), split = ctx.createChannelSplitter(2);
-          stereo.channelCountMode = "explicit";
-          stereo.channelCount = 2;
-          monitor.connect(stereo).connect(split);
-          left = route(split, 0);
-          right = route(split, 1);
-        }
+        left = route(0);
+        right = route(1);
         if (ctx.state !== "running" || transport.state !== "running") status("Use Enable audio to listen.");
         else if (stream && !signal) status("Audio ready. Waiting for sound from the tab.");
       } catch {
@@ -214,50 +211,54 @@
       }
     };
     const point = { x: 0, y: 0, z: 0 }, ear = { x: 0, y: 0, z: 0 };
-    const place = (output, world, camera, wall, t) => {
+    const mix = (output, pan, gain, t, ease) => {
+      output.speaker.pan.setTargetAtTime(pan, t, .05);
+      output.gain.gain.setTargetAtTime(gain, t, ease);
+    };
+    const place = (world, camera, t, wall) => {
       point.x = world[12]; point.y = world[13]; point.z = world[14];
       const through = site.gates ? BL.mainRoom.transmission?.(point, ear) ?? 0 : 0;
-      let dx = point.x - ear.x, dz = point.z - ear.z;
-      let distance = Math.hypot(dx, dz);
+      const dx = point.x - ear.x, dz = point.z - ear.z;
+      const distance = Math.hypot(dx, dz);
       const beyond = Math.min(10, Math.max(0, distance - 2));
-      // In the hall or beyond the glass the opening is the apparent source.
-      // Measure the eight-metre listening radius from that same opening.
+      const fx = camera.target.x - camera.position.x, fz = camera.target.z - camera.position.z;
+      const facing = Math.hypot(fx, fz);
+      const pan = (dz * fx - dx * fz) / Math.max(.001, distance * facing);
+      // Keep the wall speakers distinct even from the opposite beanbags.
+      let bearing = wall ? BL.math.clamp(2 * pan, -1, 1) : pan;
       let outside = 0;
       if (through && !site.gates.contains(ear)) {
         const opening = ear.x * s - ear.z * c >= back ? back : door;
-        dx = opening * s - ear.x;
-        dz = -opening * c - ear.z;
-        distance = Math.hypot(dx, dz);
-        outside = Math.min(1, distance / 8);
+        const ox = opening * s - ear.x, oz = -opening * c - ear.z;
+        const range = Math.hypot(ox, oz);
+        outside = Math.min(1, range / 8);
+        // Ease toward the opening without collapsing both channels on the threshold.
+        const openingPan = (oz * fx - ox * fz) / Math.max(.001, range * facing);
+        bearing += (openingPan - bearing) * Math.min(wall ? .6 : 1, range * .5);
       }
-      const fx = camera.target.x - camera.position.x, fz = camera.target.z - camera.position.z;
-      const norm = Math.max(.001, distance * Math.hypot(fx, fz));
       const local = BL.sound.muted ? 0 : BL.sound.master * volume;
-      const pan = BL.math.clamp((dz * fx - dx * fz) / norm, -1, 1);
-      const spatial = wall ? 1 : .012 * beyond + .75 * outside;
-      const fade = 1 - outside * outside * (3 - 2 * outside);
-      output.speaker.pan.setTargetAtTime(pan * spatial, t, .035);
-      const level = local * through * (1 - .01 * beyond) * fade;
-      output.gain.gain.setTargetAtTime(wall ? level * Math.SQRT1_2 : level, t, .035);
+      // Leave more of the sound in the last few metres of the open passage.
+      const fade = 1 - outside * outside * (2 - outside);
+      const gain = local * through * (1 - .01 * beyond) * fade;
+      const ease = local && through && outside ? .11 : .035;
+      if (wall) {
+        mix(wall, BL.math.clamp(bearing, -1, 1), gain * Math.SQRT1_2, t, ease);
+        return;
+      }
+      // Balance the laptop by attenuating only the far ear. Each channel
+      // stays on its own side, at unity within two metres indoors.
+      const balance = bearing * (.012 * beyond + .38 * outside);
+      mix(left, -1, gain * (1 - Math.max(0, balance)), t, ease);
+      mix(right, 1, gain * (1 + Math.min(0, balance)), t, ease);
     };
-    let projecting = false;
     const update = (camera, listener, feet, screen) => {
-      if (!laptop || ctx.state !== "running") return;
+      if (!right || ctx.state !== "running") return;
       const t = ctx.currentTime;
       ear.x = listener.x; ear.y = feet + 1.45; ear.z = listener.z;
-      const on = !!projector?.on;
-      if (projecting !== on) {
-        projecting = on;
-        if (projecting) laptop.gain.gain.setTargetAtTime(0, t, .035);
-        else {
-          left.gain.gain.setTargetAtTime(0, t, .035);
-          right.gain.gain.setTargetAtTime(0, t, .035);
-        }
-      }
-      if (projecting) {
-        place(left, projector.left.world, camera, true, t);
-        place(right, projector.right.world, camera, true, t);
-      } else place(laptop, screen, camera, false, t);
+      if (projector?.on) {
+        place(projector.left.world, camera, t, left);
+        place(projector.right.world, camera, t, right);
+      } else place(screen, camera, t, null);
     };
     let pictures = 0;
     const packet = async (data, magic) => {

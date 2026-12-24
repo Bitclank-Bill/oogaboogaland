@@ -39,15 +39,16 @@
     let picking = 0, disposed = false, nearby = false, closeTimer, responseAt = Date.now();
     const sound = element(body, "section"), row = element(sound, "div");
     sound.className = "bedroom-volume";
-    const levelText = element(row, "span", "Volume 100%");
+    const levelText = element(row, "span");
     button(row, "Enable audio", () => tab?.listen().catch(() => note("Chrome could not resume laptop audio.")));
     const volume = element(sound, "input");
-    volume.type = "range"; volume.min = 0; volume.max = 100; volume.value = 100;
+    volume.type = "range"; volume.min = 0; volume.max = 100; volume.value = 70;
     volume.setAttribute("aria-label", "Laptop volume");
     volume.oninput = () => {
       levelText.textContent = "Volume " + volume.value + "%";
       tab?.volume(volume.valueAsNumber / 100);
     };
+    volume.oninput();
     // The owner frames the picture sent to both room displays and guests.
     // Fullscreen fit below is a local choice and never changes that picture.
     const framing = element(body, "section");

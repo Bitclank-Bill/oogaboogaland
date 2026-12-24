@@ -10103,14 +10103,18 @@
       head.poseOffset = seat.neck;
       head.poseTip = 0;
       p.torso.poseTip = p.armL.poseTip = p.armR.poseTip = tilt;
-      p.torso.poseYaw = p.armL.poseYaw = p.armR.poseYaw = head.rotation.y * .64;
+      // The backrest stops the shoulders long before the head finishes
+      // turning. Swing the trailing arm forward to keep its hand on the rim.
+      const turn = Math.sin(head.rotation.y) * k;
+      p.torso.poseYaw = p.armL.poseYaw = p.armR.poseYaw = .16 * turn;
       setVec(seat.feet, 0, -.026 * k, .18 * k);
       p.legR.poseOffset = p.legL.poseOffset = p.legR.long ? null : seat.feet;
       p.legR.poseTip = p.legL.poseTip = (p.legR.long ? -.32 : -.10) * k;
       p.legL.poseYaw = .13 * k; p.legR.poseYaw = -.13 * k;
       p.armL.quaternion = p.armR.quaternion = null;
-      setVec(p.armL.rotation, -.2 + .06 * k, -.24 * k, .12 + .32 * k);
-      setVec(p.armR.rotation, -.2 + .06 * k, .24 * k, -.12 - .32 * k);
+      const rest = -.2 + .06 * k;
+      setVec(p.armL.rotation, rest - .24 * Math.max(0, turn), -.24 * k, .12 + .32 * k);
+      setVec(p.armR.rotation, rest + .24 * Math.min(0, turn), .24 * k, -.12 - .32 * k);
       if (cave.modelled) p.forearmL.rotation.x = p.forearmR.rotation.x = -.65;
       openHand(p.fingersL, true); openHand(p.fingersR, true);
       poseFingers(p.armL, p.fingersL, false, -1);
