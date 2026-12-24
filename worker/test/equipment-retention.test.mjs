@@ -213,7 +213,7 @@ test("an explicit feature-off release skips the D1 census while unsupported enab
   } finally { f.close(); }
 });
 
-test("preflight keeps every wardrobe piece the live site publishes, whole and matching its hash", async () => {
+test("regression: preflight keeps every wardrobe piece, including mixed-case slots, whole and matching its hash", async () => {
   const f = fixture(), published = { format: 1, items: [{ id: item.id, versions: [item.current, version] }] };
   const text = '{"color":"#8b8279","format":1,"slot":"beard"}\n', piece = createHash("sha256").update(text).digest("hex"), id = "beard-" + piece.slice(0, 16);
   const live = { format: 1, items: [{ id, version: piece }] };
@@ -222,12 +222,23 @@ test("preflight keeps every wardrobe piece the live site publishes, whole and ma
   try {
     await assert.rejects(check(), /no wardrobe for a published piece/);
     mkdirSync(join(f.directory, "src/equipment/wardrobe"));
-    f.write("src/equipment/wardrobe/catalog.json", { format: 1, items: [{ id, slot: "beard", label: "Grey beard", creators: ["NickDaGreek"], version: piece, retired: true }] });
+    const beard = { id, slot: "beard", label: "Grey beard", creators: ["NickDaGreek"], version: piece, retired: true };
+    f.write("src/equipment/wardrobe/catalog.json", { format: 1, items: [beard] });
     await assert.rejects(check(), /required target file is missing/);
     f.write(`src/equipment/wardrobe/${piece}.json`, text.replace("8b8279", "8b8270"));
     await assert.rejects(check(), /digest differs/);
     f.write(`src/equipment/wardrobe/${piece}.json`, text);
     assert.deepEqual(await check(), { enabled: true, retained: 2, wardrobe: 1 });
+    const hair = JSON.parse(readFileSync(new URL("src/equipment/wardrobe/catalog.json", root), "utf8")).items.find(row => row.slot === "hairColor");
+    const path = `src/equipment/wardrobe/${hair.version}.json`;
+    f.write(path, readFileSync(new URL(path, root), "utf8"));
+    live.items.push({ id: hair.id, version: hair.version });
+    f.write("src/equipment/wardrobe/catalog.json", { format: 1, items: [beard, hair] });
+    assert.deepEqual(await check(), { enabled: true, retained: 2, wardrobe: 2 });
+    const wrong = { ...hair, slot: "eyeColor", id: hair.id.replace("hairColor", "eyeColor") };
+    live.items[1].id = wrong.id;
+    f.write("src/equipment/wardrobe/catalog.json", { format: 1, items: [beard, wrong] });
+    await assert.rejects(check(), /wardrobe piece is invalid/);
     f.write("src/equipment/wardrobe/catalog.json", { format: 1, items: [] });
     await assert.rejects(check(), /omits a published wardrobe piece/);
   } finally { f.close(); }

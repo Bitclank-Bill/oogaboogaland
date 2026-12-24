@@ -117,19 +117,23 @@ const retainWardrobe = (root, rows) => {
   try { catalog = parse(read(root, "src/equipment/wardrobe/catalog.json", 1024 * 1024), "invalid target wardrobe catalog"); }
   catch { if (rows.length) fail("target has no wardrobe for a published piece"); return 0; }
   if (catalog.format !== 1 || !Array.isArray(catalog.items) || catalog.items.length > WARDROBE_MAX) fail("invalid target wardrobe catalog");
-  const target = new Map(catalog.items.map((row) => [row?.id, row?.version])), context = vm.createContext({});
+  // Wardrobe IDs start with the exact slot name (including hairColor and eyeColor). Use the game's registry.
+  const context = vm.createContext({ rows: JSON.stringify(catalog.items) });
   vm.runInContext(wardrobeSchema, context, { timeout: 1000 });
+  try { vm.runInContext("BL.equipmentWardrobe.register(JSON.parse(rows))", context, { timeout: 1000 }); }
+  catch { fail("invalid target wardrobe catalog"); }
+  const target = context.BL.equipmentWardrobe;
   const seen = new Set();
   for (const row of rows) {
     if (!row || typeof row !== "object" || Object.keys(row).sort().join(",") !== "id,version" || typeof row.id !== "string"
-      || !ITEM.test(row.id) || row.id.length > 64 || !HASH.test(row.version || "") || seen.has(row.id)) fail("expected only wardrobe id/version pairs");
+      || row.id.length > 64 || typeof row.version !== "string" || !HASH.test(row.version) || seen.has(row.id)) fail("expected only wardrobe id/version pairs");
     seen.add(row.id);
-    if (target.get(row.id) !== row.version) fail("target omits a published wardrobe piece");
-    const text = read(root, `src/equipment/wardrobe/${row.version}.json`, context.BL.equipmentWardrobe.MAX_BYTES);
+    if (!target.has(row.id, row.version)) fail("target omits a published wardrobe piece");
+    const text = read(root, `src/equipment/wardrobe/${row.version}.json`, target.MAX_BYTES);
     if (createHash("sha256").update(text).digest("hex") !== row.version) fail("wardrobe piece digest differs");
-    context.content = text;
+    context.content = text; context.slot = target.get(row.id).slot;
     try {
-      if (vm.runInContext("BL.equipmentWardrobe.encode(BL.equipmentWardrobe.validateContent(JSON.parse(content)))", context, { timeout: 1000 }) !== text)
+      if (vm.runInContext("BL.equipmentWardrobe.encode(BL.equipmentWardrobe.validateContent(JSON.parse(content), slot))", context, { timeout: 1000 }) !== text)
         fail("wardrobe piece is not canonical");
     } catch { fail("wardrobe piece is invalid or noncanonical"); }
   }
