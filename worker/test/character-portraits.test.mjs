@@ -63,6 +63,37 @@ const portraitClient = () => {
 };
 const drain = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
+test("contract: a mounted Chat portrait follows the installed Ooga, a hold and a withdrawal", async () => {
+  const { BL, portraits, images } = portraitClient();
+  let current, publish, paints = 0;
+  BL.oogaChatChunks = { load: async group => assert.equal(group, "live") };
+  BL.characterLive = { subscribe(fn) { publish = fn; }, portrait() {}, observedRevision: () => current?.revision };
+  BL.characters = { get: () => current, traitsFor: handle => handle };
+  BL.models = { caveman: name => name };
+  BL.characterPortrait = { renderFaceIcon(out, name) { paints++; out.name = name; } };
+  const face = () => portraits.canvas("Alice");
+  face(); images[0].load();
+  const fallback = face();
+  let mounted;
+  portraits.onChange(() => { mounted = face(); });
+  portraits.enable(); face(); await drain();
+  current = { handle: "Alice", revision: "initial" };
+  publish("Alice");
+  assert.equal(mounted.name, "Alice");
+  assert.equal(mounted, face());
+  assert.equal(paints, 1);
+  const old = mounted;
+  current = { handle: "Alice", revision: "replacement" };
+  publish("Alice");
+  assert.notEqual(mounted, old);
+  current = { handle: "Alice", filtered: true };
+  publish("Alice");
+  assert.equal(paints, 3);
+  current = undefined;
+  publish("Alice");
+  assert.equal(mounted, fallback);
+});
+
 test("rule: Chat caches bundled face crops and bounds retries after a sheet fails", () => {
   const f = portraitClient(), face = () => f.portraits.canvas("Alice");
   assert.equal(face(), null);

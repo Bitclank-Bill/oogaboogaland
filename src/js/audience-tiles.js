@@ -151,8 +151,8 @@
       for (const [id, entry] of tiles) set(entry.li, "tabIndex", id === current ? 0 : -1);
       if (held && held.parentElement === list && document.activeElement !== held) held.focus({ preventScroll: true });
     };
-    const repaint = (describe) => {
-      for (const entry of tiles.values()) if (entry.li.dataset.role === "speaker") {
+    const repaint = (describe, portraits = false) => {
+      for (const entry of tiles.values()) if (portraits || entry.li.dataset.role === "speaker") {
         tile.lower = false;
         describe(entry.item, tile);
         paint(entry);

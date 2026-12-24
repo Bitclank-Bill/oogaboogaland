@@ -667,7 +667,7 @@
     BL.chat.refreshFaces(key);
     messages?.refreshFaces(key);
     if (hosts) hosts.redraw();
-    if (showing && (!chatsOn() || inChat())) tiles.repaint(chatsOn() ? chatDescribe : describe);
+    if (showing && (!chatsOn() || inChat())) tiles.repaint(chatsOn() ? chatDescribe : describe, true);
   }));
   updateShowing();
   account();

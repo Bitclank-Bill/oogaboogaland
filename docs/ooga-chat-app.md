@@ -345,7 +345,7 @@ ties alphabetical by login, case-insensitive, then by id; then app speakers, the
 alphabetical; then listeners, the visitor first and the rest alphabetical. The visitor never moves ahead of a world
 speaker. Totals sort; they grant nothing.
 
-**Tiles.** A circle portrait (the [apple portrait](#artwork) for `w-s-bitcoin`, otherwise the server's same-origin picture, the island's Ooga face when there is none or it fails,
+**Tiles.** A circle portrait (the installed Ooga when available, otherwise the [apple portrait](#artwork) for `w-s-bitcoin` or the server’s same-origin picture, the island's Ooga face when there is none or it fails,
 asked for once and only as it scrolls near) is the same size for speakers and listeners. Ooga Chat speakers have a
 2px purple ring (`#b18aff`), island speakers have a green ring (`#22c55e`) and listeners have a neutral border.
 The hand sits over the portrait's centre (#655). Press your own hand to lower it. The name appears without `@` on one
