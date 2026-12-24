@@ -768,10 +768,11 @@ get help changing just the `room` key in `main-room/room.json` before you
 publish more changes. The island leaves your repository untouched. A file
 that still names your old door cannot undo the move or replace its new owner.
 
-### Local bedroom editor
+### Bedroom editor
 
-This draft is available only on a loopback Worker with `BEDROOM_EDITOR=1`
-and migrations `0052` and `0053`. Public islands keep the rules above. The signed-in
+The [hosted bedroom service](auth-and-presence.md#personal-bedroom-access)
+includes the editor. For a local preview use a loopback Worker with
+`BEDROOM_EDITOR=1` and migrations `0052` and `0053`. The signed-in
 owner opens **Edit room** on their permanent room card. The private 3D
 view stays open while choosing a layout, managing designs and positioning
 furniture. Click or tap a movable item in the room or choose it in the
@@ -836,7 +837,7 @@ Migration `0053` records existing built-in interiors once. The fireside room
 follows the permanent holder of HQ 21 with a plain layout at migration time.
 The stone room follows its original contributor if they hold HQ 33 with a
 plain layout then. Later claims at those doors grant neither build. On the
-local island the account's build appears on any active standard door with
+island the account's build appears on any active standard door with
 a plain layout. A preset takes its place until the owner removes the preset.
 
 For the original owner of The Den with an existing permanent claim,
@@ -855,7 +856,7 @@ not run the desk, seats or door. If WebGL or the artwork is unavailable,
 the caption identifies the standard room shown instead. Switching designs
 or restoring a layout sends everyone in the room back to the hall.
 
-On the local editor island, a format 1 preset can add a `layouts` array of
+With the editor enabled, a format 1 preset can add a `layouts` array of
 up to two named variations in the same 2 KiB file. Each entry supplies a
 unique `name` and the settings it changes. It inherits the main preset and
 cannot set its own door or format. For example, add this field to a furnished

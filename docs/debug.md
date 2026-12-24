@@ -1,6 +1,6 @@
 # Debug
 
-With `?debug=1&bedrooms=1`, permanent room claims preview automatic sliding entrances. Without a [local island enforcing bedroom admission](auth-and-presence.md#bedroom-admission), everyone has passage and proximity volume follows the panels locally. With that island, the flag shows owner controls in the existing room card unless My Room provides them. During a secured visit, open The Commons and select Room. Account restrictions, camera protection and server voice permissions apply even when the flag is omitted.
+With `?debug=1&bedrooms=1`, permanent room claims preview automatic sliding entrances. Without an [island enforcing bedroom admission](auth-and-presence.md#bedroom-admission), everyone has passage and proximity volume follows the panels locally. With that island, the flag shows owner controls in the existing room card unless My Room provides them. During a secured visit, open The Commons and select Room. Account restrictions, camera protection and server voice permissions apply even when the flag is omitted.
 
 On localhost, `?debug=1&net=0&view=hq&pos=0&bedroom=1&hour=7` starts inside HQ-30 with a sample stained window. The offline fixture makes no room claim. Change `hour` to see the island sun move. Use `bedroom=switch&hour=22` for the master breaker. Space or the contextual action changes the nearest switch until the visit ends. `bedroom=partition&mode=first-person` faces the static sample of an inner airlock door. It has a fictional LifeHash and fixed side walls. The static panel has no blocker.
 
