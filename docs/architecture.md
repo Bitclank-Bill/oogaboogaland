@@ -117,7 +117,10 @@ On a direct return, the director starts restoring buffers in slices as the outgo
 
 The local [bedroom pilot](bedroom-laptop.md) uses the writing desk's transform.
 The laptop and retractable wall screen share a depth-tested canvas and its
-version counter. One native YouTube player can move between those surfaces.
+version counter. The host samples a small local copy of the tab on a slow
+timer to detect stable dark borders. Framing happens before the room relay.
+Fullscreen applies the detected trim to the native capture at display resolution.
+One native YouTube player can move between the room surfaces.
 The host monitors the captured tab at the device rate. A same-origin worklet
 relays stereo PCM at 48 kHz, using a second context only for a rate conversion.
 Visitors keep the same audio context when crossing an open threshold.
