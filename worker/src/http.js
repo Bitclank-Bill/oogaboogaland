@@ -70,7 +70,7 @@ const findSession = async (request, env, removal, strict = false) => {
     if (!found) return null;
     if (removal) return { ...found, token };
     const { character, fresh } = await accountDecision(env, found.player);
-    if (!character && !fresh) throw Object.assign(new Error("Character catalog is unavailable"), { code: "character_unavailable" });
+    if (!character && !fresh) throw Object.assign(new Error("Contributor lookup is unavailable"), { code: "character_unavailable" });
     return character ? { ...found, token, character } : null;
   } catch (err) {
     if (err.code !== "character_unavailable") console.error("session lookup failed", err);
@@ -87,7 +87,7 @@ export const getSessionFromRequest = (request, env, strict = false) => findSessi
 // This authenticates ownership only; use exclusively for those removal operations.
 export const getSessionForRemoval = (request, env, strict = false) => findSession(request, env, true, strict);
 
-// A temporary catalog outage must not tell a reconnecting client that its account was signed out.
+// A temporary contributor feed outage must not tell a reconnecting client that its account was signed out.
 export const serviceSession = async (request, env) => {
   try { return await getSessionFromRequest(request, env, true); }
   catch (error) {
