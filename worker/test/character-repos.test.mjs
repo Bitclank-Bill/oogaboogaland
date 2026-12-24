@@ -1157,7 +1157,9 @@ test("regression: a page loaded after the message was copied looks for the repos
   assert.deepEqual(await load(), [false, "GET", "POST"]);
   assert.equal(saved.size, 0, "and forgotten once it has moved");
   const old = { ...published, ownerId: 7, migration: { standard: 1, named: "Ooga", source: false } };
-  let reply = old;
+  let reply = old, tick;
+  window.setTimeout = fn => { tick = fn; return 1; };
+  window.clearTimeout = () => { tick = null; };
   set("fetch", async path => {
     calls.push(path);
     return Response.json(reply);
@@ -1169,6 +1171,8 @@ test("regression: a page loaded after the message was copied looks for the repos
   assert.ok(calls.at(-1).endsWith("?migration=1"));
   await button("move-ask").click();
   assert.match(button("move-status").textContent, /paste/i, "published bodies never require a download");
+  await tick();
+  assert.equal(calls.at(-1), "/api/characters/repo/sync?migration=1", "an upgrade still checks for a new commit");
   const check = () => button("rename-check").click();
   reply = { ...published, ownerId: 8 };
   await check();
@@ -1176,6 +1180,8 @@ test("regression: a page loaded after the message was copied looks for the repos
   reply = { ...old, migration: { ...old.migration, standard: 2 } };
   await check();
   assert.match(notice.title, /editable/);
+  await tick();
+  assert.equal(calls.at(-1), "/api/characters/repo?migration=1", "optional source polling does not force a sync");
   reply = { ...old, migration: null };
   await check();
   assert.equal(notice.needed, true, "an unreadable manifest cannot clear a remaining step");
@@ -1185,13 +1191,17 @@ test("regression: a page loaded after the message was copied looks for the repos
   await check();
   assert.match(notice.title, /Back up/);
   const card = notice.node;
+  await tick();
+  assert.equal(calls.at(-1), "/api/characters/repo?migration=1", "optional backup polling preserves the daily allowance");
   await check();
+  assert.equal(calls.at(-1), "/api/characters/repo/sync?migration=1", "Check now still forces a sync");
   assert.equal(notice.node, card, "unchanged metadata keeps the same card");
   files["portrait.png"] = null;
   await check();
   assert.match(notice.title, /Recheck/);
   files["portrait.png"] = true;
-  await check();
+  await tick();
+  assert.equal(calls.at(-1), "/api/characters/repo?migration=1", "metadata retries can see a newly synced portrait");
   assert.equal(notice.needed, false, "a portrait-only push clears the card without a new body");
   notice.dispose();
   reply = old;

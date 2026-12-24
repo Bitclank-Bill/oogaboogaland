@@ -234,7 +234,7 @@
         if (needed && !timer && !next.problem && askedLately(id)) { looks = LOOKS; lookAgain(0); }
       } catch { /* Asked again on the next visit. */ }
     };
-    // Only after a handoff, while visible. The manual check and the timer use the same decision.
+    // Only after a handoff, while visible.
     const stopLooking = () => { window.clearTimeout(timer); timer = 0; looks = 0; };
     const lookAgain = (wait = LOOK_MS) => { window.clearTimeout(timer); timer = window.setTimeout(check, wait); };
     const check = async () => {
@@ -284,7 +284,9 @@
       window.clearTimeout(timer);
       if (!automatic) { go.disabled = true; status.textContent = "Checking your repository…"; }
       let next;
-      try { next = await request(true, who, id); } catch { /* Offer a retry below. */ }
+      // Optional backups and metadata retries can follow the synced head without spending daily file checks.
+      const sync = !automatic || found.publish || found.rename || found.upgrade || !!found.problem;
+      try { next = await request(sync, who, id); } catch { /* Offer a retry below. */ }
       if (disposed || id !== account || !needed) return;
       if (next) {
         settle(next);

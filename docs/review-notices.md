@@ -50,7 +50,9 @@ archive separately. A generic Chat portrait never becomes a player task.
 The private [repository status](character-repos.md) is read on sign-in and when the player's
 character changes. **Check now** also finds a rename, layout change or file-only commit.
 If metadata is temporarily unavailable during an update, the card offers a retry.
-After a handoff the visible page checks every 20 seconds for up to 20 minutes. The account's
+After a handoff the visible page checks every 20 seconds for up to 20 minutes. When only
+optional files or a metadata retry remain, automatic checks read the synced commit without
+using the owner's daily file checks. **Check now** still requests a fresh sync. The account's
 copy time in localStorage lets a reload resume checks for up to two days. Successful completion
 clears it. A publishing hold stops polling.
 
