@@ -44,9 +44,11 @@ The Worker leaves historical catalog files and portraits in storage.
     `POST /api/characters/repo/sync` is Check now.
     The [migration notice](review-notices.md#moving-your-ooga-srcjscharacter-movejs) adds `?migration=1` to either
     request. Only this private reply includes the account ID and a layout hint from the synced head.
-    After a successful sync the Worker can read one bounded manifest and check one conventional builder
-    path by HEAD, subject to the character read limiter per owner. Neither check changes publication.
-    An unavailable hint or unknown source status gives no evidence of a missing file.
+    After a successful sync the Worker can read one bounded manifest and check up to five conventional
+    paths by HEAD under one deadline, subject to the character read limiter per owner. These are the
+    editable source, portrait, original builder and, where applicable, fittings and a historical Chat
+    tile or pinned shell. The reviewed cast determines the list. These checks do not change publication.
+    A 404 indicates a missing path. A failed request is inconclusive. Presence alone cannot verify contents.
   - Reading: on sign-in; at once on a push, from the island App's webhook or the repository's own
     (`POST /api/characters/push`, unsigned, limited per address and used only as a nudge: it names a repository the
     Worker already reads, by id, and the Worker reads it from GitHub as always, at most once every 10 s an account; an

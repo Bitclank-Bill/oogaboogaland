@@ -47,6 +47,8 @@ const setup = (t) => {
       const [, , , sha, ...rest] = u.pathname.split("/"), path = rest.join("/");
       if (path === `${gh.folder}/w-s-bitcoin/src/w-s-bitcoin.js` && init.method === "HEAD" && init.redirect === "manual" && !init.headers)
         return new Response(null, { status: gh.source || 404 });
+      if (gh.assets && path.startsWith(gh.folder + "/w-s-bitcoin/") && init.method === "HEAD" && init.redirect === "manual" && !init.headers)
+        return new Response(null, { status: gh.assets[path.slice((gh.folder + "/w-s-bitcoin/").length)] || 404 });
       if (path === "pets/pets.json" && gh.pets) return new Response(gh.pets);
       if (path === "movements/w-s-bitcoin.json" && gh.moves) return new Response(gh.moves);
       if (path === "main-room/room.json" && gh.room) return new Response(gh.room);
@@ -1034,16 +1036,20 @@ test("contract: only the owner requesting migration hints sees the layout at the
   assert.equal(gh.calls.length, 0);
   const legacy = await read();
   assert.equal(legacy.ownerId, me.id);
-  assert.deepEqual(legacy.migration, { standard: 1, named: me.login, source: false });
+  const files = { "portrait.png": false, "legacy/voxel.js": false, "legacy/fit.json": false, "legacy/shell.json": false };
+  assert.deepEqual(legacy.migration, { standard: 1, named: me.login, source: false, files });
   gh.head = SHA(2);
   gh.files[gh.head] = CANONICAL;
   gh.source = 200;
+  gh.assets = { "portrait.png": 200, "legacy/voxel.js": 200, "legacy/shell.json": 503 };
   gh.folder = "character";
   gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
   const current = await read("/repo/sync?migration=1", "POST");
-  assert.deepEqual(current.migration, { standard: 2, named: me.login, source: true });
+  assert.deepEqual(current.migration, { standard: 2, named: me.login, source: true,
+    files: { ...files, "portrait.png": true, "legacy/voxel.js": true, "legacy/shell.json": null } });
   assert.equal(current.characters[0].commit, SHA(1));
-  assert.ok(gh.calls.at(-1).endsWith("/" + gh.head + "/character/w-s-bitcoin/src/w-s-bitcoin.js"));
+  assert.deepEqual(gh.calls.slice(-5), ["src/w-s-bitcoin.js", ...Object.keys(files)].map(path =>
+    "https://raw.githubusercontent.com/w-s-bitcoin/" + gh.name + "/" + gh.head + "/character/w-s-bitcoin/" + path));
   gh.source = 503;
   assert.equal((await read()).migration.source, null);
   env.CHARACTER_READ_LIMITER = { limit: async () => ({ success: false }) };
