@@ -411,7 +411,10 @@ grip, zipline bar and raised trophy against regular, slim and wide Oogas' actual
 bar. Both teams' Ride controls and warning lamps are checked with their own block home and away; the trap event
 also crosses the binary wire into an opposing client's actor numbering. The phone session checks the board,
 play and results at portrait, landscape and narrow sizes, including a real touch event that fires Throw and the
-shared controls reference. Jump and Throw sit together under the right thumb, with the weapons bar above them.
+shared controls reference. Jump and Throw sit together under the right thumb. Upright, the weapons bar is above them,
+the clock and block states stand under the scores and gauges, and the notice is along the bottom. Sideways, the weapons
+bar is along the bottom between the move stick and that pair, with the map left of the pair and the tally over it. A
+check with a block held measures that none of it covers the rest.
 
 ## The trophy screen
 
