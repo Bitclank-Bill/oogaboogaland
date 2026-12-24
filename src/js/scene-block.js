@@ -972,6 +972,8 @@
   const center = (text, ms) => {
     // While paused the reason stays up: a live round's countdown and hits would write over it.
     if (paused && phase === "play") { text = pauseLine(); ms = 0; }
+    // A pause reads as a small plate, not the big words of a moment (style.css).
+    el.center.toggleAttribute("data-paused", paused && phase === "play");
     el.center.textContent = text;
     el.center.hidden = false;
     window.clearTimeout(centerTimer);

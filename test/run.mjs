@@ -10375,9 +10375,9 @@ const gameRulesChecks = async (pokerClub) => {
       const gate = src.match(/else if \(phase === "play"\) \{\s+if \((.*?)\) \{ controls\.read\(\); move\.x = move\.z = move\.sprint = move\.jump = move\.jet = move\.crouch = 0; \}/)[1];
       const still2 = (paused, panel) => new Function("paused", "panelLive", `return ${gate};`)(paused, () => panel), seen = { live: say(true), solo: say(false), held: still2(true, false), panel: still2(false, true), free: !still2(false, false) };
       // Whatever else the middle of the screen has to say (the countdown, a hit), that stays for as long as the pause does.
-      const mid = new Function(`let phase = "play", paused = false, trigger = false, aiming = false, centerTimer = 0, later = null; const move = {}, controls = { reset() {} }, locked = () => false, COARSE = false, el = { center: { hidden: true } }, liveRound = () => true, window = { clearTimeout() { later = null; }, setTimeout(f) { later = f; } }; ${[/const pauseLine = .*\n/, /const setPaused = [\s\S]*?\n  \};/, /const center = [\s\S]*?\n  \};/].map((r) => (src.match(r) || [""])[0]).join("\n")}
-        const now = () => { if (later) later(); return el.center.hidden ? "" : el.center.textContent; }, out = []; center("SPLAT!", 900); setPaused(true); out.push(now()); center("BUILD 15", 0); out.push(now()); center("BONK!", 900); out.push(now()); setPaused(false); out.push(now()); center("GO!", 0); out.push(now()); return out;`)();
-      const kept = mid.slice(0, 3).every((t) => /still running/.test(t)) && mid[3] === "" && mid[4] === "GO!";
+      const mid = new Function(`let phase = "play", paused = false, trigger = false, aiming = false, centerTimer = 0, later = null; const move = {}, controls = { reset() {} }, locked = () => false, COARSE = false, el = { center: { hidden: true, note: false, toggleAttribute(n, on) { this.note = on; } } }, liveRound = () => true, window = { clearTimeout() { later = null; }, setTimeout(f) { later = f; } }; ${[/const pauseLine = .*\n/, /const setPaused = [\s\S]*?\n  \};/, /const center = [\s\S]*?\n  \};/].map((r) => (src.match(r) || [""])[0]).join("\n")}
+        const now = () => { if (later) later(); return el.center.hidden ? "" : el.center.textContent + (el.center.note ? " (note)" : ""); }, out = []; center("SPLAT!", 900); setPaused(true); out.push(now()); center("BUILD 15", 0); out.push(now()); center("BONK!", 900); out.push(now()); setPaused(false); out.push(now()); center("GO!", 0); out.push(now()); return out;`)();
+      const kept = mid.slice(0, 3).every((t) => /still running.*\(note\)$/.test(t)) && mid[3] === "" && mid[4] === "GO!";
       record("block pause: in a live round it says the match runs on, for as long as it is paused, and holds the Ooga still; alone it says paused", kept && /still running/.test(seen.live) && !/PAUSED/.test(seen.live) && /^PAUSED/.test(seen.solo) && seen.held && seen.panel && seen.free, JSON.stringify({ ...seen, mid }));
     }
     {
@@ -50011,6 +50011,26 @@ scene("block", { label: "block phone held", query: "ui=next", opts: PHONE_SIZE, 
       return bad; })()`) });
   }
   record("block phone: with a block held, upright, sideways and narrow, Drop, the gauges, the clock, the weapons, the map and the thumb buttons stand clear of each other", rows.every(r => !r.bad.length), JSON.stringify(rows));
+} }] });
+// Paused, on every phone shape: the words are a small plate where the weapons were.
+scene("block", { label: "block phone pause", opts: PHONE_SIZE, steps: [{ name: "block phone pause", why: "regression: the pause message stood a word a line over the whole screen", run: async b => {
+  if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
+  const rows = [];
+  for (const [width, height] of [[390,844],[375,667],[360,640],[320,568],[844,390],[740,360],[667,375]]) {
+    await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+    await b.evaluate(`(() => { const D=__ooga.block;D.start(604);D.sim.prep=0;Object.assign(D.sim.actors[0],{flight:0,grounded:true,x:-7,z:4,y:0,vy:0,guard:60});__ooga.advance(.05,1/60); })()`);
+    await b.key("p"); await b.sleep(150);
+    rows.push({ width, height, bad: await b.evaluate(`(() => {
+      const bad=[],m=document.getElementById("block-center"),solo=m.textContent;
+      for(const words of [solo,"The match is still running · Main menu for the board"]){m.textContent=words;
+        const r=m.getBoundingClientRect(),s=getComputedStyle(m);if(!__ooga.block.paused||m.hidden||parseFloat(s.fontSize)>22||parseFloat(s.fontSize)<14||(s.backgroundColor.startsWith("rgba")&&+s.backgroundColor.split(",")[3].replace(")","")<.8))bad.push("not a small plate");
+        if(r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight)bad.push("off the screen");
+        for(const e of document.querySelectorAll('.presets[data-scene="block"] button,#rail button,#block-strip .race-hud,#block-map,#block-tally,#block-feed,#block-notice,#block-tools button,#act,#block-paint,#joy-move')){
+          const q=e.getBoundingClientRect(),v=e.id==="block-feed"?!!e.textContent:true;if(v&&q.width&&getComputedStyle(e).visibility!=="hidden"&&r.left<q.right-1&&q.left<r.right-1&&r.top<q.bottom-1&&q.top<r.bottom-1)bad.push(words.slice(0,9)+" over "+(e.id||e.className||e.textContent))}}
+      m.textContent=solo;return bad; })()`) });
+    await b.key("p");
+  }
+  record("block phone pause: the pause message is a small plate clear of every panel and button, upright, sideways and narrow", rows.every(r => !r.bad.length), JSON.stringify(rows));
 } }] });
 scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", { card: '[data-intro="block"]', play: "__ooga.block.start()", required: ["#joy-move", "#act", "#block-paint", "#block-tools [data-tool=paint]"] }), {
   name: "block phone actions and results", why: "regression: Throw overlapped Jump and the sticks, and small results cards clipped names and action labels", run: async b => {
