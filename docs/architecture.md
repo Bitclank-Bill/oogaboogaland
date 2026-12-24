@@ -117,10 +117,13 @@ On a direct return, the director starts restoring buffers in slices as the outgo
 
 The local [bedroom pilot](bedroom-laptop.md) uses the writing desk's transform.
 The screen is a versioned canvas on an ordinary depth-tested image surface.
-Tab audio runs through a same-origin worklet, the bedroom gate transmission,
-a low-pass filter and an HRTF panner. It follows master volume and mute but
-stays outside the outgoing soundscape mix. The YouTube iframe uses its own
-player and audio. Leaving disposes the tracks, context, player and subscriptions.
+The host monitors the captured tab at the device rate. A separate 24 kHz
+context feeds the mono relay through a same-origin worklet with no audio output.
+Visitors play the relay in a single context. Direct sound at the desk fades
+into a low-pass filter and HRTF panner between two and three metres. Both paths
+respect bedroom gates, master volume, laptop volume and mute and stay outside
+the outgoing soundscape mix. The YouTube iframe uses its own player and audio.
+Leaving disposes the tracks, contexts, player and subscriptions.
 
 ### Go Live pilot
 

@@ -18,12 +18,10 @@ class BedroomPCM extends AudioWorkletProcessor {
     };
   }
   process(inputs, outputs) {
-    const out = outputs[0][0];
     if (this.sender) {
       const input = inputs[0][0], packet = this.free[0];
       if (!input || !packet) return true;
       for (let i = 0; i < input.length; i++) {
-        out[i] = input[i];
         packet[2 + this.index++] = Math.round(Math.min(1, Math.max(-1, input[i])) * 32767);
       }
       if (this.index === 2048) {
@@ -33,7 +31,7 @@ class BedroomPCM extends AudioWorkletProcessor {
         this.port.postMessage(packet.buffer, [packet.buffer]);
       }
     } else if (this.queue.length) {
-      const packet = this.queue[0];
+      const out = outputs[0][0], packet = this.queue[0];
       for (let i = 0; i < out.length; i++) out[i] = packet[this.index++] / 32768;
       if (this.index === packet.length) { this.index = 0; this.queue.shift(); }
     }

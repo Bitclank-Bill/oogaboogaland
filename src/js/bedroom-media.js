@@ -38,9 +38,9 @@
     let controls, link, end, seek, stream, tab, youtube, media, at, level, owner = false;
     let picking = 0, disposed = false, nearby = false, closeTimer, responseAt = Date.now();
     const sound = element(body, "div");
-    button(sound, "Enable audio", () => tab?.listen()?.then(() => note("Listening to the laptop.")));
+    button(sound, "Enable audio", () => tab?.listen().catch(() => note("Chrome could not resume laptop audio.")));
     const volume = element(sound, "input");
-    volume.type = "range"; volume.min = 0; volume.max = 100; volume.value = 65;
+    volume.type = "range"; volume.min = 0; volume.max = 100; volume.value = 100;
     volume.setAttribute("aria-label", "Laptop volume");
     volume.oninput = () => tab?.volume(volume.value / 100);
     const full = button(body, "Fullscreen", () => {

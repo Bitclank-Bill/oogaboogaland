@@ -19,7 +19,7 @@
   const create = (surface, stream, send, stop, status) => {
     const canvas = surface.canvas, g = canvas.getContext("2d");
     let active = true, video, frame, encoding = false, decoding = false, next = 0;
-    let ctx, pcm, gain, speaker, filter, source, volume = .65;
+    let ctx, transport, pcm, direct, gain, speaker, filter, source, sender, volume = 1;
     const paint = (image, w, h) => {
       const k = Math.min(canvas.width / w, canvas.height / h);
       g.fillStyle = "#050810";
@@ -59,33 +59,61 @@
       frame = video.requestVideoFrameCallback(update);
       video.play().catch(() => { if (active) stop(); });
     }
+    let signal = false;
+    const listen = async () => {
+      if (!ctx) return;
+      if (stream) await Promise.all([ctx.resume(), transport.resume()]);
+      else await ctx.resume();
+      if (active && gain) status(stream && !signal ? "Audio ready. Waiting for sound from the tab." : "Audio follows the desk and door.");
+    };
     const startAudio = async () => {
       try {
-        ctx = new AudioContext({ sampleRate: 24000 });
-        ctx.resume().catch(() => {});
-        await ctx.audioWorklet.addModule("/bedroom-pcm.js");
+        // Keep the host's original channels and device rate independent of
+        // the mono 24 kHz relay. A visitor only needs the relay context.
+        transport = new AudioContext({ sampleRate: 24000 });
+        ctx = stream ? new AudioContext() : transport;
+        listen().catch(() => { if (active) status("Use Enable audio to listen."); });
+        await transport.audioWorklet.addModule("/bedroom-pcm.js");
         if (!active) return;
-        pcm = new AudioWorkletNode(ctx, "bedroom-pcm", { numberOfInputs: stream ? 1 : 0,
-          channelCount: 1, channelCountMode: "explicit", outputChannelCount: [1], processorOptions: { sender: !!stream } });
+        pcm = new AudioWorkletNode(transport, "bedroom-pcm", {
+          numberOfInputs: stream ? 1 : 0, numberOfOutputs: stream ? 0 : 1,
+          channelCount: 1, channelCountMode: "explicit", processorOptions: { sender: !!stream } });
         if (stream) {
           source = ctx.createMediaStreamSource(stream);
-          source.connect(pcm);
+          sender = transport.createMediaStreamSource(stream);
+          sender.connect(pcm);
           pcm.port.onmessage = ({ data }) => {
             if (!active) return;
+            if (!signal) {
+              const samples = new Int16Array(data, 4);
+              for (let i = 0; i < samples.length; i++) {
+                if (Math.abs(samples[i]) < 32) continue;
+                signal = true;
+                status(ctx.state === "running" ? "Receiving tab audio. Sound follows the desk and door." : "Use Enable audio to listen.");
+                break;
+              }
+            }
             send(data);
             pcm.port.postMessage(data, [data]);
           };
         }
         filter = ctx.createBiquadFilter();
         filter.type = "lowpass";
+        filter.channelCount = 1;
+        filter.channelCountMode = "explicit";
         speaker = ctx.createPanner();
         speaker.panningModel = "HRTF";
         speaker.rolloffFactor = 0;
         gain = ctx.createGain();
         gain.gain.value = 0;
         // Keep received media out of the island's outgoing soundscape mix.
-        pcm.connect(filter).connect(speaker).connect(gain).connect(ctx.destination);
-        if (ctx.state !== "running") status("Use Enable audio to listen.");
+        const input = source || pcm;
+        direct = ctx.createGain();
+        direct.gain.value = 0;
+        input.connect(direct).connect(ctx.destination);
+        input.connect(filter).connect(speaker).connect(gain).connect(ctx.destination);
+        if (ctx.state !== "running" || transport.state !== "running") status("Use Enable audio to listen.");
+        else if (stream && !signal) status("Audio ready. Waiting for sound from the tab.");
       } catch {
         if (active) status("Tab audio unavailable. Check the local site build and tab audio setting.");
       }
@@ -104,7 +132,12 @@
       speaker.positionZ.setTargetAtTime(-(dx * fx + dz * fz) / norm, t, .035);
       filter.frequency.setTargetAtTime(800 + 10500 * through, t, .035);
       const local = BL.sound.muted ? 0 : BL.sound.master * volume;
-      gain.gain.setTargetAtTime(local * through / (1 + .32 * Math.max(0, distance - 2)), t, .035);
+      // Full source level at the desk. Fade into positional sound from
+      // two to three metres, with the door and volume applied to both paths.
+      const beyond = Math.max(0, distance - 2), spatial = Math.min(1, beyond);
+      const level = local * through / (1 + .32 * beyond);
+      direct.gain.setTargetAtTime(level * (1 - spatial), t, .035);
+      gain.gain.setTargetAtTime(level * spatial, t, .035);
     };
     const packet = async (data, magic) => {
       if (stream) return;
@@ -127,10 +160,12 @@
       if (stream) for (const track of stream.getTracks()) { track.onended = null; track.stop(); }
       pcm?.port.close();
       source?.disconnect();
+      sender?.disconnect();
+      if (transport !== ctx) transport?.close();
       pcm?.disconnect();
       ctx?.close();
     };
-    return { update, packet, dispose, startAudio, listen: () => ctx?.resume(), volume: value => { volume = value; } };
+    return { update, packet, dispose, startAudio, listen, volume: value => { volume = value; } };
   };
   BL.bedroomTab = { select, create };
 })();
