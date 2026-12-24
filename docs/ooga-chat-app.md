@@ -179,8 +179,9 @@ scrolling its own overflow. The account name and Sign out live in the menu at ev
 menu tokens in `native.css`.
 
 **Active chats.** The directory offers **All chats**, **OBL Live Stream** and **Voice Only**. The same mode
-names appear on the cards, in the preview and in Start a chat. A stream preview explains how to watch after
-joining. Joining alone starts no video. On narrow screens the cards put the mode below the counts to leave
+names appear on the cards, in the preview and in Start a chat. The preview explains how to watch after
+joining. If the stream is paused, reconnecting or full, it says that voice is still available.
+Video starts only on **Watch gameplay**. On narrow screens the cards put the mode below the counts to leave
 room for the title. When the list is empty, the island illustration replaces the search field and phone filters.
 
 Search matches titles and host names on this device, ignoring case. It clears on sign-out or a change of

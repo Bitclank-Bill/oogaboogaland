@@ -516,6 +516,8 @@ body {
 /* In the room, keep the island's ring colours and layout. Separate leaving from the speaking controls. */
 .oc .hc-room-titles { font: 700 16px var(--ui-font); }
 .oc .hc-room-count { font: 12px var(--ui-font); }
+.oc .hc-gameplay .foot-button { min-height: 44px; }
+.oc .hc-live-controls .help { flex-basis: max-content; overflow-wrap: break-word; }
 .oc .panel-title .hc-room-bar .hc-room-back { min-width: 32px; min-height: 40px; }
 .oc .cloud-name, .oc .cloud-role { font-family: var(--ui-font); }
 .oc .cloud-name { font-size: 12px; }

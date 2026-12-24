@@ -6,7 +6,10 @@ code; this file is the design both PRs build to. Roles follow X Spaces and Clubh
 
 ## The model
 
-A hosted chat stays with its participants while they play in their existing worlds. The two creation modes are **Voice Only** and **Go Live**. Neither creates a world or moves a character. Restored rooms with older mode tags keep their voice and text as Voice Only. Unknown creation modes are refused.
+A hosted chat stays with its participants while they play in their existing worlds. Hosts choose **Voice Only**
+or a gameplay broadcast (**OBL Live Stream** in the app, **Go Live** on the island). Neither creates a world
+or moves a character. Restored rooms with older mode tags keep their voice and text as Voice Only.
+Unknown creation modes are refused.
 
 ## Host access
 

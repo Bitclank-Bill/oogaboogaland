@@ -124,7 +124,9 @@
   const parsePreview = (raw) => {
     if (!raw || typeof raw !== "object" || !raw.chat || typeof raw.chat !== "object" || !Array.isArray(raw.stage)) return null;
     const rows = raw.stage.slice(0, 64).map((r) => BL.oogaChatRoster.parseParticipant(r)).filter(Boolean);
-    return { open: raw.chat.open === true, stage: order(rows), listeners: count(raw.listeners), requests: count(raw.requests) };
+    const game = raw.chat.gameplay;
+    return { open: raw.chat.open === true, stage: order(rows), listeners: count(raw.listeners), requests: count(raw.requests),
+      voiceOnly: raw.chat.zone === "none", full: game?.full === true, paused: game?.phase === "paused", reconnecting: game?.phase === "reconnecting" };
   };
   const parseList = (raw) => Array.isArray(raw) ? raw.slice(0, 50).map(parseEntry).filter(Boolean) : null;
   // What the viewer (`{ id, rank, slots }`, `slots` the co-hosts and open offers the chat holds) may do to a participant
@@ -371,10 +373,11 @@
       rows.replaceChildren(...shownRows.map((c) => {
         const face = make("span", "cloud-portrait"), own = hosting(c), inIt = !!here && c.id === here.id;
         paintFace(face, c.host, true);
-        const pick = tap("hc-chat-row", face, make("span", "hc-chat-row-text", Object.assign(make("span", "hc-chat-row-title", c.title), { title: c.title }),
-          make("span", "hc-chat-row-host", inIt ? `You're in this chat · ${roleIn()}` : own ? "Hosted by you" : `Hosted by ${c.host.display}`),
-          make("span", "hc-chat-row-count", c.bare ? "Tap to go back" : `${c.speakers} speaking · ${c.listeners} listening` + (inIt ? " · tap to go back" : ""))),
-        tagged(make("span", "panel-chip"), c.zone, labels));
+        const hostLine = inIt ? `You're in this chat · ${roleIn()}` : own ? "Hosted by you" : `Hosted by ${c.host.display}`;
+        const counts = c.bare ? "Tap to go back" : `${c.speakers} speaking · ${c.listeners} listening` + (inIt ? " · tap to go back" : "");
+        const text = make("span", "hc-chat-row-text", Object.assign(make("span", "hc-chat-row-title", c.title), { title: c.title }),
+          make("span", "hc-chat-row-host", hostLine), make("span", "hc-chat-row-count", counts));
+        const pick = tap("hc-chat-row", face, text, tagged(make("span", "panel-chip"), c.zone, labels));
         pick.dataset.chat = c.id;
         pick.dataset.zone = c.zone;
         pick.dataset.host = c.host.display;
@@ -455,8 +458,19 @@
     switchLine.hidden = hostGo.hidden = true;
     preview.append(make("div", "hc-preview-head", previewTitle, previewZone, previewOpen),
       make("div", "slab hc-start-slab", previewStage, previewCount, switchLine, hostGo, make("div", "hc-start-go", previewCancel, joinSpeaker, joinListener)));
-    const viewing = openIsland && make("p", "help", "Join to listen, then choose Watch gameplay to see the stream.");
+    const viewing = openIsland && make("p", "help");
     if (viewing) previewCount.after(viewing);
+    // A host may pause or stop streaming while the preview is open. Voice stays available.
+    const previewMode = (entry, shown) => {
+      if (shown?.voiceOnly) entry.zone = "none";
+      tagged(previewZone, entry.zone, labels);
+      if (!viewing) return;
+      viewing.hidden = entry.zone !== "live";
+      if (!viewing.hidden) set(viewing, "textContent", shown?.paused ? "Gameplay is paused. You can still join the voice chat."
+        : shown?.reconnecting ? "The stream is reconnecting. You can still join the voice chat."
+          : shown?.full ? "All viewing spots are taken. You can still join the voice chat."
+            : "Join to listen, then choose Watch gameplay to see the stream.");
+    };
     // The stage drawn as the chat draws it, to look at only: no menu, no volume, no microphone to press.
     const previewTiles = BL.audienceTiles.create(previewStage);
     const previewDescribe = (p, t) => {
@@ -492,6 +506,7 @@
       if (answer && answer.code === "ended") { previewFrom = null; preview.close(); say("That chat has ended"); read(true); return; }
       const shown = parsePreview(answer);
       if (!shown) return;
+      previewMode(entry, shown);
       previewOpen.hidden = !shown.open;
       // A co-host (or the host, under another name) on its stage goes back as what they are: one button, no listening.
       const mine = shown.stage.find((p) => p.id === me && (p.rank === "host" || p.rank === "cohost"));
@@ -544,8 +559,7 @@
       previewing = entry;
       previewFrom = from;
       set(previewTitle, "textContent", entry.title);
-      tagged(previewZone, entry.zone, labels);
-      if (viewing) viewing.hidden = entry.zone !== "live";
+      previewMode(entry);
       previewOpen.hidden = !entry.open;
       // On an open stage joining as a speaker speaks at once; otherwise it joins and asks.
       set(joinSpeaker, "textContent", entry.open ? "Join as speaker" : "Ask to speak");
