@@ -1797,7 +1797,7 @@
       aimLeftAccepted = aimLeftFocused = false;
     };
     const aimMouseUp = (e) => {
-      if (externalControl) return;
+      if (externalControl || e.pointerType !== "mouse") return;
       // A scene-owned press released away from the canvas is cancelled, never fired.
       if (e.button === 0 && primaryTaken) { primaryTaken = false; ctx.primaryAction(false); return; }
       if (e.button === 2) {

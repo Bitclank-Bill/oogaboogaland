@@ -108,7 +108,8 @@ The game, the studio and browser regression checks use the same layout.
   place under the right thumb. Shoot! or Hit! stands under it in carry and combat, the pair centred on the same middle (dark
   glass, jump edged in amber and an attack in red, filled while pressed), the weapon in hand held to fire or charge (the
   club taken out when nothing is in hand; Cloud Hopper's hook first while it holds one), shown only where the weapon
-  button is. Both rise with the stick over an open drawer. Ooga Orbit and
+  button is. Lifting another finger leaves the attack held. In Valhodl, Hit! uses the weapon selected in the yard
+  or the halls. Both buttons rise with the stick over an open drawer. Ooga Orbit and
   Ooga Drop keep the right stick, which flies them.
 
 ## The look

@@ -30432,7 +30432,7 @@ const hubCombatGate = { name: "hub game-only combat", why: "rule: ordinary visit
       B.crew.selectWeapon(1, d);
       out.swing = P.weaponAction("weapon-primary-down") && w.meleeHeld;
       out.swing = P.weaponAction("weapon-primary-up") && !w.meleeHeld && w.meleeTime > 0 && out.swing;
-      B.crew.selectWeapon(2, d);
+      touch(selector, "pointerdown"); touch(selector, "pointerup");
       const beforeSwap = w.ammo, spare = w.spareAmmo[0], spareButton = document.getElementById("magazine-hud");
       out.spare = !spareButton.hidden && spareButton.innerText.trim() === String(spare);
       out.swap = P.weaponAction("magazine-swap") && w.swapTime > 0;
@@ -30597,7 +30597,7 @@ const hubAk = { name: "hub ak", why: "regression: R did nothing unless the playe
   await b.evaluate(`window.__ooga.advance(0.8, 1 / 60)`);
   const swapped = await b.evaluate(AK_STATE);
   record("hub ak: V fires a burst of three from the magazine, an empty magazine fires nothing, the bananas hit, and R swaps in the full spare without aiming", aimed && start.ammo === 6 && one.ammo === 3 && two.ammo === 0 && dry.shots === two.shots && hit && !swapped.aiming && swapped.ammo === 30 && swapped.spares.every((n) => n === 0), JSON.stringify({ aimed, start, one, two, dry, hit, swapped }));
-  const heldAim = await b.evaluate(`(() => {
+  const heldAim = await b.evaluate(`(async () => {
     const B = __ooga, cave = B.pilot.player, w = cave.weapon, button = document.getElementById("attack-hud");
     const press = () => button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", pointerId: 95, button: 0, buttons: 1 }));
     const release = () => button.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "touch", pointerId: 95, button: 0, buttons: 0 }));
@@ -30606,6 +30606,8 @@ const hubAk = { name: "hub ak", why: "regression: R did nothing unless the playe
     const waiting = w.cooldown > 0 && !w.burstRemaining, before = w.shotsFired;
     cave.root.rotation.y += 1.2;
     press();
+    window.dispatchEvent(new PointerEvent("pointerup", { pointerType: "touch", pointerId: 96, button: 0 }));
+    const stillHeld = w.triggerHeld;
     const target = { ...w.burstTarget }, captured = !w.burstPlayerAim;
     let frames = 0;
     while (w.shotsFired === before && frames++ < 30) B.advance(1 / 60, 1 / 60);
@@ -30615,10 +30617,19 @@ const hubAk = { name: "hub ak", why: "regression: R did nothing unless the playe
     B.crew.setWeaponTrigger(true);
     const mouseAim = w.burstPlayerAim;
     B.crew.setWeaponTrigger(false); B.crew.stopBurst(cave);
-    return { waiting, captured, first, target, mouseAim };
+    // A mouse hold on the selector starts firing after the tap window and releases without switching.
+    B.advance(0.6, 1 / 60);
+    const selector = document.getElementById("weapon-hud"), shots = w.shotsFired;
+    const mouse = (type, buttons) => selector.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse", pointerId: 1, button: 0, buttons }));
+    mouse("pointerdown", 1);
+    const delayed = !w.triggerHeld && w.shotsFired === shots;
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const firing = w.triggerHeld && w.shotsFired > shots;
+    mouse("pointerup", 0);
+    return { waiting, stillHeld, captured, first, target, mouseAim, heldSelector: delayed && firing && !w.triggerHeld && w.equipped };
   })()`);
-  record("hub ak: a HUD hold begun during cooldown keeps facing aim for its first delayed round, and a mouse hold restores camera aim",
-    heldAim.waiting && heldAim.captured && heldAim.first.shots === 1 && !heldAim.first.playerAim && heldAim.mouseAim
+  record("hub ak: a second finger lifting preserves the delayed HUD shot and facing, mouse aim returns, and a mouse hold on the selector fires without switching",
+    heldAim.waiting && heldAim.stillHeld && heldAim.captured && heldAim.first.shots === 1 && !heldAim.first.playerAim && heldAim.mouseAim && heldAim.heldSelector
       && Math.hypot(heldAim.first.target.x - heldAim.target.x, heldAim.first.target.z - heldAim.target.z) < 0.01, JSON.stringify(heldAim));
   await b.evaluate(removeWeaponTarget);
 } };
