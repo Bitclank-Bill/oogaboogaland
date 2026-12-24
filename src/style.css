@@ -17949,8 +17949,8 @@ dialog.poker-chips > p:empty { display:none; }
    so a panel or window dragged over it covers it. A tap opens its full-screen map. */
 .minimap {
   position: fixed;
-  left: calc(16px + var(--safe-left, 0px));
-  bottom: calc(16px + var(--safe-bottom, 0px));
+  left: calc(var(--safe-left) + var(--ui-gap));
+  bottom: calc(var(--safe-bottom) + var(--ui-gap));
   z-index: 0;
   width: 200px;
   pointer-events: none;
@@ -17965,15 +17965,14 @@ dialog.poker-chips > p:empty { display:none; }
   width: 200px;
   height: 200px;
   border-radius: 50%;
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 10px 26px rgba(0, 0, 0, 0.45), 0 0 22px rgba(120, 230, 226, 0.18);
+  background: var(--ui-glass);
+  box-shadow: 0 0 0 1px var(--ui-edge), 0 6px 18px #0006;
   cursor: zoom-in;
   pointer-events: auto;
   transition: box-shadow 0.2s ease;
 }
 
-.minimap-canvas:hover {
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 10px 26px rgba(0, 0, 0, 0.45), 0 0 30px rgba(255, 216, 74, 0.45);
-}
+.minimap-canvas:hover { box-shadow: 0 0 0 1px var(--ui-highlight, var(--ui-gold-bright)), 0 6px 18px #0006; }
 
 .minimap-zoom {
   position: absolute;
@@ -18048,23 +18047,12 @@ dialog.poker-chips > p:empty { display:none; }
   /* Touch opens the full map directly from the radar. Leave Jump and Attack their own space below it. */
   #minimap :is(.minimap-zoom, .minimap-caption) { display: none; }
   .minimap {
-    --map-top: max(calc(120px + var(--safe-top)), var(--middle-bottom, 0px));
-    --map-size: clamp(0px, var(--map-limit, 100dvh) - var(--map-top) - var(--ui-gap, 6px), 132px);
-    top: var(--map-top);
-    bottom: auto;
-    left: auto;
-    right: calc(22px + var(--safe-right));
+    --map-top: max(var(--banner-controls-bottom, calc(64px + var(--safe-top))), var(--middle-bottom, 0px));
+    --map-size: clamp(0px, var(--map-limit, 100dvh) - var(--map-top) - var(--ui-gap), 132px);
+    inset: var(--map-top) calc(var(--safe-right) + var(--ui-gap)) auto auto;
     width: var(--map-size);
   }
   .minimap-canvas { width: var(--map-size); height: var(--map-size); }
-}
-
-@media (pointer: coarse) and (orientation: portrait) {
-  .minimap {
-    --map-top: max(calc(96px + var(--safe-top)), var(--middle-bottom, 0px));
-    left: calc(12px + var(--safe-left));
-    right: auto;
-  }
 }
 
 /* The full-screen map: the world goes on running under it. */
@@ -18273,12 +18261,6 @@ dialog.poker-chips > p:empty { display:none; }
   color: var(--ui-text);
   font: 500 13px/1.4 var(--ui-font);
 }
-:root body .minimap {
-  left: calc(var(--safe-left) + var(--ui-gap));
-  bottom: calc(var(--safe-bottom) + var(--ui-gap));
-}
-:root body .minimap-canvas { background: var(--ui-glass); box-shadow: 0 0 0 1px var(--ui-edge), 0 6px 18px #0006; }
-:root body .minimap-canvas:hover { box-shadow: 0 0 0 1px var(--ui-highlight, var(--ui-gold-bright)), 0 6px 18px #0006; }
 :root body :is(.minimap-zoom, .minimap-caption, .minimap-card, .waypoint-tag, .waypoint-hint) {
   background: var(--ui-glass);
   border: 1px solid var(--ui-edge);
@@ -18341,12 +18323,6 @@ dialog.poker-chips > p:empty { display:none; }
 }
 :root body .minimap-card .actions button:enabled:hover { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
 @media (pointer: coarse) {
-  :root body .minimap {
-    --map-top: max(var(--banner-controls-bottom, calc(64px + var(--safe-top))), var(--middle-bottom, 0px));
-    right: calc(var(--safe-right) + var(--ui-gap));
-    left: auto;
-    bottom: auto;
-  }
   :root body :is(.minimap-full-tools, .minimap-card .actions, .controls-help-buttons) button {
     min-width: 44px;
     min-height: 44px;

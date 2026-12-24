@@ -10,7 +10,6 @@
     const account = $("game-menu-account"), accountLabel = $("game-menu-account-label");
     const accountName = $("game-menu-account-name"), accountButton = $("game-menu-account-button");
     const leaveItem = $("game-menu-leave"), hereList = $("game-menu-here");
-    const soundItem = panel.querySelector('[data-menu="sound"]');
     const sheetNode = $("sheet");
     const signIn = $("account-top");
     $("rail").hidden = false;
@@ -150,13 +149,11 @@
       listHere(scene, name);
       time.hidden = studio;
       listPanels();
-      soundItem.hidden = studio;
       way = wayOut(scene);
       leaveItem.hidden = !way;
       if (way) leaveItem.textContent = way.label;
-      // The standalone studio has no island account controls.
       const net = BL.net && BL.net.state, me = net && net.me, accounts = !!(net && net.backend);
-      account.hidden = studio;
+      account.hidden = studio && !accounts;
       accountLabel.textContent = me ? "Signed in as" : "Not signed in";
       accountName.textContent = me ? me.display : accounts ? "Sign in to play your own Ooga" : "Sign-in isn't available";
       accountButton.textContent = me ? "Sign out" : "Sign in with GitHub";

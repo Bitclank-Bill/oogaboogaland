@@ -167,8 +167,9 @@
       if (e.key === "Escape") { e.preventDefault(); (full ? fullButton : $("rail-menu")).focus({ preventScroll: true }); }
     });
   }
-  // On a phone let the visitor tap the composer before opening the keyboard.
-  panel.addEventListener("sheetview", () => {
+  // Acknowledging notices in the bell must leave focus there. On a phone, wait for a tap on the composer.
+  panel.addEventListener("sheetview", (e) => {
+    if (!e.detail?.opened) return;
     updateShowing();
     if (showing && conversation.stats.live && fine.matches) {
       const field = panel.dataset.view === "room" ? $("bedroom-input") : panel.dataset.view === "private" ? $("pm-input") : input;

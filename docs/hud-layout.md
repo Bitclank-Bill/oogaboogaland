@@ -1,8 +1,8 @@
 # HUD layout
 
 The character studio uses the shared rail even on old links. Its picker sits beside Menu, so the
-equipment row wraps around both. The menu offers Controls and Return to pad. The pose buttons
-scroll down the left when the screen is short.
+equipment row wraps around both. Menu offers Sound, Controls and Return to pad, plus account
+actions when the studio is served with sign-in. The pose buttons scroll down the left when the screen is short.
 
 The game, the studio and browser regression checks use the same layout.
 

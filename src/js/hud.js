@@ -42,8 +42,6 @@
     return donatedValueText;
   };
   const MESSAGE_FADE_MS = 300;
-  // The window width from which the top buttons stand as large as the equipment row's, each named inside it.
-  const WIDE_BANNER = 1100;
   // The bottom-centre log holds toasts, Commons lines and timed hints in arrival
   // order. Pool at most ten plain messages. The actual line budget includes wrapping.
   const LOG_MAX = 10, LOG_LIFE_MS = 8000;

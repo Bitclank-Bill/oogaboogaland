@@ -98,8 +98,7 @@
     badges[name]--;
     changed();
   };
-  // Opening a tab acknowledges that tab, and opening the banner's bell all of them (`acknowledge`). Layout changes leave
-  // counts alone.
+  // Menu and the bell both mark notices read. Only a panel opened from Menu may take focus.
   const watchViews = (panel, fn) => panel.addEventListener("sheetview", fn);
   const attending = (panel) => visible(panel) && document.hasFocus() && panel.contains(document.activeElement);
   const COUNTED = ["players", "chat", "cloud"];
@@ -364,7 +363,7 @@
       w = ownerOf(name) || w; folded = false;
       w.tab = name; w.open = true; w.node.dataset.open = "true";
       refresh(); front(w); save();
-      if (viewed) panels.find((panel) => panel.dataset.panel === name)?.dispatchEvent(new Event("sheetview"));
+      if (viewed) panels.find((panel) => panel.dataset.panel === name)?.dispatchEvent(new CustomEvent("sheetview", { detail: { opened: true } }));
     };
     // A panel asked for: its own window where it has one, else the drawer, unless the drawer up on
     // another panel, when it opens in a window of its own, a step down and left of the window in front, the same size.

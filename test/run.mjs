@@ -26245,7 +26245,8 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: panels
   const reopened = await b.evaluate(read);
   record("side panel: reloading a closed window and reopening it from Menu restores the panel at its previous position",
     closedReload.shown.length === 0 && !closedReload.all[0].hidden && near(closedReload.all[0].rect, last.all[0].rect)
-    && reopened.shown.length === 1 && near(reopened.all[0].rect, placed.all[0].rect), JSON.stringify({ closedReload, reopened }));
+    && reopened.shown.length === 1 && reopened.all.length === 2 && reopened.all[0].open && !reopened.all[1].open
+    && near(reopened.all[0].rect, placed.all[0].rect), JSON.stringify({ closedReload, reopened }));
   const clickHandle = async selector => {
     const point = await b.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     await b.click(point.x, point.y);
@@ -26280,7 +26281,8 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: panels
   record("side panel: the panel owns keyboard focus until a canceled canvas press or denied-lock retry restores WASD, without closing or moving it",
     mainFocus && backToPanel && mainKeys === idleKeys && panelKeys === idleKeys
     && canvasFocus && retriedFocus && canvasKeys === walkingKeys && retryKeys === walkingKeys
-    && afterFocus.shown.length === 1 && afterFocus.all.every((panel, i) => panel.open === reopened.all[i].open && near(panel.rect, reopened.all[i].rect))
+    && afterFocus.shown.length === 1 && afterFocus.all.length === 2 && afterFocus.all[0].open && !afterFocus.all[1].open
+    && afterFocus.all.every((panel, i) => near(panel.rect, reopened.all[i].rect))
     && JSON.stringify(afterFocus.saved) === JSON.stringify(reopened.saved), JSON.stringify({ mainFocus, backToPanel, mainKeys, panelKeys, canvasFocus, retriedFocus, canvasKeys, retryKeys, afterFocus }));
   const held = await b.evaluate(`(() => {
     const H = __ooga.hud, before = localStorage.getItem("oogaboogaland.sheet.v1");
@@ -34747,7 +34749,8 @@ const roomBanner = phone => ({ name: "room banner", why: "regression: the folded
     })()`);
     const turn = async (width, height) => {
       await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
-      await b.sleep(300);
+      // Rotation schedules the HUD measurements on a frame. Wait for the viewport and two draws.
+      if (!await untilPage(b, `innerWidth === ${width} && innerHeight === ${height}`)) throw Error("Rotation did not reach " + width + " × " + height);
     };
     try {
       await turn(PHONE_SIZE.h, PHONE_SIZE.w);
@@ -40862,7 +40865,7 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     menu.click();
     const title = document.getElementById("game-menu-place").getAttribute("aria-label");
     const bare = !["sheet", "world-clock", "world-block", "account-top", "notification-bell", "rail-mic", "game-menu-panels", "game-menu-account", "game-menu-time"].some((id) => shown(document.getElementById(id))) &&
-      !shown(document.querySelector('#game-menu [data-menu="sound"]')) && !document.querySelector('[data-action="studio-blocks"]');
+      !document.querySelector('[data-action="studio-blocks"]');
     const home = document.querySelector("#game-menu-here button"), reset = shown(home);
     home.click(); B.advance(0.3, 1 / 60);
     const stays = reset && B.scene === "studio" && !B.transitioning && document.getElementById("game-menu").hidden;
@@ -40871,12 +40874,17 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     controls.click();
     const opened = help && document.getElementById("controls-help").open;
     document.getElementById("controls-help-close").click();
-    return { one: B.crew.list.length === 1 && B.studio.cave.traits.name === "${STUDIO_OOGA}", title, bare, stays, opened,
+    menu.click();
+    const mixer = document.getElementById("environment-sound"), sound = shown(mixer);
+    mixer.click();
+    const levels = sound && shown(document.getElementById("sound-mixer"));
+    document.getElementById("sound-mixer-close").click();
+    return { one: B.crew.list.length === 1 && B.studio.cave.traits.name === "${STUDIO_OOGA}", title, bare, stays, opened, levels,
       banner: shown(menu) && equipment.length > 0 && equipment.every(box => box.right <= list.left && box.top < button.bottom && box.bottom > button.top),
       side: side.left < 40 && side.top > button.bottom && side.height > side.width * 2,
       pick: { n: names.length, sorted: names.every((name, i) => !i || names[i - 1].localeCompare(name, "en", { sensitivity: "base" }) <= 0), value: pick.value, beside: shown(pick) && list.right <= button.left && list.top < button.bottom && list.bottom > button.top } }; })()`);
-  record("studio places: W A S D walk one Ooga from two camera angles, equipment clears the sorted picker beside Menu, the poses run down the left, Controls opens and Return to pad stays in the studio without the island panels",
-    allWalk(walk) && alone.one && alone.banner && alone.side && alone.bare && alone.stays && alone.opened && alone.title === "Studio" && alone.pick.n > 50 && alone.pick.sorted && alone.pick.value === STUDIO_OOGA && alone.pick.beside, JSON.stringify({ walk, alone }));
+  record("studio places: W A S D walk one Ooga from two camera angles, equipment clears the sorted picker beside Menu, the poses run down the left, Sound and Controls open and Return to pad stays in the studio without the island panels",
+    allWalk(walk) && alone.one && alone.banner && alone.side && alone.bare && alone.stays && alone.opened && alone.levels && alone.title === "Studio" && alone.pick.n > 50 && alone.pick.sorted && alone.pick.value === STUDIO_OOGA && alone.pick.beside, JSON.stringify({ walk, alone }));
   const space = await b.evaluate(`(() => {
     const B = window.__ooga, S = B.studio, P = B.pilot, C = S.cave, act = () => document.getElementById("act").textContent, out = {};
     const at = (x, z) => { P.navigate({ position: { x, y: 0, z }, yaw: 0, pitch: 0.2, dist: 5 }); B.advance(0.3, 1 / 60); return act(); };
@@ -49060,14 +49068,26 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
     let at = await panelRow("chat");
     await b.click(at.x, at.y);
     const chatViewed = await b.evaluate(`__joins.read()`);
-    const typing = await b.evaluate(`(() => { const W = __joins; document.getElementById("chat-input").focus(); W.line(15, "anna"); const inPanel = W.read().chat;
-      document.activeElement.blur(); W.line(16, "anna"); return { inPanel, away: W.read().chat }; })()`);
+    const typing = await b.evaluate(`(() => { const W = __joins, focused = document.activeElement === document.getElementById("chat-input");
+      W.line(15, "anna"); const inPanel = W.read().chat;
+      document.activeElement.blur(); W.line(16, "anna"); return { focused, inPanel, away: W.read().chat }; })()`);
     at = await panelRow("players");
     await b.click(at.x, at.y);
-    viewed = { split, chatViewed, typing, playersViewed: await b.evaluate(`__joins.read()`) };
+    const playersViewed = await b.evaluate(`__joins.read()`);
+    // Acknowledging a new line while the bell is open used to move focus into the live composer.
+    const keptFocus = await b.evaluate(`(() => {
+      const bell = document.getElementById("notification-bell"), panel = document.getElementById("notifications");
+      bell.click();
+      const focused = document.activeElement === panel && BL.sheet.visible(document.getElementById("chat-panel"));
+      __joins.line(17, "anna");
+      const kept = focused && document.activeElement === panel && !panel.hidden && !__joins.read().chat;
+      bell.click();
+      return kept;
+    })()`);
+    viewed = { split, chatViewed, typing, playersViewed, keptFocus };
   } finally { await b.focus(false); }
-  record("join alerts: chat lines heard one after another share a line in the bell and a notice between them starts another, each line with its kind's mark; opening a panel clears its count alone, and a line heard while typing in the chat needs no count",
-    viewed.split.list.join("|") === "Gus signed in|1 new message in The Commons|Flo signed in" && viewed.split.kinds === "in|chat|in" && viewed.split.chat === "1" && viewed.chatViewed.list.join("|") === "Gus signed in|Flo signed in"
+  record("join alerts: chat lines heard one after another share a line in the bell and a notice between them starts another, each line with its kind's mark; opening a panel clears its count alone, typing in chat needs no count and a new line leaves focus in the open bell",
+    viewed.typing.focused && viewed.keptFocus && viewed.split.list.join("|") === "Gus signed in|1 new message in The Commons|Flo signed in" && viewed.split.kinds === "in|chat|in" && viewed.split.chat === "1" && viewed.chatViewed.list.join("|") === "Gus signed in|Flo signed in"
       && viewed.chatViewed.chat === "" && viewed.chatViewed.players === "2" && viewed.typing.inPanel === "" && viewed.typing.away === "1" && viewed.playersViewed.players === "" && viewed.playersViewed.chat === "1",
     JSON.stringify(viewed));
   // Exercise the grouped message again with speech enabled.
