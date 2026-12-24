@@ -18561,46 +18561,25 @@ dialog.poker-chips > p:empty { display:none; }
 }
 
 @media (pointer: coarse) {
-  .minimap-caption #minimap-title {
-    display: none;
-  }
-
-  .minimap-caption span + span::before {
-    content: none;
-  }
-
+  /* Touch opens the full map directly from the radar. Leave Jump and Attack their own space below it. */
+  #minimap :is(.minimap-zoom, .minimap-caption) { display: none; }
   .minimap {
-    top: calc(120px + var(--safe-top, 0px));
+    --map-top: max(calc(120px + var(--safe-top)), var(--middle-bottom, 0px));
+    --map-size: clamp(0px, var(--map-limit, 100dvh) - var(--map-top) - var(--ui-gap, 6px), 132px);
+    top: var(--map-top);
     bottom: auto;
     left: auto;
-    right: calc(22px + var(--safe-right, 0px));
-    width: 132px;
+    right: calc(22px + var(--safe-right));
+    width: var(--map-size);
   }
-
-  .minimap-canvas {
-    width: 132px;
-    height: 132px;
-  }
-
-  .minimap-zoom {
-    right: -18px;
-  }
-
-  .minimap-zoom button {
-    min-width: 32px;
-    height: 32px;
-  }
+  .minimap-canvas { width: var(--map-size); height: var(--map-size); }
 }
 
 @media (pointer: coarse) and (orientation: portrait) {
   .minimap {
-    top: max(calc(96px + var(--safe-top, 0px)), var(--middle-bottom, 0px));
-    left: calc(12px + var(--safe-left, 0px));
+    --map-top: max(calc(96px + var(--safe-top)), var(--middle-bottom, 0px));
+    left: calc(12px + var(--safe-left));
     right: auto;
-  }
-
-  .minimap-zoom {
-    right: -38px;
   }
 }
 
@@ -18879,32 +18858,11 @@ body[data-ui="next"] .minimap-card .actions :is(.minimap-card-go, .minimap-card-
 body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
 @media (pointer: coarse) {
   body[data-ui="next"] .minimap {
-    --tools-width: calc(var(--rail-size) + var(--ui-gap));
-    top: max(var(--banner-controls-bottom, calc(64px + var(--safe-top))), var(--middle-bottom, 0px));
-    right: calc(var(--safe-right) + var(--ui-gap) + var(--tools-width));
+    --map-top: max(var(--banner-controls-bottom, calc(64px + var(--safe-top))), var(--middle-bottom, 0px));
+    right: calc(var(--safe-right) + var(--ui-gap));
     left: auto;
     bottom: auto;
   }
-  body[data-ui="next"] .minimap-zoom {
-    right: calc(-1 * var(--tools-width));
-    padding: 0;
-    border: 0;
-    background: none;
-    box-shadow: none;
-    pointer-events: none;
-  }
-  body[data-ui="next"] .minimap .minimap-zoom button {
-    width: var(--rail-size);
-    height: var(--rail-size);
-    border-color: var(--ui-edge);
-    border-radius: var(--ui-r);
-    background: var(--ui-glass);
-    box-shadow: 0 6px 18px #0006;
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
-    pointer-events: auto;
-  }
-  body[data-ui="next"] .minimap-zoom button:enabled:hover { background: #1a1f1d; border-color: var(--ui-highlight, #ffffff4d); }
   body[data-ui="next"] :is(.minimap-full-tools, .minimap-card .actions, .controls-help-buttons) button {
     min-width: 44px;
     min-height: 44px;
@@ -19333,8 +19291,8 @@ body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top)
   display: flex;
   align-items: center;
   justify-content: center;
-  width: var(--rail-size);
-  height: var(--rail-size);
+  width: 44px;
+  height: 44px;
   margin: 0;
   padding: 0;
   border: 1px solid var(--ui-edge);
@@ -19660,8 +19618,8 @@ body[data-ui="next"] #poker dialog:is(.poker-leave, .poker-sheet) { background: 
 /* The emoji picker floats over the middle of the view, where the scene is busiest, so it stands nearly solid (the slab's
    own colour here is almost clear). */
 body[data-ui="next"] .reaction-picker { background: #0f1211f7; box-shadow: 0 10px 40px #000b, 0 0 0 1px var(--ui-edge); }
-/* Every panel's close button is the panels' own × (Oogas, The Commons and the rest): a 28px square of the glass's face
-   with its thin edge, the light × in the middle, a little lighter under the pointer; 40px on a touch screen. */
+/* Keep the same compact × on every panel. On touch screens the extra padding accepts taps without
+   painting a larger square, even while the button is highlighted. */
 body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close, .duel-close,
   .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
   #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button) {
@@ -19672,12 +19630,15 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
 body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close, .duel-close,
   .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
   #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button):is(:hover, :focus-visible, .virtual-hover) {
-  background: var(--ui-face-hover); border-color: var(--ui-highlight, var(--ui-face-edge)); color: var(--ui-text);
+  background-color: var(--ui-face-hover); border-color: var(--ui-highlight, var(--ui-face-edge)); color: var(--ui-text);
 }
 @media (pointer: coarse) {
   body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close, .duel-close,
     .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
-    #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button) { width: 44px; height: 44px; }
+    #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button) {
+    width: 44px; height: 44px; padding: 8px; border: 0; border-radius: calc(var(--ui-r-in) + 8px);
+    background-clip: content-box; font-size: 16px;
+  }
 }
 .game-menu-head { display: flex; align-items: flex-start; gap: 8px; padding: 2px 2px 0 4px; }
 .game-menu-head > div { flex: 1; min-width: 0; }

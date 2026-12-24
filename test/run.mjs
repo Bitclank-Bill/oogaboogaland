@@ -34698,25 +34698,26 @@ const roomBanner = phone => ({ name: "room banner", why: "regression: the folded
   })()`);
   const { alone, held, stacked, join, returned, open, rail } = result;
   if (phone) {
-    const tools = `(() => {
+    const radar = `(() => {
       const box = node => node.getBoundingClientRect(), menu = box(document.getElementById("rail-menu"));
-      const map = box(document.getElementById("minimap")), buttons = [...document.querySelectorAll(".minimap-zoom button")].map(box);
-      return buttons.length === 3 && buttons.every((r, i) => r.right === menu.right && r.width === menu.width &&
-        r.height === menu.height && r.left >= map.right && r.top >= (i ? buttons[i - 1] : menu).bottom);
+      const map = box(document.getElementById("minimap-canvas")), jump = box(document.getElementById("act"));
+      return map.width > 0 && map.width === map.height && map.right === menu.right && map.top > menu.bottom &&
+        map.bottom < (jump.height ? jump.top : innerHeight) && !document.querySelector(".minimap-zoom").offsetWidth &&
+        !document.querySelector(".minimap-caption").offsetWidth;
     })()`;
-    result.portrait = await b.evaluate(tools);
+    result.portrait = await b.evaluate(radar);
     const turn = async (width, height) => {
       await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
       await b.sleep(300);
     };
     try {
       await turn(PHONE_SIZE.h, PHONE_SIZE.w);
-      result.landscape = await b.evaluate(tools);
+      result.landscape = await b.evaluate(radar);
       await turn(568, 320);
-      result.short = await b.evaluate(tools);
+      result.short = await b.evaluate(radar);
     } finally { await turn(PHONE_SIZE.w, PHONE_SIZE.h); }
   }
-  record("room banner: visible actions take the first free row, the card clears the controls and the touch map buttons stay aligned with Menu",
+  record("room banner: visible actions take the first free row, the card clears the controls and the touch radar fits below Menu on rotation",
     result.fits && result.shared && held.height > 0 && stacked.top >= held.bottom && open.top >= returned.top &&
     (phone ? !join.width && returned.top === alone.top && result.mapAlone.width > 0 && result.mapAlone.top >= alone.bottom &&
       result.mapStacked.top >= stacked.bottom && result.mapReturned.top === result.mapAlone.top &&

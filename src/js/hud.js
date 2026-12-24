@@ -633,9 +633,16 @@
         // Ember Den's table view, poker-panel.css).
         bannerStyle(document.body, "--rail-room", `${Math.ceil(stageWidth - rail.left)}px`);
       };
+      const radar = $("minimap"), touch = window.matchMedia("(pointer: coarse)");
       const fitBanner = () => {
         bannerFrame = 0;
         if (document.body.dataset.activeScene !== bannerScene) return;
+        if (touch.matches) {
+          // The drawer lifts both buttons. Combat adds Attack and puts Jump above it.
+          const jump = el.act.getBoundingClientRect(), attack = el.attack.getBoundingClientRect();
+          const limit = Math.min(jump.height ? jump.top : viewH, attack.height ? attack.top : viewH);
+          bannerStyle(radar, "--map-limit", Math.floor(limit) + "px");
+        }
         if (document.body.dataset.ui === "next") { fitNext(); return; }
         // The Sign in button's and the bell's room, set before the clock is measured: the clock stands clear of them. The
         // bell stands left of the Sign in button where that shows (`--hub-banner-bell-slot`, the buttons right of it).
@@ -732,6 +739,11 @@
       const bannerResize = new ResizeObserver(scheduleBanner), bannerEquipment = new MutationObserver(scheduleBanner);
       // Cabinet zooms resize the stage without changing the viewport or the title's own size.
       for (const node of [el.topbar, el.brand, el.clock, el.block, el.equipmentRow, accountTop(), bellTop(), $("rail")]) bannerResize.observe(node);
+      // Jump can move without resizing when the combat button or drawer changes state.
+      for (const node of [el.act, el.attack, el.sheet]) bannerResize.observe(node);
+      bannerEquipment.observe(el.attack, { attributes: true, attributeFilter: ["hidden"] });
+      bannerEquipment.observe(el.sheet, { attributes: true, attributeFilter: ["data-open", "data-sticks", "data-dock"] });
+      on(touch, "change", scheduleBanner);
       if (bannerScene === "hub") {
         // HQ is built after the HUD, sometimes several frames later. Watch for the row only until it mounts.
         const attach = () => {
@@ -756,7 +768,8 @@
       on(window, "resize", scheduleBanner);
       listeners.push(() => {
         micRow = null;
-        $("minimap").style.removeProperty("--middle-bottom");
+        radar.style.removeProperty("--middle-bottom");
+        radar.style.removeProperty("--map-limit");
         bannerResize.disconnect();
         bannerEquipment.disconnect();
         window.cancelAnimationFrame(bannerFrame);
@@ -2614,7 +2627,7 @@
     if (node.style.getPropertyValue("--mic-x") !== x) node.style.setProperty("--mic-x", x);
     if (node.style.getPropertyValue("--mic-top") !== y) node.style.setProperty("--mic-top", y);
   };
-  // A phone can keep its corner map on. Its canvas and zoom buttons sit just below the banner.
+  // The touch radar starts below the visible banner actions.
   const clearMinimap = bottom => {
     const style = $("minimap").style, limit = Math.ceil(bottom) + "px";
     if (style.getPropertyValue("--middle-bottom") !== limit) style.setProperty("--middle-bottom", limit);
