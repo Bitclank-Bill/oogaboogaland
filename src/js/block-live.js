@@ -219,8 +219,9 @@
     const markBots = () => {
       if (!sim || !map) return;
       for (let s = 0; s < map.toLocal.length; s++) {
-        const local = map.toLocal[s], human = !!match.seats[s];
+        const local = map.toLocal[s], human = !!match.seats[s], left = !human && !sim.actors[local].bot;
         sim.actors[local].bot = !human;
+        if (left && role === "host") SIM.takeSeat(sim, local);
         if (inputs.length) inputs[local] = human && local !== 0 ? remote[local]?.input ?? null : null;
       }
     };
@@ -232,7 +233,7 @@
         if (startedTag !== m.tag) beginRound();
         else {
           markBots();
-          if (hostChanged && role === "guest" && m.host === self()) { role = "host"; if (sim) { sim.inputs = inputs; for (let i = 0; i < sim.actors.length; i++) settle(i); sim.acc = 0; SIM.settleHooks(sim); } lastQ = -1; q = 0; pendingCount = 0; epochSeen = m.epoch; onHost(); }
+          if (hostChanged && role === "guest" && m.host === self()) { role = "host"; if (sim) { sim.inputs = inputs; for (let i = 0; i < sim.actors.length; i++) settle(i); sim.acc = 0; SIM.settleHooks(sim); for (const a of sim.actors) if (a.bot) SIM.takeSeat(sim, a.id); } lastQ = -1; q = 0; pendingCount = 0; epochSeen = m.epoch; onHost(); }
           else if (hostChanged && role === "host" && m.host !== self()) { role = "guest"; if (sim) { sim.inputs = null; for (let i = 0; i < sim.actors.length; i++) hold(i); } epochSeen = m.epoch; lastQ = -1; haveFrame = false; sendWait = 0; }
           else if (hostChanged) { epochSeen = m.epoch; lastQ = -1; haveFrame = false; }
           if (m.host === self() && role === "host") epochSeen = m.epoch;

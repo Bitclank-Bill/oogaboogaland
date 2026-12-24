@@ -10352,6 +10352,29 @@ const gameRulesChecks = async (pokerClub) => {
       p.end();
     }
     {
+      // Someone leaves with a crate in their arms, or in a quiz: the NPC in their seat drops the crate, which it can't shoot
+      // through, and gives the quiz an NPC's thinking time; so does a page that takes over, for the host who left.
+      const taken = (own) => {
+        const p = pairUp(93, "fort"), seat = own ? 0 : 2, bot = (r) => r.actors[(own ? p.G : p.H).live.map.toLocal[seat]], left = own ? { ...p.m, seats: [0, 0, 52, 0], host: 52, epoch: 2 } : { ...p.m, seats: [51, 0, 0, 0] };
+        const run = (state) => {
+          const was = p.hs.actors[p.H.live.map.toLocal[seat]]; Object.assign(was, { holding: false, trapped: 0, think: 0 }, state);
+          const sim = own ? p.gs : p.hs, page = own ? p.G : p.H; if (own) p.send(); sim.eventCount = 0; page.tell(left);
+          const b = bot(sim); return { b, smash: sim.events.slice(0, sim.eventCount).filter((e) => e.type === "smash" && e.actor === b.id).length };
+        };
+        const c = run({ holding: true }), crate = c.b.bot && !c.b.holding && c.smash === 1; p.end();
+        return crate;
+      };
+      const quizzed = (own) => {
+        const p = pairUp(94, "fort"), seat = own ? 0 : 2, page = own ? p.G : p.H, sim = own ? p.gs : p.hs, was = p.hs.actors[p.H.live.map.toLocal[seat]];
+        was.trapped = S.CONFIG.TRAP_MAX_S; was.think = 0; if (own) p.send();
+        page.tell(own ? { ...p.m, seats: [0, 0, 52, 0], host: 52, epoch: 2 } : { ...p.m, seats: [51, 0, 0, 0] });
+        const b = sim.actors[page.live.map.toLocal[seat]]; let t = 0; while (b.trapped > 0 && t < 30) { S.tick(sim, S.CONFIG.STEP, still()); t += S.CONFIG.STEP; }
+        p.end(); return t;
+      };
+      const seen = { left: taken(false), hostLeft: taken(true), quiz: quizzed(false), hostQuiz: quizzed(true), think: S.CONFIG.BOT_THINK[1] };
+      record("block live: an NPC that takes a leaver's seat drops the crate they held and answers their quiz in an NPC's time, on the host and on a page that takes over", seen.left && seen.hostLeft && seen.quiz <= seen.think + 0.1 && seen.hostQuiz <= seen.think + 0.1, JSON.stringify(seen));
+    }
+    {
       // Halfway along either line as the host leaves: the next host carries on from there, on the same line, to its end.
       const rows = [];
       for (const arena of S.MAPS) for (const line of ["blue", "red"]) for (const part of [0.1, 0.5, 0.9]) {
