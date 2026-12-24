@@ -266,7 +266,8 @@
     const refresh = setInterval(watch, 3000);
     window.addEventListener("pagehide", leave);
     write("watch");
-    return { site, receive, step, dispose, packet: (data, magic) => {
+    const sharing = () => owner && tab && stream?.active && Date.now() - responseAt <= 12000;
+    return { site, receive, step, dispose, sharing, packet: (data, magic) => {
       if (level === 2 || magic === 0x31414c42) tab?.packet(data, magic);
     } };
   };
@@ -279,6 +280,6 @@
     if (visit?.site !== site) { leave(); visit = mount(site, showMedia); }
     visit.step(camera, p, feet);
   };
-  BL.bedroomMedia = { step, leave, connect: fn => { leave(); send = fn; },
+  BL.bedroomMedia = { step, leave, get sharing() { return !!visit?.sharing(); }, connect: fn => { leave(); send = fn; },
     receive: msg => visit?.receive(msg), packet: (data, magic) => visit?.packet(data, magic) };
 })();

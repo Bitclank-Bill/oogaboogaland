@@ -114,6 +114,28 @@ test("contract: a guest cannot publish and each opening carries only nearby audi
   Object.assign(guest, player(2, gate.radius, gate));
   laptop.sync();
   assert.equal(guest.laptopLevel, 2);
+  // Either owner bunk cuts off packets even before the next sync, and
+  // the host receives the same revocation that releases the capture.
+  owner.inHub = true;
+  for (const i of [20, 21]) {
+    owner.interior = { key, i };
+    sent.length = 0;
+    laptop.nextSound = laptop.nextPicture = 0;
+    laptop.frame(owner, picture, VIDEO);
+    laptop.frame(owner, sound, AUDIO);
+    assert.equal(sent.length, 0);
+    laptop.sync();
+    assert.equal(laptop.source, null);
+    assert.ok(sent.some(row => row.ws === owner.ws && !row.msg.owner && !row.msg.media));
+    assert.ok(sent.some(row => row.ws === guest.ws && row.msg.level === 0 && !row.msg.media));
+    owner.laptopStartAt = 0;
+    await command(owner, "tab", { audio: true });
+    assert.equal(laptop.source, null);
+    owner.interior = null;
+    await command(owner, "tab", { audio: true });
+    assert.equal(laptop.source.host, owner);
+  }
+  sent.length = 0;
   owner.bedroom = null;
   laptop.sync();
   assert.equal(laptop.source, null);

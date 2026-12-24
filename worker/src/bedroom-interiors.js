@@ -264,11 +264,16 @@ export const command = async (room, p, m) => {
       if (!home && !occupancy(room, m.key, revision).some(([index]) => index === i || shared && (index === 18 || index === 20))) {
         // No await between the vacancy check and this socket's reservation.
         const f = bedroomFrame(m.key);
-        const bed = (rest || bagSeat) && placement(layout, m.key, "bed", bag);
-        const x = bed ? -bed.x * f.cos + (f.radius + bed.z) * f.sin : p.x;
-        const z = bed ? -bed.x * f.sin - (f.radius + bed.z) * f.cos : p.z;
+        // Both beanbags settle the player behind the interaction point.
+        // Pin the reservation to the furniture, not the approach position.
+        const anchor = rest || bagSeat ? placement(layout, m.key, "bed", bag) :
+          bag && i === 17 && placement(layout, m.key, "sofa", true);
+        const x = anchor ? -anchor.x * f.cos + (f.radius + anchor.z) * f.sin : p.x;
+        const z = anchor ? -anchor.x * f.sin - (f.radius + anchor.z) * f.cos : p.z;
         p.interior = { key: m.key, revision, slot: row.slot, i, rest, x, z, until: Date.now() + 20000 };
         if (bagSeat) p.interior.bagSeat = true;
+        // Revoke immediately, including a start still awaiting publication.
+        if (rest && laptop && p.id === row.owner) room.laptop?.stop();
         room.saveAttachment(p);
         publish(room, m.key, revision, { cue: i });
         ok = true;

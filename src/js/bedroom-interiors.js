@@ -639,7 +639,8 @@
     };
     // A pick on any drawer or the chair selects the whole desk in the cutaway.
     const worktopNodes = furnitureNodes?.worktop || null;
-    const interior = { homeBed: null, sleeping, nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
+    const interior = { homeBed: null, sleeping, get resting() { return session?.held >= 20 || !!mattress?.sleeper; },
+      nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
       bunk: !simple, sleepingBag: simple, sleepSeat: rustSeat, bagZ, sleep, canSleep, occupies, beanbagFor, petRug, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
     return interior;
   };

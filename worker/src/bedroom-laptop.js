@@ -39,7 +39,7 @@ const present = (room, p) => !p.held && !!p.body &&
   !p.cabinet && !p.bedroomPending && room.players.get(p.id) === p;
 const live = (room, p) => present(room, p) && p.bedroomPose;
 const owns = (room, p, r) => r && r.owner === p.id && p.bedroom === r && live(room, p) &&
-  !(p.interior?.key === r.key && p.interior.i === 20) && insideBedroom(r.key, p) && pilot(room.env, p.id);
+  !(p.interior?.key === r.key && p.interior.i >= 20) && insideBedroom(r.key, p) && pilot(room.env, p.id);
 
 // Each opening carries audio only on its own side. Outside the glass a
 // jetpack rider can leave the HQ zone. Require a fresh accepted outdoor pose.

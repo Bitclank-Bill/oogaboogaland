@@ -941,7 +941,9 @@
         const hide = along < -2.5 || along > .8 || Math.abs(dx * c + dz * s) >= 1.8 || Math.abs(feet - near.floor) > 1.5;
         if (knockButton.hidden !== hide) knockButton.hidden = hide;
       }
-      const asleep = laptop?.bed && laptop.group.interiors.sleeping();
+      // The study has an owner-only rest. A visitor using an ordinary
+      // bunk should never end the owner's share.
+      const asleep = laptop?.bed ? laptop.group.interiors.sleeping() : laptop === own && laptop?.group.interiors?.resting;
       if (laptop) BL.bedroomLaptop.fold(laptop.group.laptop, !!asleep, dt);
       BL.bedroomMedia.step(asleep ? null : laptop, camera, p, feet, showMedia);
       laptop?.group.projector?.step(dt);
