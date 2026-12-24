@@ -13,7 +13,8 @@ import fallbackPins from "../src/character-fallbacks.json" with { type: "json" }
 import offlineSources from "../src/characters-baked/sources.json" with { type: "json" };
 import { checkCharacter, digestOf } from "../worker/src/character-repos.js";
 import { MANIFEST_BYTES, characterPath, parseManifest } from "../worker/src/ooga-manifest.js";
-import { MAIN_ROOM_BYTES, MAIN_ROOM_PATH, parseMainRoom } from "../worker/src/main-room.js";
+import { MAIN_ROOM_BYTES, MAIN_ROOM_PATH } from "../worker/src/main-room.js";
+import { parseDesigns } from "../worker/src/bedroom-layouts.js";
 import { LOGIN } from "../worker/src/contributor-policy.js";
 import rows from "../worker/src/characters.gen.json" with { type: "json" };
 
@@ -56,7 +57,7 @@ const checkout = repo => {
 
 // An existing body, even under a former handle or in an undeclared folder,
 // belongs to the owner. Never supply a replacement from the island snapshot.
-const outside = (repo, out) => {
+export const outside = (repo, out) => {
   const parent = relative(realpathSync(repo), realpathSync(dirname(out)));
   if (parent !== ".." && !parent.startsWith(".." + sep)) throw new Error("Stage outside the personal checkout");
 };
@@ -420,17 +421,34 @@ export const auditRows = async dir => {
   return selected;
 };
 
-// A two-file overlay for a reviewed checkout. The owner's local code may
-// produce the input JSON. Only OBL's fixed decor vocabulary can cross over.
+// Report only the public preset and the owner's named alternatives. A
+// checkout never tells us who holds a door or which layout is active.
+export const verifyRoom = repo => {
+  const manifest = checkout(repo);
+  if (!manifest.mainRoom) throw new Error("No mainRoom declared in ooga.json");
+  if (!existingFile(repo, MAIN_ROOM_PATH)) throw new Error("Missing " + MAIN_ROOM_PATH);
+  return parseDesigns(read(join(repo, MAIN_ROOM_PATH), MAIN_ROOM_BYTES));
+};
+
+// Keep the changes each variation inherits. The Worker's resolved slots
+// are private library state and never go back into a publication.
 export const stageRoom = (repo, layout, out) => {
   const manifest = checkout(repo);
-  const room = parseMainRoom(read(layout, MAIN_ROOM_BYTES));
-  stage(out, { ...manifest, mainRoom: true }, [[MAIN_ROOM_PATH, json(room)]]);
+  const input = read(layout, MAIN_ROOM_BYTES);
+  const designs = parseDesigns(input);
+  outside(repo, out);
+  stage(out, { ...manifest, mainRoom: true }, [[MAIN_ROOM_PATH, input]]);
+  return designs;
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [command, ...args] = process.argv.slice(2);
-  if (command === "room" && args.length === 3) stageRoom(...args);
+  if (command === "room") {
+    if (args.length !== 1 && args.length !== 3) throw new Error("Expected room <checkout> [<layout.json> <new-dir>]");
+    const { primary, alternatives } = args.length === 1 ? verifyRoom(args[0]) : stageRoom(...args);
+    console.log(JSON.stringify({ room: primary.room, layouts: ["Home", ...alternatives.map(slot => slot.name)] }));
+    console.log("Local file check only. Confirm the current door and active design on the island.");
+  }
   else if (command === "migrate" && args.length === 3) await migrate(...args);
   else if (command === "complete" && args.length === 3) await migrate(...args, true);
   else if ((command === "legacy" && args.length === 3 && args[2]) || (command === "verify-legacy" && args.length === 2))
@@ -467,5 +485,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
       exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text, result.portrait, result.archived);
     }, exact);
-  } else throw new Error("Expected complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json> or room <checkout> <layout.json> <new-dir>");
+  } else throw new Error("Expected complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json> or room <checkout> [<layout.json> <new-dir>]");
 }

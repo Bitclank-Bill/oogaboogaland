@@ -216,8 +216,9 @@ test("contract: a renamed owner's checked-out body must match the current handle
   await assert.rejects(verifyBody(handle, root, list), /No personal character/);
 });
 
-test("rule: a room overlay preserves the personal manifest, leaves the checkout alone and accepts only approved decor", t => {
-  const root = scratch(t), path = join(root, "ooga.json"), layout = join(root, "layout.json"), out = join(root, "out");
+test("rule: a room overlay preserves the personal manifest, leaves the checkout alone and accepts only approved decor", async t => {
+  const { verifyRoom } = await import("../../scripts/personal-ooga.mjs");
+  const root = scratch(t), path = join(root, "ooga.json"), layout = join(root, "layout.json"), out = join(scratch(t), "out");
   const original = { standard: 2, characters: ["w-s-bitcoin"], wardrobe: true, pets: true };
   writeFileSync(path, JSON.stringify(original));
   writeFileSync(layout, JSON.stringify({ format: 1, room: "HQ-13", script: "owner.js" }));
@@ -228,9 +229,45 @@ test("rule: a room overlay preserves the personal manifest, leaves the checkout 
   const room = { format: 1, room: "HQ-13", palette: "cedar", lighting: "amber", art: "orchard", rug: "diamond",
     furniture: "writing-desk", shelf: ["apple", "books", "plant"], welcome: "Welcome!" };
   writeFileSync(layout, JSON.stringify(room));
+  assert.throws(() => stageRoom(root, layout, join(root, "out")), /outside/);
+  assert.ok(!existsSync(join(root, "out")));
   stageRoom(root, layout, out);
   assert.deepEqual(parseMainRoom(text(join(out, "main-room", "room.json"))), room);
   assert.deepEqual(JSON.parse(text(join(out, "ooga.json"))), { ...original, mainRoom: true });
   assert.equal(text(path), JSON.stringify(original));
   assert.ok(!existsSync(join(root, "main-room")));
+  assert.throws(() => verifyRoom(root), /No mainRoom/);
+  assert.deepEqual(verifyRoom(out), { primary: room, alternatives: [] });
+
+  const architecture = { window: { material: "stained", cover: "curtains" }, master: "side",
+    lights: [{ kind: "wall", at: "window", switch: "window", color: "#ffb752", brightness: 1 }],
+    door: { material: "timber", pattern: "bands" },
+    partition: { material: "stone", door: { material: "bronze", studs: true }, airlock: true } };
+  const custom = { ...room, architecture, layouts: [
+    { name: "Library", palette: "midnight", architecture: { ...architecture, window: { material: "wall" } } },
+    { name: "Study", lighting: "ice", architecture }
+  ] };
+  const dest = join(scratch(t), "next");
+  const prepare = value => {
+    writeFileSync(layout, JSON.stringify(value));
+    return stageRoom(out, layout, dest);
+  };
+  for (const change of [{ name: "Home" }, { name: "Other", room: "HQ-14" },
+    { name: "Other", architecture: { door: { material: "timber", script: "owner.js" } } },
+    { name: "Other", placements: {} }])
+    assert.throws(() => prepare({ ...room, layouts: [change] }), /main-room/);
+  assert.ok(!existsSync(dest));
+  const proposal = prepare(custom), staged = join(dest, "main-room", "room.json");
+  assert.deepEqual(verifyRoom(dest), proposal);
+  assert.equal(text(staged), text(layout), "the owner's file survives byte for byte");
+  assert.deepEqual(JSON.parse(text(staged)), custom, "preserve overrides without expanding inherited values");
+  assert.ok(Buffer.byteLength(JSON.stringify(custom, null, 2)) > 2048 && Buffer.byteLength(text(staged)) <= 2048);
+  assert.equal(proposal.alternatives[0].base.furniture, room.furniture);
+  assert.equal(proposal.alternatives[0].base.architecture.window.material, "wall");
+  assert.deepEqual(verifyRoom(out).primary, room, "the existing layout stays unchanged");
+  assert.throws(() => prepare(custom), { code: "EEXIST" });
+  rmSync(staged);
+  assert.throws(() => verifyRoom(dest), /Missing/);
+  symlinkSync(layout, staged);
+  assert.throws(() => verifyRoom(dest), /regular file/);
 });
