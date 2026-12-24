@@ -193,7 +193,7 @@ test("contract: a renamed owner's checked-out body must match the current handle
 });
 
 test("rule: a room overlay preserves the personal manifest, leaves the checkout alone and accepts only approved decor", t => {
-  const root = scratch(t), path = join(root, "ooga.json"), layout = join(root, "layout.json"), out = join(root, "out");
+  const root = scratch(t), path = join(root, "ooga.json"), layout = join(root, "layout.json"), out = join(scratch(t), "out");
   const original = { standard: 2, characters: ["w-s-bitcoin"], wardrobe: true, pets: true };
   writeFileSync(path, JSON.stringify(original));
   writeFileSync(layout, JSON.stringify({ format: 1, room: "HQ-13", script: "owner.js" }));
@@ -204,6 +204,8 @@ test("rule: a room overlay preserves the personal manifest, leaves the checkout 
   const room = { format: 1, room: "HQ-13", palette: "cedar", lighting: "amber", art: "orchard", rug: "diamond",
     furniture: "writing-desk", shelf: ["apple", "books", "plant"], welcome: "Welcome!" };
   writeFileSync(layout, JSON.stringify(room));
+  assert.throws(() => stageRoom(root, layout, join(root, "out")), /outside/);
+  assert.ok(!existsSync(join(root, "out")));
   stageRoom(root, layout, out);
   assert.deepEqual(parseMainRoom(text(join(out, "main-room", "room.json"))), room);
   assert.deepEqual(JSON.parse(text(join(out, "ooga.json"))), { ...original, mainRoom: true });
