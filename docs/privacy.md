@@ -129,7 +129,9 @@ window or display chosen by the owner in the browser. A share can reveal
 navigation, notifications, other windows and sound from other apps. The
 local island receives no separate window title or display identifier.
 Cropping the picture does not restrict what the browser captures.
-Admitted viewers in the room receive the picture. Nearby visitors may
+Only admitted viewers past the entrance passage and any inner door receive
+the picture. A vestibule gets audio only while the inner door passes sound.
+Nearby visitors may
 receive shared audio within eight metres of an open door or window on the
 same floor. The entrance passage carries audio only. The owner sees counts for both
 audiences. No microphone access, recording, saved media links or playback

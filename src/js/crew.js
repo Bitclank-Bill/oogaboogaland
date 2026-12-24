@@ -4642,7 +4642,11 @@
       p.torso.poseYaw = p.armL.poseYaw = p.armR.poseYaw = 0;
     };
     const BAG_GEAR = { beanbag: true, release: leaveBeanbag };
+    const seatHeight = (cave, seat) => seat.y + cave.traits.height * (seat.hipLift ?? .08);
     const poseBeanbag = (cave, seat) => {
+      // The wire carries floor-clamped feet, so remote sitters need the
+      // same hip height as sitPlayer, independent of standing leg length.
+      if (cave.remoteSeated) cave.root.position.y = seatHeight(cave, seat);
       const p = cave.parts;
       if (!cave.sleepWeapons.children) cave.sleepWeapons = createNode({ visible: false, sightHidden: true });
       const rest = cave.sleepWeapons;
@@ -6480,7 +6484,7 @@
       cave.camp.seat = seat;
       seat.sitter = cave;
       cave.root.rotation.y = seat.ry;
-      setVec(cave.root.position, seat.x, seat.y + cave.traits.height * (seat.hipLift ?? .08), seat.z);
+      setVec(cave.root.position, seat.x, seatHeight(cave, seat), seat.z);
       if (seat.steeringWheel && shellRig(cave)) {
         const fit = cave.traits.shell.controls;
         cave.root.position.y += fit.seatLift;

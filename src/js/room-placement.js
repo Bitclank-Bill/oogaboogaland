@@ -125,7 +125,7 @@
       if (Math.abs(b.x) + dx > 3.57 + 1e-6 || b.z + dz > 4.1 || b.z - dz < -4.27)
         return b.access ? "Leave space to use this item" : "Too close to the wall";
       if (design?.partition && Math.abs(b.z - wall) < dz + half) return "Leave space for the partition";
-      if (id === "rug") return "";
+      if (id === "rug") continue;
       if (design?.partition && !b.access && b.z - dz < wall + half && Math.abs(b.x) < dx + 1.3)
         return "Keep the vestibule clear";
       if (!b.access && Math.abs(b.x) < dx + 0.55) return "Keep a path to the window";
@@ -147,7 +147,7 @@
         }
       }
     }
-    for (const neighbour in home) {
+    if (id !== "rug") for (const neighbour in home) {
       if (neighbour === id || neighbour === "rug" || !present(layout, neighbour, simple)) continue;
       for (const other of footprint(neighbour, placements[neighbour] || initial[neighbour], layout, simple)) for (const b of parts)
         if (!clear(b, other))

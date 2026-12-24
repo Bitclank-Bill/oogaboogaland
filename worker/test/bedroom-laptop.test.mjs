@@ -46,6 +46,10 @@ test("contract: a guest cannot publish and each opening carries only nearby audi
   command(guest, "stop");
   const picture = new ArrayBuffer(240), sound = new ArrayBuffer(16388);
   sent.length = 0;
+  // The host visits the shared tab to scrub while its watch stays current.
+  owner.inHub = false;
+  laptop.sync();
+  assert.equal(laptop.source.at, start);
   laptop.frame(guest, picture, VIDEO);
   laptop.frame(owner, picture, VIDEO);
   assert.deepEqual(sent.map(row => row.ws), [2]);
@@ -88,6 +92,28 @@ test("contract: a guest cannot publish and each opening carries only nearby audi
   assert.deepEqual(sent.map(row => row.ws), [2]);
   laptop.sync();
   assert.ok(sent.some(row => row.ws === 4 && row.msg.level === 0 && !row.msg.media));
+  // Just inside the room boundary, the inner door still separates a
+  // listener from the picture. Check packets before the next sync too.
+  gate.inner = gate.radius - 4.02;
+  Object.assign(guest, player(2, gate.inner - .2, gate));
+  sent.length = 0;
+  laptop.nextSound = laptop.nextPicture = 0;
+  laptop.frame(owner, picture, VIDEO);
+  laptop.frame(owner, sound, AUDIO);
+  assert.equal(sent.length, 0);
+  laptop.sync();
+  assert.equal(guest.laptopLevel, 0);
+  gate.audible = 4;
+  laptop.sync();
+  assert.equal(guest.laptopLevel, 1);
+  sent.length = 0;
+  laptop.nextSound = laptop.nextPicture = 0;
+  laptop.frame(owner, picture, VIDEO);
+  laptop.frame(owner, sound, AUDIO);
+  assert.deepEqual(sent, [{ ws: guest.ws, msg: sound }]);
+  Object.assign(guest, player(2, gate.radius, gate));
+  laptop.sync();
+  assert.equal(guest.laptopLevel, 2);
   owner.bedroom = null;
   laptop.sync();
   assert.equal(laptop.source, null);

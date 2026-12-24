@@ -1130,7 +1130,7 @@
       sites.clear(); visible.length = 0;
     };
     return { step, cut, dispose, refresh, sites, open, nearby, footstep, fireAt, canvasCullAt, get hearthRoom() { return hearthRoom; },
-      beanbagFor: id => laptop?.group.interiors.beanbagFor(id),
+      beanbagFor: id => laptop?.group.interiors?.beanbagFor(id),
       petRug: cave => laptop?.group.interiors?.petRug(cave),
       get denRoom() { return denRoom; },
       get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };

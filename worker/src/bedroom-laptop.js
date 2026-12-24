@@ -33,7 +33,9 @@ const published = async (db, id, key) => {
   return !check.revoked && check.revision;
 };
 
-const present = (room, p) => !p.held && p.inHub && !!p.body &&
+// Switching to the capture source clears inHub. Publishing still requires
+// the same live player, bedroom admission, accepted pose and watch lease.
+const present = (room, p) => !p.held && !!p.body &&
   !p.cabinet && !p.bedroomPending && room.players.get(p.id) === p;
 const live = (room, p) => present(room, p) && p.bedroomPose;
 const owns = (room, p, r) => r && r.owner === p.id && p.bedroom === r && live(room, p) &&
@@ -42,11 +44,16 @@ const owns = (room, p, r) => r && r.owner === p.id && p.bedroom === r && live(ro
 // Each opening carries audio only on its own side. Outside the glass a
 // jetpack rider can leave the HQ zone. Require a fresh accepted outdoor pose.
 const audience = (room, p, r, audio) => {
-  if (!present(room, p) || p.bedroom && p.bedroom !== r) return 0;
+  if (!p.inHub || !present(room, p) || p.bedroom && p.bedroom !== r) return 0;
   const here = p.zone === r.zone && p.bedroomPose;
-  if (here && p.bedroom === r && insideBedroom(r.key, p)) return 2;
+  const along = p.x * r.sin - p.z * r.cos;
+  if (here && p.bedroom === r && insideBedroom(r.key, p)) {
+    // The rectangular bedroom boundary includes the inner vestibule.
+    if (!r.inner || along >= r.inner) return 2;
+    return audio && (r.audible & 4) ? 1 : 0;
+  }
   if (!audio || p.y < r.floor || p.y >= r.floor + 4.25) return 0;
-  const along = p.x * r.sin - p.z * r.cos, across = p.x * r.cos + p.z * r.sin;
+  const across = p.x * r.cos + p.z * r.sin;
   if (along >= r.back) {
     const outdoor = p.outsidePose && (p.zone === "outside" || p.zone === "between");
     return !p.bedroom && (here || outdoor) && r.window && (r.audible & 2) &&

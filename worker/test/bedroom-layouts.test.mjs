@@ -120,6 +120,12 @@ test("rule: standard and partitioned rooms let the owner reset every furnishing 
     }
     assert.equal(await place("rocker", { x: 0, z: -3.6, yaw: 0 }), null);
     if (!partition) {
+      // A study reset stores no override. A moved rug must also fit the
+      // wider ordinary footprint when the owner reopens the saved slot.
+      const rug = defaults(layout, room, true).rug;
+      assert.equal(obstruction("rug", rug, layout, {}, room, true), "");
+      assert.equal(obstruction("rug", { ...rug, x: -2.2 }, layout, {}, room, true), "Too close to the wall");
+      assert.equal(obstruction("rug", { ...rug, x: -2 }, layout, {}, room, true), "");
       // The monitor can hide the side switch even though the desk fits.
       const position = { x: -3.01, z: 2.48, yaw: 0 };
       assert.equal(await place("worktop", position), null);
