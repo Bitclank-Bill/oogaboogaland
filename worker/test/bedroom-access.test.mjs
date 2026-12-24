@@ -1,9 +1,51 @@
 // Real claim and transfer triggers, private Worker requests and bell receipts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import { routeFixture } from "./routes.mjs";
 import { createSession } from "../src/db.js";
+
+const { DatabaseSync } = await import("node:sqlite");
+const beforeAccess = t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec("PRAGMA foreign_keys = ON");
+  const dir = new URL("../migrations/", import.meta.url);
+  const migrate = name => db.exec(readFileSync(new URL(name, dir), "utf8"));
+  for (const name of readdirSync(dir).filter(name => name.endsWith(".sql") && name < "0048").sort()) migrate(name);
+  return { db, apply: () => migrate("0048_bedroom_access.sql") };
+};
+
+test("regression: installing bedroom access keeps a furnished claim, hold and waiting backup ahead of built-in rooms", t => {
+  const { db, apply } = beforeAccess(t);
+  db.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES
+    (185141343, 'owner', 1, 1), (289396684, 'holder', 1, 1), (85768073, 'waiting', 1, 1);
+    INSERT INTO character_repos(player_id, repo_id) VALUES (185141343, 1), (85768073, 2);
+    INSERT INTO main_room_claims VALUES ('HQ-21', 185141343, 1,
+      '{"format":1,"room":"HQ-21","palette":"cedar","lighting":"amber","furniture":"writing-desk","art":"orchard","rug":"diamond","shelf":["books","apple","plant"],"welcome":"Hello"}');
+    INSERT INTO main_room_holds VALUES ('HQ-12', 289396684, unixepoch() + 3600, NULL);
+    INSERT INTO main_room_backups VALUES ('HQ-12', 85768073, 2, '{"format":1,"room":"HQ-12"}')`);
+  const records = () => ["claims", "holds", "backups"].map(table => db.prepare("SELECT * FROM main_room_" + table).all());
+  const before = records();
+  apply();
+  assert.deepEqual(records(), before);
+  const owners = () => db.prepare("SELECT * FROM bedroom_owners ORDER BY room_key").all().map(row => ({ ...row }));
+  const claimed = { player_id: 185141343, room_key: "HQ-21" };
+  assert.deepEqual(owners(), [claimed]);
+  db.exec("DELETE FROM main_room_holds WHERE room_key = 'HQ-12'");
+  assert.deepEqual(owners(), [{ player_id: 85768073, room_key: "HQ-12" }, claimed]);
+});
+
+test("rule: a built-in door collision still aborts even when its intended owner already has a claim", t => {
+  const { db, apply } = beforeAccess(t);
+  db.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (289396684, 'owner', 1, 1), (2, 'holder', 1, 1);
+    INSERT INTO character_repos(player_id, repo_id) VALUES (289396684, 1);
+    INSERT INTO main_room_claims VALUES ('HQ-12', 289396684, 1, NULL);
+    INSERT INTO main_room_holds VALUES ('0,-7,23.25', 2, unixepoch() + 3600, NULL)`);
+  assert.throws(apply, /overlapping legacy/);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM bedroom_legacy").get().n, 0);
+});
 
 const origin = "https://site.test";
 const setup = async t => {
@@ -139,6 +181,7 @@ test("rule: only a nearby visitor can knock and only the current owner can accep
 
 test("rule: a legacy bedroom stays with the numeric owner across a rename and refuses a competing claim", async t => {
   const { DB, access, call } = await setup(t);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_legacy").get().n, 3);
   const key = "0,-7,23.25", owner = 289396684;
   DB.raw.prepare("INSERT INTO players(id, login, created_at, last_login_at) VALUES (?, 'renamed', 1, 1)").run(owner);
   assert.equal((await (await call(2, "door", { key })).json()).door.login, "renamed");

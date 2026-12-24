@@ -1,5 +1,5 @@
 -- GitHub user IDs verified for the built-in rooms in scene-hub.js. Keep the
--- assignment across a rename. Stop for reconciliation if any assignment overlaps.
+-- assignment across a rename. Never allow a second assignment.
 CREATE TABLE bedroom_legacy (
   player_id INTEGER PRIMARY KEY,
   room_key TEXT NOT NULL UNIQUE
@@ -11,10 +11,22 @@ WHEN EXISTS (SELECT 1 FROM main_room_claims WHERE player_id = NEW.player_id OR r
 BEGIN
   SELECT RAISE(ABORT, 'Resolve the overlapping legacy bedroom assignment before migration');
 END;
-INSERT INTO bedroom_legacy VALUES
-  (289396684, '0,-7,23.25'),              -- HQ 4
+
+-- Only during setup, an existing claim, hold or backup takes precedence.
+-- Always send a door collision to the trigger, even if the player also matches.
+WITH builtins(player_id, room_key) AS (VALUES
+  (289396684, '0,-7,23.25'),                -- HQ 4
   (185141343, '10.065472,-12.5,14.922676'), -- B1 6
-  (85768073, '-3.434562,-12.5,17.669289');  -- B1 8
+  (85768073, '-3.434562,-12.5,17.669289')   -- B1 8
+), existing AS (
+  SELECT player_id, room_key FROM main_room_claims
+  UNION ALL SELECT player_id, room_key FROM main_room_holds
+  UNION ALL SELECT player_id, room_key FROM main_room_backups
+)
+INSERT INTO bedroom_legacy (player_id, room_key)
+SELECT b.player_id, b.room_key FROM builtins b
+WHERE NOT EXISTS (SELECT 1 FROM existing WHERE player_id = b.player_id)
+   OR EXISTS (SELECT 1 FROM existing WHERE room_key = b.room_key);
 
 CREATE VIEW bedroom_owners AS
   SELECT m.player_id, m.room_key FROM main_room_claims m
