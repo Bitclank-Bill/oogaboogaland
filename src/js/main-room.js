@@ -204,8 +204,10 @@
       if (pieces) pieces.rug = node;
     }
     if (parts.length) picture(noShadow(merge(...parts)), 0, 0, 0, 0);
-    if (interactive) {
-      group.interiors = BL.bedroomInteriors.create(room, group, row, palettes[l.palette], panel, camera, size);
+    // The study replaces the mattress even before a socket connects.
+    // Build the same seats and rest frame without opening a use session.
+    if (interactive || simple) {
+      group.interiors = BL.bedroomInteriors.create(room, group, row, palettes[l.palette], panel, camera, size, !interactive);
       if (pieces) pieces.interiors = group.interiors;
     }
     return group;
@@ -806,7 +808,7 @@
           const interior = interiorOf(row);
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
             group: row.layout?.palette ? dress(room, row, null, camera, renderer.size, interiors) : null, painted: !!interior, interior: renderer.kind === "webgl2" ? interior : null };
-          if (site.group?.interiors) site.interiorActions = site.group.interiors;
+          if (interiors && site.group?.interiors) site.interiorActions = site.group.interiors;
           if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
           if (row.expiresAt) timed = true;
           seen.set(room, site);

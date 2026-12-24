@@ -823,7 +823,9 @@ apostrophes or exclamation marks. No leading or trailing spaces. Maximum 2 KiB.
 
 With the bedroom editor enabled, add `"study": true` to a furnished design
 to choose the [study](bedroom-laptop.md). Use a writing desk, three empty
-shelf positions (`"none"`), no partition and no window cover. The two beanbags
+shelf positions (`"none"`), no partition and no window cover. Keep the
+projector wall clear. Use only `entry` and `window` switches (including
+the master) and keep wall lights off `side`. The two beanbags
 face a projector showing the laptop's idle picture. The owner can sleep on
 the rust bag. Choose a rug for the owner's companion to rest on. The study
 hides the greeting and wall art. Keep both fields for the ordinary layout.

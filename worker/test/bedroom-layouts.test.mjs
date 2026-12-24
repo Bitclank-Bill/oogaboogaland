@@ -116,6 +116,16 @@ test("contract: only compatible room designs can opt into study furniture and no
   assert.equal(simpleStudy(primary, false), true);
   assert.equal(simpleStudy(alternatives[0].base, false), true);
   assert.equal(simpleStudy(alternatives[1].base, false), false);
+  const lamp = { kind: "wall", at: "entry", switch: "window", color: "#ffdd88", brightness: 1 };
+  const clear = { master: "entry", lights: [lamp] };
+  assert.equal(simpleStudy(parse({ study: true, architecture: clear }).primary), true);
+  for (const architecture of [{ ...clear, master: "near" }, { ...clear, master: "side" },
+    ...["near", "side"].map(anchor => ({ ...clear, lights: [{ ...lamp, switch: anchor }] })),
+    { ...clear, lights: [{ ...lamp, at: "side" }] }]) {
+    const ordinary = parse({ architecture }).primary;
+    assert.equal(simpleStudy({ ...ordinary, study: true }), false);
+    assert.throws(() => parse({ architecture, layouts: [{ name: "Study", study: true }] }), { refusal: true });
+  }
   for (const change of [{ study: "yes" }, { furniture: "console" }, { laptop: true },
     { layouts: [{ name: "Library", shelf: ["books", "none", "none"] }] },
     { architecture: { partition: { material: "stone" } } }])
