@@ -358,18 +358,13 @@
   // A held poker seat's card in every place but the Ember Den, which hands it over and takes it back (held-seat.js).
   window.BL.heldSeat = window.BL.heldSeat.create({ go });
   const sceneSections = [...document.querySelectorAll("[data-scene]")];
-  // The banner's line under its title says where the visitor is (zone-map.js `line`) in every place that carries
-  // `data-zone-line`; a game keeps its own words. A line's own markup (the Arcade's abbreviation on a phone) stands
-  // whenever it says the same thing.
-  const zoneLines = new Map(Array.from(document.querySelectorAll("[data-zone-line]"), (el) => [el, el.cloneNode(true)]));
+  // Menu follows the visitor's zone in a place marked data-zone-line. Games keep their own names.
   let zoneLine = null, zoneLineFor = "";
   const showZoneLine = () => {
     const zone = window.BL.net.state.zone;
     if (!zoneLine || zone === zoneLineFor) return;
     zoneLineFor = zone;
-    const text = window.BL.zoneMap.line(zone), home = zoneLines.get(zoneLine);
-    if (text === home.textContent) zoneLine.replaceChildren(...home.cloneNode(true).childNodes);
-    else zoneLine.textContent = text;
+    zoneLine.textContent = window.BL.zoneMap.line(zone);
   };
   // The address follows the zone the visitor stands in (router.js `follow`), never during a trip, when the history entry
   // may already be the next scene's. The scene hears its new place (`routed`), so what it remembers of where the visitor
@@ -404,7 +399,7 @@
     ctx.place = place;
     positionDebug.removeEventListener("click", copyPositionDebug);
     for (const el of sceneSections) el.hidden = el.dataset.scene !== next.id;
-    zoneLine = sceneSections.find((el) => el.dataset.scene === next.id && zoneLines.has(el)) || null;
+    zoneLine = sceneSections.find((el) => el.dataset.scene === next.id && el.hasAttribute("data-zone-line")) || null;
     zoneLineFor = "";
     // Off the zipline the sides board is the arrival: no title card first.
     sceneIntro = null;

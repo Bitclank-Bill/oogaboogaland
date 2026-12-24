@@ -7,7 +7,7 @@
 // sheet never reach a scene (controls.js, director.js). On a phone the sheet rises above the keyboard while the input
 // has focus.
 // Unread lines (#430): a line from someone else that this page had not had, heard while the visitor is not in the
-// panel, counts on the tab and the banner's bell until they look at the tab or open the bell (`sheet.watchViews`). The first lines the room hands over on arrival
+// panel, counts in Menu and the bell until they open the panel or bell (`sheet.watchViews`). The first lines the room hands over on arrival
 // do not count; on a rejoin (a reconnect, a tab back from the background), only lines newer than any this page had.
 // While the panel shows Private or Room, the island's lines are out of sight and still count.
 // On a phone the drawer folds the name editor behind the title's pencil, and the title's full-screen button turns the

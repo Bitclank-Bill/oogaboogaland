@@ -20,7 +20,7 @@ The game, the studio and browser regression checks use the same layout.
   rail's buttons on every screen (hud.js `fitControls`). The face and the
   touch screen's target, which switches between carry and combat, show only where the player can switch: not in a game with no Ooga to walk (Drop, Orbit, Mine, the hall's
   machines and cabinets), while a game keeps the Ooga in combat (the ghost hunt), or at a card table; Cloud Hopper keeps
-  it. In either layout.
+  it.
 - **Top centre** starts level with the rail, inside the safe area. Music, the microphone note, pet control,
   the folded room action and duel controls take only the rows they show. Each line centres where it fits
   between equipment and rail or drops under the controls. On touch screens the optional corner map
@@ -147,7 +147,7 @@ Use the live menus from the top-right menu button. They exercise the same markup
 | HQ room card | Fold and reopen, with a voice notice and without it |
 
 For an authorized play-test use the built page at 1280px wide, 390×844 and in short landscape.
-Start with the default HUD. Try an isolated action, a second action appearing and disappearing,
+Try an isolated action, a second action appearing and disappearing,
 wrapped equipment, the drawer, long labels and a keyboard or touch dismissal. Check that only visible
 actions take space and that focus and the last control stay reachable. Record unplayed cases in the PR.
 The runner uses the same HUD for regular visits, the room banner, the shared footer and the studio.
