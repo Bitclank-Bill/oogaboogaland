@@ -20,13 +20,12 @@
     return { keys: [key], rooms: [{ key, owner, layout }] };
   };
 
-  // Stitched fabric panels sag into a soft well. On the longer bag the
-  // centre and raised head end meet the island's existing sleep contacts.
-  const cushion = long => {
+  // Both bags have a soft centre and a raised back toward local -z.
+  const cushion = rust => {
     const geo = noShadow(BL.models.geometry()), n = 48;
-    const inks = (long ? ["#66352a", "#a14b32", "#b75b39", "#d7764a", "#f2aa6d"] :
+    const inks = (rust ? ["#66352a", "#a14b32", "#b75b39", "#d7764a", "#f2aa6d"] :
       ["#163d42", "#245961", "#317275", "#438984", "#86c2ac"]).map(BL.math.hexToRgb);
-    const rx = long ? .78 : .61, rz = long ? 1.22 : .68;
+    const rx = rust ? .64 : .61, rz = rust ? .69 : .68;
     let last;
     for (const [r, h, lift, tone] of [[.76, .01, 0, 0], [.95, .09, 0, 1], [1, .21, .1, 1],
       [.985, .236, .14, 4], [.98, .25, .15, 2], [.88, .34, .45, 2],
@@ -35,7 +34,7 @@
       for (let i = 0; i < n; i++) {
         const a = i * 2 * Math.PI / n, x = Math.cos(a), z = Math.sin(a);
         const fold = i % 6 ? 1 : .975, back = Math.max(0, -z);
-        const y = long ? h + lift * (.46 * x * x + .27 * back) : h * 1.64 + lift * back * back;
+        const y = h * 1.64 + lift * back * back;
         ring.push(BL.models.pushVert(geo, rx * r * x * fold, y, rz * r * z * fold));
       }
       if (last) for (let i = 0; i < n; i++) {
@@ -191,11 +190,19 @@
       reading.pages.scale.x = reading.pages.scale.y = scale;
     };
 
+    let rustSeat = null;
     if (simple) {
       node(seatBag(), 0, 0, 0, couch);
-      const bag = seat(17, couch, 0, .55, .05, "on guest beanbag", 0, -1.12, .30);
-      bag.seat.y = room.floor + .40;
-      bag.seat.seatFront = .47;
+      // The lower rest ID still owns the rust mesh. Seat 18 shares its frame.
+      const bag = (i, frame, label) => {
+        const item = seat(i, frame, 0, .55, .05, label, 0, 1.16);
+        item.seat.y = room.floor + .40;
+        item.seat.seatFront = .47;
+        item.seat.beanbag = true;
+        return item.seat;
+      };
+      bag(17, couch, "on teal beanbag");
+      rustSeat = bag(18, assembly("bed"), "on rust beanbag");
     } else {
       // Both cushions have their own exits in front of them.
       const sofa = [
@@ -424,8 +431,9 @@
     };
     const session = preview || row.privatePreview ? null : BL.bedroomUse.create(row, apply, revoke, suspend);
     if (session) suspend();
+    const sleeping = () => !!(interior.homeBed?.sleeper || mattress?.sleeper || session?.home || session?.taken[20] || session?.taken[21]);
     const occupied = id => {
-      if (id === "bed") return !!(mattress?.sleeper || session?.home || session?.taken[20] || session?.taken[21]);
+      if (id === "bed") return sleeping() || !!(rustSeat && (rustSeat.sitter || session?.taken[18]));
       const frame = furniture[id];
       if (!frame) return false;
       for (let i = 0; i < items.length; i++) {
@@ -436,7 +444,7 @@
     };
     const placeFurniture = (id, position) => {
       if (occupied(id)) return false;
-      if (id === "bed") return true; // The editor owns the mattress and ladder.
+      if (id === "bed" && !simple) return true; // The editor owns the mattress and ladder.
       const frame = furniture[id];
       if (!frame) return false;
       frame.move(position);
@@ -449,8 +457,8 @@
       return true;
     };
     const placeWorktop = p => simple || placeFurniture("worktop", p);
-    const canSleep = bed => !session || (!simple || row.owner === BL.net.state.me?.login) &&
-      (session.held === (bed.bunk ? 21 : 20) || session.allowed(bed.bunk ? 21 : 20));
+    const canSleep = bed => (!simple || !rustSeat.sitter && !session?.taken[18] && (!session || row.owner === BL.net.state.me?.login)) &&
+      (!session || session.held === (bed.bunk ? 21 : 20) || session.allowed(bed.bunk ? 21 : 20));
     const occupies = (bed, id) => session?.taken[bed.bunk ? 21 : 20] === id;
     const sleep = (bed, crew) => {
       const player = crew.player;
@@ -494,8 +502,13 @@
         gear(true);
       }
       if (item.seat) {
-        if (!crew.sitPlayer(item.seat)) return;
+        if (item.seat === rustSeat && sleeping()) return false;
+        if (!crew.sitPlayer(item.seat)) return false;
         seatedCrew = crew;
+        if (simple) {
+          const image = group.projector.image.position, target = at(image.x, image.z);
+          BL.pilot.turnToward(target.x, room.floor + image.y, target.z);
+        }
       } else item.on = !item.on;
       if (!session) fire.cue(item);
       return true;
@@ -511,6 +524,7 @@
       let best = .52, choice = null;
       for (let i = 0; i < items.length; i++) {
         const item = items[i], dx = item.x - x, dy = item.y - feet - 1.45, dz = item.z - z;
+        if (rustSeat && item.seat === rustSeat && sleeping()) continue;
         if (session && (!session.allowed(item.index) || reading && item !== reading) || item.seat?.sitter || dx * dx + dz * dz > reach * reach) continue;
         const score = (dx * fx + dy * fy + dz * fz) / (length * Math.hypot(dx, dy, dz));
         if (score > best) { choice = item; best = score; }
@@ -523,6 +537,7 @@
     let door = 0, pane = 0, inner = 0, sampled = false;
     const moving = (was, slide) => was !== slide && (was === 0 || was === 1);
     const step = (dt, p, feet, site) => {
+      if (rustSeat?.sitter && sleeping()) seatedCrew.standPlayer(rustSeat.sitter);
       const active = group.visible && inside(p, feet);
       const dx = p.x - room.x, dz = p.z - room.z;
       const near = feet >= room.floor - .9 && feet < room.ceiling &&
@@ -579,8 +594,9 @@
     };
     // A pick on any drawer or the chair selects the whole desk in the cutaway.
     const worktopNodes = furnitureNodes?.worktop || null;
-    return { nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
+    const interior = { homeBed: null, sleeping, nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
       bunk: !simple, sleepingBag: simple, sleep, canSleep, occupies, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
+    return interior;
   };
   BL.bedroomInteriors = { preview, fixture, create, sleeper };
 })();

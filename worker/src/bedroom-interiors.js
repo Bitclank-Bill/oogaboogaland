@@ -38,13 +38,13 @@ const anchors = {
 const placement = (layout, key, id, simple) => layout.placements?.[id] ||
   globalThis.BL?.roomPlacement?.defaults?.(layout, key, simple)?.[id] || anchors[id];
 const reachable = (p, key, layout, i, laptop) => {
-  // The study keeps the hearth, one guest seat and the owner’s lower rest ID.
+  // Seat 18 and rest 20 share the rust beanbag in the study.
   const simple = globalThis.BL.roomPlacement.simpleStudy(layout, laptop);
-  if (simple && i !== 10 && i !== 17 && i !== 20) return false;
+  if (simple && i !== 10 && i !== 17 && i !== 18 && i !== 20) return false;
   if (!present(p) || !insideBedroom(key, p)) return false;
   const f = bedroomFrame(key), y = p.y - f.floor;
   let x = -p.x * f.cos - p.z * f.sin, z = p.x * f.sin - p.z * f.cos - f.radius;
-  const id = furniture(i);
+  const id = simple && i === 18 ? "bed" : furniture(i);
   if (id) {
     const point = placement(layout, key, id, simple), a = point.yaw * Math.PI / 180;
     const c = Math.cos(a), s = Math.sin(a), dx = x - point.x, dz = z - point.z;
@@ -53,8 +53,8 @@ const reachable = (p, key, layout, i, laptop) => {
   }
   if (i === 21) return Math.abs(y - 1.745) < .13 && Math.abs(x) < .8 && Math.abs(z) < 1.3;
   if (y > .35) return false;
-  if (simple && i === 20) return Math.hypot(x, z + 1.66) < 1.1;
-  if (simple && i === 17) return Math.hypot(x, z - .05) <= 2.3;
+  if (simple && i === 20) return Math.hypot(x - .87, z - 1.16) < .7;
+  if (simple && chair(i)) return Math.hypot(x, z - .05) <= 2.3;
   if (i === 20) return Math.hypot(x + 1.225, z) < 1.1;
   if (simple) return Math.hypot(x + .105, z) <= 2.3;
   if (id === "worktop") {
@@ -109,8 +109,8 @@ export const occupied = (room, key, id) => {
   if ((!id || id === "bed") && atHome(room, key)) return true;
   for (const p of room.players.values()) {
     const seat = p.interior, pending = p.interiorBusy;
-    if (seat?.key === key && seat.until > Date.now() && affected(id, seat.i)) return true;
-    if (pending?.key === key && pending.i >= 13 && affected(id, pending.i)) return true;
+    if (seat?.key === key && seat.until > Date.now() && affected(id, seat.bagSeat ? 20 : seat.i)) return true;
+    if (pending?.key === key && pending.i >= 13 && (affected(id, pending.i) || id === "bed" && pending.i === 18)) return true;
   }
   return false;
 };
@@ -206,7 +206,10 @@ export const command = async (room, p, m) => {
       for (const peer of room.players.values()) if (admitted(room, peer, key) && nearby(peer, key))
         room.send(peer.ws, { t: "interior", key, home });
     }
-    for (const peer of room.players.values()) if (peer.interior?.i === 20 && m.npc.includes(peer.interior.rest)) leave(room, peer);
+    for (const peer of room.players.values()) {
+      const seat = peer.interior;
+      if ((seat?.i === 20 || seat?.bagSeat) && m.npc.includes(bedId(seat.key))) leave(room, peer);
+    }
     return;
   }
   if (m.i === -2) {
@@ -254,14 +257,17 @@ export const command = async (room, p, m) => {
       if (!live()) return;
     } else if (granted) {
       const rest = i >= 20 ? bedId(m.key) + i - 20 : 0;
-      const home = i === 20 && atHome(room, m.key);
-      if (!home && !occupancy(room, m.key, revision).some(([index]) => index === i)) {
+      const bagSeat = bag && i === 18;
+      const shared = bag && (i === 20 || bagSeat);
+      const home = (i === 20 || bagSeat) && atHome(room, m.key);
+      if (!home && !occupancy(room, m.key, revision).some(([index]) => index === i || shared && (index === 18 || index === 20))) {
         // No await between the vacancy check and this socket's reservation.
         const f = bedroomFrame(m.key);
-        const bed = rest && placement(layout, m.key, "bed", bag);
+        const bed = (rest || bagSeat) && placement(layout, m.key, "bed", bag);
         const x = bed ? -bed.x * f.cos + (f.radius + bed.z) * f.sin : p.x;
         const z = bed ? -bed.x * f.sin - (f.radius + bed.z) * f.cos : p.z;
         p.interior = { key: m.key, revision, slot: row.slot, i, rest, x, z, until: Date.now() + 20000 };
+        if (bagSeat) p.interior.bagSeat = true;
         room.saveAttachment(p);
         publish(room, m.key, revision, { cue: i });
         ok = true;

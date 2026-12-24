@@ -21,7 +21,7 @@
   // In HQ 2, +x points north and the entrance is on the west (-z) wall.
   // The firebox backing meets the stone. Only the trim projects into the room.
   const study = { ...home, worktop: { x: 2.43, z: 3.49, yaw: 100 },
-    bed: { x: 2.76, z: 1.56, yaw: 0 }, sofa: { x: 1.24, z: 1.20, yaw: 5 },
+    bed: { x: 2.73, z: 1.58, yaw: -104.3 }, sofa: { x: 2.85, z: -.25, yaw: -87.74 },
     fireplace: { x: 2.44, z: -4.19, yaw: 90 } };
   const mantelScale = .75;
   const defaults = (layout, key, simple) => layout?.architecture?.partition ? compact.has(key) ? vestibule : partitioned :
@@ -38,7 +38,7 @@
   };
   const studyBounds = { ...bounds,
     worktop: { name: "Laptop table", w: .42, d: .77, y: .56 },
-    bed: { name: "Sleeping beanbag", w: .79, d: 1.24, y: .245 },
+    bed: { name: "Sleeping beanbag", w: .65, d: .70, y: .42 },
     sofa: { name: "Guest beanbag", w: .62, d: .69, y: .42 },
     fireplace: { ...bounds.fireplace, w: .16, d: 1.32 * mantelScale, y: 1.63 } };
   const dimensions = (id, simple) => (simple ? studyBounds : bounds)[id];
@@ -58,7 +58,7 @@
     } else if (use?.furnitureNodes?.[id] && use.placeFurniture(id, p) === false) return;
     if (pieces[id]) {
       place(pieces[id], p);
-      if (id === "bed") pieces.bed.rotation.y += Math.PI;
+      if (id === "bed" && !use?.sleepingBag) pieces.bed.rotation.y += Math.PI;
     }
   };
   const same = (a, b) => a.x === b.x && a.z === b.z && a.yaw === b.yaw;
@@ -94,9 +94,10 @@
         add(2.05, -0.27, 0.32, 0.32, true);
       } else add(0.64, -0.73, 0.23, 0.27, true);
       add(0.64, 0.73, 0.23, 0.27, true);
-    } else if (simple && id === "bed") add(0, -1.66, .34, .34, true);
-    else if (simple && id === "sofa") add(0, -1.12, .32, .32, true);
-    else if (id === "bed") {
+    } else if (simple && (id === "bed" || id === "sofa")) {
+      add(0, 1.16, .32, .32, true);
+      if (id === "bed") add(.87, 1.16, .34, .34, true);
+    } else if (id === "bed") {
       add(-1.225, 0, 0.34, 0.34, true);
       add(-1.225, -0.865, 0.32, 0.32, true);
     } else if (id === "sofa") add(0.175, 1.03, 0.635, 0.3, true);

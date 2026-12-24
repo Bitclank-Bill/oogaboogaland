@@ -259,7 +259,15 @@
     const c = Math.cos(room.angle), s = Math.sin(room.angle);
     bed.node.position.x = bed.x = room.x - c * p.x + s * p.z;
     bed.node.position.z = bed.z = room.z - s * p.x - c * p.z;
-    const angle = bed.node.rotation.y = p.yaw * Math.PI / 180 - room.angle;
+    // The stored mattress faces the headboard. Both beanbags face forward.
+    const angle = bed.node.rotation.y = p.yaw * Math.PI / 180 - room.angle + (bag ? Math.PI : 0);
+    if (bag && !bed.bunk && !bed.stockBoxes) {
+      bed.stockBoxes = bed.collisionBoxes;
+      bed.collisionBoxes = new Float64Array([-.59, 0, -.63, .59, bed.sleep.surface, .63]);
+    } else if (!bag && bed.stockBoxes) {
+      bed.collisionBoxes = bed.stockBoxes;
+      bed.stockBoxes = null;
+    }
     bed.sr = Math.sin(angle);
     bed.cr = Math.cos(angle);
     if (bed.bunk) {
@@ -284,8 +292,9 @@
       if (bed.standAt) bed.standAt = bed.walkAt;
     }
     if (bag) {
-      bed.walkAt.x = bed.x + 1.66 * bed.sr;
-      bed.walkAt.z = bed.z + 1.66 * bed.cr;
+      // Sleep from the table side. Keep the front free for sitting.
+      bed.walkAt.x = bed.x + .87 * bed.cr + 1.16 * bed.sr;
+      bed.walkAt.z = bed.z - .87 * bed.sr + 1.16 * bed.cr;
       return;
     }
     const side = bed.sleep.width / 2 + 0.5;
@@ -753,6 +762,7 @@
           positionBed(bed, site?.placements?.bed || initial?.bed, hq.ladders, bag);
           if (bag && !bed.bunk) {
             site.bed = bed;
+            site.group.interiors.homeBed = bed;
             bed.dressed = BL.bedroomInteriors.sleeper();
             showBed(bed);
           }
@@ -841,7 +851,7 @@
         const hide = along < -2.5 || along > .8 || Math.abs(dx * c + dz * s) >= 1.8 || Math.abs(feet - near.floor) > 1.5;
         if (knockButton.hidden !== hide) knockButton.hidden = hide;
       }
-      const asleep = laptop?.bed && (laptop.bed.sleeper?.state === "sleeping" || laptop.group.interiors.occupied("bed"));
+      const asleep = laptop?.bed && laptop.group.interiors.sleeping();
       if (laptop) BL.bedroomLaptop.fold(laptop.group.laptop, !!asleep, dt);
       BL.bedroomMedia.step(asleep ? null : laptop, camera, p, feet);
       laptop?.group.projector?.step(dt);

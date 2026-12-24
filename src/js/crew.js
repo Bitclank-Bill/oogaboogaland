@@ -4574,7 +4574,7 @@
       }
       // Both actual weapons stand on the floor and lean into the head wall.
       // Keeping them outside the body also excludes them from mattress fitting.
-      const wall = bed.sleep ? -bed.sleep.depth / 2 - bed.sleep.wallInset + 0.015 : -1.15;
+      const wall = bed.interior?.sleepingBag ? -.75 : bed.sleep ? -bed.sleep.depth / 2 - bed.sleep.wallInset + 0.015 : -1.15;
       setVec(parts.club.rotation, -0.18, 0, 0);
       math.quat.fromEuler(parts.gun.quaternion, -Math.PI / 2 - 0.18, 0, Math.PI / 2);
       const across = bed.weaponsX || BED_WEAPONS_X;
@@ -6883,12 +6883,19 @@
       parts.armR.rotation.z = lerp(-0.12, travel.armRZ, k);
       parts.armL.rotation.z = lerp(0.12, travel.armLZ, k);
       if (shellRig(cave)) shellRest(cave, k, 0, 0);
-      poseSeatedLegs(parts, "stand");
+      const upright = cave.bedroll.interior?.sleepingBag;
+      poseSeatedLegs(parts, upright && k > .5 ? "seated" : "stand");
       parts.legR.rotation.z = parts.legL.rotation.z = 0;
       parts.head.position.x = cave.sleepParts.headX + travel.headDropX * k;
       parts.head.position.y = cave.sleepParts.headY + travel.headDropY * k;
       parts.head.position.z = cave.sleepParts.headZ + travel.headDropZ * k;
       parts.head.rotation.x = parts.head.rotation.y = 0;
+      if (upright) {
+        // Settle into the well with the knees forward and chin dropped.
+        parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2 * k;
+        parts.armR.rotation.x = parts.armL.rotation.x = lerp(-.2, -.57, k);
+        parts.head.rotation.x = .23 * k;
+      }
     };
     const updateSleepHead = (cave) => {
       const p = cave.root.position, head = cave.parts.head.position;
@@ -6902,6 +6909,18 @@
       const az = cave.parts.armR.rotation.z, bz = cave.parts.armL.rotation.z, side = pose === "left" || pose === "right";
       travel.headDrop = travel.headDropX = travel.headDropY = travel.headDropZ = 0;
       travel.armRX = cave.sleepParts.armRX; travel.armLX = cave.sleepParts.armLX;
+      if (bed.interior?.sleepingBag) {
+        // Keep the lower rest ID and a single existing wire pose. Each
+        // viewer fits that pose to the beanbag instead of a mattress.
+        travel.pose = "back";
+        travel.armRZ = -.12; travel.armLZ = .12;
+        travel.pitch = travel.compression = 0;
+        travel.restY = .40 + cave.traits.height * .08;
+        travel.restZ = .08;
+        math.quat.fromAxisAngle(cave.sleepTargetRotation, 0, 1, 0, bed.node.rotation.y);
+        r.quaternion = cave.sleepRotation;
+        return;
+      }
       travel.armRZ = side ? 0.35 : 0; travel.armLZ = -travel.armRZ;
       sleepParts(cave, 1);
       r.quaternion = null;
@@ -7023,6 +7042,7 @@
       updateSleepHead(cave);
     };
     const turnSleep = (cave, pose) => {
+      if (cave.bedroll.interior?.sleepingBag) return;
       clearHeadLook(cave);
       const travel = cave.bedTravel;
       if (travel.pose === pose) return;

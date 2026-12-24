@@ -2599,7 +2599,7 @@
   };
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
-    headquarters.mainRooms.step(now, p, p.y - feet, dt);
+    headquarters.mainRooms.step(now, p, player?.camp?.seat?.beanbag ? player.camp.seat.floor : p.y - feet, dt);
     BL.bedroomPower.step(headquarters, player && p, dt);
     if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
@@ -7114,7 +7114,7 @@
       }
       for (const bed of headquarters.mattresses) {
         if (!crew.mayUseBed(bed, player) || !bed.standAt || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
-        if (Math.abs(feet - bed.y) < 0.08 && (x - bed.standAt.x) ** 2 + (z - bed.standAt.z) ** 2 < 1) return bed;
+        if (Math.abs(feet - bed.y) < 0.08 && (x - bed.standAt.x) ** 2 + (z - bed.standAt.z) ** 2 < (bed.interior?.sleepingBag ? .36 : 1)) return bed;
       }
     }
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {
@@ -7975,7 +7975,8 @@
         hud.hint(COARSE ? "Tap REST to lie back in the hammock" : "Press Space to rest in the hammock");
         hud.setAct("REST");
       } else if (action.sleep) {
-        hud.hint(COARSE ? "Tap SLEEP to lie down" : "Press Space to sleep");
+        if (action.interior?.sleepingBag) hud.hint(COARSE ? "Tap SLEEP to doze sitting up" : "Press Space to doze sitting up");
+        else hud.hint(COARSE ? "Tap SLEEP to lie down" : "Press Space to sleep");
         hud.setAct("SLEEP");
       } else if (action === DEEP_DIVE) {
         hud.hint(COARSE ? "Tap DIVE to enter The Ooga Deep" : "Space · Dive into The Ooga Deep");
@@ -8107,6 +8108,7 @@
   // membership and the socket pose must agree or the zone change wakes it.
   const presenceFeet = player => {
     const feet = player.root.position.y - player.baseY, bed = player.bedroll;
+    if (player.camp?.seat?.beanbag) return Math.max(player.camp.seat.floor, feet);
     return bed?.personalBunk ? Math.max(bed.room.floor, feet) : feet;
   };
   const updatePlayerCave = (player) => {
