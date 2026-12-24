@@ -33,11 +33,11 @@ export const auditCast = async (rows, out, snapshot) => {
   const lines = [
     "# Personal Ooga migration review", "",
     "Compare the reviewed cast on top with the candidate below. Offline copies are withdrawn and restored. Other candidates are freshly baked.",
-    "Sampled checks cover portraits, actions, hat fits, wardrobe support, height changes where supported, signature selection and voice.",
+    "Sampled checks cover portraits, actions, hat fits, wardrobe support, height changes where supported, cleanroom suits, signature actions and keys, and voice.",
     "Keep existing owner edits. A missing publication does not imply an empty repository. All offline fallbacks stay in OBL.",
     "See audit.json for exact differences, body digests, available wardrobe slots, shared helpers and literal references to review in OBL.",
-    "", "| Character | Candidate | Publication | Wardrobe slots (candidate / published) | Shared helpers |",
-    "| --- | --- | --- | --- | --- |"
+    "", "| Character | Candidate | Publication | Offline Chat | Wardrobe slots (candidate / published) | Shared helpers |",
+    "| --- | --- | --- | --- | --- | --- |"
   ];
   await compareCast(rows, (handle, differences, text, result, existing) => {
     const row = byName.get(handle);
@@ -51,7 +51,7 @@ export const auditCast = async (rows, out, snapshot) => {
         handle: character.handle, digest: data.digest, differences: data.differences,
         source: made?.source || null, worn: Object.keys(made?.worn || {}), companion: Number.isInteger(parts.dog),
         shell: character.look?.shell || null, hats: data.hats, wardrobe: data.wardrobe, signature: data.signature,
-        resize: data.resize, reset: data.reset
+        resize: data.resize, reset: data.reset, samples: data.samples, signatureKey: data.signatureKey
       };
     };
     const kind = row.offline ? "offline" : "fresh";
@@ -60,12 +60,16 @@ export const auditCast = async (rows, out, snapshot) => {
     const status = !result ? "blocked" : !snapshot ? "unchecked" : !publication ? "unlisted"
       : publication.digest === candidate.digest ? "identical body"
       : publication.differences.length ? "review differences" : "different body, samples match";
-    records.push({ handle, source: row.source, helpers: row.helpers, references: [...files.get(handle)],
+    if (result?.archived) write(handle + "-chat.png", Buffer.from(result.archived.split(",")[1], "base64"));
+    const artwork = row.offline ? "pinned" : !result ? "unchecked" : !result.archived ? "generic"
+      : result.archived === result.portrait ? "same" : "separate";
+    records.push({ handle, artwork, source: row.source, helpers: row.helpers, references: [...files.get(handle)],
       kind, differences, candidate, status, publication });
     const link = (label, title) => "[" + title + "](" + handle + "-" + label + ".png)";
     const check = candidate ? link(kind, kind + (differences.length ? " review" : " match")) : differences.join(", ");
     const slots = candidate ? candidate.wardrobe.length + (publication ? " / " + publication.wardrobe.length : "") : "–";
-    lines.push("| " + [handle, check, publication ? link("published", status) : status, slots, row.helpers.length].join(" | ") + " |");
+    lines.push("| " + [handle, check, publication ? link("published", status) : status,
+      result?.archived ? link("chat", artwork) : artwork, slots, row.helpers.length].join(" | ") + " |");
     if (differences.length) process.exitCode = 1;
     console.log(handle, kind, differences.length ? differences.join(", ") : "matches", status);
   });

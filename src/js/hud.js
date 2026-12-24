@@ -8,27 +8,6 @@
   // by choice, `ooga-roster-sort`), Show away and the stats strip. This file hands it the island's contributors and their
   // faces, and keeps the presence, host and voice marks on its rows.
   const { STATE_LABELS } = BL.rosterPanel;
-  // The free-mode icon, the favicon with its black keyed out, made once a page (hud `create`).
-  let freeIcon = "", freeIconPending = false;
-  const keyFavicon = (favicon) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = favicon.width;
-    canvas.height = favicon.height;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(favicon, 0, 0);
-    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    for (let i = 0; i < image.data.length; i += 4) {
-      const brightness = Math.max(image.data[i], image.data[i + 1], image.data[i + 2]);
-      const alpha = Math.max(0, Math.min(1, (brightness - 24) / 56));
-      image.data[i + 3] = Math.round(alpha * 255);
-      if (alpha > 0 && alpha < 1) for (let color = 0; color < 3; color++) image.data[i + color] = Math.min(255, image.data[i + color] / alpha);
-    }
-    ctx.putImageData(image, 0, 0);
-    freeIcon = canvas.toDataURL("image/png");
-    // Whichever HUD is up now wears it; a later one takes it from `freeIcon`.
-    const free = document.getElementById("freeroam-icon");
-    if (free) free.src = freeIcon;
-  };
   const stampOf = (contributor) => contributor.lastContributionAt || contributor.lastCommitAt;
   // Local control is online only while signed in; remote presence remains independent. An NPC ghost track
   // (npc-ghosts.js) shows its own activity (a gorilla its Ooga's), never online: the player driving that character
@@ -63,8 +42,6 @@
     return donatedValueText;
   };
   const MESSAGE_FADE_MS = 300;
-  // The window width from which the top buttons stand as large as the equipment row's, each named inside it.
-  const WIDE_BANNER = 1100;
   // The bottom-centre log holds toasts, Commons lines and timed hints in arrival
   // order. Pool at most ten plain messages. The actual line budget includes wrapping.
   const LOG_MAX = 10, LOG_LIFE_MS = 8000;
@@ -239,8 +216,7 @@
         lastWidth: Number.isFinite(state.lastWidth) && state.lastWidth > 0 ? state.lastWidth : 440 };
     } catch { return null; }
   };
-  // Sign headings and the panel tabs' icons: sign-glyphs.js and native-icons.js draw them, shared with the Ooga Chat
-  // app. The tabs fill before sheet.js copies them for its windows.
+  // The menu and Ooga Chat share sign headings and icons.
   const { lettering: signLettering, letter: letterSign } = BL.signGlyphs;
   for (const el of document.querySelectorAll("[data-sign]")) letterSign(el);
   BL.nativeIcons.fill(document);
@@ -459,8 +435,7 @@
       donationMessageLabel: $("donation-message-label"),
       bananaPanel: $("bananas-panel"),
       subtitle: $("subtitle"),
-      topbar: document.querySelector(".topbar"), brand: document.querySelector(".brand"), stage: $("stage"),
-      clock: $("world-clock"), block: $("world-block"),
+      topbar: document.querySelector(".topbar"), stage: $("stage"),
       equipment: $("equipment-hud"), equipmentRow: document.querySelector(".weapon-equipment-row"), attack: $("attack-hud"),
       micNote: $("mic-note"),
       actions: [...document.querySelectorAll("[data-action]")],
@@ -472,10 +447,7 @@
       view: $("view-hud"),
       modeDestination: $("destination-hud"),
       modeDestinationLabel: $("destination-hud-label"),
-      modeFree: $("freeroam-icon"),
       modeFace: $("mode-face-icon"),
-      modeHealth: $("mode-health"),
-      modeHealthFill: $("mode-health-fill"),
       modeDestinationName: $("detached-destination-name"),
       primary: $("primary-hud"),
       primaryIcon: $("primary-icon"),
@@ -510,22 +482,11 @@
       recipe: $("recipe"),
       recipeText: $("recipe-text")
     };
-    // The free-mode icon is the favicon keyed out of its black: worked once a page (`freeIcon`, kept across scenes) in an
-    // idle moment, as its pixel pass and PNG encoding cost a long task when they ran in the image's load.
-    if (freeIcon) el.modeFree.src = freeIcon;
-    else if (!freeIconPending) {
-      freeIconPending = true;
-      const favicon = new Image();
-      favicon.onload = () => (window.requestIdleCallback || ((fn) => window.setTimeout(fn, 1)))(() => keyFavicon(favicon), { timeout: 2000 });
-      favicon.src = document.querySelector('link[rel="icon"][sizes="64x64"]').href;
-    }
     const sheet = BL.sheet.create({ signal });
     sheet.setPlaying(document.body.classList.contains("arcade-game"));
     el.primary.hidden = true;
     el.gorillaSmash.hidden = true;
     el.mode.hidden = true;
-    el.mode.dataset.health = String(healthEnabled);
-    el.modeHealth.hidden = true;
     el.weapon.hidden = true;
     el.magazine.hidden = true;
     el.jetpack.hidden = true;
@@ -538,7 +499,7 @@
     // layout on a phone's viewport.
     let viewW = window.innerWidth, viewH = window.innerHeight;
     on(window, "resize", () => { viewW = window.innerWidth; viewH = window.innerHeight; });
-    // Fit each environment's controls between the title and clock when their actual visible widths allow it.
+    // Fit equipment and scene controls around the rail.
     // Observers only schedule a pass after layout or equipment changes; ammo and animation never poll it.
     const bannerScene = document.body.dataset.activeScene;
     const setBanner = (foot, corner, edge) => {
@@ -559,9 +520,9 @@
         return { left: (r.left - stage.left) / stage.k, right: (r.right - stage.left) / stage.k,
           top: (r.top - stage.top) / stage.k, bottom: (r.bottom - stage.top) / stage.k, width: r.width / stage.k };
       };
-      // The new layout (game-menu.js): the rail at the top right, and at the top left the equipment row (beside the rail
+      // The shared layout (game-menu.js): the rail at the top right, and at the top left the equipment row (beside the rail
       // when it fits, else under it) with the place's own strip after it or under it.
-      const fitNext = () => {
+      const fitControls = () => {
         // Read before any write below: the stage's width does not move with the banner, and reading it after them forced a
         // second layout.
         const box = el.stage.getBoundingClientRect(), stageWidth = el.stage.offsetWidth;
@@ -622,7 +583,8 @@
         }
         // The mic note is measured while the layout is still clean, before the writes after it: the body's properties
         // restyle the whole page, and a read after them forced it again.
-        micRow = { left: free, right: rail.left, top: rail.top, bottom: rail.bottom, below: controlsBottom + 8, width: stageWidth, controls: Math.max(free, controlsRight) };
+        micRow = { left: free, right: rail.left, top: rail.top, bottom: rail.bottom, below: controlsBottom + 8,
+          width: stageWidth, controls: Math.max(free, controlsRight), foot: controlsBottom + rowTop, setBanner };
         placeMic();
         const bottom = `${controlsBottom + 8}px`;
         bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);
@@ -631,107 +593,44 @@
         // The rail's corner, from its left edge to the screen's right, which a screen over the banner leaves it (the
         // Ember Den's table view, poker-panel.css).
         bannerStyle(document.body, "--rail-room", `${Math.ceil(stageWidth - rail.left)}px`);
-        // As high as a panel may reach: as far under the buttons as the highest of them stands under the screen's top
-        // (under the rail alone, as far as the rail stands).
-        const foot = Math.round(controlsBottom + rowTop);
-        bannerStyle(document.body, "--banner-foot", `${foot}px`);
-        setBanner(foot, Math.round(rail.bottom + rail.top), controlsRight);
       };
+      const radar = $("minimap"), touch = window.matchMedia("(pointer: coarse)");
       const fitBanner = () => {
         bannerFrame = 0;
         if (document.body.dataset.activeScene !== bannerScene) return;
-        if (document.body.dataset.ui === "next") { fitNext(); return; }
-        // The Sign in button's and the bell's room, set before the clock is measured: the clock stands clear of them. The
-        // bell stands left of the Sign in button where that shows (`--hub-banner-bell-slot`, the buttons right of it).
-        const accountWidth = accountTop().offsetWidth, bellWidth = bellTop().offsetWidth;
-        bannerStyle(el.topbar, "--hub-banner-account", `${(accountWidth ? accountWidth + 8 : 0) + (bellWidth ? bellWidth + 8 : 0)}px`);
-        bannerStyle(el.topbar, "--hub-banner-bell-slot", accountWidth ? "3" : "2");
-        const box = el.stage.getBoundingClientRect();
-        stage.left = box.left; stage.top = box.top; stage.k = el.stage.offsetWidth ? box.width / el.stage.offsetWidth : 1;
-        const brand = inStage(el.brand), clock = inStage(el.clock), block = inStage(el.block);
-        const topbar = getComputedStyle(el.topbar), row = getComputedStyle(el.equipmentRow);
-        const fontSize = parseFloat(getComputedStyle(el.clock).fontSize) || 22;
-        const scale = Math.max(0.7, Math.min(0.85, 0.7 + (fontSize - 13) / 60));
-        const leftEdge = brand.right + 12, measured = Math.min(clock.left, block.width ? block.left : clock.left) - 12 - leftEdge;
-        // The clock stands left of the two buttons and the Sign in button, so it moves with their width. Work out the room
-        // there would be beside the small buttons and beside the wide ones, so the choice never depends on the last one.
-        const topEdge = Math.min(brand.top, clock.top, block.top), bottomEdge = Math.max(brand.bottom, clock.bottom, block.bottom);
-        const narrowSide = Math.round(Math.max(28, Math.min(36, bottomEdge - topEdge))), wideSide = Math.round(78 * scale);
-        const shownWidth = parseFloat(topbar.getPropertyValue("--hub-banner-button-w")) || parseFloat(topbar.getPropertyValue("--hub-banner-button")) || 36;
-        const buttons = 2 + (accountWidth ? 1 : 0) + (bellWidth ? 1 : 0);
-        const narrowRoom = measured + buttons * (shownWidth - narrowSide), wideRoom = measured + buttons * (shownWidth - wideSide);
-        let presetWidth = 0, presetCount = 0;
-        if (presets && !presets.hidden && getComputedStyle(presets).display !== "none") {
-          for (const button of presets.children) {
-            if (button.hidden || getComputedStyle(button).display === "none") continue;
-            presetWidth += button.offsetWidth; presetCount++;
-          }
-          presetWidth += Math.max(0, presetCount - 1) * (parseFloat(getComputedStyle(presets).columnGap) || 0);
+        if (touch.matches) {
+          // The drawer lifts both buttons. Combat adds Attack and puts Jump above it.
+          const jump = el.act.getBoundingClientRect(), attack = el.attack.getBoundingClientRect();
+          const limit = Math.min(jump.height ? jump.top : viewH, attack.height ? attack.top : viewH);
+          bannerStyle(radar, "--map-limit", Math.floor(limit) + "px");
         }
-        let compactWidth = 0, count = 0, expanded = false;
-        for (const button of el.equipmentRow.children) {
-          if (button.hidden || getComputedStyle(button).display === "none") continue;
-          compactWidth += button === el.weapon ? 78 : button.offsetWidth;
-          if (button === el.weapon) expanded = button.dataset.equipped === "true" && button.dataset.skin !== "ghost";
-          count++;
-        }
-        compactWidth += Math.max(0, count - 1) * (parseFloat(row.columnGap) || 0);
-        const presetSpace = presetWidth + (presetCount && count ? 12 : 0);
-        // On a wide screen with the row in the banner the top buttons stand as large as the row's, each named inside it.
-        const fullWidth = (compactWidth + (expanded ? 140 : 0)) * scale + presetSpace;
-        const wide = window.innerWidth >= WIDE_BANNER && fullWidth <= wideRoom;
-        const banner = wide || fullWidth <= narrowRoom ? "full" : compactWidth * scale + presetSpace <= narrowRoom ? "compact" : "below";
-        const paddingLeft = parseFloat(topbar.paddingLeft) || 0, paddingRight = parseFloat(topbar.paddingRight) || 0;
-        // Below the title (a phone), the row sits close under the banner's text and near the screen's left edge, still
-        // inside a notch's safe area.
-        const belowLeft = Math.max(4, paddingLeft - 4);
-        const top = banner === "below" ? bottomEdge + 4 : (topEdge + bottomEdge - 52 * scale) / 2;
-        // The controls and sound buttons at the top right. With the row below the title (a phone) they take its buttons'
-        // size and margins: as tall as they are, 4px from the top and right edges and from each other, inside any safe
-        // area. Otherwise they stand in line with the row: as tall as the banner's text (28 to 36px), their tops level with
-        // the row's buttons' tops, 8px from the right edge (past any safe area) and from each other.
-        const below = banner === "below", paddingTop = parseFloat(topbar.paddingTop) || 0;
-        const side = below || wide ? Math.round(52 * scale) : narrowSide;
-        bannerStyle(el.topbar, "--hub-banner-button", `${side}px`);
-        bannerStyle(el.topbar, "--hub-banner-button-w", `${wide ? wideSide : side}px`);
-        if (el.topbar.dataset.bannerLabels !== String(wide)) el.topbar.dataset.bannerLabels = String(wide);
-        bannerStyle(el.topbar, "--hub-banner-button-top", `${below ? Math.max(4, paddingTop - 6) : Math.round(top * 10) / 10}px`);
-        bannerStyle(el.topbar, "--hub-banner-button-right", below ? `${Math.max(4, paddingRight - 4)}px` : "calc(var(--safe-right) + 8px)");
-        bannerStyle(el.topbar, "--hub-banner-button-gap", `${below ? 4 : 8}px`);
-        if (el.equipment.dataset.banner !== banner) el.equipment.dataset.banner = banner;
-        bannerStyle(el.equipment, "--hub-equipment-scale", String(scale));
-        bannerStyle(el.equipment, "--hub-equipment-left", `${banner === "below" ? belowLeft : leftEdge}px`);
-        bannerStyle(el.equipment, "--hub-equipment-top", `${top}px`);
-        bannerStyle(el.equipment, "--hub-equipment-width", `${Math.max(0, window.innerWidth - paddingLeft - paddingRight) / scale}px`);
-        const equipmentHeight = count ? el.equipmentRow.offsetHeight * scale : 0;
-        let controlsBottom = top + equipmentHeight, controlsRight = Math.ceil(leftEdge + (compactWidth + (expanded ? 140 : 0)) * scale);
-        if (presets && presetCount) {
-          const presetTop = banner === "below" ? top + equipmentHeight + (count ? 8 : 0) : (topEdge + bottomEdge - 28) / 2;
-          const equipmentWidth = (compactWidth + (banner === "full" && expanded ? 140 : 0)) * scale;
-          const presetLeft = banner === "below" ? belowLeft : leftEdge + equipmentWidth + (count ? 12 : 0);
-          bannerStyle(presets, "--banner-equipment-right", `${inStage(el.equipmentRow).left + equipmentWidth + 8}px`);
-          bannerStyle(presets, "--banner-presets-top", `${presetTop}px`);
-          bannerStyle(presets, "--banner-presets-left", `${presetLeft}px`);
-          bannerStyle(presets, "--banner-presets-width", `${Math.max(0, window.innerWidth - presetLeft - paddingRight)}px`);
-          controlsBottom = Math.max(controlsBottom, presetTop + presets.offsetHeight);
-          controlsRight = Math.ceil(presetLeft + presetWidth);
-        }
-        const bottom = `${Math.max(bottomEdge, controlsBottom) + 8}px`;
-        bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);
-        bannerStyle(el.micNote, "--hub-equipment-bottom", bottom);
-        // Where the banner's controls end, for a scene's own strip under them (Ooga Mine's).
-        bannerStyle(document.body, "--banner-controls-bottom", bottom);
-        // As high as a panel may reach: as far under the banner's buttons as they stand under the screen's top.
-        const foot = Math.round(Math.max(bottomEdge, controlsBottom) + (below ? 4 : top));
-        bannerStyle(document.body, "--banner-foot", `${foot}px`);
-        setBanner(foot, below ? foot : Math.round(Math.max(clock.bottom, block.bottom, top + side + top)), controlsRight);
+        fitControls();
       };
       const scheduleBanner = () => {
         if (!bannerFrame) bannerFrame = window.requestAnimationFrame(fitBanner);
       };
       const bannerResize = new ResizeObserver(scheduleBanner), bannerEquipment = new MutationObserver(scheduleBanner);
       // Cabinet zooms resize the stage without changing the viewport or the title's own size.
-      for (const node of [el.topbar, el.brand, el.clock, el.block, el.equipmentRow, accountTop(), bellTop(), $("rail")]) bannerResize.observe(node);
+      for (const node of [el.topbar, el.equipmentRow, accountTop(), bellTop(), $("rail")]) bannerResize.observe(node);
+      // Jump can move without resizing when the combat button or drawer changes state.
+      for (const node of [el.act, el.attack, el.sheet]) bannerResize.observe(node);
+      bannerEquipment.observe(el.attack, { attributes: true, attributeFilter: ["hidden"] });
+      bannerEquipment.observe(el.sheet, { attributes: true, attributeFilter: ["data-open", "data-sticks", "data-dock"] });
+      on(touch, "change", scheduleBanner);
+      if (bannerScene === "hub") {
+        // HQ is built after the HUD, sometimes several frames later. Watch for the row only until it mounts.
+        const attach = () => {
+          const action = document.querySelector(".banner-action");
+          if (!action) return;
+          mount.disconnect();
+          bannerResize.observe(action);
+        };
+        const mount = new MutationObserver(attach);
+        mount.observe(document.body, { childList: true });
+        attach();
+        bannerResize.observe($("duel-stack"));
+        listeners.push(() => mount.disconnect());
+      }
       if (presets) {
         bannerResize.observe(presets);
         bannerEquipment.observe(presets, { attributes: true, subtree: true, childList: true, characterData: true, attributeFilter: ["hidden", "disabled"] });
@@ -741,18 +640,22 @@
       });
       on(window, "resize", scheduleBanner);
       listeners.push(() => {
+        micRow = null;
+        radar.style.removeProperty("--middle-bottom");
+        radar.style.removeProperty("--map-limit");
         bannerResize.disconnect();
         bannerEquipment.disconnect();
         window.cancelAnimationFrame(bannerFrame);
-        if (presets) for (const property of ["--banner-presets-top", "--banner-presets-left", "--banner-presets-width", "--banner-equipment-right"]) presets.style.removeProperty(property);
+        if (presets) for (const property of ["--banner-presets-top", "--banner-presets-left", "--banner-presets-width"]) presets.style.removeProperty(property);
         delete el.equipment.dataset.banner;
-        for (const property of ["--hub-equipment-scale", "--hub-equipment-left", "--hub-equipment-top", "--hub-equipment-width"]) el.equipment.style.removeProperty(property);
+        for (const property of ["--hub-equipment-scale", "--hub-equipment-left", "--hub-equipment-top"]) el.equipment.style.removeProperty(property);
         el.messageStack.style.removeProperty("--hub-equipment-bottom");
         el.micNote.style.removeProperty("--hub-equipment-bottom");
         document.body.style.removeProperty("--banner-controls-bottom");
         document.body.style.removeProperty("--banner-foot");
-        for (const property of ["--hub-banner-button", "--hub-banner-button-w", "--hub-banner-button-top", "--hub-banner-button-right", "--hub-banner-button-gap", "--hub-banner-account", "--hub-banner-bell-slot"]) el.topbar.style.removeProperty(property);
-        delete el.topbar.dataset.bannerLabels;
+        el.equipmentRow.style.removeProperty("--hub-equipment-wrap");
+        el.equipmentRow.style.removeProperty("--hub-equipment-gap");
+        document.body.style.removeProperty("--rail-room");
       });
       scheduleBanner();
     }
@@ -871,15 +774,8 @@
     const setMapViews = views => { mapViews = views; };
     BL.destinationMap.connect(mapProvider);
     let destinationAnchored = false, destinationX = 0, destinationY = 0, destinationZ = 0;
-    let destinationLabelTimer = 0;
     const showDestinationLabel = text => {
       if (el.modeDestinationName.textContent !== text) el.modeDestinationName.textContent = text;
-      window.clearTimeout(destinationLabelTimer);
-      el.modeDestinationName.classList.toggle("show", !!text);
-      destinationLabelTimer = text ? window.setTimeout(() => {
-        destinationLabelTimer = 0;
-        el.modeDestinationName.classList.remove("show");
-      }, 3000) : 0;
     };
     const showAreaLabel = () => showDestinationLabel(areaLabel);
     const fadeDetachedName = (force = false) => {
@@ -910,7 +806,7 @@
       showDestinationLabel(destinationLabels[name]);
     };
     let gorillaEntry = null, gorillaView = "orbit", gorillaCombat = false, gorillaCombatEnabled = true;
-    let modeName = "", modeGeometry = null, modeFrame = null, modeSelected = false, modeCombat = false, modeView = "", modeHealth = -1, modeHealthMax = 0, modeGorilla = false;
+    let modeName = "", modeGeometry = null, modeFrame = null, modeSelected = false, modeCombat = false, modeView = "", modeGorilla = false;
     let modeActor = null, modeCombatEnabled = true, modeVisible = true;
     const setMode = (cave, combat = false, view = cave ? "orbit" : "detached", visible = true, combatEnabled = true) => {
       const gorilla = gorillaEntry ? gorillaEntry.gorilla : null;
@@ -937,26 +833,12 @@
         modeName = name;
         modeGeometry = geometry;
       }
-      if (!!gorilla !== modeGorilla) { modeGorilla = !!gorilla; el.mode.dataset.gorilla = String(modeGorilla); }
+      modeGorilla = !!gorilla;
       if (selected !== modeSelected) {
         modeSelected = selected;
         el.mode.dataset.selected = String(selected);
       }
       if (el.modeFace.hidden === selected) el.modeFace.hidden = !selected;
-      const showHealth = healthEnabled && selected;
-      if (el.modeHealth.hidden === showHealth) el.modeHealth.hidden = !showHealth;
-      if (showHealth) {
-        const sourceHealth = gorilla ? gorillaEntry.health : cave && cave.health;
-        const healthMax = sourceHealth ? sourceHealth.max : BL.crew.HEALTH_MAX;
-        const health = sourceHealth ? Math.max(0, Math.min(healthMax, sourceHealth.value)) : healthMax;
-        if (health !== modeHealth || healthMax !== modeHealthMax) {
-          modeHealth = health;
-          modeHealthMax = healthMax;
-          el.modeHealthFill.style.transform = `scaleY(${health / healthMax})`;
-          el.modeHealth.setAttribute("aria-valuemax", String(healthMax));
-          el.modeHealth.setAttribute("aria-valuenow", String(Math.ceil(health)));
-        }
-      }
       if (stateChanged) { modeCombat = combat; modeView = view; modeCombatEnabled = combatEnabled; syncAttack(); }
       if (identityChanged || stateChanged) {
         el.mode.dataset.shooter = String(selected && combat && combatEnabled);
@@ -1028,7 +910,7 @@
       }
       if (el.primary.hidden !== (!available || !!gorillaEntry)) el.primary.hidden = !available || !!gorillaEntry;
       if (available && geometry !== primaryGeometry) {
-        renderPrimaryIcon(el.primaryIcon, geometry, ownerName === "timechainb");
+        renderPrimaryIcon(el.primaryIcon, geometry, BL.characterLegacy.get(ownerName)?.fit?.tallIcon);
         primaryGeometry = geometry;
       }
       if (selected !== primarySelected || aiming !== primaryAiming) {
@@ -2413,7 +2295,7 @@
     on(window, "keydown", (e) => {
       if (e.key !== "Escape" || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       if (e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); return; }
-      // Chat owns IME state and first returns focus from its editor to its tab.
+      // Chat owns IME state and returns focus from its editor to Menu or the full-screen control.
       if (e.target.id === "chat-input" || e.target.id === "chat-display") return;
       // A field marked `data-own-escape` (the seated HUD's typed bet) takes Escape itself, to put back what was typed.
       if (e.target.closest && e.target.closest("[data-own-escape]")) return;
@@ -2468,8 +2350,7 @@
       mainBoard.dispose();
       el.board.classList.remove("board-floating");
       el.board.removeAttribute("style");
-      window.clearTimeout(destinationLabelTimer);
-      el.modeDestinationName.classList.remove("show");
+      el.modeDestinationName.textContent = "";
     };
     // Hidden until a scene's pilot shows it (pilot.js `syncModeHud`): a game with no pilot (Drop, Orbit, Mine, the hall's
     // machines and cabinets) has no carry or combat to switch between.
@@ -2485,7 +2366,7 @@
       },
       el, genesis, showGenesisPortal, openReader, closeReader, openFeed, openRecipe, closeRecipe, dismissOutside, openBoard, closeBoard, updateBoard, restoreBoards, setPanelsHidden, foldPanels, setRosterRow, setStats, setAct, setMode, setWeaponSkin, setDestinations, setMapViews, setGorilla, setGorillaSmashPower, setDetachedView, fadeDetachedName, setAreaLabel, setPrimary, setWeapon, setMagazine, setJetpack, setSubtitle, onAction, toast, toastShown, chat: chatLine, tooltip, hint, hideHint, letterSign, selectTab, setPileValueVisible, dispose };
   };
-  // The menu and classic banner share the account actions. The sheet keeps one set of session controls.
+  // The menu and rail share the account actions. The sheet keeps one set of session controls.
   const ROOM_WORDS = { replaced: "open in another tab", full: "island full" };
   // What voice needs cannot change in a page's life: worked out once, so the button can name what this browser lacks
   // before the visitor is asked to join.
@@ -2535,9 +2416,6 @@
       top.dataset.signed = String(!!me);
       top.dataset.action = me ? "account-logout" : "account-login";
     }
-    const classic = document.body.dataset.ui === "classic";
-    writeAccount("account-login", "hidden", !classic || !backend || !!me);
-    writeAccount("account-logout", "hidden", !classic || !me);
     writeAccount("account-rejoin", "hidden", !me || !words);
     writeAccount("account-rejoin", "title", words);
     const chat = BL.chatCall?.room;
@@ -2553,7 +2431,7 @@
     // voice. In voice the microphone is Mute or Unmute in Ooga Chat's colours (green while live, red while muted), says
     // Reconnecting voice while a dropped voice comes back (still setting the mute it lands with), and says why a
     // returning visitor's voice failed rather than offering an unexplained Unmute.
-    const showControls = live || backend && !classic;
+    const showControls = live || backend;
     // A returning visitor's first pointerup starts listening before the click. Keep that click and
     // a recovering speaker's choice of how to land available while their connection is joining.
     const resuming = voice.returning || voice.reconnecting, inVoice = voice.enabled || resuming;
@@ -2584,43 +2462,60 @@
   // `keyed` is whether the page reserves M for voice mute outside editable fields.
   const MIC_ON_MS = 1500, MIC_COARSE = window.matchMedia("(pointer: coarse)").matches;
   let micShown = "", micTimer = 0;
-  // Under the new layout the note stands up in the rail's row (`micRow`, from `fitNext`: the free stretch between the
-  // controls on the left and the rail), in the screen's middle where it fits there, else in the middle of that stretch;
-  // where it fits neither, under the controls. Placed again whenever the banner is fitted or the note's words change. A
-  // phone or a touch screen has only the rail's microphone button (`#rail-mic`), not the note (style.css).
+  // The middle of the banner belongs to visible actions only. Measure every line before moving any of them.
+  // A wide later line can drop below the controls without pulling the first one out of the rail.
   let micRow = null;
-  // The duel's boxes (duel.js) stand in the screen's middle under the mic note, whose foot is `foot` (0 while hidden),
-  // else at the top of the rail's row; under the controls where they would meet them or the rail.
-  const placeDuel = (foot) => {
-    const stack = $("duel-stack"), w = stack.offsetWidth, mid = micRow.width / 2;
-    if (!w) return;
-    const fits = mid - w / 2 >= micRow.controls + 12 && mid + w / 2 <= micRow.right - 12;
-    const top = `${Math.max(fits ? micRow.top : micRow.below, foot ? foot + 8 : 0)}px`;
-    if (stack.style.getPropertyValue("--duel-top") !== top) stack.style.setProperty("--duel-top", top);
+  const middle = Array.from({ length: 5 }, () => ({ node: null, width: 0, height: 0 }));
+  const measureLine = (line, node) => {
+    line.width = node && !node.hidden ? node.offsetWidth : 0;
+    line.height = line.width ? node.offsetHeight : 0;
+    line.node = line.height ? node : null;
+  };
+  const positionLine = (node, x, y, row) => {
+    if (node.dataset.row !== row) node.dataset.row = row;
+    if (node.style.getPropertyValue("--mic-x") !== x) node.style.setProperty("--mic-x", x);
+    if (node.style.getPropertyValue("--mic-top") !== y) node.style.setProperty("--mic-top", y);
+  };
+  // The touch radar starts below the visible banner actions.
+  const clearMinimap = bottom => {
+    const style = $("minimap").style, limit = Math.ceil(bottom) + "px";
+    if (style.getPropertyValue("--middle-bottom") !== limit) style.setProperty("--middle-bottom", limit);
   };
   const placeMic = () => {
-    const note = $("mic-note"), den = $("poker-now"), music = den && !den.hidden ? den : $("keep-now");
-    const playing = music && !music.hidden;
-    if (!micRow || document.body.dataset.ui !== "next") return;
-    const pet = $("pet-note"), noted = note.offsetWidth > 0;
-    if (!noted && !playing && pet.hidden) { placeDuel(0); return; }
-    // Size the controls as one column. Only the first item sits in the rail.
-    const w = Math.max(note.offsetWidth, pet.offsetWidth, playing ? music.offsetWidth : 0);
-    const h = (playing ? music : noted ? note : pet).offsetHeight, { left, right, width } = micRow, gap = 12, mid = width / 2;
-    const fits = right - left - 2 * gap >= w, centred = mid - w / 2 >= left + gap && mid + w / 2 <= right - gap;
-    const row = fits ? "banner" : "below", x = `${fits && !centred ? (left + right) / 2 : mid}px`;
-    const y = fits ? (micRow.top + micRow.bottom - h) / 2 : micRow.below;
-    const place = (line, top) => {
-      if (line.dataset.row !== row) line.dataset.row = row;
-      if (line.style.getPropertyValue("--mic-x") !== x) line.style.setProperty("--mic-x", x);
-      if (line.style.getPropertyValue("--mic-top") !== top) line.style.setProperty("--mic-top", top);
-    };
-    if (playing) place(music, y + "px");
-    const noteTop = playing ? y + h + 5 : y;
-    if (noted) place(note, noteTop + "px");
-    const petTop = noted ? noteTop + note.offsetHeight + 6 : noteTop;
-    if (!pet.hidden) place(pet, petTop + "px");
-    placeDuel(!pet.hidden ? petTop + pet.offsetHeight : noted ? noteTop + note.offsetHeight : y + h);
+    if (!micRow) return;
+    const note = $("mic-note"), pet = $("pet-note"), duel = $("duel-stack");
+    const action = document.querySelector(".banner-action"), panel = document.querySelector(".banner-panel");
+    const den = $("poker-now");
+    measureLine(middle[0], den && !den.hidden ? den : $("keep-now"));
+    measureLine(middle[1], note);
+    measureLine(middle[2], pet);
+    measureLine(middle[3], action);
+    measureLine(middle[4], duel);
+    const { top, bottom, below, right, width } = micRow, mid = width / 2;
+    let y = top, foot = micRow.foot, edge = micRow.controls;
+    for (const line of middle) {
+      const node = line.node;
+      if (!node) continue;
+      // A wrapped equipment row can extend further right than the first one.
+      const left = y + line.height > bottom && below > bottom + 8 ? micRow.controls : micRow.left;
+      const fits = y < bottom && right - left >= line.width + 24;
+      if (!fits) y = Math.max(y, below);
+      const x = fits ? Math.max(left + 12 + line.width / 2, Math.min(mid, right - 12 - line.width / 2)) : mid;
+      positionLine(node, x + "px", y + "px", fits ? "banner" : "below");
+      y += line.height + 6;
+      // The drawer and movable windows must leave the folded action reachable too.
+      if (node === action) {
+        foot = Math.max(foot, y);
+        edge = Math.max(edge, Math.ceil(x + line.width / 2));
+      }
+      line.node = null;
+    }
+    clearMinimap(y);
+    // An open panel scrolls in the space left below both the actions and the side controls.
+    if (panel) positionLine(panel, "50%", Math.max(y, below) + "px", "below");
+    const limit = Math.ceil(foot) + "px";
+    if (document.body.style.getPropertyValue("--banner-foot") !== limit) document.body.style.setProperty("--banner-foot", limit);
+    micRow.setBanner(Math.ceil(foot), Math.round(bottom + top), edge);
   };
   // Why the microphone's last try failed. Voices the browser will not play yet (`blocked`) are no failure of it.
   const micFailure = (voice) => voice.micWanted || voice.joining ? "" : voice.micError || (voice.blocked ? "" : voice.error) || "";
@@ -2803,7 +2698,7 @@
     if (name) list.append(rows.get(name).parentElement);
   };
   // A game's exits say where they go: back to the arcade when one of its cabinets started it, else the island. A
-  // header button names the place in its span (a phone shows only "Back"), and the new layout's menu reads it from
+  // header button names the place in its span (a phone shows only "Back"), and the menu reads it from
   // there; a card's button says it all.
   const leaveTo = (scene, home) => {
     const place = home === "arcade" ? "arcade" : "the island";

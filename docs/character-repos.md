@@ -1,15 +1,25 @@
 # Characters from contributors' own repositories
 
-Status: the baked format, its validator, the repository reader, the Worker's side and saving from the studio are
-built. For example, w-s-bitcoin's Ooga is read from
-[w-s-bitcoin/ooga](https://github.com/w-s-bitcoin/ooga). The Worker's side is on in staging and
-production (`CHARACTER_REPOS`), each with its own GitHub App for saving from the studio (Saving from the island,
-below). New players start here: their Ooga goes to their repository, with no pull request where open joining is on
-([open-joining.md](open-joining.md)) and one joining file to the cast where it is not yet. Still to do: a
-"Check now" button in the page, the studio changing a joined Ooga's body and colours (its code is not in the cast,
-so its hat, mask, pet species and pet size can change there), and the body version
-rules (Body versions and lands, agreed and not yet built). How a contributor's
-agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
+With [open joining](open-joining.md), sign in with GitHub to play. To share a
+custom look, publish it in your own public `ooga` repository. If you already
+use `ooga-characters` or a linked repository you renamed, keep its history
+and existing layout. The island reads the default branch. Only when joining
+is closed does a newcomer without a cast entry need a joining PR.
+
+Staging and production both read personal repositories (`CHARACTER_REPOS`).
+Each has its own GitHub App for [saving from Studio](#saving-from-the-island).
+[Make your Ooga](make-your-ooga.md#10-your-own-character-repository) covers
+setup, baking and publication.
+
+## When a change appears
+
+The island ships its [built-in cast](character-bundles.md) with each game release.
+Ooga Chat bundles the cast for profile previews and ships its own [face sheet](ooga-chat-app.md#artwork).
+On the island, a verified personal revision can replace a look without waiting for a release.
+A failed download or digest check leaves the last good look in place.
+
+Older tabs receive a 404 for the retired catalog and keep their bundled cast.
+The Worker leaves historical catalog files and portraits in storage.
 
 ## What exists now
 
@@ -34,9 +44,11 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     `POST /api/characters/repo/sync` is Check now.
     The [migration notice](review-notices.md#moving-your-ooga-srcjscharacter-movejs) adds `?migration=1` to either
     request. Only this private reply includes the account ID and a layout hint from the synced head.
-    After a successful sync the Worker can read one bounded manifest and check one conventional builder
-    path by HEAD, subject to the character read limiter per owner. Neither check changes publication.
-    An unavailable hint or unknown source status gives no evidence of a missing file.
+    After a successful sync the Worker can read one bounded manifest and check up to five conventional
+    paths by HEAD under one deadline, subject to the character read limiter per owner. These are the
+    editable source, portrait, original builder and, where applicable, fittings and a historical Chat
+    tile or pinned shell. The reviewed cast determines the list. These checks do not change publication.
+    A 404 indicates a missing path. A failed request is inconclusive. Presence alone cannot verify contents.
   - Reading: on sign-in; at once on a push, from the island App's webhook or the repository's own
     (`POST /api/characters/push`, unsigned, limited per address and used only as a nudge: it names a repository the
     Worker already reads, by id, and the Worker reads it from GitHub as always, at most once every 10 s an account; an
@@ -174,6 +186,31 @@ Review the named differences with the owner. Don't replace their builder
 or settings to force a match. The comparison covers the body only. Check
 personal outfits, movement clips, pets and special actions separately.
 
+### Finish a partial migration
+
+If your manifest already names your character, keep the original checkout intact.
+Use a clean OBL build and a new output directory outside your repository.
+
+```sh
+node scripts/personal-ooga.mjs complete your-login /path/to/ooga untracked/my-files
+```
+
+Read `README.md` and compare both sheets. Keep the report and `reference/` local.
+Only `additions/` contains proposed files. Check for alternate locations first.
+Review the current portrait rendered from your own checked-out body separately
+from the historical tile in `legacy/`. Generic Chat tiles stay shared. A missing
+editable builder can be proposed only for an identical fresh bake under its
+original name. Otherwise locate your own source and review any differences.
+
+The command leaves existing files in place, even in a partial archive. A
+different personal design can still produce a nonzero comparison result.
+Stop and review it with the owner. Never replace the live design to force
+a match. Use the declared spelling and folder, including standard 1 or a
+former name. If the layout or checkout changes, regenerate before copying.
+Compare the [archive](#legacy-archive) with `verify-legacy` and the live body
+with `verify` separately. A [pinned offline copy](#reviewed-offline-copies)
+uses its original reviewed files and separate importer instead.
+
 ### Publish only when you choose
 
 Keep the report, previews and reference local. Save the prior commit and
@@ -223,10 +260,15 @@ snapshot, publication status is unchecked. Unlisted only means absent
 from the supplied list. Check the owner's repository before migrating.
 
 Open `README.md` for comparison sheets. In `audit.json`, check the candidate
-and publication separately. A candidate mismatch exits nonzero. Publication
+and publication separately. Compare the `samples` hashes before and after
+a fitting change using the same browser and machine. The hash covers the
+sampled images, transforms and behaviour, including the cleanroom suit and
+signature key. A candidate mismatch exits nonzero. Publication
 differences call for owner review and leave the export check independent.
 Preserve the owner's edits even if the samples match. The report stages
-nothing for publication. Keep the output local.
+nothing for publication. Keep the output local. The offline Chat column
+links to a historical tile where one exists. A generic face stays shared,
+and a pinned portrait keeps its separate approval.
 
 Review the shared helper names, fit and wardrobe evidence, and matching
 quoted names in top-level JS files under `src/js`, `src/ooga-chat` and
@@ -271,7 +313,8 @@ Deploy readers with coordinate table support before publishing a fresh
 migration. Older readers reject unknown mesh fields.
 The output directory must be new. It contains a standard 2 manifest, the
 Worker-validated body, an 80 by 80 `character/<handle>/portrait.png` and
-the personal builder in `character/<handle>/src/`. This portrait is a local
+the personal builder in `character/<handle>/src/`. The [legacy archive](#legacy-archive)
+also travels with the character. This portrait is a local
 candidate for offline review. Publishing it does not change Chat’s atlas.
 The tool rejects a mismatched owner, stale source stamp or equipped bake.
 Shared models, animation, collision, item rules and validation stay in OBL.
@@ -510,6 +553,40 @@ The island owns animation, timing, contact rules, shared gear and the
 standing eye target. Published measurements cannot select a local portrait,
 authorize wardrobe rebuilding or lower the minimum helmet size.
 
+### Legacy archive
+
+New cast exports include a `legacy/` folder beside the editable source.
+Keep the original `voxel.js` there, including any OBL helper references.
+Where the character has individual fit settings, `fit.json` records them.
+Where standalone Chat has an individual atlas cell, `legacy/portrait.png`
+preserves it separately from the newly rendered `portrait.png`. The
+generic tile stays in OBL. Keep the archive unchanged as you edit your
+current character.
+
+For an existing repository that already declares a body, use the same
+OBL checkout and Chrome as for migration. With the owner's consent, stage
+only a missing archive into a new directory outside that repository.
+
+```sh
+node scripts/personal-ooga.mjs legacy "$login" "$checkout" untracked/legacy-review
+```
+
+Compare the proposed folder to the original cast. It follows the declared
+name and layout, including a former handle. If accepted, copy only that
+folder to its matching location in the checkout. Never replace an existing
+folder. Check it from the same build before committing.
+
+```sh
+node scripts/personal-ooga.mjs verify-legacy "$login" "$checkout"
+```
+
+The check compares exact file bytes, including PNG encoding. Review any
+differences before proceeding. Neither command runs player code or changes
+the checkout, manifest, current art or body. The archive records the island
+fallback even when the live body has changed. It cannot grant permissions
+or install a replacement on the island. Pinned offline characters, including
+Apple, keep the separate importer below.
+
 ## Reviewed offline copies
 
 An owner's standard 2 checkout can also supply the art for the first frame,
@@ -525,6 +602,12 @@ repository IDs, minimum helmet size, wardrobe permission and the digest
 of the old body that needs the compatibility fit. The asset pins cover the
 raw file bytes of each reviewed file, including `legacy/shell.json`.
 The module pin covers the exact generated `character-fits.js` bytes.
+The `legacy` entries in that policy hold existing cast fittings until a
+separate review of the owner's files. They keep hat lifts, visor treatments,
+grip and sling positions, icon framing and historic key defaults out of
+the shared routines. The island alone grants `reviewedHead` and
+`reviewedBody`. A live body cannot add or replace these settings.
+An explicit signature key still takes precedence.
 Every build checks the island's builder, Chat portrait, generated module and
 ownership records before bundling. Review any pin changes independently
 from the submitted assets. The importer reads local files, checks the manifest, ownership, bake, source
@@ -633,8 +716,9 @@ custom Ooga, choose **Reserve for 1 hour** to get exclusive time to publish.
 Your GitHub login and the time remaining appear above the original sign.
 With a default Ooga you can claim directly through GitHub without reserving.
 
-The card stays at the top center while you move around the room. Close it
-with × or Escape and use the room button to reopen it. Only the holder sees
+Every HQ and B1 bedroom has **Room controls** at the top of the screen.
+Open it for sound levels and the actions available to you in that room.
+Close the card with × or Escape. Only the holder sees
 **Give up reservation**. Choosing it ends the hold immediately.
 
 Choose **Copy clanker prompt** at the door and paste it into your assistant.
@@ -725,14 +809,14 @@ owner's name and whole days away. A new reservation protects the next hour.
 The existing decor stays until a replacement claim succeeds. Without a
 successful claim or backup, the incumbent keeps the room.
 
-In the Personal Bedrooms preview a permanent owner can add or remove
+A permanent bedroom owner can add or remove
 guests and enable or silence knocks under My Room in the island profile.
 Guest lists follow the owner through moves and swaps. Losing a claim
 deletes the list. A one-hour reservation grants no guest controls.
 A visitor can knock or view the owner from the corridor. An eligible
 owner can request a swap there without guest access. Do Not Disturb
-suppresses both new requests. In the combined local doors preview,
-use the door card or My Room to turn Do Not Disturb on or off. Turning
+suppresses both kinds of requests. Use **Room controls** or **My Room**
+to turn Do Not Disturb on or off. Turning
 it off restores the owner's choice about knocks. Removing a guest while
 the door is secured returns them to the hall.
 
@@ -762,16 +846,17 @@ swap. The card shows the time left. Failed, withdrawn, declined and expired
 requests leave your room and cooldown unchanged. Temporary holds, backups
 and rooms open for inactive-owner replacement keep their existing rules.
 
-Personal decor moves with you. Built-in interiors stay at their doors under
-the same display rules. In your new room, choose **Copy update prompt** to
-get help changing just the `room` key in `main-room/room.json` before you
-publish more changes. The island leaves your repository untouched. A file
-that still names your old door cannot undo the move or replace its new owner.
+Your decor, saved layouts and any built-in design assigned to your account
+follow you. In your new room, choose **Edit room** to adjust the layout
+or **Review room update** to resolve a pending change. You can keep the
+previous door key in `main-room/room.json`. The island leaves your repository
+untouched and applies updates to the door you currently own.
 
-### Local bedroom editor
+### Bedroom editor
 
-This draft is available only on a loopback Worker with `BEDROOM_EDITOR=1`
-and migrations `0052` and `0053`. Public islands keep the rules above. The signed-in
+The [hosted bedroom service](auth-and-presence.md#personal-bedroom-access)
+includes the editor. For a local preview use a loopback Worker with
+`BEDROOM_EDITOR=1` and migrations `0052` and `0053`. The signed-in
 owner opens **Edit room** on their permanent room card. The private 3D
 view stays open while choosing a layout, managing designs and positioning
 furniture. Click or tap a movable item in the room or choose it in the
@@ -836,7 +921,7 @@ Migration `0053` records existing built-in interiors once. The fireside room
 follows the permanent holder of HQ 21 with a plain layout at migration time.
 The stone room follows its original contributor if they hold HQ 33 with a
 plain layout then. Later claims at those doors grant neither build. On the
-local island the account's build appears on any active standard door with
+island the account's build appears on any active standard door with
 a plain layout. A preset takes its place until the owner removes the preset.
 
 For the original owner of The Den with an existing permanent claim,
@@ -855,7 +940,7 @@ not run the desk, seats or door. If WebGL or the artwork is unavailable,
 the caption identifies the standard room shown instead. Switching designs
 or restoring a layout sends everyone in the room back to the hall.
 
-On the local editor island, a format 1 preset can add a `layouts` array of
+With the editor enabled, a format 1 preset can add a `layouts` array of
 up to two named variations in the same 2 KiB file. Each entry supplies a
 unique `name` and the settings it changes. It inherits the main preset and
 cannot set its own door or format. For example, add this field to a furnished
@@ -1017,8 +1102,7 @@ a pause or after a [daily limit](open-joining.md) is reached.
   HQ checks room décor independently on its existing 20-second visit poll.
   The hub also reads the worn equipment
   for public wardrobes. See [ghost tracks](auth-and-presence.md).
-- **UX.** First load is the same as today. A change arrives within a sign-in or a
-  push, not at the next midnight bundle or approval.
+- **Updates.** The island checks on sign-in and after a push. [Check now](#when-the-island-reads-it) requests another read.
 
 ## The baked format
 
@@ -1273,22 +1357,21 @@ This is the rule every character and every land follows. It is agreed; the parts
   there.
 - The studio is the friendly path: edit, preview and Save, which commits to the
   player's repository through the island's GitHub App (Saving from the island).
-- `docs/make-your-ooga.md` becomes "make your Ooga repository": create it from our
-  template repository, edit, check, push.
+- [Make your Ooga](make-your-ooga.md) covers the local preview, approval and publication steps.
 
 ## Moving the current cast
 
-1. Build the baked format, the validator and the bake tool for the current body
-   version. Bake all 58 existing characters with them, as a check that the format
-   carries everything the cast does today. A character it cannot carry shows which
-   behaviour needs adding to the list.
-2. Ship the reading side behind a switch: the island reads baked characters from the
-   page and from R2, and the room carries revision digests.
-3. Open linking. Each existing contributor gets a template repository already holding
-   their baked character, to adopt when they like. Until they do, the in-tree
-   version stays.
-4. Once the cast has moved, retire the manual bundle lane, then the daily lane.
-   `src/characters/` keeps only what has not moved.
+Moving is optional. The built-in cast stays available, including existing
+[reviewed offline copies](#reviewed-offline-copies). A contributor can
+[preview a migration](#preview-your-own-migration), compare it with their
+current design and publish when ready. Start with the owner's existing
+repository and preserve any unpublished work. Use `rock` as the default
+branch for a new or empty repository.
+
+On the island, **Check now** in the move prompt rechecks the linked
+repository. An invalid edit leaves the last good revision in place.
+Later personal edits use the same repository. Changes to a hosted design
+follow the [maintainer PR path](character-bundles.md).
 
 ## Costs and limits
 

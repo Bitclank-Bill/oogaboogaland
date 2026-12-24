@@ -8,7 +8,17 @@ It sends no visitor parameters, credentials or playback data. It returns only
 timing estimates to browsers and neither saves nor rebroadcasts audio.
 [Approval on #261](https://github.com/OogaBoogaX/oogaboogaland/issues/261#issuecomment-7981466577).
 
-## What every request carries
+## Bedroom laptop exception for local development
+
+The [approved pilot](https://github.com/OogaBoogaX/oogaboogaland/issues/1796#issuecomment-8012154711)
+allows an iframe from `www.youtube-nocookie.com` only in an explicitly staged
+preview. Starting a YouTube video loads it for the owner and eligible visitors
+inside, including late arrivals. The browser sends the video ID, start time,
+origin referrer and usual request metadata. YouTube controls the requests and
+storage inside its frame. Screen sharing uses the local island socket.
+No YouTube player script is added to the island.
+
+## What ordinary island requests carry
 
 - The visitor's IP address, user agent and request time, as any browser request does. No host here gets cookies or credentials from us: no call sends credentials to another origin, and many set `credentials: "omit"` explicitly.
 - No page address. `src/index.html` sets `<meta name="referrer" content="no-referrer">`.
@@ -57,8 +67,10 @@ the numeric user ID and asks GitHub for that login's installation to prevent
 automatic restoration. No private contents or unrelated repository lists are fetched.
 
 For the [migration notice](review-notices.md) the Worker can request the public `ooga.json` and
-the headers alone for `src/<handle>.js` under the character's directory on `raw.githubusercontent.com`.
-Both requests use the synced public repository name and commit, without credentials or browser details.
+the headers alone for `src/<handle>.js`, `portrait.png` and the applicable files under `legacy/`
+(`voxel.js`, `fit.json`, `portrait.png` or `shell.json`) in the character's directory.
+These requests to `raw.githubusercontent.com` use the synced public repository name and commit,
+without credentials or browser details.
 
 The island Worker also uses GitHub on behalf of players who opt into a
 [personal wardrobe](character-repos.md#personal-wardrobe). It reads the

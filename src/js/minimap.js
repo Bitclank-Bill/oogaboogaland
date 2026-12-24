@@ -43,7 +43,7 @@
   const FACE_PX = 64, FACES_MAX = 64, PLAYERS_MAX = 64, TAP_PX = 26, DRAG_PX = 6, CARD_MS = 250;
   const INK = {
     deep: "#06222c", shallow: "#0f4b58", floorDeep: "#0c1112", floorShallow: "#1d2a2b", wall: [14, 18, 17], path: [214, 190, 132],
-    rim: "#d9c28c", rimDark: "#3a2a18", tick: "rgba(243, 239, 228, 0.55)", north: "#ff9f2e", letter: "#f3efe4",
+    rim: "#d9c28c", tick: "rgba(243, 239, 228, 0.55)", north: "#ff9f2e", letter: "#f3efe4",
     me: "#fff3c4", meGlow: "#ffb347", player: "#5df58a",
     poi: "rgba(14, 26, 28, 0.82)", poiInk: "#f3e3b5", way: "#ff8a1f", wayGlow: "rgba(255, 138, 31, 0.7)",
     pin: "#c99bff", pinGlow: "rgba(201, 155, 255, 0.7)", track: "#5df58a", trackGlow: "rgba(93, 245, 138, 0.6)",
@@ -64,7 +64,6 @@
 
   const create = ({ current, ready }) => {
     const $ = id => document.getElementById(id);
-    const glass = document.body.dataset.ui === "next";
     const reducedMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
     const still = () => !!reducedMotion && reducedMotion.matches;
     const root = $("minimap"), title = $("minimap-title"), scaleLabel = $("minimap-scale");
@@ -98,7 +97,7 @@
     // ---------- views ----------
     // A view is a canvas and how the world lies on it: its middle `cx, cz` at the canvas's `mx, my`, turned by `cos, sin`
     // (the heading looking up the canvas) and `scale` device pixels a metre. `k` is a device pixel's size for strokes.
-    const makeView = (canvas, round) => ({ canvas, g: canvas.getContext("2d"), round, top: 0, w: 0, h: 0, dpr: 1, k: 1, mx: 0, my: 0, cx: 0, cz: 0, cos: 1, sin: 0, scale: 1, fill: null, floorFill: null, cone: null, sweep: null, rimGrad: null });
+    const makeView = (canvas, round) => ({ canvas, g: canvas.getContext("2d"), round, top: 0, w: 0, h: 0, dpr: 1, k: 1, mx: 0, my: 0, cx: 0, cz: 0, cos: 1, sin: 0, scale: 1, fill: null, floorFill: null, cone: null, sweep: null });
     const radar = makeView($("minimap-canvas"), true), wide = makeView($("minimap-full-canvas"), false);
     const resizeView = v => {
       const cw = v.canvas.clientWidth, ch = v.canvas.clientHeight;
@@ -117,10 +116,6 @@
       v.floorFill.addColorStop(0, INK.floorShallow); v.floorFill.addColorStop(1, INK.floorDeep);
       v.cone = g.createRadialGradient(0, 0, 0, 0, 0, v.round ? v.mx : 140 * dpr);
       v.cone.addColorStop(0, "rgba(255, 243, 196, 0.34)"); v.cone.addColorStop(1, "rgba(255, 243, 196, 0)");
-      if (v.round && !glass) {
-        v.rimGrad = g.createLinearGradient(0, 0, 0, h);
-        v.rimGrad.addColorStop(0, "#f2dca4"); v.rimGrad.addColorStop(0.5, INK.rim); v.rimGrad.addColorStop(1, "#8a6236");
-      }
       // The radar's sweep turns clockwise, so its trail lies at the angles just before it.
       v.sweep = v.round && g.createConicGradient ? g.createConicGradient(0, v.mx, v.my) : null;
       if (v.sweep) {
@@ -893,13 +888,6 @@
       } else wayMetres = -1;
       drawSelf(v);
       g.restore();
-      // The glass rim comes from the HUD stylesheet. Classic draws its brass band here.
-      if (!glass) {
-        g.beginPath(); g.arc(v.mx, v.my, inner + 1.5 * k, 0, TAU);
-        g.lineWidth = 5 * k; g.strokeStyle = v.rimGrad; g.stroke();
-        g.beginPath(); g.arc(v.mx, v.my, inner + 4.5 * k, 0, TAU);
-        g.lineWidth = 1.5 * k; g.strokeStyle = INK.rimDark; g.stroke();
-      }
       drawCompass(v, inner - 13 * k, inner);
     };
     let scaleMetres = -1, scaleWidth = -1;
@@ -1527,6 +1515,12 @@
     const onCloseButton = () => closeFull();
     const onFullCancel = e => { e.preventDefault(); closeFull(); };
     const onSwitch = () => setOn(!on);
+    // A touch radar is just the map. Keep its range controls beside its switch in the full map instead.
+    const coarse = window.matchMedia("(pointer: coarse)");
+    const placeZoom = () => {
+      if (coarse.matches) radarSwitch.before(zoomOut, zoomIn);
+      else expand.after(zoomIn, zoomOut);
+    };
     const onTabPlaces = () => setTab("places"), onTabPlayers = () => setTab("players");
     const listeners = [
       [window, "keydown", onKeyDown, true], [window, "keyup", onKeyUp, true], [window, "blur", onBlur],
@@ -1537,9 +1531,10 @@
       [full, "keydown", onFullKey], [full, "cancel", onFullCancel], [full, "close", onFullClose],
       [fullClose, "click", onCloseButton], [fullCenter, "click", onCenter], [fullOrient, "click", onOrient],
       [fullIn, "click", onFullIn], [fullOut, "click", onFullOut], [cardA, "click", onCardA], [cardB, "click", onCardB], [cardTravel, "click", onTravel],
-      [radarSwitch, "click", onSwitch], [tabPlaces, "click", onTabPlaces], [tabPlayers, "click", onTabPlayers], [layersBar, "click", onLayers]
+      [coarse, "change", placeZoom], [radarSwitch, "click", onSwitch], [tabPlaces, "click", onTabPlaces], [tabPlayers, "click", onTabPlayers], [layersBar, "click", onLayers]
     ];
     for (const [node, type, fn, opts] of listeners) node?.addEventListener(type, fn, opts);
+    if (coarse.matches) placeZoom();
     showToggle();
 
     return {
@@ -1552,6 +1547,7 @@
       dispose() {
         closeFull();
         observer.disconnect();
+        if (coarse.matches) expand.after(zoomIn, zoomOut);
         radar.compass = wide.compass = null;
         for (const [node, type, fn, opts] of listeners) node?.removeEventListener(type, fn, opts);
         releaseScene(); faces.clear(); facesWanted.length = 0; show(false);

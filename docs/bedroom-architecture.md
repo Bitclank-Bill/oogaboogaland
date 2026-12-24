@@ -1,8 +1,7 @@
 # Personal bedroom architecture
 
-This draft runs in the [local HQ preview](debug.md) and on an explicitly
-enabled loopback island with the other bedroom stages. It does not change
-the public room file format. The editor owns the complete layout and its byte
+Personal bedrooms run on the [hosted island](auth-and-presence.md#personal-bedroom-access)
+and in the [local HQ preview](debug.md). The editor owns the complete layout and its byte
 limit. Before accepting the architecture member, run
 `BL.bedroomDesign.valid(architecture)` on both the Worker and the page.
 Reject the entire update on failure and retain the last authorized layout.
@@ -126,13 +125,13 @@ The sunlight and spill are local point-light approximations. They do not trace
 individual shadows. Validate the provisional lamp budget on both device sizes
 before enabling multiple rooms.
 
-## Local multiplayer
+## Multiplayer
 
 The integrated visit needs the bedroom migrations and the shared island
 controller. On the local Worker use a loopback HTTP `SITE_ORIGIN`,
 `ENVIRONMENT=local` and set `BEDROOM_ACCESS`, `BEDROOM_PRIVACY`,
 `BEDROOM_LIGHTING`, `BEDROOM_INTERIORS` and `BEDROOM_EDITOR` to `1`.
-Use the local `bedrooms=1` game preview with a saved room and its revision.
+On the hosted island, visit a furnished room without any debug parameters.
 The standalone preview uses in-memory controls for one visit.
 
 The island socket advertises `lighting`. The page watches one nearby

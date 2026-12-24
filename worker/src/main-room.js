@@ -1,5 +1,6 @@
 // Personal room claims, transfers and decor. The island owns the door, floor plan, lighting
 // budget, collision, beds and every anchor. No locations or assets in JSON.
+import { privacy as bedroomPrivacy } from "./bedroom-features.js";
 import "../../src/js/bedroom-design.js";
 import "../../src/js/room-placement.js";
 import { revisionOf } from "./appearance-revisions.js";
@@ -90,7 +91,7 @@ export const nearBedroomDoor = (key, p, hearing = false) => {
 // Stage 2 owns the admission snapshot. Wait for its input gate before
 // acknowledging a write. The standalone access preview has no door service.
 export const refreshBedroomAccess = async env => {
-  if (env?.ENVIRONMENT === "local" && env.BEDROOM_PRIVACY === "1")
+  if (bedroomPrivacy(env))
     await env.ROOM.getByName("island").refreshBedrooms();
 };
 const day = 86400, inactive = 30 * day;

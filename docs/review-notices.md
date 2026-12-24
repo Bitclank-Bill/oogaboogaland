@@ -1,6 +1,6 @@
 # The banner's bell and review notices
 
-Every notification for a signed-in visitor sits under one bell in the banner, beside Sign out, Controls and Sound. It
+Every notification for a signed-in visitor sits under one bell in the banner, beside Menu. It
 holds two kinds:
 
 - **On the island**: what the panels count while the visitor is not looking at them. Players signing in and out
@@ -19,7 +19,7 @@ It expires after a minute. Turning on Do Not Disturb clears pending
 requests in the local doors preview. Only a successful grant produces a receipt.
 Unlike saved updates, knocks never accumulate for offline owners.
 
-The panels' own bells are gone. A closed tab still shows its own count.
+Menu shows the unread count for each panel.
 
 ## Moving your Ooga (`src/js/character-move.js`)
 
@@ -33,6 +33,7 @@ points to the same card. There is no broadcast or new inbox record.
 | A linked `ooga-characters` repository | Rename in place, preserving the numeric ID and history |
 | Standard 1 | Move the declared folders and manifest together to standard 2, preserving character data |
 | A published cast design without the usual editable file | An optional check for alternate sources and a [local comparison](character-repos.md). A missing conventional path alone cannot prove the source is absent |
+| A published design with missing backup files | Only the missing current portrait, original builder, individual fit or historical Chat tile. Pinned offline copies use their reviewed files, including the original shell |
 | A sync problem | Resolve that first. A pause or daily limit calls for waiting. A room problem calls for checking the room |
 | A current layout with no known steps | No migration card |
 
@@ -41,12 +42,20 @@ publishing or renaming. Only an unpublished cast look downloads `<handle>-ooga.j
 Existing published designs stay in place, including those under a former name. An editable builder
 is optional. The island never requires a pet, outfit, movement or bedroom for migration.
 
+The [completion tool](character-repos.md#finish-a-partial-migration) prepares additions outside
+the checkout. The bell uses file presence only. It never certifies a source, approves new
+artwork or compares a player's work with the island fallback. Verify the live body and offline
+archive separately. A generic Chat portrait never becomes a player task.
+
 The private [repository status](character-repos.md) is read on sign-in and when the player's
-character changes. **Check now** also finds a rename, layout change or source-only commit.
+character changes. **Check now** also finds a rename, layout change or file-only commit.
 If metadata is temporarily unavailable during an update, the card offers a retry.
-After a handoff the visible page checks every 20 seconds for up to 20 minutes. The account's
+After a handoff the visible page checks every 20 seconds for up to 20 minutes. When only
+optional files or a metadata retry remain, automatic checks read the synced commit without
+using the owner's daily file checks. **Check now** still requests a fresh sync. The account's
 copy time in localStorage lets a reload resume checks for up to two days. Successful completion
-clears it. A publishing hold stops polling.
+clears it. A timeout on reload resumes the retry card only for a recent handoff.
+A publishing hold stops polling.
 
 Folded under it, for a player with no agent, where the Worker can save to repositories:
 
@@ -63,12 +72,12 @@ Folded under it, for a player with no agent, where the Worker can save to reposi
 - **Signed out**, which has none of them, its list holds only a line on what signing in brings and Sign in with GitHub
   (`net.login`), or, on a page with no backend, a line saying this copy can't sign in; no rows, Clear all or foot.
 - **Opening it reads everything.** Pressing the bell opens the list under it. Unseen reviews are marked seen on the
-  page, and each one gets an orange dot while the list stays open. Each counted tab hears `sheetview`
-  (`sheet.acknowledge`), just as opening the tab would, so `players.js`, `chat.js` and `cloud-panel.js` clear their own
+  page, and each one gets an orange dot while the list stays open. Each counted panel hears `sheetview`
+  (`sheet.acknowledge`), just as opening the panel would, so `players.js`, `chat.js` and `cloud-panel.js` clear their own
   counts. The island lines that were read move into the list's snapshot, newest first, at most 12, with an "N earlier"
   line for the rest. They stay there until the next lines arrive or the page closes.
 - **Island rows** are buttons. Each shows how long ago its line was heard (a run of messages, its latest), as a review
-  row does; the "N earlier" line and the pop-up cards show none. Pressing one closes the list and opens that tab
+  row does; the "N earlier" line and the pop-up cards show none. Pressing one closes the list and opens that panel
   (`sheet.selectTab`).
 - **Review rows** link to the review on GitHub, in a new tab with `noopener noreferrer`. Each shows:
   - the reviewer's picture from this origin (`/api/avatar/<id>`), or their initial if it does not load. Watchtower
@@ -91,7 +100,7 @@ Folded under it, for a player with no agent, where the Worker can save to reposi
 - **A new review** rings the bell (no animation under reduced motion) and plays a soft two-note chime. The chime plays only
   after the page has had a gesture, at the game sounds' level, and never while muted. An `aria-live` line says it
   politely, for example "New review on #1125: 10 required fixes". Island notices do not ring, because they already toast.
-- **Pop-ups.** On a desktop in the new layout (`popsUp`: not `ui=classic`, wider than 720px, a fine pointer) each new review
+- **Pop-ups.** On a desktop (`popsUp`: wider than 720px, a fine pointer) each new review
   and each island line the panels add (`sheet.subscribeNotices` hands the bell the line it added or grew) also pops up
   under the rail as a card made from its list row (`#notification-pops`): at most three, newest on top, each gone after
   six seconds unless the pointer rests on them, a run of messages in The Commons growing in its one card. A click does
@@ -102,9 +111,7 @@ Folded under it, for a player with no agent, where the Worker can save to reposi
   BroadcastChannel.
 - **When reviews are read.** There is no timer. The page reads them on sign-in, on each room welcome (a page back from a
   dropped socket picks up what it missed), and when a tab that is shown again has not read them for a minute.
-- **Placement.** The list opens under the bell and stays inside the window. On a phone (640 px or narrower) the banner's
-  Sign out button stays hidden while the bell shows; Sign out is still in Contributing Oogas. Signed out there, the classic banner's Sign in
-  button stays and the bell steps aside, since it would only offer the same.
+- **Placement.** The list opens under the bell beside Menu and stays inside the window. Sign out lives in Menu.
 - **Controller.** A pad drives the list through `pad-focus.js` (`#notifications` is one of its layers).
 - **Moving your Ooga.** See below; `&move=1` beside the fixture shows it.
 - **Fixture.** `?debug=1&reviews=fixture` shows five samples (four reviews and a merge), signed in or not, and reads none.
