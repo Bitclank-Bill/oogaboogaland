@@ -25549,6 +25549,9 @@ const blockTidy = { name: "block tidy start", why: "regression: a round's leftov
     D.chooseTool("sniper"); for (const type of ["pointerdown", "pointerup"]) document.getElementById("scene").dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 2, buttons: 2, pointerType: "mouse" }));
     const on = D.cam.first; D.showBoard(); D.start(12); __ooga.advance(0.1, 1 / 60); return { was, on, next: D.cam.first, tool: D.tool }; })()`);
   record("block tidy start: a round left through the sniper scope starts the next one in the view from before it, paint in hand", !scope.was && scope.on && !scope.next && scope.tool === "paint", JSON.stringify(scope));
+  const help = await b.evaluate(`(() => { const D = __ooga.block, box = document.getElementById("block-help-box"), open = () => { box.hidden = true; document.getElementById("block-help-btn").click(); return !box.hidden; };
+    const seen = {}; D.start(13); seen.inRound = open(); D.showBoard(); seen.board = box.hidden; seen.onBoard = open(); D.start(14); seen.round = box.hidden; box.hidden = true; return seen; })()`);
+  record("block tidy start: Help opens in a round and on the board, and closes as either gives way to the other", Object.values(help).every(Boolean), JSON.stringify(help));
   // BLOCK TIDY
 } };
 const blockWalk = { name: "block walk", why: "rule: W A S D move the visitor's Ooga their way on screen, and Q and E turn it and the camera their way", run: async (b) => {

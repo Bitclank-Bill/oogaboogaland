@@ -697,6 +697,7 @@
     el.tip.textContent = TIPS[tipK++ % TIPS.length];
     { const t = document.getElementById("block-intro-tip"); if (t) t.textContent = el.tip.textContent; }
     paused = aiming = false;
+    el.helpBox.hidden = true;
     closeQuiz();
     if (liveRound() && !sim.over) round.unregister();
     if (el.watch) el.watch.hidden = true;
@@ -751,7 +752,7 @@
     if (clankNodes && clankNodes.phantoms) { for (const P of clankNodes.phantoms) removeChild(mapRoot, P.root); clankNodes.phantoms = null; }
     trophyEnd();
     closeQuiz();
-    el.board.hidden = el.results.hidden = true;
+    el.board.hidden = el.results.hidden = el.helpBox.hidden = true;
     try { mapHidden = localStorage.getItem(MAP_KEY) === "1"; } catch { mapHidden = false; }
     el.strip.hidden = el.toolBar.hidden = el.feed.hidden = false;
     // The bar's icons wear the visitor's team colours.
@@ -3360,7 +3361,7 @@
     window.removeEventListener("pointercancel", onTriggerUp);
     window.removeEventListener("blur", onTriggerUp);
     trigger = false;
-    el.toolBar.hidden = true;
+    el.toolBar.hidden = el.helpBox.hidden = true;
     for (const b of el.tools) b.removeEventListener("click", el.onTool);
     for (const b of el.details) b.removeEventListener("click", el.onDetail);
     for (const b of el.weaponSteps) b.removeEventListener("click", onWeaponStep);
