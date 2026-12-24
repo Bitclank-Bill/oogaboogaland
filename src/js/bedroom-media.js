@@ -103,6 +103,7 @@
     const reset = () => {
       tab?.dispose(); youtube?.dispose();
       tab = youtube = media = null;
+      if (projector) projector.nativePlayer = false;
       clearPicture();
     };
     const stop = () => {
@@ -220,6 +221,7 @@
           note(media.audio ? "Audio follows open doors and windows." : "No audio track. Share again with tab audio enabled.");
         } else if (media?.op === "youtube") {
           youtube = BL.bedroomYoutube.create(stage, media, at);
+          if (projector) projector.nativePlayer = true;
           note(owner ? "Use Seek everyone for shared changes. Share a tab for mirrored video and spatial audio." :
             "Player controls are local. Sync to room rejoins the shared timeline.");
         }

@@ -10148,6 +10148,9 @@
     // Call after the camera's damped angles update, keeping pose and view in lockstep.
     const lounge = (cave, seat, k = 1) => {
       const p = cave.parts, tilt = seat.recline * k, head = p.head;
+      // The same limits apply to a local look and a remote sitter's eased pose.
+      head.rotation.y = clamp(head.rotation.y, -seat.turnLimit, seat.turnLimit);
+      head.rotation.x = clamp(head.rotation.x, -seat.lookUp, seat.lookDown);
       // Carry the neck back with the torso, but turn the head about
       // vertical. Yawing on a tipped axis raises and rolls the eyes.
       const y = head.position.y + cave.traits.height * .18, z = head.position.z;
@@ -10183,7 +10186,7 @@
       const root = player.root, head = player.parts.head, seat = player.camp.seat;
       if (seat?.beanbag) {
         const turn = heading - root.rotation.y;
-        head.rotation.y = clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), -1.45, 1.45) * mix;
+        head.rotation.y = Math.atan2(Math.sin(turn), Math.cos(turn)) * mix;
         head.rotation.x = pitch * mix;
         lounge(player, seat);
         return;

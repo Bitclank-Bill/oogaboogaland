@@ -29,36 +29,75 @@
     }
     return {
       body: noShadow(merge(...body)), speaker: noShadow(merge(...speaker)),
-      lamp: noShadow(disc([[0, .39], [.08, .39], [.065, .403], [0, .407]], "#ceefff", -1, 1)),
       roller: noShadow(merge(block(.31, .19, width + .46, metal), block(.20, .06, width + .24, black, .01, -.082))),
       cloth: noShadow(merge(box({ w: .026, h: height + .16, d: width + .16, color: black }),
         box({ w: .01, h: height, d: width, color: "#e0dbcf", emissive: .24, offset: { x: .016 } }))),
       rail: noShadow(block(.087, .063, width + .22, black))
     };
   });
-  const build = (screen, picture, wallEnd) => {
+  // Average the framed picture on a tiny canvas. Each bilinear halving
+  // combines four samples without reading video pixels back into JS.
+  const lens = (panel, picture, source) => {
+    const sample = document.createElement("canvas");
+    sample.width = sample.height = 16;
+    const mix = sample.getContext("2d");
+    const glass = panel(.16, .16, 48, 48, g => {
+      const glow = g.createRadialGradient(24, 24, 0, 24, 24, 24);
+      glow.addColorStop(0, "white");
+      glow.addColorStop(.72, "rgba(255,255,255,.93)");
+      glow.addColorStop(1, "transparent");
+      g.fillStyle = glow;
+      g.imageSmoothingEnabled = false;
+    });
+    glass.faces[0].emissive = 1;
+    const light = glass.imageSurface, g = light.canvas.getContext("2d");
+    light.pixelScreen = true;
+    light.blend = "alpha";
+    light.bright = 1;
+    const lamp = picture(glass, 3.32 - .398, 3.72, 0, -Math.PI / 2);
+    lamp.visible = false;
+    let last = -1;
+    return (visible, nativePlayer) => {
+      lamp.visible = visible;
+      // A native YouTube iframe never paints into the shared canvas.
+      const frame = nativePlayer ? 0 : source.version;
+      if (!visible || last === frame) return;
+      last = frame;
+      g.globalCompositeOperation = "copy";
+      g.fillRect(0, 0, 48, 48);
+      if (!nativePlayer) {
+        mix.drawImage(source.canvas, 0, 0, 16, 16);
+        for (let n = 16; n > 1; n /= 2) mix.drawImage(sample, 0, 0, n, n, 0, 0, n / 2, n / 2);
+        g.globalCompositeOperation = "source-in";
+        g.drawImage(sample, 0, 0, 1, 1, 0, 0, 48, 48);
+      }
+      light.version++;
+    };
+  };
+  const build = (screen, panel, picture, wallEnd) => {
     // Centre each cabinet between the cloth and the cut corner. Keep its
     // front level with the cloth so the gaps line up from either seat.
     const speaker = (wallEnd + (width + .16) / 2) / 2, speakerX = clothX - cabinetDepth / 2;
     const kit = hardware();
     picture(kit.body, 3.32, 3.72, 0, 0);
-    const lamp = picture(kit.lamp, 3.32, 3.72, 0, 0);
+    const light = lens(panel, picture, screen.geometry.imageSurface);
     picture(kit.roller, -3.55, top + .09, 0, 0);
     const cloth = picture(kit.cloth, clothX, top, 0, 0);
     const rail = picture(kit.rail, clothX, top, 0, 0);
     const image = picture(screen.geometry, -3.48, centre, 0, Math.PI / 2);
     image.scale.x = image.scale.y = scale;
-    lamp.visible = image.visible = cloth.visible = false;
+    image.visible = cloth.visible = false;
     let travel = 0;
-    return { on: false, image, left: picture(kit.speaker, speakerX, centre, speaker, 0),
+    return { on: false, nativePlayer: false, image, left: picture(kit.speaker, speakerX, centre, speaker, 0),
       right: picture(kit.speaker, speakerX, centre, -speaker, 0),
       step(dt) {
         const target = this.on ? 1 : 0;
-        if (travel === target) return;
-        travel = BL.math.clamp(travel + (this.on ? dt : -dt) / 1.35, 0, 1);
+        const moving = travel !== target;
+        if (moving) travel = BL.math.clamp(travel + (this.on ? dt : -dt) / 1.35, 0, 1);
+        image.visible = this.on && travel === 1;
+        light(image.visible, this.nativePlayer);
+        if (!moving) return;
         const t = travel * travel * (3 - 2 * travel);
-        lamp.visible = this.on;
-        image.visible = travel === 1;
         cloth.visible = travel > 0;
         cloth.scale.y = t;
         cloth.position.y = top - (height + .16) * t / 2;

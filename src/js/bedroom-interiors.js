@@ -205,6 +205,9 @@
         item.seat.y = room.floor + .44;
         item.seat.seatFront = 0; // The soft lip supports the legs without pushing the hips forward.
         item.seat.recline = -.48;
+        item.seat.turnLimit = Math.PI / 3;
+        item.seat.lookUp = Math.PI / 6;
+        item.seat.lookDown = 35 * Math.PI / 180;
         item.seat.beanbag = true;
         item.seat.neck = { x: 0, y: 0, z: 0 };
         item.seat.feet = { x: 0, y: 0, z: 0 };

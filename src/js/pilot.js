@@ -3130,6 +3130,11 @@
     const poseAim = () => {
       if (player()?.grabbedBy || player()?.camp.seat?.lying) return;
       const mix = seatedLook(player());
+      // Switching to combat leaves a seated head turned where the eye already is.
+      if (player().camp.seat?.beanbag) {
+        crew.look(orbit.yaw + Math.PI, orbit.pitch, mix);
+        return;
+      }
       if (aimPreserveFacing) {
         crew.look(aimBodyYaw, aimBodyPitch, mix);
         player().parts.head.rotation.y = aimBodyHeadYaw * mix;
@@ -3753,6 +3758,14 @@
           turning = aimView();
         }
       } else if (!closeWanted) enterClose();
+      // Keep the eye and its input target inside the same arc as the seated
+      // head. Use the nearest revolution so switching modes can wrap yaw.
+      const forward = seat.ry + Math.PI, circle = 2 * Math.PI;
+      const centre = forward + circle * Math.round((orbit.yaw - forward) / circle);
+      orbit.yaw = clamp(orbit.yaw, centre - seat.turnLimit, centre + seat.turnLimit);
+      orbit.tYaw = clamp(orbit.tYaw, centre - seat.turnLimit, centre + seat.turnLimit);
+      orbit.pitch = clamp(orbit.pitch, -seat.lookUp, seat.lookDown);
+      orbit.tPitch = clamp(orbit.tPitch, -seat.lookUp, seat.lookDown);
     };
     const update = (dt) => {
       arriving = null;
