@@ -7,17 +7,23 @@ import { checkCharacter, digestOf } from "../worker/src/character-repos.js";
 const preview = async (handle, text, digest) => {
   const { crew, characterEquipment, characterWardrobe, characters } = window.BL;
   // Keep the small contact sheet separate from the pixel and transform
-  // comparisons. Only the sheet and the names of differences leave Chrome.
+  // comparisons. The Chat-size portrait also goes in the owner's local files.
   const columns = ["portrait", "standing", "walking", "seated", "aim", "reloading"];
   const sheet = document.createElement("canvas");
   sheet.width = 180 * columns.length;
   sheet.height = 480;
   const capture = row => {
     const cave = BL.models.caveman(BL.contributors.traitsFor(handle));
+    const chat = document.createElement("canvas");
+    BL.hud.renderFaceIcon(chat, cave, null, 80);
+    const blankChat = document.createElement("canvas");
+    blankChat.width = blankChat.height = 80;
+    if (chat.width !== 80 || chat.height !== 80 || chat.toDataURL() === blankChat.toDataURL())
+      throw new Error(handle + " has an invalid Chat portrait");
     crew.preparePresentation(cave);
     cave.baseY = cave.hip;
     cave.bodyHeight = crew.bodyHeightOf(cave.template);
-    const views = {};
+    const views = { chatPortrait: chat.toDataURL() };
     const pose = [];
     const visit = node => {
       pose.push(node.position, node.rotation, node.scale, node.quaternion, node.visible);
@@ -106,21 +112,45 @@ const preview = async (handle, text, digest) => {
     crew.poseGroundSit(cave);
     draw("seated after run");
     views.voice = JSON.stringify(characters.get(handle).voice);
+    views.signature = crew.signatureOf(cave);
+    if (characterWardrobe.supports(cave, "height")) {
+      // Applying a wardrobe can reset a held prop to its rest transform.
+      // Finish the standing pose as the game does before drawing each frame.
+      const standing = name => {
+        crew.poseGait(cave, crew.GAIT.stand);
+        equip(name);
+      };
+      views.resize = characterWardrobe.apply(cave, { height: { item: "custom", version: null, height: 118 } });
+      standing("resized");
+      views.reset = characterWardrobe.clear(cave);
+      standing("restored");
+    }
     return views;
   };
+  const prior = characters.get(handle).digest || null;
   const before = capture(0), fetch = window.fetch;
   try {
     // Return the JSON representation at the normal download boundary. The
     // loader still checks ownership and content and applies its visual rules.
     window.fetch = async (url, options) => String(url).endsWith("/" + digest)
       ? new Response(text, { headers: { "Content-Type": "application/json" } }) : fetch(url, options);
+    if (prior === digest) {
+      // An offline copy is already on screen. Exercise withdrawal and
+      // restoration instead of comparing that same instance with itself.
+      await BL.characterLive.want(handle, null);
+      if (characters.get(handle).digest) throw new Error("Could not withdraw " + handle);
+    }
     await BL.characterLive.want(handle, digest);
     if (characters.get(handle).digest !== digest) throw new Error("The live reader did not apply this bake");
     const after = capture(1);
-    return { differences: Object.keys(before).filter(key => before[key] !== after[key]), sheet: sheet.toDataURL() };
+    const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+    return { differences: [...keys].filter(key => before[key] !== after[key]), sheet: sheet.toDataURL(),
+      portrait: after.chatPortrait, signature: after.signature, hats: after.hats, wardrobe: JSON.parse(after.wardrobe),
+      resize: after.resize, reset: after.reset };
   } finally {
     window.fetch = fetch;
-    await BL.characterLive.want(handle, null);
+    await BL.characterLive.want(handle, prior);
+    if ((characters.get(handle).digest || null) !== prior) throw new Error("Could not restore " + handle);
   }
 };
 
@@ -139,17 +169,24 @@ export const compareCast = async (rows, report, exact = true) => {
     }
     if (!await page.evaluate("Promise.resolve(BL.deferred.load('hat-archives')).then(() => BL.characterEquipment.seeded && BL.equipmentHats.items.length)"))
       throw new Error("Build the shared hat archives before comparing equipment");
-    for (const { handle, github_login: login, source, personal } of rows) {
+    for (const { handle, github_login: login, source, personal, offline } of rows) {
       const name = JSON.stringify(handle);
-      if (await page.evaluate(`!!BL.characters.get(${name})?.baked`)) {
+      const baked = await page.evaluate(`!!BL.characters.get(${name})?.baked`);
+      if (baked && !offline) {
         report(handle, null);
         continue;
       }
-      const { text, hats, fixedMask } = JSON.parse(await page.evaluate(`(${bakeIn})(${name},${exact === true})`));
+      const { text, hats, fixedMask } = offline ? { text: offline }
+        : JSON.parse(await page.evaluate(`(${bakeIn})(${name},${exact === true})`));
       const checked = checkCharacter(text, handle, login || handle);
-      if (JSON.parse(checked.text).made?.source !== source)
+      // The archived body can have a different authoring source from its
+      // legacy voxel fallback. Check that fallback against the page too.
+      const stamp = offline ? await page.evaluate(`BL.characters.get(${name}).source`) : JSON.parse(checked.text).made?.source;
+      if (stamp !== source)
         throw new Error(handle + " has changed. Run npm run build before comparing");
-      if (!hats && !fixedMask) {
+      if (offline && (!baked || await page.evaluate(`BL.characters.get(${name}).digest`) !== await digestOf(checked.text)))
+        throw new Error(handle + " offline copy differs from the build");
+      if (!offline && !hats && !fixedMask) {
         report(handle, ["no shared hat fits"]);
         continue;
       }

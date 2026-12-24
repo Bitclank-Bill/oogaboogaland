@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportCast, ownerCast, stageRoom, verifyBody } from "../../scripts/personal-ooga.mjs";
+import { auditRows, exportCast, ownerCast, stageRoom, verifyBody } from "../../scripts/personal-ooga.mjs";
 import { digestOf } from "../src/character-repos.js";
 import { sourceOf } from "../../scripts/character-bake.mjs";
 import { expandHelpers, personalSource, sharedHelpers } from "../../scripts/character-helpers.mjs";
@@ -18,11 +18,11 @@ const scratch = t => {
 const text = path => readFileSync(path, "utf8");
 
 test("contract: shared helpers stay in OBL and restore the exact authoring source for wardrobe fits", () => {
-  const first = "  const arms = k => k.arms;\n  const legs = k => k.boots;\n";
+  const first = "  const CROWN = [1, 2];\n  const arms = k => k.arms;\n  const legs = k => k.boots;\n";
   const other = first.replace("k.boots", "k.feet");
   const shared = sharedHelpers([first, other]);
   const personal = personalSource(first, shared);
-  assert.ok(!personal.includes("k.arms") && personal.includes("k.boots"));
+  assert.ok(!personal.includes("[1, 2]") && !personal.includes("k.arms") && personal.includes("k.boots"));
   assert.equal(expandHelpers(personal, first), first);
   assert.equal(expandHelpers(personal.replace("k.boots", "k.shoes"), first), first.replace("k.boots", "k.shoes"));
   assert.throws(() => expandHelpers(personal, first.replace("k.arms", "k.paws")), /changed OBL helper/);
@@ -44,7 +44,9 @@ test("contract: a personal export requires a matching owner, source and empty de
   writeFileSync(file, compared);
   assert.throws(() => exportCast(handle, handle, file, out, null, compared + " "), /compared body/);
   assert.ok(!existsSync(out));
-  exportCast(handle, handle, file, out, null, compared);
+  const portrait = readFileSync(new URL("../../src/ooga-chat/art/w-s-bitcoin.png", import.meta.url));
+  exportCast(handle, handle, file, out, null, compared, "data:image/png;base64," + portrait.toString("base64"));
+  assert.deepEqual(readFileSync(join(out, "character", handle, "portrait.png")), portrait);
   assert.deepEqual(JSON.parse(text(join(out, "ooga.json"))), { standard: 2, characters: [handle] });
   assert.equal(text(join(out, "character", handle, "character.json")), text(file));
   assert.equal(text(join(out, "character", handle, "src", handle + ".js")), source);
@@ -108,6 +110,21 @@ test("contract: a renamed owner's checked-out body must match the current handle
   const snapshot = (...characters) => writeFileSync(list, JSON.stringify({ standard: 1, characters }));
   snapshot({ handle, digest });
   assert.match(await verifyBody(handle, root, list), /matches/);
+  const saved = join(root, digest + ".json");
+  writeFileSync(saved, original);
+  const cast = await auditRows(root);
+  assert.equal(cast.find(c => c.handle === handle).personal, row.personal);
+  assert.equal(cast.filter(c => c.personal).length, 1);
+  assert.ok(cast.find(c => c.handle === "w-s-bitcoin").offline);
+  assert.ok(cast.some(c => c.helpers.length));
+  writeFileSync(saved, JSON.stringify({ ...data, made: { ...data.made, source: "1".repeat(64) } }));
+  await assert.rejects(auditRows(root), /digest mismatch/);
+  snapshot({ handle: "w-s-bitcoin", digest });
+  await assert.rejects(auditRows(root), /publication name/);
+  snapshot({ handle, digest }, { handle: handle.toLowerCase(), digest });
+  await assert.rejects(auditRows(root), /duplicate/);
+  snapshot({ handle, digest: "../outside" });
+  await assert.rejects(auditRows(root), /Invalid/);
   for (const entries of [[], [{ handle: former, digest }], [{ handle, digest: "0".repeat(64) }], [{ handle, digest }, { handle, digest }]]) {
     snapshot(...entries);
     await assert.rejects(verifyBody(handle, root, list), /missing or differs/);
