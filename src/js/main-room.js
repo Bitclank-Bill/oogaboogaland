@@ -320,18 +320,23 @@
     const card = document.createElement("aside");
     card.className = "hq-claim"; card.hidden = true;
     card.setAttribute("role", "dialog");
-    card.setAttribute("aria-label", "HQ room");
+    card.setAttribute("aria-label", "Room controls");
     card.innerHTML = '<header class="sound-mixer-head"><h2></h2><time></time>' +
-      '<button type="button" class="modal-close" aria-label="Close room details">×</button></header>' +
+      '<button type="button" class="modal-close" aria-label="Close room controls">×</button></header>' +
       '<section class="slab"><p role="status"></p><textarea readonly hidden aria-label="Room prompt"></textarea></section>' +
       '<nav><button type="button" class="primary"></button><button type="button">Check now</button>' +
       '<button type="button" data-action="release">Give up reservation</button></nav>';
     const [title, timer, close, note, fallback, primary, check, release] = card.querySelectorAll("h2,time,button,p,textarea");
-    const reopen = document.createElement("button");
-    reopen.className = "hq-reopen"; reopen.type = "button"; reopen.hidden = true;
+    const bar = document.createElement("div"), reopen = document.createElement("button");
+    bar.className = "hq-room-bar"; bar.hidden = true;
+    card.id = "hq-room-controls";
+    reopen.className = "hq-reopen"; reopen.type = "button";
+    reopen.setAttribute("aria-controls", card.id);
+    reopen.setAttribute("aria-haspopup", "dialog");
+    bar.append(reopen);
     for (const type of ["pointerdown", "mousedown", "touchstart", "keydown"])
-      for (const node of [card, reopen]) node.addEventListener(type, e => e.stopPropagation());
-    document.body.append(card, reopen);
+      for (const node of [card, bar]) node.addEventListener(type, e => e.stopPropagation());
+    document.body.append(card, bar);
     const controls = previewDoors ? BL.bedroomSession.mount(card, () => near) : null;
     const open = room => eligible.has(room) && (!sites.has(room) || !!sites.get(room).daysAway);
     const left = site => Math.max(0, Math.ceil((site.expiresAt * 1000 - (Date.now() + offset)) / 1000));
@@ -354,7 +359,7 @@
         profileCurrent = null;
         if (active) render();
       };
-      card.hidden = reopen.hidden = true;
+      card.hidden = bar.hidden = true;
       const mattress = hq.mattresses.find(bed => bed.room === own.room && !bed.bunk);
       const upper = hq.mattresses.find(bed => bed.room === own.room && bed.bunk);
       const occupied = item => own?.group?.interiors?.occupied?.(item) ||
@@ -515,8 +520,25 @@
       }
       render();
     };
+    // One room card for the door, the whole interior and nearby tab audio.
+    // Keep Stop and the audience visible even with the card folded.
+    let interior = null, media = null;
+    const showMedia = next => {
+      if (media === next) return;
+      if (media) { media.panel.remove(); media.live.remove(); }
+      media = next;
+      if (media) {
+        if (!near && !interior) folded = true;
+        note.parentNode.before(media.panel);
+      }
+      if (active) render();
+    };
+    const sound = document.createElement("nav"), levels = document.createElement("button");
+    levels.type = "button"; levels.textContent = "Sound levels";
+    levels.onclick = () => { dismiss(); document.getElementById("environment-sound").click(); };
+    sound.append(levels); card.append(sound);
     const render = () => {
-      if (editor) { card.hidden = reopen.hidden = true; return; }
+      if (editor) { card.hidden = bar.hidden = true; return; }
       const site = sites.get(near), mine = site && site.owner === login, held = site?.expiresAt;
       const owner = own && own.owner === login && !own.expiresAt && !own.daysAway && claim?.home === own.key &&
         Array.isArray(claim.offers) && !held && !site?.daysAway;
@@ -526,22 +548,39 @@
         owner && !site && !privateDoor && !vacant.includes(near.roomKey);
       actions.hidden = !owner || hidden; count = 0;
       if (!owner || hidden || folded) review = null;
-      card.hidden = hidden || folded;
-      reopen.hidden = hidden || !folded;
-      if (hidden) return;
+      const available = !hidden || !!interior || !!media;
+      card.hidden = !available || folded;
+      bar.hidden = !available || !folded;
+      reopen.setAttribute("aria-expanded", String(!card.hidden));
+      sound.hidden = !interior;
+      note.parentNode.hidden = hidden;
+      if (media) {
+        const dock = folded ? bar : media.panel;
+        if (media.live.parentNode !== dock) {
+          if (folded) bar.append(media.live);
+          else media.panel.prepend(media.live);
+        }
+      }
+      if (hidden) {
+        primary.parentNode.hidden = true;
+        if (!available) return;
+        title.textContent = labelOf(interior || media.room) + " · Room controls";
+        timer.textContent = "";
+        reopen.textContent = "Room controls";
+        return;
+      }
       const waiting = backup === near.roomKey, unavailable = own && !mine || backup && !waiting;
       const reserve = custom && open(near) && !unavailable && !mine;
       const label = labelOf(near);
       title.textContent = label + " · " + (mine ? held ? "Reserved for you" : "Your room" : held ? "Reserved" : owner && site ? "Claimed" : "Open");
       timer.textContent = held ? clock(left(site)) : "";
       const pending = owner && mine && claim.offers.some(incoming);
-      reopen.textContent = title.textContent + (pending ? " · Swap request ›" : " ›");
+      reopen.textContent = pending ? "Room controls · Swap request" : "Room controls";
       fallback.hidden = true;
       if (privateDoor && (!owner || !site)) {
         primary.parentNode.hidden = true;
         actions.hidden = true;
         title.textContent = label + (access.mine ? " · Your room" : " · " + access.login);
-        reopen.textContent = title.textContent + " ›";
         note.textContent = access.mine ? "Manage access from your profile." : "@" + access.login + "’s Room";
         return;
       }
@@ -567,9 +606,17 @@
       primary.parentNode.hidden = primary.hidden && release.hidden;
       primary.disabled = check.disabled = release.disabled = busy || !!held && !left(site);
     };
-    const dismiss = () => { folded = true; render(); };
+    const dismiss = event => {
+      const restore = !event?.detail && card.contains(document.activeElement);
+      folded = true; render();
+      if (restore && !bar.hidden) reopen.focus({ preventScroll: true });
+    };
     close.onclick = dismiss;
-    reopen.onclick = () => { folded = false; render(); };
+    reopen.onclick = e => {
+      folded = false; render();
+      card.scrollTop = 0;
+      if (!e.detail) close.focus({ preventScroll: true });
+    };
     card.addEventListener("click", e => { if (e.detail && e.target.tagName === "BUTTON") e.target.blur(); });
     const escape = e => {
       if (!card.hidden && e.key === "Escape" && !document.querySelector("dialog:modal")) {
@@ -855,21 +902,33 @@
         next = now + 20;
         refresh(false);
       }
-      let closest = null;
-      const signs = BL.net.state.bedroomAccess ? hq.roomSigns : hq.hangingSigns;
-      if (underground) for (let i = 0; i < signs.length; i++) {
-        const room = signs[i].room;
+      // A local sound control is available even in an unclaimed or offline
+      // room. Only a recognised doorway can offer claims or private actions.
+      let closest = null, inside = null;
+      if (feet < -4) for (let i = 0; i < hq.roomSigns.length; i++) {
+        const room = hq.roomSigns[i].room;
         if (denRoom !== undefined && room === hq.denSite.source) continue;
-        if ((eligible.has(room) || BL.net.state.bedroomAccess && !doors.has(room.roomKey)) && holds(room, p.x, feet, p.z, 1)) { closest = room; break; }
+        if (!holds(room, p.x, feet, p.z, 1)) continue;
+        const dx = p.x - room.x, dz = p.z - room.z, s = Math.sin(room.angle), c = Math.cos(room.angle);
+        if (Math.abs(dx * s - dz * c) <= room.depth / 2 && Math.abs(dx * c + dz * s) <= room.width / 2) inside = room;
+        if (underground && (eligible.has(room) || BL.net.state.bedroomAccess && !doors.has(room.roomKey))) closest = room;
+        if (inside || closest) break;
       }
       if (BL.petPresence?.home) BL.petPresence.visit(root, sites.get(closest), closest && viewed(closest) && holds(closest, p.x, feet, p.z, 0));
+      const changedRoom = inside !== interior;
+      interior = inside;
       if (closest !== near) {
         editor?.dispose();
         near = closest; review = selected = null;
         controls?.render();
         readDoor();
         const home = !!own && !own.expiresAt && own.room === near;
-        folded = home && !claim?.offers?.some(incoming);
+        const site = sites.get(near);
+        const claimed = site && !site.expiresAt && !site.daysAway || near && !doors.has(near.roomKey);
+        folded = !near || (home ? !claim?.offers?.some(incoming) : !!claimed);
+        render();
+      } else if (changedRoom) {
+        if (!near) folded = true;
         render();
       }
       if (profileCurrent && !profileCurrent()) editor.dispose();
@@ -882,7 +941,7 @@
       }
       const asleep = laptop?.bed && laptop.group.interiors.sleeping();
       if (laptop) BL.bedroomLaptop.fold(laptop.group.laptop, !!asleep, dt);
-      BL.bedroomMedia.step(asleep ? null : laptop, camera, p, feet);
+      BL.bedroomMedia.step(asleep ? null : laptop, camera, p, feet, showMedia);
       laptop?.group.projector?.step(dt);
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];
@@ -1064,7 +1123,7 @@
       if (BL.mainRoom.transmission === transmission) BL.mainRoom.transmission = BL.mainRoom.cameraClear = BL.mainRoom.privateAt = BL.mainRoom.labelsVisible = BL.mainRoom.protectView = BL.mainRoom.spaceAt = null;
       if (BL.roomPlacement?.receive === receive) BL.roomPlacement.receive = BL.roomPlacement.previewSaved = null;
       document.removeEventListener("keydown", escape, true);
-      clearInterval(interval); card.remove(); reopen.remove();
+      clearInterval(interval); card.remove(); bar.remove();
       for (const site of sites.values()) remove(site);
       for (const site of originals.values()) site.gates?.dispose();
       originals.clear();

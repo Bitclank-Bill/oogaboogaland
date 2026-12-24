@@ -4,12 +4,12 @@
 
 ## Local setup
 
-Use the integrated Personal Bedrooms build (#1778, #1781, #1780, #1779 and #1783), including bedroom migrations 0048–0053. The editor branch alone can render furniture. Live controls require the island’s bedroom admission service from #1781.
+Use the integrated Personal Bedrooms build (#1778, #1781, #1780, #1779 and #1783), including bedroom migrations 0048–0053. Live controls use the island’s bedroom admission service from #1781.
 
 1. Stage the local site with `BEDROOM_LAPTOP_OWNER=95375789 npm run build:site`. This adds the same-origin audio worklet and the privacy-enhanced YouTube frame permission to that site only.
 2. Use the local Worker with `ENVIRONMENT=local`, a loopback HTTP `SITE_ORIGIN`, character repositories, bedroom access, privacy, interiors and editor enabled. Set `BEDROOM_LAPTOP_OWNER` to the same numeric GitHub ID on the Worker. The example selects w-s-bitcoin.
 3. Publish the ordinary `writing-desk` preset in the owner's verified room. The [HQ 2 example](https://github.com/w-s-bitcoin/ooga/blob/46317a1/main-room/room.json) uses cedar and amber. No custom script, link or account identifier belongs in the layout.
-4. Sign in and approach the laptop. Open **Laptop** to paste a YouTube URL or select a browser tab. Stop the current source before switching. The editor shows the idle laptop and moves it with the worktop.
+4. Sign in and enter the room. Open **Room controls** and use **Laptop** to paste a YouTube URL or select a browser tab. Stop the current source before switching. The editor shows the idle laptop and moves it with the worktop.
 
 ### HQ 2 furnishings
 
@@ -25,9 +25,9 @@ Keep the required welcome text in the repository preset for the standard room. T
 
 ## What each person controls
 
-Only the owner can start playback, seek for everyone, toggle the projector or stop playback. The island verifies the socket, claimed bedroom, numeric owner and current admission. It checks the published writing desk on start and every five seconds during playback. A missing publication, departure, lost connection or expired watch ends the session. The owner sees subscriber counts, which include browsers waiting for playback permission.
+The laptop and projector share the room card with sound levels and door controls. While sharing, the owner can see the audience count and use **Stop** even when the card is folded. Only the owner can start playback, seek for everyone, toggle the projector or stop playback. The island verifies the socket, claimed bedroom, numeric owner and current admission. It checks the published writing desk on start and every five seconds during playback. A missing publication, departure, lost connection or expired watch ends the session. The owner sees subscriber counts, which include browsers waiting for playback permission.
 
-**Projector.** Open **Laptop** and choose **Turn projector on**. The projector above the centre of the north wall lights up and the screen unrolls on the south wall. The 5.6 m × 3.15 m picture keeps the laptop’s 16:9 aspect ratio. Each speaker sits midway between the black border and the start of the cut corner, with the cabinet front level with the screen. The screen shows the idle desktop until playback starts. The lens follows the average colour and brightness of the desktop or shared tab and goes dark as the screen retracts. For a shared browser tab both surfaces display the same frame, and each channel plays from its own wall speaker. **Turn projector off** rolls up the screen and returns audio to the laptop. Switching preserves the playback clock, fullscreen and personal volume. Stopping playback also turns off the projector.
+**Projector.** Open **Room controls** and choose **Turn projector on**. The projector above the centre of the north wall lights up and the screen unrolls on the south wall. The 5.6 m × 3.15 m picture keeps the laptop’s 16:9 aspect ratio. Each speaker sits midway between the black border and the start of the cut corner, with the cabinet front level with the screen. The screen shows the idle desktop until playback starts. The lens follows the average colour and brightness of the desktop or shared tab and goes dark as the screen retracts. For a shared browser tab both surfaces display the same frame, and each channel plays from its own wall speaker. **Turn projector off** rolls up the screen and returns audio to the laptop. Switching preserves the playback clock, fullscreen and personal volume. Stopping playback also turns off the projector.
 
 **YouTube.** Watch, short, live and embed links reduce to a video ID and optional time. Joining uses the server start clock. Use **Seek everyone** for shared time changes. Native scrubbing, pause, volume and fullscreen affect only that viewer. **Sync to room** rejoins the shared clock. Buffering, ads, autoplay restrictions and unavailable embeds can interrupt alignment. The single native player moves from the lid to the deployed screen. It docks if the chosen surface is too small, behind the camera or offscreen. This iframe cannot use the room depth buffer or spatial audio. Its video pixels are unavailable to the room, so the lens glows neutral white. Share the YouTube tab to match the lens to the video.
 

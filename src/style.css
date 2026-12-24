@@ -1225,11 +1225,11 @@ body[data-active-scene="block"] .view-hud {
 .bedroom-controls button::after { content: "Off"; float: right; color: #c8bcaa; }
 .bedroom-controls button[aria-pressed="true"]::after { content: "On"; color: #aee2c2; }
 .bedroom-controls button[aria-pressed="true"] { background: #294337; }
-.hq-claim, .hq-reopen {
+.hq-claim, .hq-room-bar {
   position: fixed; z-index: 12; left: 50%; transform: translateX(-50%); top: calc(58px + var(--safe-top));
   pointer-events: auto; text-align: left;
 }
-.hq-claim[hidden], .hq-claim [hidden], .hq-reopen[hidden] { display: none; }
+.hq-claim[hidden], .hq-claim [hidden], .hq-room-bar[hidden], .hq-room-bar [hidden] { display: none; }
 .hq-claim .sound-mixer-head h2 { white-space: normal; }
 .hq-claim time { font: 700 13px var(--mono); color: var(--accent-text); }
 .hq-claim section { min-height: 0; overflow: auto; padding: 10px 12px; }

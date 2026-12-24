@@ -4,7 +4,7 @@
   "use strict";
   const BL = window.BL;
   let send = null, visit = null;
-  const mount = site => {
+  const mount = (site, showMedia) => {
     const stage = document.getElementById("stage"), screen = site.group.laptop;
     const surface = screen.geometry.imageSurface, canvas = surface.canvas, projector = site.group.projector;
     const write = (op, extra) => send?.(JSON.stringify({ t: "laptop", key: site.key, op, ...extra }));
@@ -19,24 +19,20 @@
       node.type = "button"; node.onclick = click;
       return node;
     };
-    const panel = element(stage, "aside");
-    panel.className = "bedroom-media";
-    panel.setAttribute("aria-label", "Bedroom laptop");
-    panel.hidden = true;
-    const header = element(panel, "header"), body = element(panel, "section");
-    body.hidden = true;
-    const toggle = button(header, "Laptop", () => {
-      body.hidden = !body.hidden;
-      toggle.setAttribute("aria-expanded", String(!body.hidden));
-      if (!body.hidden && controls && !media) link.focus();
-    });
-    toggle.setAttribute("aria-expanded", "false");
-    const summary = element(header, "small");
+    // The HQ room card owns the menu and keeps the live controls when folded.
+    const panel = document.createElement("nav"), live = document.createElement("div");
+    panel.className = "bedroom-media slab";
+    panel.setAttribute("aria-label", "Room media");
+    live.className = "bedroom-live";
+    const menu = { panel, live, room: site.room };
+    const summary = element(live, "small"), heading = element(panel, "strong", "Laptop");
+    const body = element(panel, "div");
+    body.className = "bedroom-playback";
     const status = element(body, "p");
     status.setAttribute("role", "status");
     const note = text => { status.textContent = text; };
-    let controls, link, end, project, seek, stream, tab, youtube, media, at, level, owner = false;
-    let picking = 0, disposed = false, nearby = false, closeTimer, responseAt = Date.now();
+    let controls, end, project, seek, stream, tab, youtube, media, at, level, owner = false;
+    let picking = 0, disposed = false, closeTimer, responseAt = Date.now();
     const sound = element(body, "section"), row = element(sound, "div");
     sound.className = "bedroom-volume";
     const levelText = element(row, "span");
@@ -127,6 +123,7 @@
         track.onended = () => { if (stream === selected) stop(); };
         if (track.readyState !== "live") { stop(); return; }
         write("tab", { audio: !!stream.getAudioTracks().length });
+        render();
         closeTimer = setTimeout(() => { stop(); note("No confirmation from the room. Try again."); }, 6000);
         render();
       } catch (error) {
@@ -137,11 +134,11 @@
       if (projector) project = button(body, "", () => write("project", { on: !projector.on }));
       controls = element(body, "section");
       const form = element(controls, "form");
-      link = element(form, "input");
+      const link = element(form, "input");
       link.placeholder = "Paste a YouTube link";
       link.setAttribute("aria-label", link.placeholder);
       link.autocomplete = "off"; link.maxLength = 2048;
-      element(form, "button", "Play");
+      element(form, "button", "Play").className = "primary";
       form.onsubmit = event => {
         event.preventDefault();
         const value = BL.bedroomYoutube.parse(link.value.trim());
@@ -162,24 +159,24 @@
         event.preventDefault();
         if (youtube) write("youtube", { id: media.id, start: time.valueAsNumber });
       };
-      end = button(header, "Stop", stop);
+      end = button(live, "Stop", stop);
     };
     const render = () => {
-      panel.hidden = !media && !stream && !(owner && (nearby || projector?.on));
+      live.hidden = !owner || !media && !stream;
+      heading.textContent = media ? youtube ? "YouTube" : level === 1 ? "Laptop audio" : "Live tab" : "Laptop";
       if (project) {
         project.textContent = projector.on ? "Turn projector off" : "Turn projector on";
         project.setAttribute("aria-pressed", String(projector.on));
       }
-      toggle.textContent = media ? youtube ? "YouTube" : level === 1 ? "Laptop audio" : "Live tab" : "Laptop";
       if (controls) {
         controls.hidden = !!(media || stream);
-        end.hidden = !media && !stream;
         seek.hidden = !youtube;
       }
       framing.hidden = !owner || !tab?.crop;
       full.hidden = !tab || level !== 2 || !viewer.requestFullscreen;
       sound.hidden = !tab || !media.audio;
       rejoin.hidden = !youtube;
+      showMedia(owner || media ? menu : null);
     };
     const receive = msg => {
       if (msg.key !== site.key || disposed) return;
@@ -192,9 +189,7 @@
         else {
           picking++; release();
           controls.remove(); end.remove(); seek.remove(); project?.remove();
-          controls = link = end = seek = project = null;
-          body.hidden = true;
-          toggle.setAttribute("aria-expanded", "false");
+          controls = end = seek = project = null;
         }
       }
       summary.textContent = owner && msg.media ? msg.viewers + " watching · " + msg.listeners + " outside" : "";
@@ -229,11 +224,6 @@
       render();
     };
     const step = (camera, p, feet) => {
-      const close = Math.hypot(screen.world[12] - p.x, screen.world[14] - p.z) < (projector ? 4.5 : 3.5);
-      if (nearby !== close) {
-        nearby = close;
-        render();
-      }
       if (tab) tab.update(camera, p, feet, screen.world);
       if (youtube) youtube.update(camera, projector?.image.visible ? projector.image.world : screen.world);
     };
@@ -244,7 +234,7 @@
       window.removeEventListener("pagehide", leave);
       write("leave");
       release(); reset();
-      panel.remove(); viewer.remove(); canvas.remove();
+      showMedia(null); viewer.remove(); canvas.remove();
     };
     const refresh = setInterval(() => {
       if (Date.now() - responseAt > 12000) { leave(); return; }
@@ -257,12 +247,12 @@
     } };
   };
   const leave = () => { visit?.dispose(); visit = null; };
-  const step = (site, camera, p, feet) => {
+  const step = (site, camera, p, feet, showMedia) => {
     if (!send) return;
     // The longest approach is 11.63 m from the centre, plus 8 m of hall audio.
     if (!site || feet < site.room.floor - .2 || feet > site.room.ceiling ||
         Math.hypot(p.x - site.room.x, p.z - site.room.z) > 20) { leave(); return; }
-    if (visit?.site !== site) { leave(); visit = mount(site); }
+    if (visit?.site !== site) { leave(); visit = mount(site, showMedia); }
     visit.step(camera, p, feet);
   };
   BL.bedroomMedia = { step, leave, connect: fn => { leave(); send = fn; },
