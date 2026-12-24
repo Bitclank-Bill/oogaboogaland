@@ -359,7 +359,11 @@
       if (!room || room !== calls.room) return;
       if (msg.type === "roomText") {
         const line = msg.line;
-        stream.heard([{ ...line, face: chatFace({ id: line.participantId, login: line.login, character: line.character }) }], false);
+        // Keep only the account picture as a fallback. A generated data URL
+        // belongs to the current revision and must not survive a withdrawal.
+        const id = line.participantId, handle = BL.audienceTiles.portraitHandle({ id, login: line.login, character: line.character });
+        const face = !calls.fixture && !BL.characters.get(handle || line.character) && /^gh:\d+$/.test(id) ? `/api/avatar/${id.slice(3)}` : "";
+        stream.heard([{ ...line, face }], false);
         if (!active && msg.line.participantId !== myId()) { count = Math.min(100, count + 1); badge(); }
       } else if (request && msg.type === "result" && msg.requestId === request) {
         request = 0;

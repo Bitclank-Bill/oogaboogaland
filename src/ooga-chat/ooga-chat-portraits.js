@@ -56,7 +56,11 @@
   const portraits = new Map();
   const participantImage = p => {
     const key = BL.audienceTiles.portraitHandle(p) || p.character;
-    if (!key) return "";
+    if (!key) {
+      // A GitHub listener can have a published Ooga before joining the stage.
+      if (p.id?.startsWith("gh:") && p.login && Object.hasOwn(faces.cells, p.login.toLowerCase())) observe(p.login);
+      return "";
+    }
     const art = installed(key);
     if (art) return art.url ||= art.canvas.toDataURL("image/png");
     return BL.characterFits.get(key.toLowerCase())?.portrait || "";

@@ -153,6 +153,7 @@ test("rule: Listen paints bundled speaker and account portraits without polling"
       return on;
     } };
     append(...children) { for (const child of children) if (child && typeof child === "object") { child.parentElement = this; this.children.push(child); } }
+    replaceChildren(...children) { this.children.length = 0; this.append(...children); }
     setAttribute(key, value) { this.attributes.set(key, String(value)); }
     getAttribute(key) { return this.attributes.get(key) ?? null; }
     closest() { for (let node = this; node; node = node.parentElement) if (node.hidden) return node; return null; }
@@ -205,6 +206,27 @@ test("rule: Listen paints bundled speaker and account portraits without polling"
   assert.equal(drawn.get("x:3").face, apple.avatar);
   view.update(state); render();
   assert.ok(original.includes("art/ooga-faces.png"));
+  // A participant's avatar must not freeze an already mounted room message.
+  runInNewContext(readFileSync(new URL("../../src/js/commons-log.js", import.meta.url), "utf8"), f.context);
+  const row = new Element("li"), log = new Element("ol");
+  row.querySelector = () => new Element("span");
+  row.prepend = el => row.children.unshift(el);
+  const line = { login: "Alice", participantId: "gh:2", name: "A", face: "/avatars/2.png" };
+  const paint = el => el.replaceChildren(new Element("canvas"));
+  BL.commonsLog.decorate(row, line, null, paint);
+  const author = row.children[0].children[0], face = author.children[0], avatar = face.children[0];
+  log.querySelectorAll = () => [face];
+  assert.equal(avatar.src, line.face);
+  BL.characters = { ownedBy: () => ({ handle: "Alice" }), get: () => ({}) };
+  BL.characterLive = { observedRevision: () => "published" };
+  assert.equal(BL.audienceTiles.portraitHandle({ id: "gh:2", login: "Alice" }), "Alice");
+  assert.equal(BL.audienceTiles.portraitHandle({ id: "x:2", login: "Alice" }), "");
+  BL.commonsLog.repaint(log, paint, "alice");
+  assert.equal(face.children[0].tagName, "canvas");
+  BL.characterLive.observedRevision = () => undefined;
+  BL.commonsLog.repaint(log, paint, "alice");
+  assert.equal(face.children[0], avatar);
+  assert.equal(row.children[0].children[0], author);
   for (let i = 0; i < 50; i++) view.update(state);
   assert.equal(timers.size, 0);
   view.dispose(); assert.equal(timers.size, 0); assert.equal(frames.size, 0);

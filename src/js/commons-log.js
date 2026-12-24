@@ -333,6 +333,15 @@
     set(author, "title", title);
     attr(author, "aria-label", title || author.dataset.name);
   };
+  // Keep the original avatar for a withdrawal. Never replace the message,
+  // its keyboard target or its author menu when a publication arrives.
+  const avatars = new WeakMap();
+  const drawFace = (face, paintFace) => {
+    const who = face.dataset.handle, avatar = avatars.get(face);
+    if (avatar && !BL.characters?.get(who)?.filtered && !BL.characterLive?.observedRevision(who)) {
+      if (face.firstChild !== avatar) face.replaceChildren(avatar);
+    } else paintFace(face);
+  };
   const decorate = (row, line, menus, paintFace) => {
     const face = make("span", "oc-author-face"), login = row.querySelector(".chat-login-name");
     const handle = line.login.toLowerCase();
@@ -340,17 +349,16 @@
     // The Commons is GitHub-only. An X login must never open a GitHub namesake's profile.
     const who = line.character || (!line.participantId || line.participantId.startsWith("gh:") ? handle : "");
     face.setAttribute("aria-hidden", "true");
-    const portrait = () => {
-      face.dataset.handle = who;
-      paintFace(face);
-    };
+    face.dataset.handle = who;
     if (line.face) {
+      if (who) BL.oogaChatPortraits?.observe(who);
       const img = make("img", "");
       img.alt = "";
-      img.addEventListener("error", portrait, { once: true });
+      img.addEventListener("error", () => { avatars.delete(face); paintFace(face); }, { once: true });
       img.src = line.face;
-      face.append(img);
-    } else portrait();
+      avatars.set(face, img);
+    }
+    drawFace(face, paintFace);
     row.dataset.color = authorColor(handle);
     login.hidden = line.name === line.login;
     const by = make("span", "oc-byline"), name = row.querySelector(".chat-name");
@@ -374,7 +382,7 @@
   };
   const repaint = (log, paintFace, key) => {
     for (const face of log.querySelectorAll(".oc-author-face[data-handle]"))
-      if (!key || face.dataset.handle.toLowerCase() === key) paintFace(face);
+      if (!key || face.dataset.handle.toLowerCase() === key) drawFace(face, paintFace);
   };
   BL.commonsLog = { create, stream, decorate, repaint };
 })();

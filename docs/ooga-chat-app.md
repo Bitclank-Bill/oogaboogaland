@@ -678,7 +678,9 @@ in `w-s-bitcoin/ooga`. Refresh that transparent 80 px image there with
 `BL.hud.renderFaceIcon` at 1× and [sync the reviewed copy](character-repos.md#reviewed-offline-copies).
 The original image was rendered from `w-s-bitcoin/ooga-characters` at `cf3593dd427b`.
 Both clients use the apple for its character and for the matching GitHub account
-when the room supplies no character. Other accounts keep their usual portraits.
+when the room supplies no character. Other GitHub listeners with an installed publication
+also follow their Ooga. A room message keeps its original account picture as a fallback
+while a verified portrait is displayed. An X login or display name alone never identifies an Ooga.
 
 `src/ooga-chat/art/sign-in-island.webp` (1005x670, 3:2) is the approved original illustration, sized for a Retina
 display at the picture's widest (506 CSS pixels) and laid flat on the slab's own colour (`--slab-dark`, #161412), which
