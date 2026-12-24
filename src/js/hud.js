@@ -732,7 +732,20 @@
       const bannerResize = new ResizeObserver(scheduleBanner), bannerEquipment = new MutationObserver(scheduleBanner);
       // Cabinet zooms resize the stage without changing the viewport or the title's own size.
       for (const node of [el.topbar, el.brand, el.clock, el.block, el.equipmentRow, accountTop(), bellTop(), $("rail")]) bannerResize.observe(node);
-      if (bannerScene === "hub") bannerResize.observe($("duel-stack"));
+      if (bannerScene === "hub") {
+        // HQ is built after the HUD, sometimes several frames later. Watch for the row only until it mounts.
+        const attach = () => {
+          const action = document.querySelector(".banner-action");
+          if (!action) return;
+          mount.disconnect();
+          bannerResize.observe(action);
+        };
+        const mount = new MutationObserver(attach);
+        mount.observe(document.body, { childList: true });
+        attach();
+        bannerResize.observe($("duel-stack"));
+        listeners.push(() => mount.disconnect());
+      }
       if (presets) {
         bannerResize.observe(presets);
         bannerEquipment.observe(presets, { attributes: true, subtree: true, childList: true, characterData: true, attributeFilter: ["hidden", "disabled"] });

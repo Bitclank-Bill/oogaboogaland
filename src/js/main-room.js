@@ -303,9 +303,6 @@
     for (const type of ["pointerdown", "mousedown", "touchstart", "keydown"])
       for (const node of [card, reopen]) node.addEventListener(type, e => e.stopPropagation());
     document.body.append(card, reopen);
-    // Folding, a changed label or a wrapped row changes the room the other banner actions have.
-    const banner = new ResizeObserver(BL.hud.placeMic);
-    banner.observe(reopen);
     const controls = previewDoors ? BL.bedroomSession.mount(card, () => near) : null;
     const open = room => eligible.has(room) && (!sites.has(room) || !!sites.get(room).daysAway);
     const left = site => Math.max(0, Math.ceil((site.expiresAt * 1000 - (Date.now() + offset)) / 1000));
@@ -1024,7 +1021,6 @@
       if (BL.mainRoom.transmission === transmission) BL.mainRoom.transmission = BL.mainRoom.cameraClear = BL.mainRoom.privateAt = BL.mainRoom.labelsVisible = BL.mainRoom.protectView = BL.mainRoom.spaceAt = null;
       if (BL.roomPlacement?.receive === receive) BL.roomPlacement.receive = BL.roomPlacement.previewSaved = null;
       document.removeEventListener("keydown", escape, true);
-      banner.disconnect();
       clearInterval(interval); card.remove(); reopen.remove();
       for (const site of sites.values()) remove(site);
       for (const site of originals.values()) site.gates?.dispose();
