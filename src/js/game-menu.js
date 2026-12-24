@@ -9,11 +9,11 @@
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  // The layout this page runs: the new one, or the classic banner for a page opened with `ui=classic` (the suite's,
-  // whose checks measure that banner). Nothing is remembered: the key the opt-in kept while the layout was new is let go.
+  // The studio uses the rail even on old links. Other scenes still accept the classic banner for suite pages.
+  // Clear the preference left by the original opt-in.
   const choose = (params) => {
     try { localStorage.removeItem("ooga-ui"); } catch { /* Storage may be unavailable. */ }
-    return params.get("ui") === "classic" ? "classic" : "next";
+    return params.get("scene") !== "studio" && params.get("ui") === "classic" ? "classic" : "next";
   };
 
   const create = () => {
@@ -25,6 +25,7 @@
     const account = $("game-menu-account"), accountLabel = $("game-menu-account-label");
     const accountName = $("game-menu-account-name"), accountButton = $("game-menu-account-button");
     const leaveItem = $("game-menu-leave"), mapItem = $("game-menu-map"), hereList = $("game-menu-here");
+    const soundItem = panel.querySelector('[data-menu="sound"]');
     const destination = $("destination-hud"), sheetNode = $("sheet");
     const signIn = $("account-top"), bell = $("notification-bell");
     // The bell and Sign in join the rail, left of the menu, for as long as the page lives, and the Ember Den's
@@ -88,6 +89,7 @@
     };
     // The rows, as the menu opens and while it is up, under Map, Controls and Sound: the place's own (the Ember Den's) first.
     const listPanels = () => {
+      if (document.body.dataset.activeScene === "studio") { panelList.hidden = true; return; }
       const open = BL.sheet.names(), signedIn = !!BL.net?.state.me;
       const names = signedIn ? open : BL.sheet.names(true).filter((name) => open.includes(name) || LOCKED.includes(name));
       const place = [], island = [];
@@ -172,7 +174,7 @@
       });
     };
     const render = () => {
-      const scene = document.body.dataset.activeScene || "";
+      const scene = document.body.dataset.activeScene || "", studio = scene === "studio";
       // A game with no line under the banner's title (Ooga Drop, Orbit, Mine, Block Frenzy) goes by its title card's name.
       const card = scene ? document.querySelector(`[data-intro="${scene}"][aria-label], #${CSS.escape(scene)}-intro[aria-label]`) : null;
       const name = visibleText(`.brand > p[data-scene="${scene}"]`) || card?.getAttribute("aria-label") || "Ooga Booga Land";
@@ -181,15 +183,16 @@
       // The clock is drawn in sign letters; its words are on its picture's label ("Local time 9:21 AM EST").
       const clock = ($("world-clock").querySelector("svg")?.getAttribute("aria-label") || "").replace(/^.*time /, "");
       const block = $("world-block-height").textContent.trim();
-      time.textContent = [clock, /\d/.test(block) ? `Block ${block}` : ""].filter(Boolean).join(" · ");
+      time.textContent = studio ? "" : [clock, /\d/.test(block) ? `Block ${block}` : ""].filter(Boolean).join(" · ");
       listPanels();
-      mapItem.hidden = destination.hidden;
+      mapItem.hidden = studio || destination.hidden;
+      soundItem.hidden = studio;
       way = wayOut(scene);
       leaveItem.hidden = !way;
       if (way) leaveItem.textContent = way.label;
-      // The account is always at the menu's foot; where the page has no accounts its Sign in is greyed out.
+      // The standalone studio has no island account controls.
       const net = BL.net && BL.net.state, me = net && net.me, accounts = !!(net && net.backend);
-      account.hidden = false;
+      account.hidden = studio;
       accountLabel.textContent = me ? "Signed in as" : "Not signed in";
       accountName.textContent = me ? me.display : accounts ? "Sign in to play your own Ooga" : "Sign-in isn't available";
       accountButton.textContent = me ? "Sign out" : "Sign in with GitHub";

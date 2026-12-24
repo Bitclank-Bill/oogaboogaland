@@ -6830,7 +6830,7 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   display: none;
 }
 
-.joysticks, .bottom-hud, #block, #poker, .keep-cannon-leave, .rulers-tools {
+.joysticks, .bottom-hud, .studio-side, #block, #poker, .keep-cannon-leave, .rulers-tools {
   --stick-bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom));
 }
 
@@ -10416,7 +10416,7 @@ body[data-active-scene] :is(.world-clock, .world-block) {
   height: var(--hub-banner-button, 36px);
   touch-action: manipulation;
 }
-.account-top[hidden], body:not([data-active-scene]) .account-top, body[data-active-scene="studio"] .account-top { display: none; }
+.account-top[hidden], body:not([data-active-scene]) .account-top { display: none; }
 .account-top svg { width: calc(var(--hub-banner-button, 36px) * 2 / 3); height: calc(var(--hub-banner-button, 36px) * 2 / 3); }
 .account-top[data-signed="true"] .account-in, .account-top[data-signed="false"] .account-out { display: none; }
 /* A phone's banner has room for it only on the island, where its title is the banner's shortest; under 375px the clock
@@ -10533,7 +10533,7 @@ body[data-active-scene] :is(.world-clock, .world-block) {
   /* Signed out there is no room for both: Sign in stays, and the bell, which would only offer the same, steps aside. */
   body:not([data-ui="next"]) .topbar:has(.account-top[data-signed="false"]:not([hidden])) .notification-bell { display: none; }
 }
-.notification-bell[hidden], body:not([data-active-scene]) .notification-bell, body[data-active-scene="studio"] .notification-bell { display: none; }
+.notification-bell[hidden], body:not([data-active-scene]) .notification-bell { display: none; }
 .notification-bell svg { width: calc(var(--hub-banner-button, 36px) * 2 / 3); height: calc(var(--hub-banner-button, 36px) * 2 / 3); transform-origin: 50% 15%; }
 .notification-bell[data-unseen="true"] { color: var(--accent-text); }
 .notification-bell[data-ring="true"] svg { animation: notification-ring 0.9s ease-in-out 1; }
@@ -16081,23 +16081,27 @@ body[data-active-scene] .topbar > .presets button { flex: 0 0 auto; }
 .topbar .presets :is([data-action="mute"], [data-action$="-mute"]):not([data-action="hangar-mute"]) { display: none; }
 body[data-active-scene] #environment-sound { display: flex; align-items: center; justify-content: center; }
 
-/* The character studio (scene-studio.js): the banner holds the title, the game's own equipment buttons and the controls
-   button, and the studio's buttons run down the left side under it, one width, lit while switched on. The title reads
-   OBL. The sound button is left out, and the clock and block height are kept out of sight but in place, since hud.js
-   fits the banner's row up to the clock's edge. */
+/* The rail measures the studio picker with Menu. Keep the entire list of poses reachable under the equipment. */
 .studio-side {
   position: absolute;
   top: calc(var(--banner-controls-bottom, calc(68px + var(--safe-top))) + 6px);
   left: calc(12px + var(--safe-left));
+  max-height: calc(100dvh - var(--banner-controls-bottom, 68px) - 18px - var(--safe-bottom));
+  overflow-y: auto;
   flex-direction: column;
+  justify-content: flex-start;
   align-items: stretch;
   gap: 5px;
+}
+@media (pointer: coarse) {
+  .studio-side {
+    max-height: calc(100dvh - var(--banner-controls-bottom, 68px) - var(--stick-size) - var(--stick-bottom) - 12px);
+  }
 }
 @media (max-width: 600px) {
   body:has(.mic-note:not([hidden]):is([data-look="held"], [data-look="failed"])) .studio-side {
     margin-top: 86px;
     max-height: calc(100dvh - var(--banner-controls-bottom, 80px) - 250px);
-    overflow-y: auto;
   }
 }
 .studio-side button { flex: 0 0 auto; padding: 0 10px; }
@@ -16203,27 +16207,6 @@ body[data-active-scene] #environment-sound { display: flex; align-items: center;
 .studio-wardrobe .foot-primary:disabled,
 .equipment-update .foot-primary:disabled { background: linear-gradient(#e2a04a, var(--accent)); }
 .equipment-update [role="status"]:empty { display: none; }
-/* Its quick pick of every Ooga, in the banner where the controls button stands elsewhere, in the equipment buttons' look. */
-.studio-pick {
-  position: absolute;
-  top: var(--hub-banner-button-top, calc(10px + var(--safe-top)));
-  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button-w, var(--hub-banner-button, 36px)) + var(--hub-banner-button-gap, 8px));
-  width: min(190px, 42vw);
-  height: var(--hub-banner-button, 36px);
-  padding: 0 8px;
-  background: var(--slab-dark);
-  border: 2px solid #221f1c;
-  border-radius: 9px 7px 10px 8px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), inset 0 -2px 0 rgba(0, 0, 0, 0.35), 0 2px 0 rgba(0, 0, 0, 0.4);
-  color: var(--paper);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.studio-side [aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); }
-body[data-active-scene="studio"] #environment-sound { display: none; }
-body[data-active-scene="studio"] .controls-help-button { right: var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))); }
-body[data-active-scene="studio"] :is(.world-clock, .world-block) { visibility: hidden; }
 /* Its This Ooga panel down the right side, under the banner and against the screen's right edge: what the file gives
    the Ooga and how much of the intake's limit it takes, in the game's wood. Its left edge is a grip that drags it
    wider or narrower (scene-studio.js sets its width), never over the studio's buttons on the left; its head stays
@@ -19334,6 +19317,9 @@ body[data-ui="next"] .rail > .account-top[data-signed="true"] { display: none; }
 body[data-ui="next"] .rail > .account-top[data-signed="false"] { width: auto; padding: 0 14px 0 10px; gap: 6px; color: var(--ui-gold-ink); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold)); border-color: var(--ui-gold-bright); }
 body[data-ui="next"] .rail > .account-top[data-signed="false"]::after { content: "Sign in"; font: 700 13px var(--ui-font); }
 body[data-ui="next"] .rail > .account-top[data-signed="false"] .account-out { display: none; }
+body[data-active-scene="studio"] .rail > :is(.account-top, .notification-bell, #rail-mic) { display: none; }
+body[data-ui="next"] .rail > .studio-pick { width: min(190px, 42vw); padding-left: 10px; font: 600 14px var(--ui-font); }
+body[data-ui="next"] .studio-side [aria-pressed="true"] { color: var(--ui-on-text); background: var(--ui-on-face); box-shadow: var(--ui-on-ring); }
 /* The driven Ooga's face, first in the equipment row: a square as tall as the row, the face centred in it, with no name
    or health beside it. */
 body[data-ui="next"] #mode-hud { width: 52px; }

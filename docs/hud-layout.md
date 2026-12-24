@@ -1,8 +1,11 @@
 # The new HUD layout
 
-The new layout replaces the banner, on every page. A page opened with `?ui=classic` runs the old banner instead, as the
-character studio and most suite pages do. The runner respects explicit `ui=next` coverage. The flag is not remembered: the
-`ooga-ui` choice the early version kept in localStorage is cleared on load.
+The character studio uses the shared rail even on old links. Its picker sits beside Menu, so the
+equipment row wraps around both. The menu offers Controls and Return to pad. The pose buttons
+scroll down the left when the screen is short.
+
+Other scenes still accept `?ui=classic` for the old banner. The runner supplies it unless a test
+specifies a layout. The old `ooga-ui` choice in localStorage is cleared on load.
 
 ## What goes where
 

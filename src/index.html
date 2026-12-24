@@ -384,6 +384,7 @@
            move into it beside the menu, which holds Map and the panels. -->
       <div class="rail" id="rail" hidden>
         <button type="button" class="rail-button" id="rail-mic" data-action="rail-mic" hidden></button>
+        <select class="rail-button studio-pick" id="studio-pick" data-scene="studio" aria-label="Show another Ooga" title="Show another Ooga" hidden></select>
         <button type="button" class="rail-button" id="rail-menu" aria-label="Menu" title="Menu" aria-haspopup="dialog" aria-controls="game-menu" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <path d="M4 7h16M4 12h16M4 17h16"/>
@@ -439,8 +440,6 @@
         <button type="button" data-action="mute" id="orbit-mute" aria-label="Mute sound" aria-pressed="false">Sound</button>
         <button type="button" class="leave" data-action="leave">Back<span> to the island</span></button>
       </nav>
-      <!-- The character studio's quick pick (scene-studio.js): every Ooga by name, beside the controls button. -->
-      <select class="studio-pick" id="studio-pick" data-scene="studio" aria-label="Show another Ooga" title="Show another Ooga" hidden></select>
     </header>
 
     <!-- The character studio's buttons (scene-studio.js), down the left side under the banner. -->

@@ -40837,15 +40837,28 @@ const STUDIO_OOGA = "midy-machete";
 const studioPlaces = { name: "studio places", why: "playthrough: the studio is where a player looks at the Ooga they are making, so it must show that one Ooga walking, sitting, asleep and at rest in the hammock, with its rifle out and its jetpack on, and any other Ooga in its place", run: async (b) => {
   const walk = await walkKeys(b, STUDIO_OOGA, 0, 1.2, [0, 2.2], 0.5);
   const alone = await b.evaluate(`(() => { const B = window.__ooga, shown = (el) => el.getClientRects().length > 0 && el.checkVisibility({ visibilityProperty: true }), r = (el) => el.getBoundingClientRect();
-    const side = r(document.querySelector(".studio-side")), brand = r(document.querySelector(".brand")), row = r([...document.querySelectorAll("#equipment-hud .weapon-equipment-row > *")].find(shown));
-    const pick = document.getElementById("studio-pick"), names = [...pick.options].map((o) => o.textContent), help = r(document.getElementById("controls-help-button"));
-    return { one: B.crew.list.length === 1 && B.studio.cave.traits.name === "${STUDIO_OOGA}", banner: document.getElementById("equipment-hud").dataset.banner !== "below" && row.left > brand.right && row.top < brand.bottom, side: side.left < 40 && side.top > brand.bottom && side.height > side.width * 2,
-      bare: !["sheet-bananas", "sheet-toggle", "environment-sound", "world-clock", "world-block"].some((id) => shown(document.getElementById(id))) && !document.querySelector('[data-action="studio-blocks"]'),
-      title: document.querySelector(".home-link [data-sign]").getAttribute("aria-label"),
-      pick: { n: names.length, sorted: names.every((name, i) => !i || names[i - 1].localeCompare(name, "en", { sensitivity: "base" }) <= 0), value: pick.value, beside: shown(pick) && r(pick).right <= help.left && r(pick).top < brand.bottom },
-      stays: (document.querySelector(".home-link svg").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })), B.advance(0.3, 1 / 60), B.scene === "studio" && !B.transitioning) }; })()`);
-  record("studio places: W A S D walk the one Ooga on the pad its way on screen from two camera angles; the banner reads OBL with the game's equipment buttons beside it and every Ooga listed A to Z beside the controls button, the studio's buttons run down the left side, there is no Bananas panel, Oogas panel, sound button, clock, block height or block look, and the title's link home stays in the studio",
-    allWalk(walk) && alone.one && alone.banner && alone.side && alone.bare && alone.stays && alone.title === "OBL" && alone.pick.n > 50 && alone.pick.sorted && alone.pick.value === STUDIO_OOGA && alone.pick.beside, JSON.stringify({ walk, alone }));
+    const side = r(document.querySelector(".studio-side")), menu = document.getElementById("rail-menu");
+    const equipment = [...document.querySelectorAll("#equipment-hud .weapon-equipment-row > *")].filter(shown).map(r);
+    const pick = document.getElementById("studio-pick"), names = [...pick.options].map((o) => o.textContent);
+    const list = r(pick), button = r(menu);
+    menu.click();
+    const title = document.getElementById("game-menu-place").getAttribute("aria-label");
+    const bare = !["sheet-bananas", "sheet-toggle", "environment-sound", "world-clock", "world-block", "account-top", "notification-bell", "rail-mic", "game-menu-panels", "game-menu-account", "game-menu-time"].some((id) => shown(document.getElementById(id))) &&
+      !shown(document.querySelector('#game-menu [data-menu="sound"]')) && !document.querySelector('[data-action="studio-blocks"]');
+    const home = document.querySelector("#game-menu-here button"), reset = shown(home);
+    home.click(); B.advance(0.3, 1 / 60);
+    const stays = reset && B.scene === "studio" && !B.transitioning && document.getElementById("game-menu").hidden;
+    menu.click();
+    const controls = document.querySelector('#game-menu [data-menu="controls"]'), help = shown(controls);
+    controls.click();
+    const opened = help && document.getElementById("controls-help").open;
+    document.getElementById("controls-help-close").click();
+    return { one: B.crew.list.length === 1 && B.studio.cave.traits.name === "${STUDIO_OOGA}", title, bare, stays, opened,
+      banner: shown(menu) && equipment.length > 0 && equipment.every(box => box.right <= list.left && box.top < button.bottom && box.bottom > button.top),
+      side: side.left < 40 && side.top > button.bottom && side.height > side.width * 2,
+      pick: { n: names.length, sorted: names.every((name, i) => !i || names[i - 1].localeCompare(name, "en", { sensitivity: "base" }) <= 0), value: pick.value, beside: shown(pick) && list.right <= button.left && list.top < button.bottom && list.bottom > button.top } }; })()`);
+  record("studio places: W A S D walk one Ooga from two camera angles, equipment clears the sorted picker beside Menu, the poses run down the left, Controls opens and Return to pad stays in the studio without the island panels",
+    allWalk(walk) && alone.one && alone.banner && alone.side && alone.bare && alone.stays && alone.opened && alone.title === "Studio" && alone.pick.n > 50 && alone.pick.sorted && alone.pick.value === STUDIO_OOGA && alone.pick.beside, JSON.stringify({ walk, alone }));
   const space = await b.evaluate(`(() => {
     const B = window.__ooga, S = B.studio, P = B.pilot, C = S.cave, act = () => document.getElementById("act").textContent, out = {};
     const at = (x, z) => { P.navigate({ position: { x, y: 0, z }, yaw: 0, pitch: 0.2, dist: 5 }); B.advance(0.3, 1 / 60); return act(); };
@@ -40923,7 +40936,7 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     const S = B.studio, C = S && S.cave;
     return { who: C && C.traits.name, same: window.__studioPage === 1, seat: !!C && C.camp.seat === S.seats[0], yaw: +B.pilot.orbit.yaw.toFixed(2), pick: document.getElementById("studio-pick").value, address: new URLSearchParams(location.search).get("character"), tab: document.title };
   })()`);
-  record("studio places: the list beside the controls button puts another Ooga on the pad with no reload, in the same place and view, and the address and the tab follow it", swap.who === other && swap.same && swap.seat && Math.abs(swap.yaw - 1.3) < 0.05 && swap.pick === other && swap.address === other && swap.tab === `Studio · ${other}`, JSON.stringify(swap));
+  record("studio places: the list beside Menu puts another Ooga on the pad with no reload, in the same place and view, and the address and the tab follow it", swap.who === other && swap.same && swap.seat && Math.abs(swap.yaw - 1.3) < 0.05 && swap.pick === other && swap.address === other && swap.tab === `Studio · ${other}`, JSON.stringify(swap));
   // Regression: restoring the bed before the rifle made the crew refuse the saved weapon selection.
   const reloadUrl = await b.evaluate(`(() => { const B = window.__ooga;
     B.studio.place("stand"); B.advance(0.5, 1 / 60); B.studio.toggle("rifle", true);
