@@ -10,6 +10,7 @@ p, footer { color: #bcc6cf; margin: 8px 0; }
 aside { margin-top: 14px; color: #ffcb98; border-left: 3px solid; padding-left: 12px; }
 section, footer { border-top: 1px solid #333b43; padding-top: 22px; margin-top: 30px; }
 h2 { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 16px; }
+h2 bdi, td { white-space: pre-wrap; }
 h2 span { color: #aebac4; }
 .Changed { color: #ffc083; }
 .Added { color: #77d9bf; }
