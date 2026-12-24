@@ -681,10 +681,10 @@ these separately when you reach that step.
 - "May I put the design and the code that makes it on GitHub? Anyone can
   see them. I won't include your photos."
 
-**1. Their repository.** Reuse their existing repository or make `<login>/ooga`
-as section 10 says (**Make it**). Then bake the Ooga into it and push (**Bake and push a change**, steps 2 and 3). Bake from
-the character file you built in sections 4 to 7; the bake copies that file into the
-repository too, so it is kept there, in the player's own hands, from now on.
+**1. Their repository.** Follow **Make it** in section 10, including the
+existing-repository instructions for a player who has published only a room.
+Then use steps 2 and 3 of **Bake and push a change** with the source the player
+approved in sections 4 to 7. Those steps save the baked look and its source together.
 
 Give them a link to their repository after the push.
 
@@ -810,19 +810,21 @@ For new repositories use standard 2 and the singular folder shown below.
 
 ```
 ooga.json                             which characters it holds
-character/<handle>/character.json    the baked character: the only file the island reads
+character/<handle>/character.json    the baked character the island reads
 character/<handle>/src/<handle>.js   what it is baked from (optional, for people)
 README.md                             optional
 ```
 
-`ooga.json` is exactly this, with the player's handle:
+For a new repository with just the player's Ooga, this is the minimal `ooga.json`:
 
 ```json
 { "standard": 2, "characters": ["<handle>"] }
 ```
 
-No other fields, and exactly one handle: an account has one character, its own Ooga. Pets,
-costumes and seasonal looks go on it through the wardrobe, never as a second character.
+This example needs only two fields and one handle. Existing repositories may
+also list other handles and enable a room, pets, movements or a wardrobe.
+Keep those entries and files. Pets, costumes and seasonal looks belong with
+the player's Ooga rather than in extra character entries.
 
 `character.json` is the Ooga **baked**: plain data the bake tool writes from the character
 file, never code. Never write it by hand. The island never runs anything in the repository;
@@ -833,7 +835,26 @@ validator the bake tool runs.
 
 For an existing Ooga, check the bell for [personal migration steps](review-notices.md). Its button
 copies the remaining instructions and downloads a baked look only for a first publication. Preserve
-any existing design. What follows is for a new repository made by hand.
+any existing design, including unpublished work.
+
+**Existing repository.** Use the player's actual linked repository and default branch,
+even after a rename. Read its `ooga.json` before changing anything. If the repository
+is unrelated or its manifest is missing or invalid, stop and check with the player.
+Never run the new-repository commands over it.
+
+- If the handle is already listed, use its exact spelling and folder. Compare names
+  ignoring case to avoid duplicates. Check for an existing design under a
+  [former handle](character-repos.md#preview-your-own-migration) before adding one.
+- If the player's handle is missing, append it to `characters`. Preserve `standard`,
+  every existing handle and all feature flags. For example, a room-only manifest
+  becomes `{"standard":2,"characters":["<handle>"],"mainRoom":true}`.
+  If all four slots are taken, stop without removing anything.
+- Keep the [existing layout](character-repos.md#the-repository-standard).
+  If `movements` is enabled, prepare and stage the required
+  [movement file](character-repos.md#personal-movements) for the new handle too.
+  Skip the creation commands below.
+
+**New repository only.** Use standard 2 and the name `ooga`.
 
 From the folder that holds the player's `oogaboogaland` clone (section 1), with `gh` signed
 in as the player and their OK, since it puts the repository on GitHub in public:
@@ -844,7 +865,6 @@ cd ooga
 if [ "$(git branch --show-current)" != rock ]; then git branch -m rock; fi
 git config user.name "$(gh api user --jq .login)"
 git config user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
-mkdir -p character/<handle>/src
 printf '{ "standard": 2, "characters": ["%s"] }\n' "<handle>" > ooga.json
 cd ..
 ```
@@ -852,9 +872,9 @@ cd ..
 `gh repo create` with a bare name makes it on the signed-in account. Check the owner it
 printed is the player's login. The branch command only applies to this new empty clone.
 
-Then the player installs the island's GitHub App on this one repository:
-[github.com/apps/obl-characters/installations/new](https://github.com/apps/obl-characters/installations/new),
-choosing their own account, **Only select repositories** and `ooga` alone. It is
+**For either path**, use the actual repository name for `<repo>`. The player can
+[install the island's GitHub App](https://github.com/apps/obl-characters/installations/new)
+by choosing their own account, **Only select repositories** and their character repository. It is
 their own click on GitHub; you cannot do it for them. The App tells the island the moment
 they push, so a change shows within seconds instead of within a minute, and it lets the
 island's studio save their look (**Save from the studio**). A player who plays on staging
@@ -866,14 +886,14 @@ studio's Save still needs the App). It needs no secret: the island treats it onl
 nudge to go and read the repository itself, and believes nothing it says. One per island:
 
 ```bash
-gh api repos/<login>/ooga/hooks -f name=web -F active=true -f 'events[]=push' \
+gh api repos/<login>/<repo>/hooks -f name=web -F active=true -f 'events[]=push' \
   -f config[url]=https://oogabooga.land/api/characters/push -f config[content_type]=json
 ```
 
 For staging, the same with
 `config[url]=https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev/api/characters/push`.
 `gh` signed in as in section 1 is allowed to do this on the player's own repository. GitHub
-sends a `ping` straight away; `gh api repos/<login>/ooga/hooks` lists the hooks, and
+sends a `ping` straight away; `gh api repos/<login>/<repo>/hooks` lists the hooks, and
 each one's **Recent Deliveries** on GitHub (the repository's **Settings**, **Webhooks**) shows
 whether the island answered (`200` for the ping, `202` for a push). With neither the App nor
 a webhook everything still works, a little slower. A repository with the App needs no webhook.
@@ -887,16 +907,26 @@ a change to the character file's own code.
 1. Edit the Ooga in the island's clone as sections 4 to 7 describe, in
    `src/characters/<handle>.js`, and show it in the studio. If the island's clone holds only
    the joining file (section 8), or none, put the player's source there from their
-   repository's `src/`. Work in a scratch copy. For a source preview, move
+   repository's `<folder>/<handle>/src/`. Use `characters` for `<folder>` with
+   standard 1 and `character` with standard 2. Work in a scratch copy. For a source preview, move
    `src/characters-baked/<handle>.json` aside there before building. Otherwise
    the published version can hide your edits. The bake command itself selects
    the source. Keep both preview files out of island commits.
-2. Bake it straight into their repository:
+2. From the island clone, set `repo` to the actual path of the player's local
+   checkout. Check that `ooga.json` lists the handle as described in **Make it**.
+   Use the handle spelling from the manifest and the folder selected by
+   its standard, regardless of the repository name. Check existing files before
+   overwriting them. Run the following in one shell, stopping on any error.
 
    ```bash
+   repo='../<repo>'
+   handle='<handle>'
+   folder='<folder>'  # standard 1: characters, standard 2: character
+   entry="$folder/$handle"
+   mkdir -p "$repo/$entry/src"
    npm run build
-   npm run character:bake -- <handle> ../ooga/character/<handle>/character.json
-   cp src/characters/<handle>.js ../ooga/character/<handle>/src/
+   npm run character:bake -- "$handle" "$repo/$entry/character.json"
+   cp "src/characters/$handle.js" "$repo/$entry/src/$handle.js"
    ```
 
    The bake prints the file's size and `passes the check`. A failure names what is wrong;
@@ -907,22 +937,29 @@ a change to the character file's own code.
    When the island has no matching source, it shows the revision exactly as baked.
    The studio can change the hat, mask, pet species and pet size over it. Bake other
    changes locally and push them to the player's repository.
-3. With the player's permission, commit the files locally. Ask before pushing
-   the commit to their public repository.
+3. In the same shell, stage these files. If adding a handle with movements enabled,
+   also run `git -C "$repo" add -- "movements/$handle.json"` before checking the diff.
 
    ```bash
-   cd ../ooga
-   git add ooga.json character/<handle>/character.json character/<handle>/src/<handle>.js
-   git commit -m "Update <login>'s Ooga"
-   git push -u origin HEAD
+   git -C "$repo" add -- ooga.json "$entry/character.json" "$entry/src/$handle.js"
+   git -C "$repo" diff --cached
+   ```
+
+   Check the staged changes, including any required movement file. Confirm
+   the manifest lists the handle and keeps the existing entries and flags.
+   Ask before committing locally, then ask separately before pushing.
+
+   ```bash
+   git -C "$repo" commit -m "Update <login>'s Ooga"
+   git -C "$repo" push -u origin HEAD
    ```
 
    On the **first push** of a new repository, set and verify its default branch
    once `rock` exists on GitHub. Run these inside the character repository.
 
    ```bash
-   gh repo edit <login>/ooga --default-branch rock
-   gh repo view <login>/ooga --json defaultBranchRef --jq .defaultBranchRef.name
+   gh repo edit <login>/<repo> --default-branch rock
+   gh repo view <login>/<repo> --json defaultBranchRef --jq .defaultBranchRef.name
    git ls-remote --symref origin HEAD
    ```
 
@@ -944,8 +981,8 @@ a change to the character file's own code.
   on staging) in their browser: it shows the repository found,
   the commit read, what is published, and in `error` anything refused and why. A refused
   file changes nothing: the last good version stays up.
-- To go back to the island's own copy, remove the handle from `ooga.json` (or delete the
-  repository) and push.
+- To go back to the island's own copy, remove only that handle from
+  `characters` in `ooga.json` and push. Keep the other entries and flags.
 
 ### Body versions
 
