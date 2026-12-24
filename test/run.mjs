@@ -10368,6 +10368,18 @@ const gameRulesChecks = async (pokerClub) => {
       const seen = [late({ splat: 1.5 }), late({ trapped: 9 })];
       record("block jump: a press while splatted or in a quiz isn't kept for later, and the next one jumps", seen.every((q) => q.held === 0 && q.after === 0 && q.fresh), JSON.stringify(seen));
     }
+    {
+      // Drifting onto a ladder under a parachute and climbing it: the parachute is put away at the top.
+      const rows = [];
+      for (const map of S.MAPS) {
+        const r = S.create({ map, team: "blue", seed: 2, size: 2, prep: 0 }), a = r.actors[0], L = S.ARENA.ladders.blue, zone = L.zone || L;
+        for (const b of r.actors) Object.assign(b, { bot: false, guard: 1e9 });
+        const input = { ...still(), x: L.dx, z: L.dz }; Object.assign(a, { x: (zone[0] + zone[1]) / 2, z: (zone[2] + zone[3]) / 2, y: 2, vy: -1, flight: 2, grounded: false });
+        let up = false; for (let n = 0; n < 20 / S.CONFIG.STEP && !up; n++) { r.eventCount = 0; S.tick(r, S.CONFIG.STEP, input); for (let i = 0; i < r.eventCount; i++) if (r.events[i].type === "climbed") up = true; }
+        rows.push({ map, up, flight: a.flight });
+      }
+      record("block parachute: climbing to a tower's top puts it away, on every map", rows.every((r) => r.up && r.flight === 0), JSON.stringify(rows));
+    }
     // A round of two pages, and the frame that carries one page's sim to the other.
     const pairUp = (tag, arena) => {
       const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena), G = session(52, arena);

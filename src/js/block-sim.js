@@ -3129,7 +3129,7 @@
         a.jumps = 0;
         if (a.y >= ladder.top) {
           a.x += ladder.dx * 0.9; a.z += ladder.dz * 0.9;
-          a.grounded = true; a.climbing = false;
+          a.grounded = true; a.climbing = false; a.flight = 0;
           emit(sim, "climbed", a.team, a.id, a.x, a.y, a.z);
         }
       } else if (a.vy !== 0 || a.y > ground) {
