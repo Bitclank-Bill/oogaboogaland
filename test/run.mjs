@@ -10358,6 +10358,16 @@ const gameRulesChecks = async (pokerClub) => {
       }
       record("block crates: placing one from a tower puts none on the ground below and keeps it, on every map; open ground and a crate's top work as before", rows.every((r) => r.up && r.low && r.top), JSON.stringify(rows.filter((r) => !(r.up && r.low && r.top))));
     }
+    {
+      // A jump pressed flat on the ground or in a quiz is spent there; one pressed after it still jumps.
+      const late = (state) => {
+        const r = S.create({ map: "fort", team: "blue", seed: 2, size: 2, prep: 0 }), a = r.actors[0], input = { ...still(), jump: 1 }; for (const b of r.actors) Object.assign(b, { bot: false, x: 18, z: b.id * 3, y: 0 });
+        r.inputs = r.actors.map((b) => b === a ? input : still()); Object.assign(a, { x: 14, z: 0 }, state); const run = (s) => { let top = 0; for (let t = 0; t < s; t += S.CONFIG.STEP) { S.tick(r, S.CONFIG.STEP, input); top = Math.max(top, a.y); } return top; };
+        const held = run(1); a.splat = a.trapped = 0; const after = run(0.5); input.jump = 1; return { held, after, fresh: run(0.3) > 0.5 };
+      };
+      const seen = [late({ splat: 1.5 }), late({ trapped: 9 })];
+      record("block jump: a press while splatted or in a quiz isn't kept for later, and the next one jumps", seen.every((q) => q.held === 0 && q.after === 0 && q.fresh), JSON.stringify(seen));
+    }
     // A round of two pages, and the frame that carries one page's sim to the other.
     const pairUp = (tag, arena) => {
       const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena), G = session(52, arena);

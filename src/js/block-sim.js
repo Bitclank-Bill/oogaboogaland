@@ -3059,7 +3059,7 @@
         // press in the air is the double jump.
         jump = !!input.jump;
         input.jump = 0;
-      }
+      } else input.jump = 0;
       // Flung by a catapult: no steering, nothing in the way, until the top of the arc opens the parachute.
       if (a.flight === 1) {
         a.vy -= CONFIG.FALL * dt;
