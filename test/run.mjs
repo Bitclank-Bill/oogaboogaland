@@ -25615,7 +25615,7 @@ const blockStart = { name: "block start", why: "rule: Space only closes the titl
 const blockTidy = { name: "block tidy start", why: "regression: a round's leftovers reached the next one", run: async (b) => {
   if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
   const scope = await b.evaluate(`(() => { const D = __ooga.block; D.showBoard(); D.start(11); __ooga.advance(21, 1 / 60); const was = D.cam.first;
-    D.chooseTool("sniper"); for (const type of ["pointerdown", "pointerup"]) document.getElementById("scene").dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 2, buttons: 2, pointerType: "mouse" }));
+    D.chooseTool("sniper"); document.getElementById("scene").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 2, buttons: 2 }));
     const on = D.cam.first; D.showBoard(); D.start(12); __ooga.advance(0.1, 1 / 60); return { was, on, next: D.cam.first, tool: D.tool }; })()`);
   record("block tidy start: a round left through the sniper scope starts the next one in the view from before it, paint in hand", !scope.was && scope.on && !scope.next && scope.tool === "paint", JSON.stringify(scope));
   const help = await b.evaluate(`(() => { const D = __ooga.block, box = document.getElementById("block-help-box"), open = () => { box.hidden = true; document.getElementById("block-help-btn").click(); return !box.hidden; };
