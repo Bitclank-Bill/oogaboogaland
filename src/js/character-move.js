@@ -195,7 +195,11 @@
       node.append(away);
     };
     const paint = () => { if (!first) return; if (found.repository) first.li.dataset.done = "true"; else delete first.li.dataset.done; };
+    // A room race still pauses automatic retries. The migration card also
+    // owns that message while it is visible, just like a missing room file.
+    const roomProblem = () => needed && (found.problem === "room" || found.error?.startsWith("Room changed during publication") === true);
     const settle = (next) => {
+      const hadRoomProblem = roomProblem();
       const changed = needed && next.needed && Object.keys(next).some(key => found[key] !== next[key]);
       if (changed) { node.remove(); node = null; }
       found = next;
@@ -203,7 +207,10 @@
       needed = next.needed;
       if (needed) { if (!node) build(); paint(); }
       if (!needed || next.problem === "wait") { stopLooking(); remember(account, false); }
-      if (was !== needed || changed) { if (!needed) node = null; onChange(); }
+      if (was !== needed || changed) {
+        if (!needed) node = null;
+        onChange(hadRoomProblem && !roomProblem());
+      }
     };
     const request = async (sync, who, id) => {
       const ticket = ++asked;
@@ -320,7 +327,7 @@
     const offLive = BL.characterLive?.subscribe((handle) => { if (account && own()?.handle.toLowerCase() === handle.toLowerCase()) look(); });
     if (fixture) settle({ needed: true, publish: true, install: "https://github.com/apps/obl-characters/installations/new", repository: "", error: "" });
     else onNet();
-    return { get needed() { return needed; }, get roomProblem() { return needed && found?.problem === "room"; },
+    return { get needed() { return needed; }, get roomProblem() { return roomProblem(); },
       get title() { return titleOf(found); }, get node() { return node; },
       dispose: () => { disposed = true; stopLooking(); offNet(); offLive?.(); } };
   };

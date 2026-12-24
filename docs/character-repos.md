@@ -380,6 +380,7 @@ checkout. Copy the exact door key from Room controls into `door`.
 Run these commands from OBL after `npm run build:worker-data`.
 
 ```sh
+mkdir -p untracked
 node scripts/personal-ooga.mjs room-design "$checkout" "$door" untracked/room-update palette=lagoon rug=stripe "welcome=Come in!"
 node scripts/personal-ooga.mjs room-design untracked/room-update "$door" untracked/with-study layout=Reading study=true
 ```

@@ -39,7 +39,9 @@ is sent. A reservation hint expires with the hold.
 | Private layouts kept after relinking | Preview in My Room and confirm a selection to show it |
 
 The migration card handles a room sync problem when it already offers a
-repair. Players without a pending step see no room task. Leaving a room
+repair. When **Check now** clears that problem the bell checks for the
+next room step. A temporary read failure keeps the original reservation
+deadline and read status. Players without a pending step see no room task. Leaving a room
 unfurnished is a complete choice.
 
 ## Moving your Ooga (`src/js/character-move.js`)

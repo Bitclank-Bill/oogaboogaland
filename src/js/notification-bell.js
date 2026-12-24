@@ -163,8 +163,11 @@
     const readGuide = async () => {
       if (disposed || fixture || !account || !net.state.bedroomAccess || !BL.bedroomAccess) return;
       const ticket = ++guideRead, started = Date.now();
-      const data = await BL.bedroomAccess.request(account, "guide").catch(() => null);
-      if (disposed || ticket !== guideRead || !net.state.bedroomAccess) return;
+      // A transient failure says nothing about completion. Keep the old
+      // read state and the original reservation deadline until we know.
+      const data = await BL.bedroomAccess.request(account, "guide").catch(status =>
+        status === 401 || status === 403 || status === 404 ? {} : null);
+      if (!data || disposed || ticket !== guideRead || !net.state.bedroomAccess) return;
       clearTimeout(guideTimer);
       const previous = guide?.text;
       guide = data && BL.bedroomAccess.guidance(data);
@@ -549,7 +552,13 @@
     const offNet = net.subscribe(onNet), offPush = net.subscribeReviews(onPush), offNotices = sheet.subscribeNotices(onNotices);
     if (fixture) { account = -1; take(sample(Math.floor(Date.now() / 1000))); }
     onNet();
-    move = BL.characterMove.create({ fixture: fixture && params.get("move") === "1", onChange: () => {
+    move = BL.characterMove.create({ fixture: fixture && params.get("move") === "1", onChange: roomCleared => {
+      // Check now can publish a room without triggering a character receipt.
+      // Retire the hidden repair and supersede any older in-flight read.
+      if (roomCleared) {
+        if (guide?.repair) clearGuide();
+        readGuide();
+      }
       if (move?.needed && !moveTold && !popsUp()) { moveTold = true; BL.hud?.toast?.(move.title + ". Open the bell to see how.", "move"); }
       paintButton(); render();
     } });
