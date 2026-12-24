@@ -207,7 +207,7 @@ observation stay unattributed to a particular revision. A quarantine stores
 the account, subject, time, revision and optional replacement revision until
 release or account deletion. It keeps no additional copy of the content.
 
-This browser’s `ooga-local-looks` holds up to 256 hidden publishers (public
+The island and standalone Chat each use their own origin’s `ooga-local-looks`. It holds up to 256 hidden publishers (public
 key and last known login, or login alone until identified) and up to 512
 handles with known holds for offline fallback. Restore clears a preference.
 A fresh decision with no outstanding hold on that handle clears the hint. Clearing site data removes

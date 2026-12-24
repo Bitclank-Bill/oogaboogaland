@@ -6,19 +6,21 @@
   const faces = BL.oogaChatFaces, RETRY_MS = 120000;
   let sheet = null, loading = false, retryAt = 0;
   const changed = key => { for (const fn of listeners) fn(key); };
-  let enabled = false, loadingLive = false, retryLive = 0;
+  let signal, enabled = false, loadingLive = false, retryLive = 0;
   const waiting = new Set(), drawn = new WeakMap();
-  const enable = () => { enabled = true; };
+  const enable = lifetime => { signal = lifetime; enabled = true; };
   const observe = name => {
-    if (!enabled || !name || !/^[a-z0-9-]{1,39}$/i.test(name)) return;
-    if (subscribed) return BL.characterLive.portrait(name);
+    if (!enabled || signal?.aborted || !name || !/^[a-z0-9-]{1,39}$/i.test(name)) return;
+    if (subscribed) return BL.characterLive.portrait(name, signal);
     if (waiting.size < 256) waiting.add(name);
     if (loadingLive || Date.now() < retryLive) return;
     loadingLive = true;
     Promise.resolve(BL.oogaChatChunks.load("live")).then(() => {
-      BL.characterLive.subscribe(handle => changed(handle.toLowerCase()));
+      if (signal?.aborted) return;
+      const off = BL.characterLive.subscribe(handle => changed(handle.toLowerCase()));
+      signal?.addEventListener("abort", off, { once: true });
       subscribed = true;
-      for (const handle of waiting) BL.characterLive.portrait(handle);
+      for (const handle of waiting) BL.characterLive.portrait(handle, signal);
       waiting.clear();
       changed();
     }, () => { loadingLive = false; retryLive = Date.now() + RETRY_MS; });

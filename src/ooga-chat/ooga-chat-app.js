@@ -356,7 +356,7 @@
           feeding?.receive(donation, bananas);
         }, { onSeen: (id, sats, due, left, pricing) => feeding?.seen(id, sats, due, left, pricing) });
       });
-      if (!fixture) BL.oogaChatPortraits.enable();
+      if (!fixture) BL.oogaChatPortraits.enable(page.signal);
       set({ mode: "live", boot });
       const once = returned;
       returned = null;

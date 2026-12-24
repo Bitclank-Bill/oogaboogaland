@@ -868,6 +868,7 @@
           sites.set(room, site); visible.push(site);
         }
         if (editor && (editingRoom !== own?.room || !claim?.library || own?.owner !== login)) editor.dispose();
+        else if (editor && ask) editor.sync(claim.library);
         if (changed) for (const bed of hq.mattresses) {
           const site = sites.get(bed.room);
           const bag = site?.group?.interiors?.sleepingBag;

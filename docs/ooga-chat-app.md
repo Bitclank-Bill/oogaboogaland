@@ -295,14 +295,16 @@ session, a capability lost or gone stale, a failed check. Join voice asks `gates
 the session when it expires. Until then no check takes a session back: one that still finds it keeps the page signed
 out and offers Sign out again, and one that finds none is the confirmation and clears the notice.
 
-**Storage.** Only `tab` and `zone` are kept (`ooga-chat.v1.<name>`). At start `sweep` removes any other key under the
+**Storage.** The shared appearance reader remembers moderation holds in this origin’s
+`ooga-local-looks` as described in [privacy](privacy.md). The app keeps only `tab` and `zone` under `ooga-chat.v1.<name>`. At start `sweep` removes any other key under the
 app's prefix and any older unversioned `ooga-chat.` key, so no saved screen, role or speaker flag survives. Session
 storage holds one thing, for the tab alone and at most a minute: a speaker's word to the page that replaces it (Voice,
 Staying a speaker).
 
-**Faces.** Apart from the [apple portrait](#artwork), a face is the account's `avatar`, loaded once at a fixed 56px circle, or the island's own Ooga face
+**Faces.** A verified live portrait takes precedence. While waiting, the app uses the
+[apple portrait](#artwork), the account's `avatar`, loaded once at a fixed 56px circle, or the island's own Ooga face
 (`nativeIcons` `roster`) when there is none or it fails: never a broken image, a generated pattern or another
-person's picture, and never retried. A rename changes the words, not the face. Full names stay in the title and the
+person's picture, and never retried. A display name change preserves the face. Full names stay in the title and the
 accessible name when the line is cut short.
 
 ## The space (#653)

@@ -403,6 +403,7 @@
       visibility?.forget(gone);
       BL.characters.unmeet(gone);
       met.delete(gone); told.delete(gone); loading.delete(gone); requested.delete(gone); wanted.delete(gone); original.delete(gone);
+      if (met.size <= MET_KEEP) break;
     }
   };
 
@@ -505,13 +506,13 @@
   // Chat has no island socket or local player. Only fetch a named public
   // appearance after a portrait or profile asks for it, through its own edge.
   const portraits = new Set();
-  const portrait = handle => {
+  const portrait = (handle, signal) => {
     const key = handle.toLowerCase();
     if (!/^[a-z0-9-]{1,39}$/.test(key)) return;
     if (!started) {
       LIST = "/api/chat/public/appearance";
       started = true;
-      watch(10000);
+      watch(10000, signal);
     }
     if (!BL.characters.get(key)) return meet(handle);
     if (met.has(key) || portraits.has(key)) return;
@@ -529,7 +530,6 @@
   // expiry checked and disconnected pages may have missed any notice.
   const poll = async () => {
     if (window.document?.hidden) return;
-    if (BL.net && !connected) return recheck();
     let current;
     try {
       current = await BL.roomFeeds?.read("decisions", 27000) ||
@@ -538,9 +538,10 @@
     if (!current?.stamp || current.stamp !== stamp) {
       stamp = current?.stamp || null;
       // The first publication for a cast member has no entry in wanted.
-      if (BL.net) read();
+      if (BL.net && stamp) read();
       return recheck();
     }
+    if (BL.net && !connected) return recheck();
     if (BL.net) for (const key of met) if (!told.has(key)) ask(key);
     for (const key of wanted.keys()) if (visibility?.held(key) && !requested.has(key)) ask(key);
     for (const [key, row] of requested) {
@@ -549,10 +550,11 @@
       else if (row.digest && BL.characters.get(key)?.filtered && !visibility?.hidden(key)) want(key, row.digest);
     }
   };
-  const watch = ms => {
-    window.setInterval?.(poll, ms);
-    window.document?.addEventListener?.("visibilitychange", poll);
-    window.addEventListener?.("online", poll);
+  const watch = (ms, signal) => {
+    const timer = window.setInterval?.(poll, ms);
+    window.document?.addEventListener?.("visibilitychange", poll, { signal });
+    window.addEventListener?.("online", poll, { signal });
+    signal?.addEventListener("abort", () => window.clearInterval(timer), { once: true });
   };
   const start = () => {
     if (started) return;

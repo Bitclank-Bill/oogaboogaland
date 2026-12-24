@@ -151,11 +151,15 @@
     if (!help.children.length) for (const [name, note, cards] of HANDS) { const li = el("li"), words = el("span"); words.append(el("b", "", name)); if (note) words.append(el("small", "", note)); li.append(words, miniCards(cards)); help.append(li); }
     const inks = () => { BL.pokerCards.setSuits(prefs.state.suits, recolor); document.body.toggleAttribute("data-poker-suits", prefs.state.suits); };
     const offFaces = BL.characterLive.subscribe(handle => {
-      for (const name of faces.keys()) if (name.toLowerCase() === handle.toLowerCase()) {
+      const key = handle.toLowerCase();
+      let changed = false;
+      for (const name of faces.keys()) if (name.toLowerCase() === key) {
         faces.delete(name);
-        for (const row of rows) row.key = "";
-        paint();
+        changed = true;
       }
+      if (!changed) return;
+      for (const row of rows) row.key = "";
+      paint();
     });
     const unsubscribe = prefs.subscribe(key => { if (key === "suits") inks(); showSettings(); for (const row of rows) row.key = ""; action("redraw"); paint(); }), unwatch = BL.sound.watch(showSettings);
     panel.addEventListener("click", press); panel.addEventListener("keydown", keys); panel.addEventListener("sheetview", paint);
