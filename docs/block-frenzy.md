@@ -55,7 +55,7 @@ card), `src/style.css` (the game's panels, appended), `test/run.mjs` (rules in t
   a capture for whoever threw it, and wins the Golden AKs as a carried one does. Under classic, if your own block isn't
   home the same banner says so and the block lies where it landed. A side can't score by throwing its own block, and a
   block off a hook's rope is not a throw.
-- **Passing.** `Tab` (or `T`, or the Pass button) throws the carried block about 12 m ahead in an arc. Anyone who
+- **Passing.** `Tab` (or `T`, or the Throw button) throws the carried block about 12 m ahead in an arc. Anyone who
   could pick it up can catch it in the air, so a teammate can take a pass and a rival can intercept. Uncaught, it
   lands and lies as a dropped block, unless it comes down in the thrower's capture zone (Scoring, above); caught, it is
   carried as usual and scores nothing by the throw. Bots pass when a rival closes in and a free teammate stands nearer home.
@@ -367,13 +367,13 @@ page-wide mute (`sound.js`: the banner speaker and M). Keys only Block Frenzy ne
 | + / −, wheel | Zoom the sniper scope; elsewhere the wheel zooms the camera |
 | V | Chase camera, first person or the Island view |
 | Z (held) | Everyone's live tally, by side (your own counts are always under the map) |
-| P | Pause, or play on. A live round can't be held: it runs on, says so, and only your Ooga stands still. While paused nothing acts (keys, the tool bar, touch Throw!, the act button); only play on, Sides (the board) and Sound respond, and no held key, stick or trigger carries through |
+| P | Pause, or play on. A live round can't be held: it runs on, says so, and only your Ooga stands still. While paused nothing acts (keys, the tool bar, touch Fire, the act button); only play on, Sides (the board) and Sound respond, and no held key, stick or trigger carries through |
 | Escape | One step back at a time: the captured mouse, then the view, then a pause, then the board (the round is given up), then the Arcade |
 | Tab outside a round | The page's own: moves the focus. In a round Tab throws (a game choice; Escape or X frees the mouse) |
 
 R fires the grappling hook at the crosshair (or lets it go), when you have one; the Ooga AK reloads itself when its magazine runs dry, and no other tool reloads.
 
-Touch: the left stick moves, a drag turns, Jump and Throw! buttons, a tool bar (its Ride button uses a
+Touch: the left stick moves, a drag turns, Jump and Fire buttons, a tool bar (its Ride button uses a
 zipline or catapult) and a View button; a tap on your tally under the map shows everyone's; Main menu goes back to the board. A gamepad drives the sticks and
 A jumps, through the shared controls.
 
@@ -394,7 +394,7 @@ With reduced motion the menu's camera, the fire and its dancers, and the blocks 
 ## Checks
 
 The global tier plays the rules through the sim's own calls: pickup, a drop held until you step out, scoring only
-with your own block home, a splat dropping the carrier's block, which stays until its own side carries it home, a
+with your own block home, a splat dropping the carrier's block, which stays until its own side touches it home, a
 quiz trap holding and shielding, a net slowing and grounding, a crate pushed, a pass caught, a throw home (scoring and crediting the thrower at a stand and a map's own spot, with no score with
 your own block away, for a side's own block, just outside the zone, when caught, or off a hook; ending the round at
 its target), a crate lifted, stacked and thrown to stun, a seeded round on
@@ -413,8 +413,8 @@ The entry hall's Node checks cover the stage's four cabinets, the hall reaching 
 grip, zipline bar and raised trophy against regular, slim and wide Oogas' actual fists, including letting go of the
 bar. Both teams' Ride controls and warning lamps are checked with their own block home and away; the trap event
 also crosses the binary wire into an opposing client's actor numbering. The phone session checks the board,
-play and results at portrait, landscape and narrow sizes, including a real touch event that fires Throw and the
-shared controls reference. Jump and Throw sit together under the right thumb. Upright, the weapons bar is above them,
+play and results at portrait, landscape and narrow sizes, including a real touch event on Fire and the
+shared controls reference. Jump and Fire sit together under the right thumb. Upright, the weapons bar is above them,
 the clock and block states stand under the scores and gauges, and the notice is along the bottom. Sideways, the weapons
 bar is along the bottom between the move stick and that pair, with the map left of the pair and the tally over it. A
 check with a block held measures that none of it covers the rest.

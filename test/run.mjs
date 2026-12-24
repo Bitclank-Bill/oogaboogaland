@@ -10401,6 +10401,14 @@ const gameRulesChecks = async (pokerClub) => {
       const [a, b, c, d] = [pose(true, 1), pose(true, 2.7), pose(false, 1), pose(false, 2.7)], parts = ["menu", "fire", "blocks"];
       record("block reduced motion: the menu's camera, the fire, its dancers and the blocks hold still, and move without it", parts.every((k) => a[k] === b[k] && c[k] !== d[k]) && a.bits === 0 && c.bits > 0, JSON.stringify(parts.map((k) => [k, a[k] === b[k], c[k] !== d[k]])));
     }
+    {
+      // One name for each action: whatever a hint tells a touch visitor to press is a button's own label, and no two
+      // buttons share one.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), html = readFileSync(new URL("../src/index.html", import.meta.url), "utf8"), bar = html.slice(html.indexOf('id="block-paint"'), html.indexOf('<section', html.indexOf('id="block-tools"')));
+      const labels = [/id="block-paint"[^>]*>([^<]+)</.exec(html)[1], ...[...bar.matchAll(/data-tool="(?:crate|grab|pass|zip)"[^>]*>(?:<kbd>[^<]*<\/kbd>)?\s*([A-Za-z]+)/g)].map((m) => m[1]), "Jump", "Drop", "View", "Main menu"];
+      const asked = [...src.matchAll(/COARSE \? "([A-Z][a-z]+!?)" :/g)].map((m) => m[1]), wrong = asked.filter((w) => !labels.includes(w)), listed = /\["(\w+!?)"\], "Fire/.exec(src.slice(src.indexOf("const TOUCH_GROUPS")))?.[1] ?? /\[\["(Fire)"\], /.exec(src)?.[1];
+      record("block words: every button a touch hint names is a real button's label, and each label is one button's", asked.length >= 4 && !wrong.length && labels.length === 9 && new Set(labels.map((w) => w.replace("!", ""))).size === labels.length && listed === labels[0], JSON.stringify({ labels, asked, wrong, listed }));
+    }
     // A round of two pages, and the frame that carries one page's sim to the other.
     const pairUp = (tag, arena) => {
       const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena), G = session(52, arena);
@@ -25544,7 +25552,7 @@ const blockStart = { name: "block start", why: "rule: Space only closes the titl
   if (!freed.paused) await b.key("Escape");
   // Held: the fortifying clock stands still however long the frames run.
   const held = await b.evaluate(`(() => { const B = window.__ooga, s = B.block.sim, before = s.prep; B.advance(1, 1 / 60); return { ...${blockState}, paused: B.block.paused, still: s.prep === before }; })()`);
-  // The real buttons while held: the touch Throw!, the tool bar's Crate, Throw and Ride, and B. Nothing fires, places,
+  // The real buttons while held: the touch Fire, the tool bar's Crate, Throw and Ride, and B. Nothing fires, places,
   // passes or rides; after P the same buttons act. `stage` puts the visitor's Ooga where each can act: a carried block
   // in hand, then up on its own tower by the zipline.
   const actions = `(() => {
@@ -25579,7 +25587,7 @@ const blockStart = { name: "block start", why: "rule: Space only closes the titl
     fresh.card && fresh.phase === "board" && !closed.card && closed.phase === "board" && play.phase === "play" && !freed.locked
       && held.phase === "play" && held.paused && held.still && !resumed.paused && resumed.ran && back.phase === "board" && back.board && !back.paused && back.games === 0,
     JSON.stringify({ fresh, closed, play, freed, held, resumed, back }));
-  record("block pause: while paused the touch Throw!, the tool bar's Crate, Throw and Ride, and B do nothing; after P each acts",
+  record("block pause: while paused the touch Fire, the tool bar's Crate, Throw and Ride, and B do nothing; after P each acts",
     heldActions.paused && !heldActions.fired && !heldActions.placed && !heldActions.passed && !heldActions.rode
       && !liveActions.paused && liveActions.fired && liveActions.placed && liveActions.passed && liveActions.rode,
     JSON.stringify({ heldActions, liveActions }));
@@ -49810,7 +49818,7 @@ scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", 
       await b.evaluate(`(() => { const D=__ooga.block;D.sim.over=true;D.sim.winner=D.sim.team;D.simulate(.1);__ooga.advance(.1); })()`);
       rows.push({ map, width, phase: "results", bad: await b.evaluate(PHONE(['#block-results [data-action="block-again"]','#block-results [data-action="block-board"]','#block-results [data-role="leave"]'])) });
     }
-    record("block phone: portrait, landscape and narrow screens keep the controls reachable, real Throw taps fire, held Jump climbs with flame and fuel use, release/cancel cuts thrust, and the results names and actions fit", rows.every(r => r.bad ? !r.bad.length : r.fired), JSON.stringify(rows));
+    record("block phone: portrait, landscape and narrow screens keep the controls reachable, real Fire taps fire, held Jump climbs with flame and fuel use, release/cancel cuts thrust, and the results names and actions fit", rows.every(r => r.bad ? !r.bad.length : r.fired), JSON.stringify(rows));
   }
 }, blockThrowScore, blockMirage] });
 scene("orbit", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("orbit", { card: '[data-intro="orbit"]', play: "window.__ooga.orbit.launch()", required: ["#joy-move", "#act", PHONE_LEAVE] })] });

@@ -15681,7 +15681,7 @@ body.dsb-menu-open :is(.bottom-hud,.top-hud,#joy-move,#joy-look,#act,.weapon-hud
 
 }
 
-/* The weapons bar starts above the move stick and the Jump and Throw pair. */
+/* The weapons bar starts above the move stick and the Jump and Fire pair. */
 @media (pointer: coarse) and (max-width: 720px) {
   .block-tools { bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--stick-size) + 60px + var(--safe-bottom)); }
 }
@@ -15956,7 +15956,7 @@ body.dsb-menu-open :is(.bottom-hud,.top-hud,#joy-move,#joy-look,#act,.weapon-hud
   #block-strip > .race-hud span { font-size: 9px; }
 }
 
-/* Sideways: the weapons bar stands along the bottom between the move stick and the Jump and Throw pair, the map left of
+/* Sideways: the weapons bar stands along the bottom between the move stick and the Jump and Fire pair, the map left of
    the pair, the tally over it, and the notice between the feed and the map. */
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 480px) {
   .block-tools { bottom: calc(10px + var(--safe-bottom)); width: max-content; max-width: calc(100% - 232px); }
