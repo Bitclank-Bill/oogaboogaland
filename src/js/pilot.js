@@ -522,6 +522,12 @@
       mat4.transformPoint(headEye, headPartMatrix, 0, cave.traits.shell.eye * cave.traits.height / 16, boundsOf(head.geometry).max[2]);
       return headEye;
     };
+    const closeEye = cave => {
+      if (BL.crew.shellRig(cave)) return shellEye(cave);
+      if (!cave.camp.seat?.beanbag) return null;
+      posedHeadFrame(cave);
+      return headEye;
+    };
     const posedHeadFrame = (cave) => {
       updateWorld(cave.root, cave.root.parent ? cave.root.parent.world : undefined);
       const head = cave.parts.head, bounds = boundsOf(head.geometry), m = head.world;
@@ -1995,7 +2001,7 @@
     const exitClose = (shoulder = true) => {
       const cave = player();
       if (petCamera()) { if (petView.setThird(true)) petOrbitFromView(); return; }
-      if (!closeWanted || firstOnly || !cave) return;
+      if (!closeWanted || firstOnly || !cave || cave.camp.seat?.beanbag) return;
       clearRightGesture();
       shoulderView = cave.weapon.aiming && (shoulder || noOverhead());
       if (aimView()) {
@@ -2297,7 +2303,7 @@
     // alone; the scene gives the view back for the new mode itself.
     const modeAction = (action, held = false) => {
       const cave = player();
-      if (firstOnly && cave) {
+      if (cave && (firstOnly || cave.camp.seat?.beanbag)) {
         hud.hint("First person only in here");
         return true;
       }
@@ -2611,6 +2617,7 @@
     const release = () => {
       stopPet();
       if (firstOnly && player() && !disposed) return;
+      bagViewer = null;
       arrivalMovement = false;
       handoff.cancel();
       restoredPose = null;
@@ -2761,7 +2768,7 @@
         }
       },
       onZoom: (factor, gesture = null, px = null, py = null) => {
-        if (menuOpen || factor === 1 || firstOnly) return;
+        if (menuOpen || factor === 1 || firstOnly || player()?.camp?.seat?.beanbag) return;
         // As with the Ooga: zooming in past the nearest orbit goes into the pet's eyes, zooming out comes back.
         // A gesture that crosses between the eyes and the orbit is spent, as the Ooga's is.
         if (petCamera()) {
@@ -3185,7 +3192,7 @@
       }
       const cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch), sy = Math.sin(orbit.yaw), cy = Math.cos(orbit.yaw);
       const shoulderHeight = cave.headOffset * 0.95 + cave.viewLift;
-      const face = closeMix && BL.crew.shellRig(cave) ? shellEye(cave) : null;
+      const face = closeMix ? closeEye(cave) : null;
       const eyeClearance = face ? shoulderHeight + closeMix * (face[1] - p.y + cave.baseY - shoulderHeight) : shoulderHeight;
       const eyeY = p.y - cave.baseY + eyeClearance;
       // Aiming down the sights narrows the view only: the eye holds its place,
@@ -3578,8 +3585,8 @@
           eyeX = headEye[0]; eyeY = headEye[1]; eyeZ = headEye[2];
           eyeClearance = Math.max(0.1, eyeY - close.groundAt(eyeX, eyeZ, eyeY - 0.1));
         } else if (cave) {
-          if (BL.crew.shellRig(cave)) {
-            const face = shellEye(cave);
+          const face = closeEye(cave);
+          if (face) {
             eyeX = face[0]; eyeY = face[1]; eyeZ = face[2];
           } else {
             const origin = bodyOrigin(cave), heading = cave.root.rotation.y, forward = close.eyeForward;
@@ -3708,8 +3715,40 @@
       cave.restLookYaw = looking ? lyingYaw : 0;
       cave.restLookPitch = looking ? lyingPitch : 0;
     };
+    // In a beanbag the eye follows the reclined head. Keep the horizon
+    // level and restore the incoming view only for the same driver.
+    const beforeBag = {};
+    let bagViewer = null;
+    const syncBagView = cave => {
+      const seat = cave?.camp?.seat;
+      if (!seat?.beanbag) {
+        const restore = cave && cave === bagViewer && beforeBag.view !== "first-person";
+        bagViewer = null;
+        if (restore && !crew.sleeping) adopt(beforeBag);
+        return;
+      }
+      if (cave !== bagViewer) {
+        bagViewer = cave;
+        captureControl(beforeBag);
+        beforeBag.relYaw = beforeBag.yaw - cave.root.rotation.y;
+        if (beforeBag.view === "birds-eye") beforeBag.height -= cave.root.position.y - cave.baseY;
+        beforeBag.sourceHead = beforeBag.sourceRoot = null;
+        enterClose();
+        releaseCursorAim();
+        quat.fromEuler(entryRoll, 0, 0, 0);
+        if (seat.screen) {
+          posedHeadFrame(cave);
+          const dx = seat.screen.x - headEye[0], dz = seat.screen.z - headEye[2];
+          const yaw = Math.atan2(-dx, -dz);
+          orbit.tYaw = orbit.yaw + Math.atan2(Math.sin(yaw - orbit.yaw), Math.cos(yaw - orbit.yaw));
+          orbit.tPitch = Math.atan2(headEye[1] - seat.screen.y, Math.hypot(dx, dz));
+          turning = aimView();
+        }
+      } else if (!closeWanted) enterClose();
+    };
     const update = (dt) => {
       arriving = null;
+      if (bagViewer || player()?.camp?.seat?.beanbag) syncBagView(player());
       if (ctx.carry && player()) remember(player());
       if (externalControl && !externalCamera) return;
       // Overhead where the scene no longer offers it (a hunt that ended, a view left lying down) comes down to the

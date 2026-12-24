@@ -205,10 +205,12 @@
         item.seat.seatFront = 0; // The soft lip supports the legs without pushing the hips forward.
         item.seat.recline = -.48;
         item.seat.beanbag = true;
+        item.seat.neck = { x: 0, y: 0, z: 0 };
+        item.seat.feet = { x: 0, y: 0, z: 0 };
         // Each bag has its own stretch of wall, clear of the other sitter.
-        const rust = i === 18, rack = at(side, rust ? 2.69 : -1.48);
+        const rust = i === 18, rack = at(room.width / 2, rust ? 2.69 : -1.48);
         item.seat.rack = { x: rack.x, y: room.floor, z: rack.z, ry: group.rotation.y,
-          weaponsX: rust ? [.54, .26, -.13] : [-.54, -.26, .13], wall: 0 };
+          weaponsX: rust ? [.54, .26, -.13] : [-.54, -.26, .13] };
         return item.seat;
       };
       tealSeat = bag(17, couch, "on teal beanbag");
@@ -539,7 +541,8 @@
         seatedCrew = crew;
         if (simple) {
           const image = group.projector.image.position, target = at(image.x, image.z);
-          BL.pilot.turnToward(target.x, room.floor + image.y, target.z);
+          target.y = room.floor + image.y;
+          item.seat.screen = target;
         }
       } else item.on = !item.on;
       if (!session) fire.cue(item);
@@ -627,7 +630,7 @@
     // A pick on any drawer or the chair selects the whole desk in the cutaway.
     const worktopNodes = furnitureNodes?.worktop || null;
     const interior = { homeBed: null, sleeping, nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
-      bunk: !simple, sleepingBag: simple, bagZ, sleep, canSleep, occupies, beanbagFor, petRug, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
+      bunk: !simple, sleepingBag: simple, sleepSeat: rustSeat, bagZ, sleep, canSleep, occupies, beanbagFor, petRug, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
     return interior;
   };
   BL.bedroomInteriors = { preview, fixture, create, sleeper };

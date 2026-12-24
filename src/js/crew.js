@@ -4443,6 +4443,10 @@
       return true;
     };
     const releaseBedroll = (cave) => {
+      if (cave.bedroll?.interior?.sleepSeat) {
+        clearLounge(cave.parts);
+        cave.parts.legR.seatHeight = undefined;
+      }
       if (cave.bedroll && cave.bedroll.sleeper === cave) {
         cave.bedroll.sleeper = null;
       }
@@ -4546,15 +4550,30 @@
       rest.visible = false;
       if (ctx.refreshMirrorObject) ctx.refreshMirrorObject(cave.root);
     };
-    const leanBedWeapon = (node, geometry, x, wall) => {
+    const leanBedWeapon = (node, geometry, x, wall, rack) => {
       node.poseYaw = 0;
       setVec(node.position, 0, 0, 0);
-      BL.scene.updateWorld(node);
-      const verts = geometry.verts, m = node.world;
-      let bottom = Infinity, rear = Infinity;
+      BL.scene.updateLocal(node);
+      const verts = geometry.verts || BL.compactGeometry.storageOf(geometry).verts, m = node.local;
+      let bottom = Infinity, rear = Infinity, contact = 0;
       for (let i = 0; i < verts.length; i += 3) {
         bottom = Math.min(bottom, m[1] * verts[i] + m[5] * verts[i + 1] + m[9] * verts[i + 2]);
-        rear = Math.min(rear, m[2] * verts[i] + m[6] * verts[i + 1] + m[10] * verts[i + 2]);
+        const z = m[2] * verts[i] + m[6] * verts[i + 1] + m[10] * verts[i + 2];
+        if (z < rear) { rear = z; contact = i; }
+      }
+      if (rack) {
+        // The carved wall steps in quarter-metre blocks. Find its face at
+        // the tilted mesh's rearmost point once, when the gear is put down.
+        const i = contact, c = Math.cos(rack.ry), s = Math.sin(rack.ry);
+        const along = x + m[0] * verts[i] + m[4] * verts[i + 1] + m[8] * verts[i + 2];
+        const y = rack.y - bottom + m[1] * verts[i] + m[5] * verts[i + 1] + m[9] * verts[i + 2];
+        let lo = -.35, hi = .35;
+        for (let j = 0; j < 10; j++) {
+          const z = (lo + hi) / 2;
+          if (ctx.rockAt(rack.x + s * along - c * z, y, rack.z + c * along + s * z)) lo = z;
+          else hi = z;
+        }
+        wall = hi;
       }
       setVec(node.position, x, -bottom, wall - rear);
     };
@@ -4564,8 +4583,10 @@
       removeChild(parts.club.parent, parts.club); addChild(rest, parts.club);
       removeChild(parts.gun.parent, parts.gun); addChild(rest, parts.gun);
       // A top bunk's sleeper stands theirs on the floor too (`weaponsY`), just past the bunk's open side (`weaponsX`).
-      setVec(rest.position, bed.x, bed.weaponsY ?? (bed.y === undefined ? 0 : bed.y), bed.z);
-      setVec(rest.rotation, 0, bed.node ? bed.node.rotation.y : (bed.ry || 0) - Math.PI / 2, 0);
+      const rack = bed.rack || bed.interior?.sleepSeat?.rack, anchor = rack || bed;
+      setVec(rest.position, anchor.x, anchor.weaponsY ?? anchor.y ?? 0, anchor.z);
+      setVec(rest.rotation, 0, anchor.node ? anchor.node.rotation.y : (anchor.ry || 0) - Math.PI / 2, 0);
+      const lean = rack ? .29 : .18;
       rest.visible = cave.root.visible && !bed.outdoor;
       rest.matrixLiving = !!cave.root.matrixLiving;
       // The hearth bed has a solid headboard. Stow both weapons out
@@ -4580,18 +4601,18 @@
         if (cave.jet.node.parent) removeChild(cave.jet.node.parent, cave.jet.node);
         addChild(rest, cave.jet.node);
         cave.jet.node.quaternion = null;
-        setVec(cave.jet.node.rotation, -0.18, 0, 0);
+        setVec(cave.jet.node.rotation, -lean, 0, 0);
         cave.jet.flame.visible = false;
       }
       // Both actual weapons stand on the floor and lean into the head wall.
       // Keeping them outside the body also excludes them from mattress fitting.
-      const wall = bed.wall !== undefined ? bed.wall : bed.interior?.sleepingBag ? -.75 : bed.sleep ? -bed.sleep.depth / 2 - bed.sleep.wallInset + 0.015 : -1.15;
-      setVec(parts.club.rotation, -0.18, 0, 0);
-      math.quat.fromEuler(parts.gun.quaternion, -Math.PI / 2 - 0.18, 0, Math.PI / 2);
-      const across = bed.weaponsX || BED_WEAPONS_X;
-      leanBedWeapon(parts.club, parts.club.geometry, across[0], wall);
-      leanBedWeapon(parts.gun, parts.gunBody.geometry, across[1], wall);
-      if (parkJet && cave.jet) leanBedWeapon(cave.jet.node, cave.jet.node.geometry, across[2] ?? 0, wall);
+      const wall = bed.wall ?? (bed.sleep ? -bed.sleep.depth / 2 - bed.sleep.wallInset + 0.015 : -1.15);
+      setVec(parts.club.rotation, -lean, 0, 0);
+      math.quat.fromEuler(parts.gun.quaternion, -Math.PI / 2 - lean, 0, Math.PI / 2);
+      const across = anchor.weaponsX || BED_WEAPONS_X;
+      leanBedWeapon(parts.club, parts.club.geometry, across[0], wall, rack);
+      leanBedWeapon(parts.gun, parts.gunBody.geometry, across[1], wall, rack);
+      if (parkJet && cave.jet) leanBedWeapon(cave.jet.node, cave.jet.node.geometry, across[2] ?? 0, wall, rack);
       if (ctx.refreshMirrorObject) ctx.refreshMirrorObject(cave.root);
     };
     // Use the bed's floor and wall fit for the actual weapons. A parked pack
@@ -4603,11 +4624,15 @@
       rest.rack = null;
       if (cave.remoteSeated !== undefined) removeChild(root, rest);
       if (!p.shinR) poseSeatedLegs(p, "stand");
+      clearLounge(p);
+      cave.restEquipment = null;
+    };
+    const clearLounge = p => {
+      p.head.poseOffset = p.legL.poseOffset = p.legR.poseOffset = null;
       p.legL.poseTip = p.legR.poseTip = 0;
       p.legL.poseYaw = p.legR.poseYaw = 0;
       p.head.poseTip = p.torso.poseTip = p.armL.poseTip = p.armR.poseTip = 0;
       p.torso.poseYaw = p.armL.poseYaw = p.armR.poseYaw = 0;
-      cave.restEquipment = null;
     };
     const BAG_GEAR = { beanbag: true, release: leaveBeanbag };
     const poseBeanbag = (cave, seat) => {
@@ -4618,13 +4643,9 @@
         if (!rest.parent) addChild(root, rest);
         cave.restEquipment = BAG_GEAR;
         rest.rack = seat.rack;
-        putBedWeapons(cave, seat.rack);
+        putBedWeapons(cave, seat);
       }
-      // Raise extended knees a little more so the shins clear the soft
-      // front of the bag with the hips tucked against the back.
       if (!p.shinR) poseSeatedLegs(p, "ground");
-      p.legR.poseTip = p.legL.poseTip = p.legR.long ? -.32 : -.22;
-      p.legL.poseYaw = .13; p.legR.poseYaw = -.13;
       rest.visible = cave.root.visible;
       rest.matrixLiving = !!cave.root.matrixLiving;
       p.club.visible = cave.weapon.primaryOwned;
@@ -4633,8 +4654,8 @@
         const h = cave.traits.height;
         rest.pack = createNode({ geometry: BL.hubModels.jetpack(), scale: { x: h, y: h, z: h } });
         addChild(rest, rest.pack);
-        rest.pack.rotation.x = -.18;
-        leanBedWeapon(rest.pack, rest.pack.geometry, seat.rack.weaponsX[2], 0);
+        rest.pack.rotation.x = -.29;
+        leanBedWeapon(rest.pack, rest.pack.geometry, seat.rack.weaponsX[2], 0, seat.rack);
       }
       if (rest.pack) rest.pack.visible = cave.jetpackOwned;
       lounge(cave, seat);
@@ -6941,24 +6962,24 @@
       parts.armR.rotation.x = parts.armL.rotation.x = lerp(-0.2, 0, k);
       parts.armR.rotation.z = lerp(-0.12, travel.armRZ, k);
       parts.armL.rotation.z = lerp(0.12, travel.armLZ, k);
-      if (shellRig(cave)) shellRest(cave, k, 0, 0);
-      const upright = cave.bedroll.interior?.sleepingBag;
-      poseSeatedLegs(parts, upright && k > .5 ? "seated" : "stand");
+      const bag = cave.bedroll.interior?.sleepSeat;
+      if (!bag && shellRig(cave)) shellRest(cave, k, 0, 0);
+      if (bag && cave.legForm) parts.legR.seatHeight = bag.y - bag.floor + cave.traits.height * .08;
+      poseSeatedLegs(parts, bag && k > .5 ? (cave.legForm ? "seated" : "ground") : "stand");
       parts.legR.rotation.z = parts.legL.rotation.z = 0;
       parts.head.position.x = cave.sleepParts.headX + travel.headDropX * k;
       parts.head.position.y = cave.sleepParts.headY + travel.headDropY * k;
       parts.head.position.z = cave.sleepParts.headZ + travel.headDropZ * k;
       parts.head.rotation.x = parts.head.rotation.y = 0;
-      if (upright) {
-        // Settle into the well with the knees forward and chin dropped.
-        parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2 * k;
-        parts.armR.rotation.x = parts.armL.rotation.x = lerp(-.2, -.57, k);
-        parts.head.rotation.x = .23 * k;
+      if (bag) {
+        if (!cave.legForm || k <= .5) parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2 * k;
+        lounge(cave, bag, k);
       }
     };
     const updateSleepHead = (cave) => {
       const p = cave.root.position, head = cave.parts.head.position;
-      math.quat.rotateVec(MUZZLE, cave.sleepRotation, head.x, head.y + cave.traits.height * 3.5 / 16, head.z);
+      const offset = cave.parts.head.poseOffset;
+      math.quat.rotateVec(MUZZLE, cave.sleepRotation, head.x, head.y + (offset?.y || 0) + cave.traits.height * 3.5 / 16, head.z + (offset?.z || 0));
       setVec(cave.sleepHead, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2]);
     };
     const fitSleepPose = (cave, pose) => {
@@ -6974,7 +6995,7 @@
         travel.pose = "back";
         travel.armRZ = -.12; travel.armLZ = .12;
         travel.pitch = travel.compression = 0;
-        travel.restY = .40 + cave.traits.height * .08;
+        travel.restY = bed.interior.sleepSeat.y - bed.y + cave.traits.height * .08;
         travel.restZ = bed.interior.bagZ;
         math.quat.fromAxisAngle(cave.sleepTargetRotation, 0, 1, 0, bed.node.rotation.y);
         r.quaternion = cave.sleepRotation;
@@ -8207,7 +8228,7 @@
       const travel = cave.bedTravel, bed = cave.bedroll, angle = bed.node.rotation.y;
       if (travel.mode === "rest") {
         sleepParts(cave, 1);
-        if (shellRig(cave) && travel.roll === 1) shellRest(cave, +(travel.pose === "left"), +(travel.pose === "right"), +(travel.pose === "back"));
+        if (!bed.interior?.sleepSeat && shellRig(cave) && travel.roll === 1) shellRest(cave, +(travel.pose === "left"), +(travel.pose === "right"), +(travel.pose === "back"));
         setVec(cave.root.position, bed.x + Math.sin(angle) * travel.restZ, bed.y + travel.restY, bed.z + Math.cos(angle) * travel.restZ);
         math.quat.copy(cave.sleepRotation, cave.sleepTargetRotation);
       }
@@ -9730,7 +9751,7 @@
       removeJetpack(cave);
       cave.walk = null;
       cave.hop = cave.hopV = cave.cheer = cave.catchT = 0;
-      if (cave.legForm || cave.legDirection) BL.appleLegs.set(cave, false);
+      if (cave.legForm || cave.legDirection) BL.appleLegs.set(cave, !!bed.interior?.sleepSeat && longLegs);
       cave.override = cave.state = "sleeping";
       cave.bedroll = bed;
       bed.sleeper = cave;
@@ -10072,14 +10093,28 @@
       if (cave.jet && cave.jetFuel < JET_LAUNCH_FUEL && jetpackRefills(cave) && grounded(cave)) cave.jetRecovering = true;
     };
     // Call after the camera's damped angles update, keeping pose and view in lockstep.
-    // Turn the shoulders under the gaze. The hips and legs keep facing the screen.
-    const lounge = (cave, seat) => {
-      const p = cave.parts;
-      p.head.poseTip = p.torso.poseTip = p.armL.poseTip = p.armR.poseTip = seat.recline;
-      p.torso.poseYaw = p.armL.poseYaw = p.armR.poseYaw = p.head.rotation.y * .64;
-      setVec(p.armL.rotation, -.14, -.24, .44);
-      setVec(p.armR.rotation, -.14, .24, -.44);
+    const lounge = (cave, seat, k = 1) => {
+      const p = cave.parts, tilt = seat.recline * k, head = p.head;
+      // Carry the neck back with the torso, but turn the head about
+      // vertical. Yawing on a tipped axis raises and rolls the eyes.
+      const y = head.position.y + cave.traits.height * .18, z = head.position.z;
+      const c = Math.cos(tilt), s = Math.sin(tilt);
+      setVec(seat.neck, 0, (c - 1) * y - s * z, s * y + (c - 1) * z);
+      head.poseOffset = seat.neck;
+      head.poseTip = 0;
+      p.torso.poseTip = p.armL.poseTip = p.armR.poseTip = tilt;
+      p.torso.poseYaw = p.armL.poseYaw = p.armR.poseYaw = head.rotation.y * .64;
+      setVec(seat.feet, 0, -.026 * k, .18 * k);
+      p.legR.poseOffset = p.legL.poseOffset = p.legR.long ? null : seat.feet;
+      p.legR.poseTip = p.legL.poseTip = (p.legR.long ? -.32 : -.10) * k;
+      p.legL.poseYaw = .13 * k; p.legR.poseYaw = -.13 * k;
+      p.armL.quaternion = p.armR.quaternion = null;
+      setVec(p.armL.rotation, -.2 + .06 * k, -.24 * k, .12 + .32 * k);
+      setVec(p.armR.rotation, -.2 + .06 * k, .24 * k, -.12 - .32 * k);
       if (cave.modelled) p.forearmL.rotation.x = p.forearmR.rotation.x = -.65;
+      openHand(p.fingersL, true); openHand(p.fingersR, true);
+      poseFingers(p.armL, p.fingersL, false, -1);
+      poseFingers(p.armR, p.fingersR, false, 1);
     };
     const lookPlayer = (heading, pitch, mix, viewRotation = null) => {
       if (!player || player.grabbedBy) return;
@@ -10089,7 +10124,7 @@
       if (seat?.beanbag) {
         const turn = heading - root.rotation.y;
         head.rotation.y = clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), -1.45, 1.45) * mix;
-        head.rotation.x = pitch * mix - seat.recline * .72;
+        head.rotation.x = pitch * mix;
         lounge(player, seat);
         return;
       }
@@ -10373,7 +10408,7 @@
         }
         // A cast's lean (`CAST`): the upper body tipped about the hips and the right foot stepping forward.
         const tip = cave.castTip || cave.camp.seat?.recline || 0;
-        if (tip || cave.castTipShown) {
+        if ((tip || cave.castTipShown) && !cave.camp.seat?.beanbag) {
           const parts = cave.parts;
           parts.torso.poseTip = parts.head.poseTip = parts.armR.poseTip = parts.armL.poseTip = tip;
           parts.club.poseTip = parts.club.parent === cave.root ? tip : 0;

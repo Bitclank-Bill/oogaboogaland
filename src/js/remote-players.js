@@ -739,8 +739,9 @@
           if (BL.crew.stretches(cave)) {
             const long = !!(rec.signature & 1);
             const before = cave.baseY;
-            // Rest has no seated gait. Fit the bed or hammock to short legs from its first frame.
-            BL.appleLegs.remote(cave, long && !rec.rest, seated || !!rec.rest, dt);
+            // A beanbag sleeper keeps the leg length it sat down with.
+            const bag = rec.rest && rec.rest[0] > 0 && cave.bedroll?.interior?.sleepSeat;
+            BL.appleLegs.remote(cave, long && (!rec.rest || !!bag), seated || !!rec.rest, dt);
             // The wire position is hip minus baseY. Keep the chair fixed while that offset changes.
             if (seated && entry.legSeated) entry.y += before - cave.baseY;
             entry.legSeated = seated;
