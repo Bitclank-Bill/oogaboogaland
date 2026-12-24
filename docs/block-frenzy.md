@@ -414,8 +414,10 @@ also crosses the binary wire into an opposing client's actor numbering. The phon
 play and results at portrait, landscape and narrow sizes, including a real touch event that fires Throw and the
 shared controls reference. Jump and Throw sit together under the right thumb. Upright, the weapons bar is above them,
 the clock and block states stand under the scores and gauges, and the notice is along the bottom. Sideways, the weapons
-bar is along the bottom between the move stick and that pair, with the map left of the pair and the tally over it. A
-check with a block held measures that none of it covers the rest.
+bar is along the bottom between the move stick and that pair, with the map left of the pair and the tally beside it. The
+feed, map and tally start under the lower of the two panels (`--block-strip-bottom`, set by `scene-block.js` as their
+size changes), so longer words push them down. A check measures it with a block held, in the "you can still score" state
+and with a power-up running.
 
 ## The trophy screen
 
