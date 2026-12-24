@@ -9,7 +9,12 @@
   const HISTORY = 21;
   // The private library supplies the build, never the destination door.
   // Keep the camera in the standard room frame, even after a swap.
-  const builtIn = row => !row.layout.palette && row.builtIn;
+  const builtIn = row => !row.layout.palette && (row.layout.builtIn || row.builtIn);
+  const den = async (root, room, signal) => {
+    await BL.deferred.load("hq-den");
+    signal.throwIfAborted();
+    return BL.denPreview(root, room, signal);
+  };
   const stone = async (root, room, signal) => {
     await BL.deferred.load("hq-stone");
     signal.throwIfAborted();
@@ -109,7 +114,8 @@
 
   // One private scene for the whole session. Slot changes replace its
   // contents. No drag, reset, history step or selection touches the island.
-  const open = ({ room, row, label, rendererKind, state, owner, laptop, write, occupied, closed }) => {
+  const open = ({ room, row, label, rendererKind, state, start, owner, laptop, write, occupied, closed }) => {
+    const profile = start !== undefined;
     const dialog = document.createElement("dialog");
     dialog.className = "room-editor";
     dialog.setAttribute("aria-label", "Bedroom editor");
@@ -138,7 +144,7 @@
     const handles = dialog.querySelector(".room-corners");
     const hint = items.querySelector("p"), editHint = hint.textContent;
     dialog.querySelector("small").textContent = label;
-    dialog.querySelector("h2").textContent = state ? "Arrange room" : "Your room here";
+    dialog.querySelector("h2").textContent = profile ? "Saved layouts" : state ? "Arrange room" : "Your room here";
     manage.hidden = panel.hidden = !state;
     const fields = {};
     for (const [key, title, max] of [["x", "Across (m)", 3.75], ["z", "Depth (m)", 4.5], ["yaw", "Turn (°)", 360]]) {
@@ -207,10 +213,11 @@
       redraw();
     };
     const loadBuild = async (kind, signal) => {
-      const title = kind === "stone" ? "Stone room" : "Fireside room";
+      const title = kind === "den" ? "The Den" : kind === "stone" ? "Stone room" : "Fireside room";
       caption.textContent = "Loading " + title.toLowerCase() + "…";
       try {
-        const view = await (kind === "stone" ? stone(root, room, signal) : BL.hq21.preview(root, room, signal));
+        const build = kind === "den" ? den : kind === "stone" ? stone : BL.hq21.preview;
+        const view = await build(root, room, signal);
         if (signal.aborted) return;
         pieces.view = view;
         caption.textContent = "Private preview · " + title;
@@ -225,7 +232,7 @@
       if (!root && builtIn(row) && !pieces.fallback && rendererKind === "webgl2") {
         root = createNode();
         pieces.loading = new AbortController();
-        loadBuild(row.builtIn, pieces.loading.signal);
+        loadBuild(builtIn(row), pieces.loading.signal);
       } else if (!root) {
         root = shell(room, row, pieces, camera, renderer.size, opts);
         let count = 0;
@@ -330,7 +337,7 @@
       items.hidden = !editing;
       details.hidden = !managing || !!state.retained;
       close.disabled = busy;
-      manage.hidden = !!state.retained || reviewing || !id && !builtIn(row) && active() && !action;
+      manage.hidden = profile || !!state.retained || reviewing || !id && !builtIn(row) && active() && !action;
       manage.textContent = managing ? "Done" : "Manage";
       manage.disabled = locked || dirty || !!action;
       layouts.disabled = locked || dirty || !!action;
@@ -346,13 +353,19 @@
       for (const button of [name, rename, duplicate, remove, restore]) button.disabled = busy || !!action;
       duplicate.disabled ||= state.slots.length >= 3;
       rename.disabled ||= name.value.trim() === state.slots[index].name;
-      remove.hidden = active();
-      restore.hidden = !active();
+      const slot = state.slots[index], fixed = slot.base.builtIn === "den";
+      duplicate.hidden = fixed;
+      remove.hidden = active() || fixed || state.denOwner && slot.repository === "";
+      restore.hidden = !active() || fixed;
       confirm.parentNode.hidden = !action && !editing && active();
       confirm.textContent = action || editing ? "Confirm" : "Use layout";
       cancel.disabled = locked || !dirty && !action && active();
-      confirm.disabled = locked || !!reason || editing && !dirty || !action && !editing && active();
-      note.textContent = busy ? "Saving…" : reason || message || (reviewing && state.conflict.relocation ? "Position clear · Saves this layout only." :
+      const repair = profile && state.conflict?.index === index;
+      confirm.disabled = locked || repair || !!reason || editing && !dirty || !action && !editing && active();
+      note.textContent = busy ? "Saving…" : reason || message || (repair ? "Visit your room to review this update." :
+        profile && active() ? "Active layout · Drag to look around." :
+        managing && state.denOwner && !state.slots.some(s => s.base.builtIn === "den") ? "Free a slot to add The Den." :
+        reviewing && state.conflict.relocation ? "Position clear · Saves this layout only." :
         reviewing ? "Adjust the item to accept the update." :
         dirty ? "Preview only" : !active() ? "Preview only · Your room is unchanged." : managing ? state.slots.length + " of 3 layouts" :
         builtIn(row) ? "Fixed furnishings · Drag to look around." : "Position clear");
@@ -363,7 +376,7 @@
       release();
       index = next;
       const slot = state.slots[index];
-      reviewing = !!state.conflict && index === (state.conflict.index ?? 0);
+      reviewing = !profile && !!state.conflict && index === (state.conflict.index ?? 0);
       const design = reviewing ? state.conflict : slot;
       row = { owner, laptop, layout: design.base, placements: design.placements, builtIn: state.builtIn };
       layouts.replaceChildren();
@@ -376,10 +389,10 @@
       for (const key in home) if (BL.roomPlacement.present(row.layout, key, simple) &&
           (BL.bedroomInteriors || key !== "sofa" && key !== "rocker" && key !== "fireplace"))
         furniture.add(new Option(BL.roomPlacement.name(key, row.layout, simple), key));
-      id = reviewing ? design.item : furniture.value;
+      id = profile ? "" : reviewing ? design.item : furniture.value;
       furniture.value = id;
       draft = id && saved(id);
-      managing = !reviewing && (keepManaging || active() && !id && !builtIn(row));
+      managing = !profile && !reviewing && (keepManaging || active() && !id && !builtIn(row));
       action = ""; history = null;
       refresh(message);
     };
@@ -644,7 +657,7 @@
     const step = () => {
       if (state && !items.hidden && !busy && taken !== !!occupied(id)) refresh("", true);
     };
-    if (state) show(state.conflict?.index ?? state.active);
+    if (state) show(start ?? state.conflict?.index ?? state.active);
     return { dispose, step };
   };
   BL.roomEditor = { open };

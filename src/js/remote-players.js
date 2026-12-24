@@ -801,7 +801,11 @@
             const p = entry.cave.root.position, riding = entry.cave.riding;
             riding.x = p.x; riding.y = p.y; riding.z = p.z;
             const pet = entry.cave.pet;
-            if (pet.remote && !rec.pet) pet.node.rotation.x = pet.restPitch;
+            if (pet.remote && !rec.pet) {
+              pet.node.rotation.x = pet.restPitch;
+              const spaceAt = BL.mainRoom?.spaceAt;
+              if (spaceAt && spaceAt(pet.node.position) !== spaceAt(p)) pet.warm = false;
+            }
             pet.remote = rec.pet;
             // Reported from its area's own middle, as its Ooga is.
             if (rec.pet && (o.x || o.z)) {
@@ -1038,6 +1042,10 @@
         entry.plateLeft = NaN;
         const rec = entry.cloud ? cloudOf(entry.id) : net.remotes.get(entry.id);
         if (!rec || !entry.cave.root.visible) continue;
+        if (!entry.cloud && BL.mainRoom?.labelsVisible && !BL.mainRoom.labelsVisible(entry)) {
+          entry.cave.speechLift = 0;
+          continue;
+        }
         headMinX = Infinity; headMaxX = -Infinity; headTop = Infinity;
         projectHead(entry.cave.visualHead || entry.cave.parts.head, project);
         if (headTop === Infinity) continue;

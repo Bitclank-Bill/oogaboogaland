@@ -7,7 +7,6 @@ import { editLayout, ownerLayouts, publication } from "../src/bedroom-layouts.js
 import { changeRoom, publishRoom } from "../src/main-room.js";
 
 test("contract: a swap carries existing built-in rooms by account and never grants them to the next occupant", async () => {
-  await import("../../src/js/character-catalog-schema.js");
   await import("../../src/js/contributor-identities.js");
   const { handleCharacterRepos } = await import("../src/character-repos.js");
   const DB = memoryD1(new URL("../migrations/", import.meta.url));
@@ -214,7 +213,6 @@ test("rule: only confirmed changes refresh admitted occupants and only affected 
 });
 
 test("regression: settlement invalidates a cached head and relinks import variations without replacing private designs", async t => {
-  await import("../../src/js/character-catalog-schema.js");
   await import("../../src/js/contributor-identities.js");
   const { syncRepository } = await import("../src/character-repos.js");
   const { parseDesigns, provision } = await import("../src/bedroom-layouts.js");
@@ -287,7 +285,6 @@ test("regression: settlement invalidates a cached head and relinks import variat
 });
 
 test("regression: a backup winner can publish or withdraw in the sync that expires the hold", async t => {
-  await import("../../src/js/character-catalog-schema.js");
   await import("../../src/js/contributor-identities.js");
   const { syncRepository } = await import("../src/character-repos.js");
   const me = { id: 1, login: "Studio" }, room = "HQ-22";
@@ -408,4 +405,83 @@ test("contract: repository alternatives stay private and preserve per-slot setti
   assert.deepEqual(mechanisms(), [[0, 31, 1], [2, 17, 7]]);
   assert.deepEqual(DB.raw.prepare("SELECT bits FROM bedroom_lighting ORDER BY slot").all().map(r => r.bits), [7, 9]);
   assert.deepEqual(refreshes, [[room, false], [room, true], [room, false], [room, false], [room, true]]);
+});
+
+test("contract: The Den and a linked design share one door and only the owner sees the saved choices", async t => {
+  await import("../../src/js/contributor-identities.js");
+  const { handleCharacterRepos } = await import("../src/character-repos.js");
+  const { routeFixture } = await import("./routes.mjs");
+  const { handleApi } = routeFixture({ cast: [{ handle: "Bitclank-Bill",
+    joined_at: "2026-01-01T00:00:00Z", last_commit_at: "2026-02-01T00:00:00Z" }] });
+  const { createSession } = await import("../src/db.js");
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  t.after(() => DB.raw.close());
+  const id = 185141343, origin = "http://localhost:8787";
+  const env = { DB, OPEN_JOINING: "1", CHARACTER_REPOS: "1", BEDROOM_ACCESS: "1", BEDROOM_EDITOR: "1", SITE_ORIGIN: origin };
+  const url = new URL("/api/characters/published?rooms=1", origin);
+  const feed = async () => (await handleCharacterRepos(new Request(url), env, url)).json();
+  // Model the existing ordinary claim taking precedence over B1 6 in 0048.
+  DB.raw.exec(`DELETE FROM bedroom_legacy WHERE player_id = 185141343;
+    INSERT INTO players(id,login,created_at,last_login_at) VALUES(185141343,'Studio',1,1),(2,'Visitor',1,1);
+    INSERT INTO character_repos(player_id,repo_id,checked_at) VALUES(185141343,101,1),(2,202,1)`);
+  const base = { format: 1, room: "HQ-13", palette: "lagoon", lighting: "amber", furniture: "console",
+    art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Welcome" };
+  await DB.batch(publishRoom(DB, id, 101, base));
+  DB.raw.exec("INSERT INTO bedroom_guests VALUES(185141343,2)");
+  const profile = async (account, extra) => {
+    const headers = { origin, cookie: "obl_session=" + await createSession(DB, account, "fixture") };
+    const endpoint = new URL("/api/bedroom", origin);
+    const res = await handleApi(new Request(endpoint, {
+      method: "POST", headers, body: JSON.stringify({ action: "profile", account, ...extra })
+    }), env, endpoint);
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const edit = (state, action, index, fields) => editLayout(DB, id, { action, index, room: state.room, version: state.version, ...fields });
+  const home = await ownerLayouts(DB, id);
+  assert.deepEqual((await profile(id)).saved, { names: ["Home", "The Den"], active: 0 });
+  assert.equal((await profile(2)).saved, undefined);
+  assert.equal((await profile(id, { login: "Visitor" })).saved, undefined);
+  assert.equal((await feed()).denReserved, true);
+  assert.deepEqual((await feed()).rooms[0].layout, base);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_layouts").get().n, 0);
+  const position = { x: -2, z: 3.25, yaw: 90 };
+  const placed = await edit(home, "place", 0, { item: "worktop", position });
+  assert.equal(await edit(home, "select", 1), null);
+  assert.equal(await edit(placed, "delete", 1), null);
+  assert.equal(await editLayout(DB, 2, { ...placed, index: 1, action: "select" }), null);
+  const den = await edit(placed, "select", 1);
+  assert.equal(await edit(den, "delete", 0), null);
+  assert.equal(await edit(den, "restore", 1), null);
+  const renamed = await edit(den, "rename", 1, { name: "Private retreat" });
+  await DB.batch(await publication(DB, id, 101, base.room, { ...base, welcome: "Updated" }, null));
+  assert.equal(await edit(renamed, "select", 0), null);
+  assert.ok(await changeRoom(env, id, { action: "move", source: base.room, room: "HQ-22" }));
+  const moved = await feed();
+  assert.deepEqual(moved.rooms, [{ key: "HQ-22", owner: "Studio", portable: true,
+    layout: { format: 1, room: "HQ-22" }, builtIn: "den" }]);
+  assert.equal(moved.denReserved, true);
+  assert.deepEqual((await profile(id)).saved, { names: ["Home", "Private retreat"], active: 1 });
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_owners WHERE player_id = ?").get(id).n, 1);
+  assert.equal(DB.raw.prepare("SELECT guest FROM bedroom_guests WHERE owner = ?").get(id).guest, 2);
+  await edit(await ownerLayouts(DB, id), "select", 0);
+  const [back] = (await feed()).rooms;
+  assert.equal(back.builtIn, undefined);
+  assert.deepEqual(back.placements.worktop, position);
+  assert.equal(back.layout.welcome, "Updated");
+  // A pre-existing full library takes precedence. Freeing a slot admits
+  // the fixed design without overwriting a copy or changing the selection.
+  const full = await ownerLayouts(DB, id);
+  const saved = JSON.parse(DB.raw.prepare("SELECT designs FROM bedroom_layouts WHERE player_id = ?").get(id).designs);
+  saved.slots.splice(1, 1, ...["The Den", "Study"].map(name => ({ name, base: saved.source, placements: {} })));
+  saved.active = 2;
+  DB.raw.prepare("UPDATE bedroom_layouts SET designs = ?, version = 'earlier' WHERE player_id = ?").run(JSON.stringify(saved), id);
+  assert.deepEqual((await profile(id)).saved, { names: ["Home", "The Den", "Study"], active: 2 });
+  assert.equal(await edit(full, "select", 1), null);
+  const freed = await edit(await ownerLayouts(DB, id), "delete", 1);
+  assert.equal(freed.slots[freed.active].name, "Study");
+  assert.equal(freed.slots[2].base.builtIn, "den");
+  env.BEDROOM_EDITOR = "0";
+  assert.equal((await profile(id)).saved, undefined);
+  assert.equal((await feed()).denReserved, undefined);
 });

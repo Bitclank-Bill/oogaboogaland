@@ -14,6 +14,7 @@
   const yawParam = parseFloat(params.get("yaw"));
   // Debug-only clock params: hour pins the hour, daylen is the day length in seconds.
   const DEBUG = params.has("debug");
+  const previewDoors = DEBUG && params.get("bedrooms") === "1";
   const DEBUG_POOL_BLOCK = DEBUG && params.get("poolblock") === "1";
   const DEBUG_GORILLA_MOVE = DEBUG && (params.get("gorillamove") === "1" || params.get("climbers") === "1");
   const DEBUG_GORILLA_RAGE = DEBUG && params.get("gorillarage") === "1";
@@ -2364,7 +2365,7 @@
     const D = BL.headquartersDen, { pause } = BL.buildTasks;
     D.fit(site.room);
     const baked = yield* D.build.steps(slice), shell = yield* BL.headquartersDenShell.build.steps(slice);
-    for (const read of [D.bunting, D.turtle, D.turtleHead, D.poster, D.posterArtPlane, D.fan, D.led, D.glint, D.glintBright, D.screen, D.found, ...D.strands]) {
+    for (const read of [D.curtainRod, D.bunting, D.turtle, D.turtleHead, D.poster, D.posterArtPlane, D.fan, D.led, D.glint, D.glintBright, D.screen, D.found, ...D.strands]) {
       read();
       yield* pause(slice);
     }
@@ -2378,55 +2379,68 @@
       renderer.prepareGeometry(geometry);
       yield* pause(slice);
     }
+    installDen(den);
     site.den = den;
     return null;
   };
   const assembleDen = (room, baked, shell) => {
     const D = BL.headquartersDen, yaw = Math.PI - room.angle, s = Math.sin(yaw), c = Math.cos(yaw);
     const group = createNode({ position: { x: room.x, y: room.floor, z: room.z }, rotation: { x: 0, y: yaw, z: 0 }, visible: false });
-    const nodes = [];
-    // Nothing in the den guides the view or blocks it: every node is `sightHidden`, so no guide is rebuilt for it.
-    const part = (geometry, at, opts = {}) => {
-      const node = createNode({ geometry, position: { x: at ? at.x || 0 : 0, y: at ? at.y || 0 : 0, z: at ? at.z || 0 : 0 }, sightHidden: true, ...opts });
-      addChild(group, node);
-      nodes.push(node);
-      return node;
-    };
-    // The room's tiled walls, cornice, pilasters, arch, window and ceiling are its architecture: the cutaway slices
-    // them like the rock they line, so they stay out of `nodes`, which it hides whole.
-    for (const wall of [...shell.walls, shell.ceiling, shell.floor, { geometry: shell.trim, rotation: null }]) {
+    const curtain = D.curtainAt(room);
+    // The cutaway slices the architecture with the rock, while the
+    // furnishings are hidden whole.
+    for (const wall of [...shell.walls, shell.ceiling, shell.floor, { geometry: shell.trim }, { geometry: shell.doors(curtain) }]) {
       addChild(group, createNode({ geometry: wall.geometry, rotation: wall.rotation || { x: 0, y: 0, z: 0 }, sightHidden: true }));
     }
-    part(shell.lantern);
-    part(baked.room);
-    const fine = part(baked.fine);
-    part(baked.glass);
-    // The painted pictures and screens, each on its own canvas plane: turned to its wall, a laptop's leant back.
-    for (const pic of baked.canvases) {
-      const holder = part(null, pic.at, { rotation: { x: 0, y: pic.yaw, z: 0 } });
-      addChild(holder, createNode({ geometry: pic.geometry, rotation: { x: -(pic.tilt || 0), y: 0, z: 0 }, sightHidden: true }));
-    }
-    part(D.bunting(), { z: D.AT.curtain.z + 0.075 });
-    const turtle = part(D.turtle());
-    const head = createNode({ geometry: D.turtleHead(), position: { x: 0, y: 0, z: 0.13 }, sightHidden: true });
-    addChild(turtle, head);
-    const poster = part(D.poster(), D.AT.poster), art = D.posterArtPlane();
-    addChild(poster, createNode({ geometry: art.geometry, position: { x: art.x, y: 0, z: 0 }, rotation: { x: 0, y: art.yaw, z: 0 }, sightHidden: true }));
-    const fan = part(D.fan(), D.AT.fan), led = part(D.led(), D.AT.led);
-    const glint = part(D.glint(), D.AT.glint, { visible: false }), glintBright = part(D.glintBright(), D.AT.glint, { visible: false });
-    const screen = part(D.screen(), D.AT.screen), found = part(D.found(), D.AT.screen, { visible: false });
-    const strands = D.AT.curtain.xs.map((x, i) => ({ x, velocity: 0, node: part(D.strands[i % 2](), { x, y: D.AT.curtain.top, z: D.AT.curtain.z }) }));
+    return { ...D.furnish(group, baked, shell, curtain), room, c, s, pose: { x: 0, z: 0, yaw: 0, hide: false, step: 0 },
+      posterAngle: 0, posterVelocity: 0, posterOpenUntil: 0, shown: false, everShown: false };
+  };
+  // A layout may be replaced during any upload slice. Install its nodes
+  // and targets together only after the last slice has finished.
+  const installDen = den => {
+    const { group, room, c, s, turtle, poster } = den, D = BL.headquartersDen;
     addChild(root, group);
     placed.push(group);
     BL.scene.updateWorld(group);
     const toWorld = (x, y, z) => ({ x: room.x + c * x + s * z, y: room.floor + y, z: room.z - s * x + c * z });
-    addPieceTargets(D.PICKS, toWorld);
-    const turtleTarget = { kind: "piece", piece: "denTurtle", variant: 0, node: turtle, x: room.x, y: room.floor, z: room.z, next: 0, weaponType: "none" };
-    addTarget(turtle, turtleTarget, { radius: 0.3 });
-    const den = { room, group, nodes, fine, c, s, turtle, head, turtleTarget, pose: { x: 0, z: 0, yaw: 0, hide: false, step: 0 }, poster, posterAngle: 0, posterVelocity: 0, posterOpenUntil: 0,
-      fan, led, glint, glintBright, screen, found, miner: toWorld(D.AT.fan.x, D.AT.fan.y, D.AT.fan.z), strands, shown: false, everShown: false };
+    const start = targets.length;
+    addPieceTargets(D.PICKS, (x, y, z, kind) => toWorld(x, y, kind === "denCurtain" ? den.curtain : z));
+    den.miner = toWorld(D.AT.fan.x, D.AT.fan.y, D.AT.fan.z);
+    den.turtleTarget = { kind: "piece", piece: "denTurtle", variant: 0, node: turtle, x: room.x, y: room.floor, z: room.z, next: 0, weaponType: "none" };
+    addTarget(turtle, den.turtleTarget, { radius: 0.3 });
     addTarget(poster, { kind: "den-poster", den });
-    return den;
+    den.targets = targets.slice(start);
+  };
+  // The portable Den uses the claim's own sign and lower mattress. B1 6
+  // remains outside the claim pool even when this design is in storage.
+  const assignRooms = sites => {
+    const site = headquarters.denSite, source = site.source;
+    const active = headquarters.mainRooms.denRoom;
+    const room = active === undefined ? source : active;
+    if (site.room !== room) {
+      site.ready.reset();
+      const den = site.den;
+      if (den) {
+        BL.headquartersDen.liveBoard(false);
+        den.shown = den.group.visible = false;
+        for (const node of den.targets) removeTarget(node);
+        removeChild(root, den.group);
+        drop(placed, den.group);
+        site.den = null;
+      }
+      site.room = room;
+      site.ceiling = room?.ceiling;
+      site.near = site.inside = site.warming = false;
+      site.foundUntil = 0;
+      headquarters.roomSigns.find(sign => sign.room === source).node.visible = room === source;
+      headquarters.mattresses.find(bed => bed.room === source).node.visible = room === source;
+    }
+    if (room === source) return crew.assignRooms(sites);
+    // Reserve the original bed for nobody. The crew moves a sleeper off
+    // that mattress through the same path it uses for a new claim.
+    const reserved = new Map(sites);
+    reserved.set(source, { owner: "" });
+    crew.assignRooms(reserved);
   };
   const DEN_POSTER_HOLD = 7;
   const openDenPoster = (den) => {
@@ -2441,7 +2455,7 @@
     const room = den.room, p = cave.root.position;
     if (Math.abs(p.y - cave.baseY - room.floor) > 1) return;
     const dx = p.x - room.x, dz = p.z - room.z, lx = den.c * dx - den.s * dz, lz = den.s * dx + den.c * dz;
-    const pz = den.s * (x - room.x) + den.c * (z - room.z), curtain = BL.headquartersDen.AT.curtain.z;
+    const pz = den.s * (x - room.x) + den.c * (z - room.z), curtain = den.curtain;
     if (Math.abs(lz - curtain) < 0.3 && Math.abs(lz - pz) > 1e-5) {
       const push = lz > pz ? -1 : 1;
       for (const strand of den.strands) if (Math.abs(lx - strand.x) < 0.32) {
@@ -2597,15 +2611,41 @@
     medium: { bedding: 15, fine: 8 },
     low: { bedding: 12, fine: 7 }
   };
+  const returnToHall = (at, player) => {
+    BL.bedroomSession.corrected();
+    // Keep possession and equipment. The server picks a free spot on the
+    // ring. Check local props too, which aren't present in the Worker.
+    const radius = Math.hypot(at.x, at.z), angle = Math.atan2(at.x, -at.z);
+    for (let i = 0; i < 13; i++) {
+      const a = angle + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 1.1 / radius;
+      const x = Math.sin(a) * radius, z = -Math.cos(a) * radius;
+      if (!navigationClearAt(x, at.y, z, 0.5, 2.1)) continue;
+      const others = remotes?.actors();
+      let free = true;
+      if (others) for (const o of others) if (Math.abs(o.y - at.y) < 2 && (o.x - x) ** 2 + (o.z - z) ** 2 < 1) { free = false; break; }
+      if (free) { at.x = x; at.z = z; break; }
+    }
+    if (clankerPlay?.player) {
+      const old = player.root.position, dx = at.x - old.x, dy = at.y - old.y, dz = at.z - old.z;
+      clankers.respawn(player, at.x, at.y, at.z);
+      clankerPlay.respawn(dx, dy, dz);
+    } else {
+      if (crew.sleeping) crew.wakePlayer();
+      pilot.navigate({ position: at, yaw: -angle, pitch: 0, dist: 3, keepView: true });
+    }
+    hud.toast("Room access changed. You’re back in the hall.");
+  };
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
-    headquarters.mainRooms.step(now, p, player?.camp?.seat?.beanbag ? player.camp.seat.floor : p.y - feet, dt);
+    if (player && BL.bedroomSession.correction) returnToHall(BL.bedroomSession.correction, player);
+    headquarters.mainRooms.step(now, p, player?.camp?.seat?.beanbag ? player.camp.seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet);
     BL.bedroomPower.step(headquarters, player && p, dt);
     if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
     headquarters.architecture?.gates?.step(dt, p, p.y - feet, camera.position);
     for (const site of headquarters.denSites) {
       const room = site.room;
+      if (!room) continue;
       site.warming = false;
       const reach = site.near ? DEN_FAR : DEN_NEAR;
       site.near = p.y - feet < site.ceiling && (p.x - room.x) ** 2 + (p.y - feet - room.floor) ** 2 + (p.z - room.z) ** 2 <= reach * reach;
@@ -2888,6 +2928,7 @@
     for (const bed of mattresses) bedsById[bed.restId] = bed;
     const denSites = DEN_ROOMS.map((spec) => createDenSite(spec.basement ? basement : island.headquarters, spec));
     const denSite = denSites[0];
+    denSite.source = denSite.room;
     const frameRamp = (ramp, x, y, z, yaw, lower, clearance, top) => {
       const projection = island.unit;
       const frame = headquartersModels.rampEntrance(ramp.width, clearance, top, projection);
@@ -8513,7 +8554,9 @@
     }
     return true;
   };
-  const cameraSegmentClear = (x, y, z, toX, toY, toZ) => cameraClearAt(toX, toY, toZ) && island.voxelSegmentClearAt(x, y - CAMERA_RADIUS, z, toX, toY - CAMERA_RADIUS, toZ, CAMERA_RADIUS, CAMERA_RADIUS * 2) && entranceSegmentClear(x, y, z, toX, toY, toZ) && bedSegmentClear(x, y - CAMERA_RADIUS, z, toX, toY - CAMERA_RADIUS, toZ, CAMERA_RADIUS, CAMERA_RADIUS * 2);
+  const cameraSegmentClear = (x, y, z, toX, toY, toZ) => cameraClearAt(toX, toY, toZ) && island.voxelSegmentClearAt(x, y - CAMERA_RADIUS, z, toX, toY - CAMERA_RADIUS, toZ, CAMERA_RADIUS, CAMERA_RADIUS * 2) && entranceSegmentClear(x, y, z, toX, toY, toZ)
+    && (!BL.mainRoom.cameraClear || BL.mainRoom.cameraClear(x, y, z, toX, toY, toZ, CAMERA_RADIUS))
+    && bedSegmentClear(x, y - CAMERA_RADIUS, z, toX, toY - CAMERA_RADIUS, toZ, CAMERA_RADIUS, CAMERA_RADIUS * 2);
   const sleepEyeFloorAt = (player) => player.bedroll.y + (player.bedroll.sleep?.pillowTop || 0) + CAMERA_RADIUS;
   // Start the sweep on the same side of a floor as the drawn head. On long
   // legs the unadjusted anchor can already be in the room above.
@@ -9519,6 +9562,7 @@
       RENDER_OPTS.cutawayFade = RENDER_OPTS.cutawayRockMix = RENDER_OPTS.cutawayRegionCount = 0;
       if (cloudPlaying()) cloudMask();
     }
+    BL.mainRoom.protectView?.(CAMERA_RADIUS, RENDER_OPTS.birdsEyeCutaway, cutawayHeightAt, player?.pet);
     updateAreaLabel();
     if (POSITION_DEBUG && elapsed >= positionDebugNext) {
       positionDebugNext = elapsed + 0.1;
@@ -12443,7 +12487,7 @@
     hud.renew(ctx.signal);
     hud.restoreBoards(jumbotronBoard);
     hud.setDestinations(["pile", "lab", "mirror", "underground", "hq-balcony", "basement", "b1-balcony", "disc", "mempool", "factory", "arcade", "bca", "bifrost", "timechain", "repos"]);
-    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, sites => crew.assignRooms(sites), { renderer, camera, showBed });
+    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, assignRooms, { renderer, camera, showBed, previewDoors });
     input.resume(); pilot.resume(); clankerPlay.resume(); chalkboard.resume();
     islandGuide.resume();
     startIslandWorld();
@@ -12786,7 +12830,7 @@
     yield* pause(slice);
     let cloudNodeStart = root.children.length;
     headquarters = buildHeadquarters();
-    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, sites => crew.assignRooms(sites), { renderer, camera, showBed });
+    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, assignRooms, { renderer, camera, showBed, previewDoors });
     cloudRememberNodes(cloudNodeStart);
     yield* pause(slice);
     const bedrolls = headquarters.mattresses;
@@ -13337,9 +13381,7 @@
     npcSync = BL.npcSync.create({
       crew, fx, animationInterval,
       // The room's crew host runs another version: the crew holds still here rather than run a second copy.
-      onIncompatible: (reason) => hud.toast(reason === "catalog"
-        ? "The character catalog changed or is unavailable · reload to rejoin the shared crew"
-        : "The island's crew host is on another version of Ooga Booga Land · the crew waits until every page reloads"),
+      onIncompatible: () => hud.toast("The island's crew host is on another version of Ooga Booga Land · the crew waits until every page reloads"),
       onPlan: (cave, site) => clankers && clankers.plan(cave, site),
       onHit: (cave) => clankers && clankers.hit(cave),
       onModelChange: (cave) => {
@@ -14348,9 +14390,9 @@
           { x: Math.sin(angle) * radius, z: -Math.cos(angle) * radius }, "Landmarks", "lookout", "Open viewing platform on the " + tier.toLowerCase() + " level.");
       }
       for (const sign of headquarters.roomSigns) {
-        if (sign.basement !== lower) continue;
+        if (sign.basement !== lower || sign.room === headquarters.denSite.source && sign.room !== headquarters.denSite.room) continue;
         const code = sign.node.geometry.roomLifehashSign.lines[0];
-        const claimed = headquarters.denSites.find((site) => site.room === sign.room);
+        const claimed = headquarters.denSites.find(site => site.room === sign.room && (!site.source || site.room === site.source));
         if (claimed) add(claimed.kind, claimed.spec.name, sign.room, "Landmarks", "underground", "Door sign " + code);
         else {
           const site = headquarters.mainRooms.sites.get(sign.room);

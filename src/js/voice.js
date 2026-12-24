@@ -152,6 +152,7 @@
   let passive = false, passiveWanted = false, passiveOpening = false, passiveArmed = false, soundWatched = false;
   // A session is up: the visitor's own voice, or the overheard conversation.
   const up = () => stats.enabled || passive;
+  const byLink = id => BL.net.voiceLink(id) === "linked" && !BL.bedroomSession?.paused(id);
   const outdoorSource = (id) => !!outdoorSources && outdoorSources.has(id);
   let lifecycle = 0, micGeneration = 0, microphoneWanted = stats.micWanted = false;
   let cleanup = Promise.resolve(), receiverOpening = null;
@@ -383,7 +384,7 @@
   const nearness = (id) => {
     const s = BL.net.state, zone = s.zone, rec = BL.net.remotes.get(id);
     let share = 1;
-    if ((s.blendTo || rec && rec.blendTo) && BL.net.voiceLink(id) !== "linked" && !outdoorSource(id)) {
+    if ((s.blendTo || rec && rec.blendTo) && !byLink(id) && !outdoorSource(id)) {
       if (!rec) return 0;
       share = BL.voiceBlend.gain(zone, s.blendTo, s.blendT, rec.zone, rec.blendTo, rec.blendK / BL.voiceBlend.STEPS);
     }
@@ -407,7 +408,7 @@
   };
   // Pan individual speakers even when their table sets the level. Ease through the centre as they pass.
   const casinoPan = id => {
-    if (BL.net.state.zone !== "emberden" || BL.net.voiceLink(id) === "linked") return 0;
+    if (BL.net.state.zone !== "emberden" || byLink(id)) return 0;
     const p = casinoPose(id), ear = casinoEar;
     if (!p) return 0;
     const dx = p.x - ear.x, dz = p.z - ear.z;
@@ -433,7 +434,7 @@
   // Two zones a crossing joins share coordinates, so a voice across it is measured too.
   const withinRange = (id) => {
     // A link takes precedence even while the room also lists that partner on the rail.
-    if (BL.net.voiceLink(id) === "linked") return 1;
+    if (byLink(id)) return 1;
     const s = BL.net.state, zone = s.zone, casino = casinoEar && zone === "emberden";
     if (s.rail?.has(id)) {
       if (!stats.rail) return 0;
@@ -449,6 +450,14 @@
       share = tableGain && t !== undefined ? tableGain(t) : 1;
       if (!share || tableWatched && (t === undefined || t === watchedTable)) return share;
     } else if (casino && s.pokerVoice == null) share = casinoShare(id);
+    // Local acoustic preview only. Mutual links already took their own path
+    // above. The room still attenuates sound at unlimited hearing range.
+    const transmission = BL.mainRoom?.transmission;
+    if (transmission && share && BL.voiceBlend.world(zone)) {
+      const source = BL.net.remotes.get(id);
+      if (source && BL.voiceBlend.world(source.zone) && source.poseZone === source.zone && s.self.zone === zone)
+        share *= transmission(s.self, source);
+    }
     if (!share || !stats.radius || outdoorSource(id)) return share;
     const me = s.self, rec = BL.net.remotes.get(id);
     if (me.zone !== zone) return 1;
@@ -460,7 +469,7 @@
   // Whether this visitor could hear player `id` where both stand now: a voice link, or one place by the room's rule
   // (`sharesPlace` in worker/src/protocol.js) and inside the hearing range. For the Online Oogas panel's faded mark.
   const inEarshot = (id) => {
-    if (BL.net.voiceLink(id) === "linked" || outdoorSource(id)) return true;
+    if (byLink(id) || outdoorSource(id)) return true;
     const s = BL.net.state, rec = BL.net.remotes.get(id), B = BL.voiceBlend;
     if (!rec || !withinRange(id)) return false;
     const k = s.blendTo ? Math.max(1, Math.min(B.STEPS, Math.round(s.blendT * B.STEPS))) : 0;

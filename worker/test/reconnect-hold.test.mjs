@@ -4,6 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { editing } from "../src/bedroom-layouts.js";
+import { memoryD1, readJsonc } from "./cloudflare-host.mjs";
+import { BedroomPrivacy } from "../src/bedroom-privacy.js";
 import * as protocol from "../src/protocol.js";
 import { Directory } from "../src/site-directory.js";
 import { sha256Hex } from "../src/crypto.js";
@@ -30,7 +33,7 @@ const host = (name = "island", env = {}) => {
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
     .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
   const context = {
-    ...protocol, ...studio, deliverHighscores, sfuClient, sha256Hex, getPlayer, CAST_ROWS: [],
+    ...protocol, protocol, BedroomPrivacy, ...studio, deliverHighscores, sfuClient, sha256Hex, getPlayer, CAST_ROWS: [],
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair, Response, WebSocketRequestResponsePair: class {}, URL, crypto, Date, Map, Set, console,
     setTimeout: (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; },
@@ -150,6 +153,69 @@ test("contract: a chat participant leaving the island releases the seat and keep
   assert.equal(back.chatOnline, 0);
   assert.equal(back.changes[0].id, 5);
   assert.equal(directory.summary().accounts, 2);
+});
+
+test("contract: the hosted island starts all five bedroom stages together, including after a wake", async t => {
+  for (const name of ["staging", "production"]) {
+    const { vars } = readJsonc(new URL(`../../wrangler.${name}.jsonc`, import.meta.url));
+    const DB = memoryD1(new URL("../migrations/", import.meta.url));
+    t.after(() => DB.raw.close());
+    // This host supplies the bedroom bindings and a fixture cast.
+    const { ENVIRONMENT, SITE_ORIGIN, CHARACTER_REPOS, PERSONAL_BEDROOMS } = vars;
+    const env = { ENVIRONMENT, SITE_ORIGIN, CHARACTER_REPOS, PERSONAL_BEDROOMS, DB };
+    assert.equal(protocol.bedroomsEnabled(env), true);
+    assert.equal(editing(env), true);
+    const { room, join } = host("island", env);
+    for (const id of [4, 5]) {
+      const r = room(), ws = await join(r, id, "visitor-" + id);
+      assert.ok(r.bedrooms);
+      assert.equal(heard(ws, "bedrooms").length, 1);
+      assert.equal(welcomeOf(ws).lighting, true);
+      assert.equal(welcomeOf(ws).interiors, true);
+    }
+    // A stray local switch cannot leave the hosted service half enabled.
+    const off = { ...env, PERSONAL_BEDROOMS: "0", BEDROOM_ACCESS: "1", BEDROOM_PRIVACY: "1" };
+    assert.equal(protocol.bedroomsEnabled(off), false);
+    assert.equal(editing(off), false);
+    assert.equal(host("island", off).room().bedrooms, undefined);
+    assert.equal(protocol.lighting.enabled(off), false);
+    assert.equal(protocol.interiors.enabled(off), false);
+  }
+});
+
+const localBedrooms = () => ({
+  DB: memoryD1(new URL("../migrations/", import.meta.url)), ENVIRONMENT: "local", BEDROOM_PRIVACY: "1"
+});
+
+test("regression: a wake restores voice pauses before the first Ooga Chat publication", async () => {
+  const worlds = [], env = localBedrooms();
+  const { room, join } = host("island", env), first = room();
+  const a = await join(first, 4, "new-contributor");
+  a.store.manualPause = true;
+  a.store.voice.pub = "local"; a.store.voice.track = "mic";
+  first.ctx.storage.get = async key => key === "voiceLinks" ? [[4, [5]], [5, [4]]] : undefined;
+  env.OOGA_CHAT_FEATURES = "bridge,outdoor";
+  env.AUDIENCE = { getByName: () => ({ async world(seq, speakers, active, linked) { worlds.push({ active, linked }); } }) };
+  const awake = room();
+  await join(awake, 5, "another-one");
+  assert.ok(worlds[0].active.includes("gh:4"));
+  assert.ok(worlds.every(w => !w.linked.length));
+  assert.ok(awake.links.get(4).has(5));
+});
+
+test("regression: a lost hall correction is repeated on resume until an outside pose arrives", async () => {
+  const { room, join } = host("island", localBedrooms()), r = room();
+  const a = await join(r, 4, "new-contributor"), p = r.players.get(4);
+  r.bedrooms.relocate(p, { key: "HQ-34", door: 25.12, sin: 0, cos: -1, floor: -7 });
+  const [correction] = heard(a, "bedroom-return");
+  assert.equal(correction.key, a.store.returnKey);
+  lose(r, a);
+  const back = await join(r, 4, "new-contributor", welcomeOf(a).resume);
+  assert.deepEqual(heard(back, "bedroom-return"), [correction]);
+  assert.ok(r.bedrooms.admit(p, correction));
+  lose(r, back);
+  const final = await join(r, 4, "new-contributor", welcomeOf(back).resume);
+  assert.equal(heard(final, "bedroom-return").length, 0);
 });
 
 test("a socket lost without a word is held: nobody else hears a leave, and the player still stands in their view", async () => {

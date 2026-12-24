@@ -4,7 +4,8 @@
 import { sourceOf } from "./character-bake.mjs";
 
 const helpers = new Set(["b", "onHead", "byH", "arms", "legs", "loft", "plate", "collar", "pl", "snapback", "belt",
-  "legVox", "armVox", "torsoVox", "fingerVox", "handleVox", "freeVox", "pairVox", "flameVox"]);
+  "legVox", "armVox", "torsoVox", "fingerVox", "handleVox", "freeVox", "pairVox", "flameVox",
+  "twins", "modelled", "AXE", "U", "GLYPHS", "CROWN", "SHAPE", "CHUK_PALETTE", "STICK", "CHUK_TRAIL", "CHAIN_Y", "FLAME_GLOW"]);
 const marker = "// OBL helper ";
 
 // Only the outer declarations in the cast's existing layout. Leave any

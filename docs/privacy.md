@@ -36,7 +36,7 @@ For the mainland room expansion, D1 keeps a one-time update notice for each affe
 custom-room owner. The notice stores the player ID, release notice ID, delivery time
 and seen flag. It follows the [bell's deletion and one-week retention rules](review-notices.md).
 
-The local bedroom lighting preview stores current electrical switch
+Bedroom lighting stores current electrical switch
 positions and an update version per numeric owner ID and saved design
 slot. These follow the owner through moves and remain while
 a design is retained, even after losing a room. Account deletion removes them.
@@ -60,7 +60,23 @@ flag clears decor or a backup.
 A lost repository clears its ID and decor. The player keeps the claim,
 which follows their next verified link. Revoking the assignment or deleting
 the account removes the claim and its data.
-The opt-in local multiplayer interiors preview keeps the latest open, drawn and
+For personal bedrooms, D1 stores lock, Do Not Disturb, guest
+suspension, visits while away and window preferences against the owner's
+numeric account. They follow a move. Giving up an ordinary claim, replacement
+or account deletion clears them. The island holds automatic openings,
+a door held open, departure grace and current channel membership in memory.
+It sends each player their own passage decisions and the physical openings.
+Only the owner receives the preferences. Secured room text goes directly
+to the current occupants. The Commons keeps a separate Room draft and
+up to 40 messages in page memory until membership changes or ends.
+The Worker records no bedroom text or visitor
+history. The connection and its hibernation attachment keep the room key
+for a pending return to the hall until the player reports an outside pose
+or gives up the body. They also keep voice-link pauses. Only mutual partners receive the paused status.
+Neither the reason nor a bedroom location is included. Ordinary movement
+is still sent to draw other players.
+
+Interactive furniture keeps the latest open, drawn and
 lit settings and a change number in D1 by numeric owner and saved layout.
 They follow that owner across room moves and remain until account deletion.
 No history or identity of the person operating a furnishing is stored there.
@@ -118,13 +134,17 @@ history. The island holds the source, time, projector state and recipients in me
 The embedded YouTube player contacts [external services](external-sources.md)
 when a viewer enters during playback. Stopping, sleeping or leaving ends delivery.
 
-**Saved bedrooms (local editor only).** With the [local editor](character-repos.md#local-bedroom-editor)
+**Saved bedrooms.** With the [bedroom editor](character-repos.md#bedroom-editor)
 enabled, D1 stores a private library by numeric account ID. It includes layout
 names, the repository design, furniture placements, unresolved updates, the
 selection and a version used to reject stale edits. Only the signed-in owner
 can read that library while they hold a permanent room. The room feed and
 appearance moderation see the active decor and placement, never the library
-or a pending preview. All furniture edits stay on the device until confirmed.
+or a pending preview. My Room returns saved names and the active choice only
+to the owner viewing their own profile. The room feed marks B1 6 as
+reserved while its original owner holds a standard claim. That marker is
+independent of the selected design. All furniture edits stay on the device
+until confirmed.
 After a successful save the island sends a refresh notice with the room key
 to admitted occupants. When a layout changes or moves, nearby clients with
 interiors enabled can also receive a request to refresh that room's mechanisms.
@@ -134,7 +154,7 @@ Moving, swapping or losing a room keeps the library with its owner. Deleting
 the account deletes the library. The editor writes nothing to GitHub.
 Migration `0053` also records the account and kind of each qualifying built-in
 room. This association survives loss of the door and ends on account deletion.
-The local feed identifies the visible build by kind, without the account ID.
+The room feed identifies the visible build by kind, without the account ID.
 The private library also tells its owner which build they can preview, even
 while a preset is active. A move preview uses only that owner's build and
 the destination shell.

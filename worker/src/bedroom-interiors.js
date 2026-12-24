@@ -1,11 +1,11 @@
 // The island serializes occupancy at the point of assignment. Only mechanism
 // positions outlive a connection. Neither a pose nor a door key grants access.
+import { interiors as enabled, privacy, editing } from "./bedroom-features.js";
 import { bedroomFrame, insideBedroom, roomKeys } from "./main-room.js";
 import { pilot } from "./bedroom-laptop.js";
 import { revisionOf } from "./appearance-revisions.js";
 
-export const enabled = env => env?.BEDROOM_INTERIORS === "1" && env.BEDROOM_ACCESS === "1" &&
-  /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.SITE_ORIGIN);
+export { enabled };
 
 // Permanent lower rest IDs in main-room terrain order. Upper beds follow.
 const lower = [1,3,8,10,12,32,34,36,38,40,46,48,50,52,54,56,58,60,66,68,70,72,74,76,78,
@@ -13,7 +13,6 @@ const lower = [1,3,8,10,12,32,34,36,38,40,46,48,50,52,54,56,58,60,66,68,70,72,74
 const bedId = key => lower[roomKeys.indexOf(key)];
 const atHome = (room, key) => !!room.players.get(room.hostId)?.homeBeds?.includes(bedId(key));
 const defaults = (1 << 11) | (1 << 12); // candle and torch
-const privacy = env => env.BEDROOM_PRIVACY === "1" && env.ENVIRONMENT === "local";
 const admitted = (room, p, key) => !privacy(room.env) ||
   !!room.bedrooms && p.bedroom?.key === key && room.bedrooms.rooms.get(key) === p.bedroom;
 const chair = i => i >= 16 && i < 20;
@@ -80,7 +79,7 @@ const positions = {
 // Pin the same live publication, grant, layout slot and moderation status
 // again in the conditional write. Stage 1 excludes held rooms from its view.
 const query = env => {
-  const editor = env.BEDROOM_EDITOR === "1";
+  const editor = editing(env);
   const allowed = privacy(env) ? " AND NOT EXISTS (SELECT 1 FROM bedroom_privacy WHERE player_id = b.player_id AND dnd AND suspend)" : "";
   const slot = editor ? "coalesce(json_extract(d.designs, '$.active'), 0)" : "0";
   return `SELECT b.player_id AS owner, m.layout, o.token, ${slot} AS slot,
@@ -91,7 +90,8 @@ const query = env => {
     JOIN players h ON h.id = b.player_id JOIN players a ON a.id = ?1
     ${editor ? "LEFT JOIN bedroom_layouts d ON d.player_id = b.player_id" : ""}
     LEFT JOIN bedroom_interiors s ON s.owner = b.player_id AND s.slot = ${slot}
-    WHERE b.room_key = ?2 AND json_extract(m.layout, '$.palette') IS NOT NULL
+    WHERE b.room_key = ?2 ${editor ? "AND coalesce(json_extract(d.designs, '$.retained'), 0) = 0" : ""}
+      AND json_extract(m.layout, '$.palette') IS NOT NULL
       AND a.banned_at IS NULL AND h.banned_at IS NULL AND a.last_login_at > 0
       AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id IN (a.id,h.id))
       AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision = ?3)`;

@@ -38,7 +38,7 @@
   // A lying head may look toward either shoulder, the wall behind it or the
   // feet, but never back through its pillow or the ground beneath its face.
   const LYING_YAW_LIMIT = 80 * Math.PI / 180, LYING_PITCH_LIMIT = 70 * Math.PI / 180;
-  const CLOSE_GROUND_RATE = 9, CLOSE_TELEPORT = 0.8;
+  const CLOSE_GROUND_RATE = 9, CLOSE_TELEPORT = 0.8, STEP_CAMERA_RATE = 20;
   const WALK = { speed: 7.75, run: 1.5, gravity: 9.8, step: 0.6, ledgeRise: 2.4, ledgeSpeed: 3, ledgeDrag: 1.5 };
   const ACT_DO = "JUMP!", ACT_FLY = "Blast off!";
   // Compare the displayed eye with the actor's normal carry focus. A view at
@@ -252,6 +252,7 @@
     let panStrafe = 0, panForward = 0, panClimb = 0, panYaw = view.yaw;
     let closeWanted = false, shoulderView = false, closeMix = 0, closeVelocity = 0, closeRate = CLOSE_RATE, distanceVelocity = 0, closeExitScale = 1, closeCave = null, hiddenHead = null, viewPitch = orbit.pitch;
     let groundView = 0, groundTarget = 0, groundX = 0, groundZ = 0, groundZone = 0, groundValid = false, groundLift = 0, groundEasing = false;
+    let groundMoved = 0, stepLift = 0, stepVelocity = 0;
     let sleepingView = false, trailingPitchChosen = false;
     let restOrbitCave = null, restOrbitYaw = 0, restOrbitPitch = 0;
     let lyingView = 0, lyingCave = null, lyingYaw = 0, lyingPitch = 0;
@@ -1424,6 +1425,40 @@
       centeredCarry = false;
       carrySelection = false;
     };
+    const trackGround = (cave, fixedFollow) => {
+      const p = cave.root.position, ground = p.y - cave.baseY - cave.hop;
+      const zone = close.zone ? close.zone() : 0;
+      groundMoved = Math.hypot(p.x - groundX, p.z - groundZ);
+      const airborne = cave.hop > 0.001 || Math.abs(cave.hopV) > 0.001 || !!cave.jet && cave.jet.thrust;
+      const reset = fixedFollow || !groundValid || airborne || zone !== groundZone || groundMoved > CLOSE_TELEPORT || Math.abs(ground - groundTarget) > close.maxStep + 1e-6;
+      groundX = p.x; groundZ = p.z; groundZone = zone;
+      groundTarget = ground;
+      groundValid = true;
+      groundEasing = !airborne;
+      return reset;
+    };
+    // The hub's centred and shoulder views follow the root directly. Cancel just
+    // the change of floor under a walking Ooga, then ease that offset to zero.
+    // Keep the real root for replay, weapon poses and contact with the ground.
+    const stepCamera = (cave, dt) => {
+      if (!close?.visualGroundAt) return 0;
+      const previous = groundTarget;
+      const fixed = ctx.fixedFollow?.() || closeMix === 1 || petView?.mounted || crew.sleeping
+        || cave.camp.seat || cave.camp.rolling || cave.ladder?.plane || cave.grabbedBy;
+      if (trackGround(cave, fixed)) {
+        stepLift = stepVelocity = 0;
+      } else if (groundMoved > 1e-6) stepLift += previous - groundTarget;
+      if (stepLift || stepVelocity) {
+        const decay = Math.exp(-STEP_CAMERA_RATE * dt), impulse = (stepVelocity + STEP_CAMERA_RATE * stepLift) * dt;
+        stepLift = (stepLift + impulse) * decay;
+        stepVelocity = (stepVelocity - STEP_CAMERA_RATE * impulse) * decay;
+        if (Math.abs(stepLift) < 1e-5 && Math.abs(stepVelocity) < 1e-4) stepLift = stepVelocity = 0;
+      }
+      groundValid = !fixed && groundEasing;
+      groundLift = 0;
+      groundView = groundTarget;
+      return stepLift;
+    };
     const updateCenteredCarry = (cave, dt) => {
       syncJetpackHud(); syncWeaponHud();
       if (!crew.sleeping) crew.elevate(0);
@@ -1441,7 +1476,7 @@
       const cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch), sy = Math.sin(orbit.yaw), cy = Math.cos(orbit.yaw);
       followTarget.x = orbit.tx = p.x; followTarget.y = orbit.ty = p.y; followTarget.z = orbit.tz = p.z;
       camera.position.x = p.x + sy * cp * orbit.dist;
-      camera.position.y = p.y + sp * orbit.dist;
+      camera.position.y = p.y + sp * orbit.dist + stepCamera(cave, dt);
       camera.position.z = p.z + cy * cp * orbit.dist;
       viewRotation(overheadRotation, -sy * cp, -sp, -cy * cp, -sy * sp, cp, -cy * sp, orbit.yaw);
       overheadViewRotation.set(carryStartRotation);
@@ -3230,6 +3265,7 @@
       } else {
         camera.position.x = x; camera.position.y = y; camera.position.z = z;
       }
+      camera.position.y += stepCamera(cave, dt) * (1 - closeMix) * aimMix;
       // The outward dolly is an orbit path. Keep it unrestricted throughout
       // the handoff instead of dropping physical clearance only at mix zero.
       clampCamera(camera.position, closeMix, eyeClearance, false, dt, false, true, false, !closeWanted);
@@ -3398,7 +3434,6 @@
       }
       syncAim();
       const cave = player();
-      const fixedFollow = !!cave && !!ctx.fixedFollow?.();
       if (cave) cave.gunSightMix = 0;
       syncModeHud();
       if (birdsEye()) { updateOverhead(cave, dt); return; }
@@ -3408,6 +3443,8 @@
       if (aimView()) { updateAim(cave, dt); return; }
       if (centeredCarry && cave && !closeWanted && !shoulderView) { updateCenteredCarry(cave, dt); return; }
       endCenteredCarry();
+      stepLift = stepVelocity = 0;
+      const fixedFollow = !!cave && !!ctx.fixedFollow?.();
       camera.orthoMix = 0;
       if (!restingView(cave)) restOrbitCave = null;
       const sleeping = !!(cave && restingView(cave) && cave.root.quaternion);
@@ -3496,14 +3533,10 @@
       }
       if (cave && close && !sleeping && !rolling) crew.look(orbit.yaw + Math.PI, orbit.pitch, closeMix);
       if (cave && close && !sleeping && !rolling) {
-        const p = cave.root.position;
-        const ground = p.y - cave.baseY - cave.hop;
-        const zone = close.zone ? close.zone() : 0;
-        const moved = Math.hypot(p.x - groundX, p.z - groundZ);
-        const airborne = cave.hop > 0.001 || Math.abs(cave.hopV) > 0.001 || !!cave.jet && cave.jet.thrust;
         // A fixed follow keeps the body and camera on the same physical
         // height, without terrain samples or lingering step-height offsets.
-        groundReset = fixedFollow || !groundValid || airborne || zone !== groundZone || moved > CLOSE_TELEPORT || Math.abs(ground - groundTarget) > close.maxStep + 1e-6;
+        groundReset = trackGround(cave, fixedFollow);
+        const p = cave.root.position, ground = groundTarget;
         if (groundReset) groundView = ground;
         else {
           const visualGround = close.visualGroundAt ? close.visualGroundAt(p.x, p.z, ground) : ground;
@@ -3513,20 +3546,18 @@
           // follow camera. Unlike time damping this keeps pace on a long
           // staircase instead of accumulating height lag. First person stays
           // fixed to the physical eye for precise aiming.
-          const groundStep = moved > 1e-6 ? moved * 1.05 : CLOSE_GROUND_RATE * dt * 0.08;
+          const groundStep = groundMoved > 1e-6 ? groundMoved * 1.05 : CLOSE_GROUND_RATE * dt * 0.08;
           groundView = closeMix > 0.5 ? visualGround : clamp(visualGround, groundView - groundStep, groundView + groundStep);
         }
-        groundLift = clamp(groundView - ground, -cave.baseY * 0.5, cave.baseY * 0.75);
-        groundTarget = ground;
-        groundX = p.x;
-        groundZ = p.z;
-        groundZone = zone;
-        groundValid = true;
-        groundEasing = !airborne;
+        // The orbit already eases toward its target. Give it the smooth floor
+        // before leg length or a low ceiling clips the body's correction.
+        const terrainLift = groundView - ground;
+        groundLift = clamp(terrainLift, -cave.baseY * 0.5, cave.baseY * 0.75);
         crew.elevate(groundLift);
         groundLift = cave.viewLift;
         groundView = ground + groundLift;
-        followTarget.y = p.y - cave.baseY + (headOrbit ? cave.headOffset * close.eyeRatio + headOrbitOffset.y : follow.y + frameLift) + cave.viewLift;
+        const lift = close.visualGroundAt ? terrainLift + (groundLift - terrainLift) * closeMix : groundLift;
+        followTarget.y = p.y - cave.baseY + (headOrbit ? cave.headOffset * close.eyeRatio + headOrbitOffset.y : follow.y + frameLift) + lift;
       } else {
         if (cave && close && !sleeping && !rolling) crew.elevate(0);
         groundLift = 0;

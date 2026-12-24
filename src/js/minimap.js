@@ -551,7 +551,7 @@
     const players = Array.from({ length: PLAYERS_MAX }, () => ({ id: "", name: "", body: "", x: 0, y: 0, z: 0 }));
     let playerCount = 0, collectMine = "";
     const collect = rec => {
-      if (playerCount >= PLAYERS_MAX || !rec.body || rec.poseZone !== rec.zone) return;
+      if (playerCount >= PLAYERS_MAX || !rec.body || rec.poseZone !== rec.zone || BL.mainRoom?.privateAt?.(rec)) return;
       const Z = BL.zoneMap;
       if (!(BL.voiceBlend?.sameFrame(rec.zone, collectMine) || Z.sharedFrame(rec.zone, collectMine))) return;
       const o = Z.offsetOf(rec.zone), p = players[playerCount++];

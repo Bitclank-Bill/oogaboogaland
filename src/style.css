@@ -1106,8 +1106,9 @@ body[data-active-scene="block"] .view-hud {
 /* Private conversations (#188): a switch between the island's chat and the private one, which has its own blue tint
    and lock, so a line meant for one person is never typed into the island's by mistake. */
 .pm-switch { display: flex; flex: none; gap: 6px; }
-.pm-switch[hidden] { display: none; }
+.pm-switch[hidden], .pm-switch-button[hidden] { display: none; }
 .pm-switch-button {
+  min-width: 0;
   display: inline-flex;
   flex: 1;
   align-items: center;
@@ -1127,6 +1128,7 @@ body[data-active-scene="block"] .view-hud {
 }
 .pm-switch-button[aria-pressed="true"] { border-color: var(--accent); background: rgba(216, 137, 43, 0.12); color: var(--accent-text); }
 .pm-switch-button[data-pm-view="private"][aria-pressed="true"] { border-color: #7aa8e8; background: rgba(90, 140, 220, 0.16); color: #cfe0ff; }
+#pm-switch-name { overflow: hidden; text-overflow: ellipsis; }
 .pm-switch-button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .pm-switch .pm-count { position: static; margin: 0 0 0 2px; }
 .pm-lock { flex: none; width: 9px; height: 10px; }
@@ -1136,11 +1138,14 @@ body[data-active-scene="block"] .view-hud {
 
 .pm { display: none; flex: 1 1 auto; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .pm [hidden] { display: none; }
-.panel[data-panel="chat"][data-view="private"] .pm { display: flex; }
-.panel[data-panel="chat"][data-view="private"] > :is(.chat-identity, .chat-log, .chat-status, .chat-form),
-.panel[data-panel="chat"][data-view="private"] > .panel-title > .chat-about { display: none; }
+#chat-panel[data-view="private"] #pm, #chat-panel[data-view="room"] #bedroom-chat { display: flex; }
+#bedroom-log { flex: 1 1 auto; min-height: 44px; overflow: auto; overscroll-behavior: contain; }
+#bedroom-chat .pm-title { color: var(--accent-text); }
+#chat-panel[data-view] #chat-name-toggle { display: none; }
+.panel[data-panel="chat"][data-view] > :is(.chat-identity, .chat-log, .chat-status, .chat-form),
+.panel[data-panel="chat"][data-view] > .panel-title > .chat-about { display: none; }
 /* Without the island's About button, the title itself keeps the room's chip and the bell at the right. */
-.panel[data-panel="chat"][data-view="private"] > .panel-title h2 { margin-right: auto; }
+.panel[data-panel="chat"][data-view] > .panel-title h2 { margin-right: auto; }
 /* Ooga Chat (cloud-panel.js), the last tab, and Ooga Chat's own (the app takes these rules): one roster
    of circles, as many to a row as fit at 76 px or more a column (six in a 600 px panel) (speakers, then listeners) scrolling in its slab, the emoji bar and the footer. A speaker's
    portrait carries a green ring for the island or a 2px purple ring for Ooga Chat. A name keeps to one line, cut short with its whole self in its title. */
@@ -1212,6 +1217,14 @@ body[data-active-scene="block"] .view-hud {
 .cloud-mute, .cloud-voice, .account-mute, .account-voice, .account-leave, .account-end { min-width: 100px; padding: 0 8px; }
 .cloud-foot-actions [hidden] { display: none; }
 /* Room actions share the mixer frame. The folded button leaves the pad free to walk. */
+.bedroom-controls { display: grid; gap: 4px; margin-top: 8px; }
+.bedroom-controls button {
+  min-height: 44px; padding: 8px 10px; border: 1px solid var(--wood-edge); border-radius: 6px;
+  font: inherit; text-align: left; color: var(--paper); background: var(--stone); cursor: pointer;
+}
+.bedroom-controls button::after { content: "Off"; float: right; color: #c8bcaa; }
+.bedroom-controls button[aria-pressed="true"]::after { content: "On"; color: #aee2c2; }
+.bedroom-controls button[aria-pressed="true"] { background: #294337; }
 .hq-claim, .hq-reopen {
   position: fixed; z-index: 12; left: 50%; transform: translateX(-50%); top: calc(58px + var(--safe-top));
   pointer-events: auto; text-align: left;
@@ -1321,8 +1334,7 @@ body[data-active-scene="block"] .view-hud {
 .chat-tool { display: none; }
 .chat-tool svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .chat-full-toggle[aria-pressed="false"] .chat-full-shut,
-.chat-full-toggle[aria-pressed="true"] .chat-full-open,
-.chat-full-label { display: none; }
+.chat-full-toggle[aria-pressed="true"] .chat-full-open { display: none; }
 
 /* The Commons on a phone. The drawer stands about half the screen (the sticks still fit over it, so the visitor can walk
    while reading); the log takes every pixel the title and the composer leave, so the composer and its Send never scroll
@@ -1391,10 +1403,10 @@ body[data-active-scene="block"] .view-hud {
   }
   .sheet[data-chat-full="true"][data-keyboard] .sheet-body { padding-bottom: 0; }
   .sheet[data-chat-full="true"] #chat-panel { padding: 10px 12px 8px; gap: 8px; }
-  /* Back to game is the way out, so the title keeps no × beside it; a narrow phone wraps the row rather than clip it. */
+  /* Keep the exit icon easy to tap even in a short landscape viewport. */
   .sheet[data-chat-full="true"] #chat-panel > .panel-title { flex-wrap: wrap; row-gap: 6px; }
   .sheet[data-chat-full="true"] #chat-panel > .panel-title > .people-close { display: none; }
-  .sheet[data-chat-full="true"] .chat-full-label { display: inline; white-space: nowrap; }
+  .sheet[data-chat-full="true"] #chat-full { min-width: 44px; min-height: 44px; }
   .sheet[data-chat-full="true"] ~ :is(.joysticks, .bottom-hud) { visibility: hidden; }
 }
 /* A phone on its side has no room for the sticks over a readable chat: the drawer stands under the banner and the sticks
@@ -2635,6 +2647,17 @@ button.players-hand:focus-visible { outline: 2px solid var(--accent); outline-of
 #players-diagnostics-help.diagnostics-help-above { top: auto; bottom: 100%; }
 
 /* Native disclosure keeps advanced settings together on every panel layout. */
+#players-pause-links { flex: none; min-height: 44px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 700; }
+#players-pause-links:disabled { opacity: .8; }
+/* Keep the voice footer and roster clear of the expanded options in a short drawer. */
+#players-pause-links:not([hidden]) + #players-settings[open] {
+  flex: 0 1 auto; min-height: 78px; overflow-y: auto; overscroll-behavior: contain;
+}
+@media (pointer: coarse) and (min-height: 650px) {
+  :root:has(#sheet[data-dock="bottom"][data-sized="false"] #players-panel:not([hidden]) > #players-pause-links:not([hidden]) + #players-settings[open]) {
+    --drawer-height: min(55dvh, calc(100dvh - var(--stick-size) - var(--drawer-clear) - 86px - var(--safe-top)));
+  }
+}
 .players-settings { flex: none; }
 .players-settings:not(:has(.players-settings-content > :not([hidden]))) { display: none; }
 .players-settings > summary {

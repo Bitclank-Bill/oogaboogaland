@@ -1,5 +1,6 @@
 // Personal room claims, transfers and decor. The island owns the door, floor plan, lighting
 // budget, collision, beds and every anchor. No locations or assets in JSON.
+import { privacy as bedroomPrivacy } from "./bedroom-features.js";
 import "../../src/js/bedroom-design.js";
 import "../../src/js/room-placement.js";
 import { revisionOf } from "./appearance-revisions.js";
@@ -90,7 +91,7 @@ export const nearBedroomDoor = (key, p, hearing = false) => {
 // Stage 2 owns the admission snapshot. Wait for its input gate before
 // acknowledging a write. The standalone access preview has no door service.
 export const refreshBedroomAccess = async env => {
-  if (env?.ENVIRONMENT === "local" && env.BEDROOM_PRIVACY === "1")
+  if (bedroomPrivacy(env))
     await env.ROOM.getByName("island").refreshBedrooms();
 };
 const day = 86400, inactive = 30 * day;
@@ -298,7 +299,7 @@ export const changeRoom = async (env, id, body, refresh = true) => {
 // Avoid a write on every visitor poll. Never show an expired door as free
 // before the first valid backup has received it.
 export const roomRows = async (db, env) => {
-  const query = db.prepare(`SELECT m.room_key, m.layout, p.login, r.player_id AS id,
+  const query = db.prepare(`SELECT m.room_key, m.layout, p.login, r.player_id AS id, m.player_id AS claimant,
       (SELECT token FROM appearance_owners WHERE player_id = m.player_id) AS token,
       CASE WHEN p.last_login_at = 0 AND w.installation_id IS NOT NULL THEN NULL ELSE r.checked_at END AS checked_at, NULL AS expires_at, 0 AS waiting, NULL AS occupant
     FROM main_room_claims m LEFT JOIN character_repos r USING(player_id, repo_id)
@@ -307,7 +308,7 @@ export const roomRows = async (db, env) => {
     AND NOT EXISTS (SELECT 1 FROM character_blocks b WHERE b.player_id = r.player_id)
     WHERE NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = m.room_key)
     UNION ALL SELECT h.room_key, CASE WHEN old.login IS NOT NULL THEN m.layout END,
-      p.login, h.player_id, (SELECT token FROM appearance_owners WHERE player_id = m.player_id), r.checked_at, h.expires_at, b.player_id IS NOT NULL, old.login
+      p.login, h.player_id, m.player_id, (SELECT token FROM appearance_owners WHERE player_id = m.player_id), r.checked_at, h.expires_at, b.player_id IS NOT NULL, old.login
     FROM main_room_holds h JOIN players p ON p.id = h.player_id LEFT JOIN character_repos r USING(player_id)
     LEFT JOIN main_room_backups b ON b.room_key = h.room_key
     LEFT JOIN main_room_claims m ON m.room_key = h.room_key AND m.player_id = h.replaces
