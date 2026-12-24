@@ -284,7 +284,10 @@ rendering. A missing file or invalid input stops the audit. With no
 snapshot, publication status is unchecked. Unlisted only means absent
 from the supplied list. Check the owner's repository before migrating.
 
-Open `README.md` for comparison sheets. In `audit.json`, check the candidate
+Open `README.md` for comparison sheets. Select a character's name for
+their local review guide. It shows the relevant files and next check,
+including former names and pinned copies. It cannot tell which files are
+already in a player's checkout. In `audit.json`, check the candidate
 and publication separately. Compare the `samples` hashes before and after
 a fitting change using the same browser and machine. The hash covers the
 sampled images, transforms and behaviour, including the cleanroom suit and

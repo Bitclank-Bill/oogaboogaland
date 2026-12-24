@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { auditRows, checkLegacy, completion, exportCast, ownerCast, stageRoom, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
 import { digestOf } from "../src/character-repos.js";
 import { sourceOf } from "../../scripts/character-bake.mjs";
+import { ownerGuide } from "../../scripts/character-audit.mjs";
 import { expandHelpers, personalSource, sharedHelpers } from "../../scripts/character-helpers.mjs";
 import { parseMainRoom } from "../src/main-room.js";
 
@@ -177,6 +178,17 @@ test("contract: a renamed owner's checked-out body must match the current handle
     assert.equal(c.migration_files.includes("legacy/shell.json"), !!c.offline);
   }
   assert.deepEqual(cast.find(c => c.handle === "Nobyar").migration_files, ["portrait.png", "legacy/voxel.js"]);
+  const guide = (name, status, publication, differences = []) => ownerGuide(cast.find(c => c.handle === name),
+    { handle: name, status, candidate: {}, kind: "fresh", differences, publication });
+  const renamed = guide(handle, "review differences", { handle: former, digest, differences: ["voice"] });
+  assert.match(renamed, /src\/Bitcoin-Bill\.js/);
+  assert.match(renamed, /verify-migration Bitclank-Bill/);
+  assert.doesNotMatch(renamed, /migrate Bitclank-Bill/);
+  assert.match(guide("w-s-bitcoin", "unlisted"), /pinned offline/);
+  assert.doesNotMatch(guide("Nobyar", "unlisted"), /legacy\/(fit|portrait)/);
+  assert.match(guide("Nobyar", "unlisted"), /migrate Nobyar/);
+  assert.doesNotMatch(guide("Nobyar", "unchecked"), /migrate Nobyar/);
+  assert.doesNotMatch(guide("Nobyar", "unlisted", null, ["voice"]), /migrate Nobyar/);
   assert.ok(cast.some(c => c.helpers.length));
   writeFileSync(saved, JSON.stringify({ ...data, made: { ...data.made, source: "1".repeat(64) } }));
   await assert.rejects(auditRows(root), /digest mismatch/);
