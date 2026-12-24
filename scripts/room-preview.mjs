@@ -4,12 +4,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launch, dispose } from "../test/browser.mjs";
 import { LOGIN } from "../worker/src/contributor-policy.js";
-import { outside, verifyRoom } from "./personal-ooga.mjs";
+import { parseArgs } from "node:util";
+import { previewPlan } from "./room-comparison.mjs";
 
-const [login, checkout, out, ...extra] = process.argv.slice(2);
-if (!out || extra.length || !LOGIN.test(login)) throw new Error("Expected room-preview.mjs <login> <checkout> <new-dir>");
-const { primary, alternatives } = verifyRoom(checkout);
-outside(checkout, out);
+const [login, checkout, out, ...args] = process.argv.slice(2);
+if (!out || !LOGIN.test(login))
+  throw new Error("Expected room-preview.mjs <login> <checkout> <new-dir> [--compare <current>] [--door=<key>]");
+const { values } = parseArgs({ args, options: { compare: { type: "string" }, door: { type: "string" } } });
+const { pictures, comparison } = previewPlan(checkout, out, values);
 
 // Capture only the editor canvas on its first complete draw. It can take
 // several frames to compile the shaders. Never capture the island behind it.
@@ -55,20 +57,19 @@ try {
     if (Date.now() - start > 60000) throw new Error("Run npm run build before previewing a room");
     await page.sleep(100);
   }
-  const designs = [{ name: "Home", base: primary }, ...alternatives];
-  const pictures = [];
-  for (const { base } of designs) {
-    const layout = { ...base, room: primary.room };
+  const frames = [];
+  for (const { layout } of pictures) {
     const png = await page.evaluate(`(${draw})(${JSON.stringify(login)},${JSON.stringify(layout)})`);
     if (!png?.startsWith("data:image/png;base64,")) throw new Error("Missing preview");
-    pictures.push(Buffer.from(png.split(",")[1], "base64"));
+    frames.push(Buffer.from(png.split(",")[1], "base64"));
   }
   mkdirSync(out);
   for (const [i, picture] of pictures.entries()) {
-    const file = join(out, "room-" + i + ".png");
-    writeFileSync(file, picture, { flag: "wx" });
-    console.log(file, JSON.stringify(designs[i].name));
+    const file = join(out, picture.image);
+    writeFileSync(file, frames[i], { flag: "wx" });
+    console.log(file, JSON.stringify(picture.name));
   }
+  if (comparison) writeFileSync(join(out, "comparison.json"), JSON.stringify(comparison, null, 2) + "\n", { flag: "wx" });
 } finally {
   page.close();
   await dispose();

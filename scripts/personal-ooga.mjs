@@ -423,12 +423,14 @@ export const auditRows = async dir => {
 
 // Report only the public preset and the owner's named alternatives. A
 // checkout never tells us who holds a door or which layout is active.
-export const verifyRoom = repo => {
+export const roomSource = repo => {
   const manifest = checkout(repo);
   if (!manifest.mainRoom) throw new Error("No mainRoom declared in ooga.json");
   if (!existingFile(repo, MAIN_ROOM_PATH)) throw new Error("Missing " + MAIN_ROOM_PATH);
-  return parseDesigns(read(join(repo, MAIN_ROOM_PATH), MAIN_ROOM_BYTES));
+  const text = read(join(repo, MAIN_ROOM_PATH), MAIN_ROOM_BYTES);
+  return { designs: parseDesigns(text), file: JSON.parse(text) };
 };
+export const verifyRoom = repo => roomSource(repo).designs;
 
 // Keep the changes each variation inherits. The Worker's resolved slots
 // are private library state and never go back into a publication.
