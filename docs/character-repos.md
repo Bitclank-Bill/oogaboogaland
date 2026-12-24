@@ -528,6 +528,12 @@ repository IDs, minimum helmet size, wardrobe permission and the digest
 of the old body that needs the compatibility fit. The asset pins cover the
 raw file bytes of each reviewed file, including `legacy/shell.json`.
 The module pin covers the exact generated `character-fits.js` bytes.
+The `legacy` entries in that policy hold existing cast fittings until a
+separate review of the owner's files. They keep hat lifts, visor treatments,
+grip and sling positions, icon framing and historic key defaults out of
+the shared routines. The island alone grants `reviewedHead` and
+`reviewedBody`. A live body cannot add or replace these settings.
+An explicit signature key still takes precedence.
 Every build checks the island's builder, Chat portrait, generated module and
 ownership records before bundling. Review any pin changes independently
 from the submitted assets. The importer reads local files, checks the manifest, ownership, bake, source

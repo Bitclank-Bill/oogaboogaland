@@ -1408,12 +1408,12 @@
   let longLegs = false;
   const stretches = cave => shellRig(cave) && cave.traits.shell.extend && !!cave.parts.shinR && !cave.traits.power;
   const SIGNATURES = Object.freeze({ legs: "Grow or shorten legs", power: "Power up or down", puff: "Puff a ₿ from your mask", tint: "Change colourway", twirl: "Twirl nunchaku" });
-  // A character's look.signatureKey wins. 2140data chose C while it was the default, so its file omits the key.
+  // A character's explicit key wins over its reviewed legacy default.
   const SIGNATURE_KEYS = Object.freeze(["b", "c", "k", "o", "u", "z"]);
   const signatureKey = (cave) => {
     const traits = cave?.traits;
     if (SIGNATURE_KEYS.includes(traits?.signatureKey)) return traits.signatureKey;
-    return traits?.name === "2140data" ? "c" : "b";
+    return BL.characterLegacy?.get(traits?.name)?.fit?.signatureKey || "b";
   };
   const signatureMatch = (e, cave) => !e.metaKey && !e.ctrlKey && !e.altKey && !!signatureOf(cave) && e.key.toLowerCase() === signatureKey(cave);
   const signatureOf = (cave) => !cave ? null : stretches(cave) ? "legs" : cave.traits.power ? "power" : cave.traits.gasMask ? "puff" : cave.tint ? "tint" : cave.traits.nunchaku ? "twirl" : null;
@@ -3049,8 +3049,8 @@
       // haft midpoint to just beneath the stone head.
       parts.armR.rotation.x = lerp(parts.armR.rotation.x, AXE_STICK_ARM, stick);
       parts.armR.rotation.y = parts.armR.rotation.z = 0;
-      const hockeyStick = cave.traits.name === "MrHodlX";
-      const grip = (hockeyStick ? lerp(10 / 16, 13 / 16, stick) : lerp(7 / 16, 11 / 16, stick)) * h;
+      const clubFit = BL.characterLegacy?.get(cave.traits.name)?.fit?.club;
+      const grip = lerp((clubFit?.carry ?? 7) / 16, (clubFit?.upright ?? 11) / 16, stick) * h;
       const gripX = lerp(0.075, 0.025, stick) * h;
       cave.axeRotation.set(AXE_FORWARD_ROTATION);
       math.quat.slerpTo(cave.axeRotation, AXE_UPRIGHT_ROTATION, stick);
@@ -3093,8 +3093,8 @@
         setVec(ghost.rotation, Math.PI / 2, spin + side * (i + 1) * CHUK_TRAIL, 0);
       }
     } else {
-      const hockeySling = slungClub && cave.traits.name === "MrHodlX";
-      const slingX = hockeySling ? -0.29 : -0.25, slingY = hockeySling ? 0.21 : 0.25;
+      const clubFit = slungClub && BL.characterLegacy?.get(cave.traits.name)?.fit?.club;
+      const slingX = clubFit?.slingX ?? -0.25, slingY = clubFit?.slingY ?? 0.25;
       setVec(parts.club.position, slungClub ? slingX * h : 0,
         (slungClub ? slingY : raisedPrimary ? -0.625 : -0.62) * h,
         (slungClub ? -0.3 : raisedPrimary ? 0.15 : 0.08) * h);

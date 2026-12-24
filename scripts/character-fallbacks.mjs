@@ -18,8 +18,18 @@ const reviewed = (label, bytes, expected) => {
   if (hash !== expected) throw new Error(`${label} needs review (sha256 ${hash})`);
   return bytes;
 };
+// Preserve the original case-sensitive names for grip, key and icon
+// choices. Equipment and the cleanroom resolve names in lower case.
+const legacySection = legacy => {
+  const rows = Object.entries(legacy).map(row => "    " + JSON.stringify(row));
+  return `  BL.characterLegacy = new Map([
+${rows.join(",\n")}
+  ]);
+  for (const [handle, entry] of BL.characterLegacy) BL.characterFits.set(handle.toLowerCase(), entry);
+`;
+};
 const policy = (dir) => {
-  const { characters, module } = json(join(dir, "character-fallbacks.json"));
+  const { characters, module, legacy } = json(join(dir, "character-fallbacks.json"));
   const sources = json(join(dir, "characters-baked", "sources.json"));
   if (!Object.keys(characters).length) throw new Error("Missing fallback approvals");
   for (const [handle, pin] of Object.entries(characters)) {
@@ -28,19 +38,25 @@ const policy = (dir) => {
       || source?.ownerId !== pin.ownerId || source.repositoryId !== pin.repositoryId)
       throw new Error(`Unreviewed owner for ${handle}`);
   }
-  return { characters, module, sources };
+  const names = new Set(Object.keys(characters).map(handle => handle.toLowerCase()));
+  for (const handle of Object.keys(legacy)) {
+    if (names.has(handle.toLowerCase())) throw new Error("Duplicate offline fitting for " + handle);
+    names.add(handle.toLowerCase());
+  }
+  return { characters, module, sources, legacy };
 };
 
 // Every island and Chat build checks the island's own bytes before joining the cast.
 // Return the checked source so the bundler uses exactly the bytes that passed.
 export const verifyFallbacks = (dir = src) => {
-  const { characters, module } = policy(dir), builders = new Map();
+  const { characters, module, legacy } = policy(dir), builders = new Map();
   const check = (path, expected) => {
     const file = join(dir, path);
     if (!lstatSync(file).isFile()) throw new Error(`Expected a regular file at ${path}`);
     return reviewed(path, readFileSync(file), expected);
   };
-  check(modulePath, module);
+  if (!check(modulePath, module).toString("utf8").endsWith(legacySection(legacy) + "})();\n"))
+    throw new Error("Stale legacy fittings in " + modulePath);
   for (const [handle, pin] of Object.entries(characters)) {
     const file = handle + ".js";
     builders.set(file, check("characters/" + file, pin.voxel).toString("utf8"));
@@ -50,7 +66,7 @@ export const verifyFallbacks = (dir = src) => {
 };
 
 export const fallbackFiles = (repos) => {
-  const { characters: approved, module, sources } = policy(src);
+  const { characters: approved, module, sources, legacy } = policy(src);
   const locations = new Map(), files = new Map(), fits = [];
   for (const repo of repos) {
     const manifest = parseManifest(readFileSync(join(repo, "ooga.json"), "utf8"));
@@ -90,7 +106,7 @@ export const fallbackFiles = (repos) => {
   const scope = typeof window === "undefined" ? globalThis : window;
   const BL = scope.BL = scope.BL || {};
   BL.characterFits = new Map(${JSON.stringify(fits, null, 2).replaceAll("\n", "\n  ")});
-})();
+${legacySection(legacy)}})();
 `), module));
   return files;
 };
