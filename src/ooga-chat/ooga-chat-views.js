@@ -431,32 +431,44 @@
     const offLevels = ctx.media.subscribeLevels(() => tiles.levels((id) => id === self ? ctx.media.ownLevel() : ctx.media.level(id)));
     // Let a parked Ooga compete for a model slot when scrolled into view.
     // Observe the tile, not the picture that a publication replaces.
-    const subjects = new WeakMap(), onScreen = new Map();
+    const subjects = new Map(), onScreen = new Map();
     const visible = window.IntersectionObserver && new window.IntersectionObserver(entries => {
       if (listeners.signal.aborted) return;
       for (const { target, isIntersecting } of entries) {
-        const p = subjects.get(target);
-        const name = p && (p.character || (p.id.startsWith("gh:") && p.login));
+        const name = subjects.get(target);
         if (name && isIntersecting && list.contains(target)) onScreen.set(target, name);
         else onScreen.delete(target);
       }
       BL.oogaChatPortraits.visible(list, onScreen);
     });
-    const resetVisible = () => {
-      visible?.disconnect();
-      onScreen.clear();
-      BL.oogaChatPortraits.visible(list, null);
+    // Roster versions also change for hands and microphones. Keep the
+    // existing intersections until the tile or its subject really changes.
+    const syncVisible = () => {
+      let changed = false, index = 0;
+      for (const target of subjects.keys()) if (!list.contains(target)) {
+        visible.unobserve(target);
+        subjects.delete(target);
+        if (onScreen.delete(target)) changed = true;
+      }
+      for (const li of list.children) {
+        const p = people[index++];
+        const name = p.character || (p.id.startsWith("gh:") && p.login);
+        if (subjects.get(li) === name) continue;
+        if (subjects.has(li)) {
+          visible.unobserve(li);
+          if (onScreen.delete(li)) changed = true;
+        }
+        subjects.set(li, name);
+        if (name) visible.observe(li);
+      }
+      if (changed) BL.oogaChatPortraits.visible(list, onScreen);
     };
     const render = () => {
       frame = 0;
       tiles.draw(people, describe);
-      let index = 0;
+      if (visible) syncVisible();
       for (const [id, toggle] of volumeButtons) if (!list.contains(toggle)) volumeButtons.delete(id);
       for (const li of list.children) {
-        if (visible) {
-          subjects.set(li, people[index++]);
-          visible.observe(li);
-        }
         li.classList.toggle("oc-self", li.dataset.id === self);
         const enabled = !menu && li.dataset.role === "speaker" && li.dataset.id !== self;
         let toggle = volumeButtons.get(li.dataset.id);
@@ -510,7 +522,6 @@
       if (voice.role !== role) ctx.reactions.bars.refresh();
       if (now.version !== version || moved) {
         version = now.version;
-        resetVisible();
         people = withSelf(now.list, state.session.identity);
         if (!frame) frame = requestAnimationFrame(render);
       } else if (mics && !frame) tiles.repaint(describe);
@@ -524,7 +535,10 @@
       cancelAnimationFrame(frame);
       offPop();
       offLevels();
-      resetVisible();
+      visible?.disconnect();
+      subjects.clear();
+      onScreen.clear();
+      BL.oogaChatPortraits.visible(list, null);
       tiles.dispose();
       volumeButtons.clear();
       foot.dispose();

@@ -133,8 +133,10 @@ export const handlePublic = async (request, env, url, deps) => {
     const reply = await bridgeCall(env, "appearance", payload);
     const result = reply.ok && reply.result;
     if (!(result?.bytes instanceof ArrayBuffer)) return refusal("unavailable", 503);
-    const headers = { "cache-control": "no-store", "x-content-type-options": "nosniff",
-      "content-type": result.packed ? "application/octet-stream" : "application/json" };
+    const headers = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
+    // A 304 keeps the cached representation's type. A pack URL can
+    // legitimately serve either packed bytes or the JSON fallback.
+    if (result.status !== 304) headers["content-type"] = result.packed ? "application/octet-stream" : "application/json";
     if (file && (result.status === 200 || result.status === 304)) {
       headers.etag = '"' + payload.digest + '"';
       headers["cache-control"] = "private, no-cache, must-revalidate";

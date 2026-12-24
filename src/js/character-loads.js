@@ -25,8 +25,15 @@
   const display = next => {
     const previous = displayed;
     displayed = next;
+    // Closing a profile can free a slot for a tile that never moved.
+    // A hand or mic update with the same visible handles cannot.
+    if (!parked.size) return;
+    let demoted = false;
+    if (previous) for (const [handle, rank] of previous) {
+      if (resident.has(handle) && rank < (next.get(handle) ?? Infinity)) { demoted = true; break; }
+    }
     for (const [handle, rank] of next) {
-      if (rank < (previous?.get(handle) ?? Infinity) && parked.delete(handle)) BL.characterLive.revisit(handle);
+      if ((demoted || rank < (previous?.get(handle) ?? Infinity)) && parked.delete(handle)) BL.characterLive.revisit(handle);
     }
   };
   const priority = (handle, now, own) => {

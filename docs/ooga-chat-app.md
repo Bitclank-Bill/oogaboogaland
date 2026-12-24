@@ -108,7 +108,8 @@ The live app batches requested handles at `/api/chat/public/appearance`. Its pub
 permitted digest files. The browser can reuse a cached file only after the island confirms it is still
 public. The shared island client verifies files before changing any picture. An open profile has priority over visible
 tiles, followed by offscreen portraits. Priority lasts until the profile closes or the tile leaves view,
-including over a slow download. The device's model budget still applies. A visible
+including over a slow download. Closing a profile lets displaced visible tiles load again.
+Hand and microphone updates keep unchanged tiles in place. The device's model budget still applies. A visible
 page checks the decision stamp periodically and after resuming. Old Workers leave the bundled fallback available.
 
 **Shell.** `create({ root, tabs, ctx, selected, onSelect })` returns `{ update(state), select(id), beside(id), dispose() }`. A

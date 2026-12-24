@@ -795,6 +795,10 @@ test("contract: movements follow the verified body through live edits, invalid l
   const match = { "if-none-match": file.headers.get("etag") };
   assert.equal((await chat("/json/" + DIGEST, match)).status, 304);
   assert.equal((await chat("/json/" + DIGEST, { "if-none-match": "W/" + match["if-none-match"] })).status, 304);
+  const rechecked = await chat("/pack/" + DIGEST, match);
+  assert.equal(rechecked.status, 304);
+  assert.equal(rechecked.headers.get("content-type"), null);
+  assert.equal(rechecked.body, null);
   assert.deepEqual(JSON.parse((await list("?movements=1"))[0].movements), moves);
   assert.equal((await list(""))[0].movements, undefined);
   assert.ok(gh.calls.some(path => path.endsWith("/" + gh.head + "/movements/w-s-bitcoin.json")));

@@ -90,13 +90,18 @@ test("contract: a mounted Chat portrait follows the installed Ooga, a hold and a
   assert.deepEqual(resumed, ["alice"]);
   clock.at += 5000;
   assert.ok(lane.admit("alice", body), "a slow visible tile outranks an offscreen body");
-  portraits.profile("NewProfile");
-  clock.at += 5000;
-  assert.ok(lane.admit("newprofile", body), "priority predates the first profile request");
-  portraits.visible(stage, null);
-  portraits.profile(null);
   const full = {};
   lane.measure(full, { bytes: lane.stats().limits.bytes, faces: 1, verts: 1 });
+  portraits.profile("NewProfile");
+  clock.at += 5000;
+  assert.ok(lane.admit("newprofile", full), "priority predates the first profile request");
+  assert.ok(lane.isParked("alice"));
+  for (let i = 0; i < 10; i++) portraits.visible(stage, new Map([[{}, "Alice"]]));
+  assert.deepEqual(resumed, ["alice"], "an unchanged visible set never retries a parked tile");
+  portraits.profile(null);
+  assert.deepEqual(resumed, ["alice", "alice"], "closing the profile restores a displaced tile without scrolling");
+  assert.ok(lane.admit("alice", body));
+  portraits.visible(stage, null);
   portraits.profile("Next");
   assert.ok(lane.admit("next", full), "neither the old tile nor the closed profile is still pinned");
   portraits.profile(null);
@@ -203,10 +208,25 @@ test("rule: Listen paints bundled speaker and account portraits without polling"
   BL.signGlyphs = { letter: noop }; BL.oogaChatAuth = { gates: () => ({ joinVoice: false }) }; BL.nativeIcons = { label: (el, text) => { el.textContent = text; } };
   // Exercise the shared footer and volume controls. Only intercept the tiles to observe their cached portraits.
   runInNewContext(readFileSync(new URL("../../src/js/audience-tiles.js", import.meta.url), "utf8"), f.context);
-  BL.audienceTiles.create = () => {
+  let starts = 0, stops = 0;
+  f.context.window.IntersectionObserver = class {
+    observe(target) { starts++; }
+    unobserve(target) { stops++; }
+    disconnect() { stops++; }
+  };
+  BL.audienceTiles.create = host => {
+    const listener = new Element("li");
+    listener.dataset.role = "listener";
     let people = [];
     const paint = (describe) => { for (const person of people) { const tile = {}; describe(person, tile); drawn.set(person.id, tile); } };
-    return { draw(list, describe) { people = list; paint(describe); }, repaint: paint, pop: noop, dispose: noop };
+    return { draw(list, describe) {
+      people = list;
+      if (list.length === 1 && list[0].role === "listener") {
+        listener.dataset.id = list[0].id;
+        host.replaceChildren(listener);
+      } else host.replaceChildren();
+      paint(describe);
+    }, repaint: paint, pop: noop, dispose: noop };
   };
   runInNewContext(readFileSync(new URL("../../src/js/microphone-picker.js", import.meta.url), "utf8"), f.context);
   runInNewContext(readFileSync(new URL("../../src/ooga-chat/ooga-chat-views.js", import.meta.url), "utf8"), f.context);
@@ -251,6 +271,15 @@ test("rule: Listen paints bundled speaker and account portraits without polling"
   assert.equal(face.children[0], avatar);
   assert.equal(row.children[0].children[0], author);
   for (let i = 0; i < 50; i++) view.update(state);
+  for (let i = 0; i < 10; i++) {
+    const me = { id: "gh:1", role: "listener", display: "Alice", login: "Alice", hand: i % 2 ? "hand" : "" };
+    view.update({ ...state, audience: { ...state.audience, version: i + 2, list: [me] } });
+    render();
+  }
+  assert.equal(starts, 1, "new roster versions reuse the same observer for the same listener");
+  assert.equal(stops, 0);
+  view.update(state); render();
+  assert.equal(stops, 1, "a removed tile is no longer observed");
   assert.equal(timers.size, 0);
   view.dispose(); assert.equal(timers.size, 0); assert.equal(frames.size, 0);
   assert.ok(observers.every((observer) => !observer.target));
