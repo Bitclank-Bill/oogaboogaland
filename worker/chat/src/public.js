@@ -126,12 +126,20 @@ export const handlePublic = async (request, env, url, deps) => {
       url.searchParams.get("decisions") === "1" ? { decisions: true } :
       handles && handles.length <= 1600 ? { handles } : null;
     if (!payload) return refusal("not_found", 404);
+    // Only convey a match for this exact digest. The island still checks
+    // publication authority before deciding whether to send a 304.
+    if (file && request.headers.get("if-none-match") === '"' + payload.digest + '"') payload.revalidate = true;
     if (!(await allowed(env.CHAT_PUBLIC_LIMITER, clientIp(request)))) return refusal("rate_limited", 429, { retryable: true, retryAfter: 60 });
     const reply = await bridgeCall(env, "appearance", payload);
     const result = reply.ok && reply.result;
     if (!(result?.bytes instanceof ArrayBuffer)) return refusal("unavailable", 503);
-    return new Response(result.bytes, { status: result.status, headers: { "cache-control": "no-store",
-      "x-content-type-options": "nosniff", "content-type": result.packed ? "application/octet-stream" : "application/json" } });
+    const headers = { "cache-control": "no-store", "x-content-type-options": "nosniff",
+      "content-type": result.packed ? "application/octet-stream" : "application/json" };
+    if (file && (result.status === 200 || result.status === 304)) {
+      headers.etag = '"' + payload.digest + '"';
+      headers["cache-control"] = "private, no-cache, must-revalidate";
+    }
+    return new Response(result.status === 304 ? null : result.bytes, { status: result.status, headers });
   }
   if (url.pathname !== "/api/chat/public/contributors") return refusal("not_found", 404);
   if (request.method !== "GET" && request.method !== "HEAD") return refusal("method_not_allowed", 405);

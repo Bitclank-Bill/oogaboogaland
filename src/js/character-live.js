@@ -514,7 +514,7 @@
       started = true;
       watch(10000, signal);
     }
-    if (!BL.characters.get(key)) return meet(handle);
+    if (!BL.characters.get(key)) return meet(key);
     if (met.has(key) || portraits.has(key)) return;
     portraits.add(key);
     ask(key);

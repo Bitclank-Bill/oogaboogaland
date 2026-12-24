@@ -172,7 +172,8 @@ the destination shell.
 
 Ooga Chat requests public Ooga appearances for displayed handles through its own origin. Its bridge sends
 the requested handles or a file digest to the island without the viewer’s account or credentials. The shared
-change stamp contains no names. Appearance requests do not join the viewer to a game room.
+change stamp contains no names. A browser may keep a private copy of a public digest file. Before
+reusing it, Chat checks that the island still permits the file. Appearance requests do not join the viewer to a game room.
 
 The [personal wardrobe](character-repos.md#personal-wardrobe) is opt-in. Outfit names and catalog choices are public in the player's GitHub repository. The Worker caches the last valid set in the repository link’s `outfits` column until replaced, withdrawn or deleted with the account. Studio returns the presets only to their owner. The public hub feed shows the contributor handle and worn choices for opted-in characters, cached for 15 seconds. It omits account IDs, declined upgrades and preset names. Removing the manifest flag stops the feed entry after sync and cache expiry. Deleting an island account leaves the player's GitHub files alone.
 

@@ -429,11 +429,27 @@
     } });
     // The speakers' marks fill with their voices' levels on each meter read (ooga-chat-media.js `subscribeLevels`).
     const offLevels = ctx.media.subscribeLevels(() => tiles.levels((id) => id === self ? ctx.media.ownLevel() : ctx.media.level(id)));
+    // Let a parked Ooga compete for a model slot when scrolled into view.
+    // Observe the tile, not the picture that a publication replaces.
+    const subjects = new WeakMap();
+    const visible = window.IntersectionObserver && new window.IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        const p = subjects.get(target);
+        if (!p || !isIntersecting || !list.contains(target)) continue;
+        const name = p.character || (p.id.startsWith("gh:") && p.login);
+        if (name) BL.oogaChatPortraits.prioritize(name);
+      }
+    });
     const render = () => {
       frame = 0;
       tiles.draw(people, describe);
+      let index = 0;
       for (const [id, toggle] of volumeButtons) if (!list.contains(toggle)) volumeButtons.delete(id);
       for (const li of list.children) {
+        if (visible) {
+          subjects.set(li, people[index++]);
+          visible.observe(li);
+        }
         li.classList.toggle("oc-self", li.dataset.id === self);
         const enabled = !menu && li.dataset.role === "speaker" && li.dataset.id !== self;
         let toggle = volumeButtons.get(li.dataset.id);
@@ -487,6 +503,7 @@
       if (voice.role !== role) ctx.reactions.bars.refresh();
       if (now.version !== version || moved) {
         version = now.version;
+        visible?.disconnect();
         people = withSelf(now.list, state.session.identity);
         if (!frame) frame = requestAnimationFrame(render);
       } else if (mics && !frame) tiles.repaint(describe);
@@ -500,6 +517,7 @@
       cancelAnimationFrame(frame);
       offPop();
       offLevels();
+      visible?.disconnect();
       tiles.dispose();
       volumeButtons.clear();
       foot.dispose();

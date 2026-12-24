@@ -34573,6 +34573,26 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await click('.hc-start button[type="submit"]');
   await showStage();
   const hosting = await until((s) => s.chip === "Requests 2");
+  // A hidden listener changes appearance without the hosted roster changing.
+  const listenerRefresh = await b.evaluate(`(async () => {
+    const panel = document.getElementById("cloud-panel"), roster = BL.chatCall.state.audience;
+    const p = roster.list.find(row => row.role === "listener");
+    const tile = [...document.querySelectorAll("#cloud-roster .cloud-tile")].find(el => el.dataset.id === p.id);
+    const before = p.character, version = roster.version;
+    try {
+      panel.hidden = true;
+      await Promise.resolve();
+      p.character = "w-s-bitcoin";
+      BL.characterLive.notify(p.character);
+      panel.hidden = false;
+      await Promise.resolve();
+      return tile.isConnected && BL.chatCall.state.audience.version === version &&
+        tile.querySelector(".cloud-portrait img")?.src === BL.cloudPanel.faceUrl(p.character);
+    } finally {
+      p.character = before;
+      BL.characterLive.notify("w-s-bitcoin");
+    }
+  })()`);
   const voiceLink = await sharedRoomLink(b);
   // The island's own Join voice leaves a chat for the island's voice, but a host steps down only by handing it over:
   // for them it keeps the chat and says so.
@@ -34686,7 +34706,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const rejoined = await until((s) => s.offer === 0 && s.foot.includes("Leave voice") && /\(you\), co-host, speaking/.test(s.tiles));
   await click(".hc-leave");
   const left = await until((s) => s.space === "list");
-  const ok = { list: list.space === "list" && list.rows === 2 && !list.call,
+  const ok = { listenerRefresh, list: list.space === "list" && list.rows === 2 && !list.call,
     dialog: dialog.open && dialog.title.endsWith("'s chat") && dialog.zones === "none:true,live:false" && dialog.layer,
     links: voiceLink === "https://ooga.chat/fixtureStarted01" && liveLink === "https://ooga.chat/fixtureChatOak01",
     hosting: hosting.space === "on" && hosting.call && hosting.foot.includes("End chat") && /asked to speak/.test(hosting.toast) && hosting.chipBeside

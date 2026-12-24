@@ -1181,7 +1181,7 @@ const roomList = async (env, ctx, revisions) => {
 const FILE_CACHE = "private, no-cache, must-revalidate, immutable";
 // Chat has already charged its public limiter. Construct only these public
 // reads here, never forward a caller's path, headers or account credentials.
-export const chatAppearance = async (env, { handles, format, digest, decisions }, ctx) => {
+export const chatAppearance = async (env, { handles, format, digest, decisions, revalidate }, ctx) => {
   if (!characterReposEnabled(env)) return null;
   const url = new URL("https://island.invalid/api/characters/published");
   if (decisions === true) url.search = "decisions=1";
@@ -1191,7 +1191,9 @@ export const chatAppearance = async (env, { handles, format, digest, decisions }
   } else if ((format === "json" || format === "pack") && typeof digest === "string" && DIGEST.test(digest)) {
     url.pathname += "/" + format + "/" + digest;
   } else return null;
-  const response = await handlePublished(new Request(url), env, url, ctx, () => true);
+  const request = new Request(url);
+  if (!url.search && revalidate === true) request.headers.set("if-none-match", '"' + digest + '"');
+  const response = await handlePublished(request, env, url, ctx, () => true);
   return { status: response.status, packed: response.headers.get("content-type") === "application/octet-stream",
     bytes: await response.arrayBuffer() };
 };

@@ -671,7 +671,9 @@
     BL.chat.refreshFaces(key);
     messages?.refreshFaces(key);
     if (hosts) hosts.redraw();
-    if (showing && (!chatsOn() || inChat())) tiles.repaint(chatsOn() ? chatDescribe : describe, true);
+    // A hidden hosted roster would otherwise repaint speakers alone on reopen.
+    if (!showing) chatDrawn = -1;
+    else if (!chatsOn() || inChat()) tiles.repaint(chatsOn() ? chatDescribe : describe, true);
   }));
   updateShowing();
   account();

@@ -26,6 +26,10 @@
     }, () => { loadingLive = false; retryLive = Date.now() + RETRY_MS; });
   };
   let subscribed = false;
+  const prioritize = name => {
+    const entry = subscribed && !signal?.aborted && BL.characters.get(name);
+    if (entry) BL.characterLoads.view(entry.handle, true);
+  };
   const installed = name => {
     observe(name);
     const entry = subscribed && BL.characters.get(name);
@@ -97,5 +101,5 @@
     out.getContext("2d").drawImage(sheet, (i % faces.columns) * size, Math.floor(i / faces.columns) * size, size, size, 0, 0, size, size);
     canvases.set(key, out); return out;
   };
-  BL.oogaChatPortraits = { enable, observe, canvas, participantImage, onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
+  BL.oogaChatPortraits = { enable, observe, prioritize, canvas, participantImage, onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
 })();

@@ -105,7 +105,9 @@ edge's public `/api/chat/public/contributors` reply (the cast and Oogatron's rea
 cannot be read. Portraits and profiles load the shared renderer in the `live` chunk on demand. The fixture stays local.
 The live app batches requested handles at `/api/chat/public/appearance`. Its public limiter and the private
 `appearance` bridge operation restrict reads to public revision decisions, named looks and currently
-permitted digest files. The shared island client verifies them before changing any picture. A visible
+permitted digest files. The browser can reuse a cached file only after the island confirms it is still
+public. The shared island client verifies files before changing any picture. Scrolling a tile into view
+or opening a profile gives a parked model another turn within the existing device budget. A visible
 page checks the decision stamp periodically and after resuming. Old Workers leave the bundled fallback available.
 
 **Shell.** `create({ root, tabs, ctx, selected, onSelect })` returns `{ update(state), select(id), beside(id), dispose() }`. A

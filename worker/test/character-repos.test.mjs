@@ -777,9 +777,9 @@ test("contract: movements follow the verified body through live edits, invalid l
   const { handleEnvelope, OPS } = await import("../src/chat-bridge.js");
   Object.assign(env, { ENVIRONMENT: "local", OOGA_CHAT_FEATURES: "bridge" });
   const edge = { ENVIRONMENT: "local", OBL: { call: envelope => handleEnvelope(env, envelope, OPS) } };
-  const chat = async suffix => {
+  const chat = async (suffix, headers) => {
     const url = new URL("https://chat.test/api/chat/public/appearance" + suffix);
-    return handlePublic(new Request(url), edge, url);
+    return handlePublic(new Request(url, { headers }), edge, url);
   };
   const stamp = async () => (await (await chat("?decisions=1")).json()).stamp;
   const empty = await stamp();
@@ -788,7 +788,12 @@ test("contract: movements follow the verified body through live edits, invalid l
   assert.ok(first && empty && first !== empty);
   assert.equal((await chat("?rooms=1")).status, 404);
   assert.equal((await chat("?handles=bad!")).status, 400);
-  assert.equal(await (await chat("/json/" + DIGEST)).text(), CANONICAL);
+  assert.equal((await chat("?worn=1")).status, 404);
+  const file = await chat("/json/" + DIGEST);
+  assert.equal(await file.text(), CANONICAL);
+  assert.equal(file.headers.get("etag"), '"' + DIGEST + '"');
+  const match = { "if-none-match": file.headers.get("etag") };
+  assert.equal((await chat("/json/" + DIGEST, match)).status, 304);
   assert.deepEqual(JSON.parse((await list("?movements=1"))[0].movements), moves);
   assert.equal((await list(""))[0].movements, undefined);
   assert.ok(gh.calls.some(path => path.endsWith("/" + gh.head + "/movements/w-s-bitcoin.json")));
@@ -843,6 +848,8 @@ test("contract: movements follow the verified body through live edits, invalid l
   assert.deepEqual((await sync()).changes, [{ handle: me.login, digest: DIGEST }]);
   assert.equal((await read()).movements, null);
   assert.deepEqual(snapshot(), initial);
+  DB.raw.prepare("DELETE FROM character_published").run();
+  assert.equal((await chat("/json/" + DIGEST, match)).status, 404);
 });
 
 test("contract: a named outfit follows the repository, preserves the last good set and never equips itself", async (t) => {
