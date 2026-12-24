@@ -36,7 +36,7 @@
         bag.set(x, y, z, seam ? 3 : y < 2 ? 0 : panel ? 1 : 2);
       }
     }
-    return noShadow(BL.models.voxelGeometry(bag, { unit: .08, rects: true,
+    return noShadow(BL.models.voxelGeometry(bag, { unit: .08,
       palette: ["#732b29", "#ae3c30", "#d45b3b", "#ffb65f"], emissive: [.08, .12, .14, .18] }));
   });
 
