@@ -72007,7 +72007,7 @@ const equipmentAppChecks = async () => {
   writeFileSync(mainPath, main.replace(registry, augment + registry));
   let current = item.current, saved = { selection: null, size: 100, revision: 0, declined: null, update: null, wardrobe: null };
   let heldArchive = null, archiveGate = null, releaseArchive = null;
-  let guest = false, publishedBody = null, bodyGate = null, releaseBody;
+  let guest = false, revoked = false, publishedBody = null, bodyGate = null, releaseBody;
   const repoWrites = [];
   let personal = null;
   const account = { id: 71, login: "equipment-preview", display: "Equipment preview" }, at = Math.floor(Date.now() / 1000) - 3600;
@@ -72020,11 +72020,15 @@ const equipmentAppChecks = async () => {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, "http://localhost").pathname;
     const json = (status, value) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(value)); };
-    if (personal && path === "/api/characters/repo") return json(200, personal);
+    if (personal && path === "/api/characters/repo") {
+      if (revoked) await bodyGate;
+      return json(200, personal);
+    }
     if (publishedBody && path === "/api/characters/published/pack/" + personal.characters[0].digest) {
       await bodyGate;
       return json(200, publishedBody);
     }
+    if (revoked && path === "/api/characters/published") return json(200, { characters: [], revoked: [{ handle: account.login }] });
     if (path === "/api/characters/published") return json(200, { characters: personal?.characters.filter(row => row.digest) || [], worn: personal ? [{ handle: account.login, selection: helmet, size: 110, wardrobe: null }] : [] });
     if (personal && path === "/api/characters/repo/save") {
       let raw = ""; for await (const chunk of req) raw += chunk;
@@ -72478,6 +72482,38 @@ const equipmentAppChecks = async () => {
         record("contract: clearing a published shirt edits only a matching source against the displayed revision",
           repoWrites.length === 1 && change.handle === owner && change.base === base && change.character.made.source === editable.made.source
           && isDeepStrictEqual(change.character.made.worn, {}) && isDeepStrictEqual(writes.at(-1).wardrobe, outfit.wardrobe));
+        // The private list still names the digest when the public list holds it.
+        // Let that decision arrive first. Otherwise hold the body during a hat edit.
+        for (const result of ["editable", "failed", "held"]) {
+          revoked = result === "held";
+          bodyGate = new Promise(done => { releaseBody = done; });
+          saved = { ...saved, selection: helmet, size: 110, wardrobe: { ...outfit.wardrobe, shoes: look.shoes } };
+          const revision = saved.revision;
+          await b.open(ownerUrl); await untilReady(b);
+          await wait(wearing(helmet) + (revoked ? " && __ooga.studio.cave.traits.filtered" : " && document.getElementById('studio-outfit')?.options.length===2"), "Owner did not reach the delayed " + result + " preview");
+          if (result === "failed") await b.evaluate(`(() => {
+            const build = BL.models.templateFor;
+            BL.models.templateFor = traits => {
+              if (traits.name === "studio-owner" && traits.baked) {
+                __equipmentFixture.buildFailed = true;
+                throw new Error("Fixture cannot build this revision");
+              }
+              return build(traits);
+            };
+          })()`);
+          await choose(first.item + "@" + first.version);
+          await wait(wearing(first), "Hat did not preview while waiting for " + result);
+          const pending = await b.evaluate("document.getElementById('studio-hat-save').disabled");
+          releaseBody();
+          await wait("!document.getElementById('studio-hat-save').disabled", "Account save stayed disabled for " + result);
+          const rightBody = await b.evaluate(result === "editable" ? `${chosen("shirt")}.dataset.value==="${look.shirt.version}" && !!__ooga.studio.cave.traits.baked`
+            : "!__ooga.studio.cave.traits.baked && " + (revoked ? "__ooga.studio.cave.traits.filtered" : "__equipmentFixture.buildFailed"));
+          await save(first);
+          record("regression: a hat preview saves account equipment alone after a delayed " + result + " publication",
+            pending && rightBody && repoWrites.length === 1 && isDeepStrictEqual(writes.at(-1), { revision, selection: first, size: 100, wardrobe: outfit.wardrobe }),
+            JSON.stringify({ pending, rightBody, gear: writes.at(-1), submissions: repoWrites.length }));
+        }
+        revoked = false;
       } else {
         bodyGate = new Promise(done => { releaseBody = done; });
         await b.open(ownerUrl); await untilReady(b);

@@ -95,8 +95,9 @@ Both ways, with the repository the one place the look is kept:
 
 - **The repository to the island.** A push (by hand, or a contributor's agent baking anew) reaches every page through
   the webhook, the sweep and `/api/me`, as above.
-- **The island to the repository.** In the studio, Save on a character its owner publishes from their repository (or
-  has a repository for) bakes the Ooga as it is now dressed, in the page, from the cast's own code of it
+- **The island to the repository.** Studio waits for a pending body before saving. If the published revision is held
+  or cannot be built, the owner can still save account equipment without publishing the fallback body.
+  For a first publication or a change to a look the page can reproduce, Studio bakes the Ooga as dressed from the cast's own code
   (`characterWardrobe.bake`, which records `made`), and sends it to `POST /api/characters/repo/save` with the digest it
   was editing. The Worker checks it as it checks a file read from the repository, reads the repository first if it has
   moved since (so a push not yet read is never written over), refuses with 409 when the character is no longer at that
