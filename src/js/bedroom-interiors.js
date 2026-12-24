@@ -20,26 +20,6 @@
     return { keys: [key], rooms: [{ key, owner, layout }] };
   };
 
-  // A low fabric bowl with a raised, tapered back and a stitched lower edge.
-  const beanbag = BL.models.cached(() => {
-    const bag = BL.models.makeVox();
-    for (let x = -9; x < 9; x++) for (let z = -8; z < 8; z++) {
-      const u = (x + .5) / 9, v = (z + .5) / 8, r = u * u + v * v;
-      if (r > 1) continue;
-      const rim = Math.sqrt(1 - r);
-      const back = Math.max(0, -v - .12) * (1 - u * u);
-      const top = Math.round(3 + 3 * rim + 5 * u * u * rim + 19 * back * rim);
-      const bottom = Math.round(2 * (1 - rim));
-      for (let y = bottom; y < top; y++) {
-        const seam = y === 2 && r > .7;
-        const panel = Math.abs(u) > .57 || v < -.52;
-        bag.set(x, y, z, seam ? 3 : y < 2 ? 0 : panel ? 1 : 2);
-      }
-    }
-    return noShadow(BL.models.voxelGeometry(bag, { unit: .08,
-      palette: ["#732b29", "#ae3c30", "#d45b3b", "#ffb65f"], emissive: [.08, .12, .14, .18] }));
-  });
-
   const create = (room, group, row, palette, panel, camera, size) => {
     const layout = row.layout, simple = BL.roomPlacement.simpleStudy(layout, row.laptop);
     const [dark, wood, cloth, trim] = palette, items = [];
@@ -70,7 +50,7 @@
     };
     const desk = !simple && assembly("worktop", -side + .38, 1.5);
     const cabinet = !simple && assembly("cabinet", -side, -1.55);
-    const couch = assembly("sofa", -2.42, -3.75);
+    const couch = !simple && assembly("sofa", -2.42, -3.75);
     const chairFrame = !simple && assembly("rocker", 1.89, -3.57, .36 * 180 / Math.PI);
     const mantel = assembly("fireplace", side - .38, -1.05);
     if (simple) mantel.root.scale.z = BL.roomPlacement.mantelScale;
@@ -181,12 +161,7 @@
       reading.pages.scale.x = reading.pages.scale.y = scale;
     };
 
-    if (simple) {
-      node(beanbag(), 0, 0, 0, couch);
-      const bag = seat(17, couch, 0, .61, .08, "on beanbag", 0, 1.12);
-      bag.seat.y = room.floor + .48;
-      bag.seat.seatFront = .5;
-    } else {
+    if (!simple) {
       // Both cushions have their own exits in front of them.
       const sofa = [
         slab(0, .26, 0, 2.04, .37, .96, dark), slab(0, .77, -.41, 2.14, 1.16, .17, wood)

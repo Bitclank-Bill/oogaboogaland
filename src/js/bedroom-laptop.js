@@ -3,7 +3,8 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  const width = 1.024, height = .576;
+  const { box, cached, face, geometry, lathe, merge, moved, noShadow, prism, pushVert, turnedX, turnedZ } = BL.models;
+  const width = 1.104, height = width * 9 / 16;
 
   // Pixel sunset over the island. The same canvas takes decoded tab frames.
   const sunset = (g, w, h) => {
@@ -37,30 +38,106 @@
     g.restore();
   };
 
-  const build = (parent, panel, picture) => {
-    const parts = [], edge = "#90a6b1", body = "#414954", black = "#101824";
-    const slab = (x, y, z, w, h, d, color, emissive = .12) =>
-      parts.push(BL.models.box({ w, h, d, color, emissive, offset: { x, y, z } }));
-    slab(.02, .931, 0, .69, .04, 1.14, body);
-    slab(.02, .954, 0, .69, .012, 1.14, edge);
-    slab(.23, .961, 0, .19, .004, .35, body);
-    slab(.23, .964, 0, .18, .004, .34, "#758591");
-    slab(-.078, .962, 0, .336, .005, .983, body);
-    for (let r = 0; r < 5; r++) for (let k = 0; k < 14; k++) {
-      if (r === 4 && k >= 4 && k <= 9) continue;
-      slab(-.205 + r * .064, .97, (k - 6.5) * .069, .052, .013, .059, black);
+  // Notebook coordinates face +z. Cut the metal, glass and trackpad from
+  // rounded outlines, keeping the rectangular image inside the corner arcs.
+  const rounded = (w, h, r, depth, color) => {
+    const outline = [];
+    for (let k = 0; k < 4; k++) {
+      const x = (k === 0 || k === 3 ? 1 : -1) * (w / 2 - r);
+      const y = (k < 2 ? 1 : -1) * (h / 2 - r);
+      for (let j = 0; j <= 4; j++) {
+        const a = (4 * k + j) * Math.PI / 8;
+        outline.push([x + r * Math.cos(a), y + r * Math.sin(a)]);
+      }
     }
-    slab(.051, .97, 0, .052, .013, .402, black);
-    slab(.366, .934, -.46, .005, .011, .04, "#5bffcf", 1);
-    slab(-.295, 1.301, 0, .043, .695, 1.14, body);
-    slab(-.27, 1.303, 0, .011, .673, 1.122, black);
-    slab(-.26, 1.623, 0, .006, .012, .012, edge);
-    for (const d of [-1, 1]) slab(-.278, .976, .425 * d, .081, .046, .18, body);
-    picture(BL.models.noShadow(BL.models.merge(...parts)), 0, 0, 0, 0, 0, parent);
-    const geometry = panel(width, height, 960, 540, sunset);
-    geometry.faces[0].emissive = 1;
-    geometry.imageSurface.pixelScreen = true;
-    return picture(geometry, -.262, 1.303, 0, Math.PI / 2, 0, parent);
+    return prism(outline, depth, color, .17);
+  };
+
+  // One mipmapped sheet for the legends on the raised keycaps. Both
+  // the cap sides and the printed faces use the same staggered layout.
+  const keys = parts => {
+    const caps = noShadow(geometry()), canvas = document.createElement("canvas");
+    canvas.width = 960; canvas.height = 336;
+    const g = canvas.getContext("2d"), white = [255, 255, 255];
+    g.textAlign = "center"; g.textBaseline = "middle";
+    const row = (y, h, labels, first = 1, last = 1, space = 1) => {
+      let x = 0;
+      for (let i = 0; i < labels.length; i++) {
+        const label = labels[i], units = !i ? first : i === labels.length - 1 ? last : label === " " ? space : 1;
+        const w = units * 64 - 6, l = x + 3, t = y + 3, b = t + h - 6;
+        const grad = g.createLinearGradient(0, t, 0, b);
+        grad.addColorStop(0, "#424855"); grad.addColorStop(1, "#1b202a");
+        g.fillStyle = "#11141c"; g.fillRect(l, t, w, b - t);
+        g.fillStyle = grad; g.beginPath(); g.roundRect(l + 1, t + 1, w - 2, b - t - 3, 6); g.fill();
+        g.fillStyle = "#eef3fa";
+        g.font = (label.length > 1 || !y ? "14px" : "19px") + " system-ui";
+        g.fillText(label, l + w / 2, (t + b) / 2, w - 4);
+        const left = (l - 480) / 1000, right = left + w / 1000;
+        const top = (168 - t) / 1000, bottom = (168 - b) / 1000;
+        const n = pushVert(caps, left, bottom, 0);
+        pushVert(caps, right, bottom, 0); pushVert(caps, right, top, 0); pushVert(caps, left, top, 0);
+        face(caps, [n, n + 1, n + 2, n + 3], white, { emissive: .45 });
+        parts.push(box({ w: right - left, h: .009, d: top - bottom, color: "#12151b",
+          offset: { x: (left + right) / 2, y: .951, z: -.071 - (top + bottom) / 2 } }));
+        x += 64 * units;
+      }
+    };
+    row(0, 36, ["esc", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "del", "⏻"]);
+    row(36, 60, ["~", ..."1234567890-=", "⌫"], 1, 2);
+    row(96, 60, ["tab", ..."QWERTYUIOP[]", "╲"], 1.5, 1.5);
+    row(156, 60, ["caps", ..."ASDFGHJKL;'", "return"], 1.75, 2.25);
+    row(216, 60, ["shift", ..."ZXCVBNM,./", "shift"], 2.25, 2.75);
+    row(276, 60, ["fn", "ctrl", "alt", "cmd", " ", "cmd", "alt", "←", "↕", "→"], 1, 1, 6);
+    caps.imageSurface = { canvas, version: 1, rect: [-.48, -.168, .96, .336], mips: true, smooth: true };
+    return caps;
+  };
+
+  const hardware = cached(() => {
+    const parts = [], alloy = "#78828f", rim = "#b9c3cc", ink = "#151822";
+    const plate = (w, d, r, h, y, z, color) =>
+      parts.push(moved(turnedX(rounded(w, d, r, h, color), -Math.PI / 2), 0, y, z));
+    plate(1.11, .654, .05, .009, .916, .019, "#292d38");
+    plate(1.137, .68, .046, .021, .931, .019, "#505965");
+    plate(1.14, .682, .046, .004, .943, .019, rim);
+    plate(1.134, .676, .044, .003, .946, .019, alloy);
+    plate(.97, .345, .012, .003, .948, -.071, ink);
+    plate(.42, .213, .024, .003, .948, .22, "#383f4b");
+    plate(.414, .207, .021, .002, .95, .22, "#919aa5");
+    parts.push(moved(rounded(.19, .009, .004, .004, "#343a43"), 0, .941, .36));
+    const keyboard = keys(parts);
+    // Barrel hinge, speaker vents and the dark sockets in the side rails.
+    const barrel = (x, length, r, color) => parts.push(moved(turnedZ(lathe({
+      profile: [[0, -length / 2], [r, -length / 2], [r, length / 2], [0, length / 2]],
+      segments: 12, color, emissive: .15 }), -Math.PI / 2), x, .957, -.27));
+    barrel(0, .82, .019, ink);
+    for (const side of [-1, 1]) {
+      barrel(.452 * side, .084, .021, "#535965");
+      barrel(.408 * side, .008, .022, rim);
+      for (let j = 0; j < 6; j++) parts.push(moved(box({ w: .003, h: .002, d: .302,
+        color: "#353b46" }), side * (.504 + j * .006), .948, -.071));
+      for (const z of [-.193, -.11]) parts.push(moved(box({ w: .004, h: .011, d: .049,
+        color: "#101319" }), side * .568, .932, z));
+    }
+    const base = noShadow(merge(...parts));
+    base.chrome = -.13;
+    const lid = noShadow(merge(
+      moved(rounded(1.136, .666, .031, .014, "#525e6d"), 0, .333, -.003),
+      moved(rounded(1.134, .664, .03, .003, rim), 0, .333, .005),
+      moved(rounded(1.129, .660, .028, .004, "#090c12"), 0, .333, .008),
+      moved(rounded(.011, .011, .0055, .002, "#293545"), 0, .654, .011),
+      moved(rounded(.005, .005, .0025, .002, "#101927"), 0, .654, .013)));
+    return { base, keyboard, lid };
+  });
+
+  const build = (parent, panel, picture) => {
+    const hardwareParts = hardware();
+    const base = picture(hardwareParts.base, 0, 0, 0, Math.PI / 2, 0, parent);
+    picture(hardwareParts.keyboard, 0, .957, -.071, 0, -Math.PI / 2, base);
+    const lid = picture(hardwareParts.lid, 0, .957, -.27, 0, -.105, base);
+    const display = panel(width, height, 960, 540, sunset);
+    display.faces[0].emissive = 1;
+    display.imageSurface.pixelScreen = true;
+    return picture(display, 0, .336, .012, 0, 0, lid);
   };
   BL.bedroomLaptop = { build, sunset, width, height };
 })();

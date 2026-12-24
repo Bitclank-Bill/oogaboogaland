@@ -19,9 +19,8 @@
     worktop: { x: -3.12, z: 2.84, yaw: 0 }, fireplace: { x: 3.12, z: 0.31, yaw: 0 },
     bed: { x: 2, z: 3.25, yaw: -90 }, rug: { x: 0, z: 1, yaw: 0 } };
   // In HQ 2, +x points north and the entrance is on the west (-z) wall.
-  // The narrower mantel fits between the jamb and the north corner.
-  const study = { ...home, sofa: { x: -2.57, z: -3.32, yaw: 24 },
-    fireplace: { x: 2.44, z: -3.80, yaw: 90 } };
+  // The firebox backing meets the stone. Only the trim projects into the room.
+  const study = { ...home, fireplace: { x: 2.44, z: -4.19, yaw: 90 } };
   const mantelScale = .75;
   const defaults = (layout, key, simple) => layout?.architecture?.partition ? compact.has(key) ? vestibule : partitioned :
     simple ? study : home;
@@ -35,11 +34,11 @@
     sofa: { name: "Sofa", w: 1.1, d: 0.5, y: 0.56 },
     rocker: { name: "Rocking chair", w: 0.53, d: 0.51, y: 0.58 }
   };
-  const studyBounds = { ...bounds, sofa: { name: "Beanbag", w: .72, d: .64, y: .48 },
-    fireplace: { ...bounds.fireplace, d: bounds.fireplace.d * mantelScale } };
+  const studyBounds = { ...bounds,
+    fireplace: { ...bounds.fireplace, w: .16, d: 1.32 * mantelScale, y: 1.63 } };
   const dimensions = (id, simple) => (simple ? studyBounds : bounds)[id];
   const present = (layout, id, simple) => typeof id === "string" && Object.hasOwn(home, id) && !!layout?.palette &&
-    (!simple || id !== "cabinet" && id !== "rocker") &&
+    (!simple || id !== "cabinet" && id !== "rocker" && id !== "sofa") &&
     (id !== "worktop" || layout.furniture !== "none") && (id !== "rug" || layout.rug !== "none");
   const name = (id, layout, simple) => id === "worktop" && layout.furniture === "console" ? "Console" : dimensions(id, simple).name;
   const place = (node, p) => {
@@ -93,8 +92,7 @@
     } else if (id === "bed") {
       add(-1.225, 0, 0.34, 0.34, true);
       add(-1.225, -0.865, 0.32, 0.32, true);
-    } else if (id === "sofa" && simple) add(0, 1.12, .32, .32, true);
-    else if (id === "sofa") add(0.175, 1.03, 0.635, 0.3, true);
+    } else if (id === "sofa") add(0.175, 1.03, 0.635, 0.3, true);
     else if (id === "rocker") add(-0.074, 1.017, 0.32, 0.32, true);
     else if (id === "fireplace") add(-1.02, 0, 0.32, 0.52, true);
     else if (id === "cabinet") add(0.96, 0, 0.42, 0.97, true);
