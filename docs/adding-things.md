@@ -82,7 +82,8 @@ Open Sound, Controls and Map from the [default HUD](hud-layout.md#menu-reference
 - **A game title card.** Kicker, carved name, the icon with 12px over it and 12px under it, the goal line on its own slab, the rules on theirs, then the actions.
 - **Sliders.** A labelled `input[type="range"]` in `.menu-panel` uses Sound's track and thumb from `src/native.css`. Set `--fill` to the percentage on initial paint and every change, including reset and external updates. See `paint` in `sound-panel.js`.
 - **Focus.** Keep the shared focus ring visible and give touch actions at least 44px of height. The shared
-  close button keeps its compact face by including transparent padding in the tap target.
+  close button keeps its compact face by including transparent padding in the tap target. Use a button with
+  `.modal-close`, an accessible name and ×. The island and Ooga Chat share its styling in `src/native.css`.
 - **Nothing empty shows.** A slab with nothing in it yet is collapsed with `:empty` (no margin, padding, border or background); a live region keeps its place in the page that way instead of `display: none`.
 - **A dialog that scrolls** keeps its title on a strip of solid `var(--plank)` with a `--wood-edge` line under it (`position: sticky`), and a choice it must keep in view on a sticky slab at its foot.
 - **Behaviour.** It closes on its ✕, on Escape, on a press outside (`hud.dismissOutside`, or its own listener when it outlives a scene's HUD) and on a change of scene when it belongs to none; it is a `<dialog>` or carries `role="dialog"`, so `controls.uiKey` keeps its keys from the scene; it joins `pad-focus.js`'s `LAYERS`; controls blur after use. A floating panel that hangs from the banner sits above the side panels' tabs (`z-index` 95, over the 90 a game lifts them to).

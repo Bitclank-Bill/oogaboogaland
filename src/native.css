@@ -63,8 +63,6 @@
    every panel and dialog built from them follows without a rule of its own. */
 body[data-ui="next"] {
   --ui-r: 12px; --ui-r-btn: 10px; --ui-r-in: 7px; --ui-r-pill: 99px;
-  /* Transparent padding makes the touch target larger while the painted face keeps its inner radius. */
-  --ui-close-pad: 8px; --ui-r-close: calc(var(--ui-r-in) + var(--ui-close-pad));
   /* A window's resize lines: an edge's line, and a corner's, drawn just outside the window's own corner. */
   --ui-r-line: 2px; --ui-r-glow: calc(var(--ui-r) + 1px);
   /* The one margin between the screen's edges and the buttons at its top: over the rail and the equipment row, beside
@@ -79,6 +77,32 @@ body[data-ui="next"] {
   --stone: #171a19; --stone-dk: #ffffff14; --stone-lt: #1f2422; --slab-dark: #ffffff08; --tablet: #121514;
   --ink: var(--ui-text); --ink-muted: #ece9e2b8; --ink-faint: #ece9e280;
   --tablet-shadow: none;
+}
+
+/* The island, studio and Ooga Chat share one ×. Keep positioning with the panel. Transparent padding
+   extends the touch target around the same face. Removal actions and the board filter are separate. */
+@media (pointer: coarse) {
+  body {
+    --ui-close-size: 44px; --ui-close-pad: 8px; --ui-close-font: 16px; --ui-close-border: 0px;
+    --ui-r-close: calc(var(--ui-r-in, 7px) + var(--ui-close-pad));
+  }
+}
+button:is(:hover, :focus-visible, .virtual-hover) {
+  --close-face: var(--ui-face-hover, #ffffff1a);
+  --close-edge: var(--ui-highlight, #ffffff4d);
+}
+button:is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close,
+  .duel-close, .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
+  .profile-close, .reaction-picker-close, .hc-pop-close, .oc-device-close, .reload-line-close, .notification-drop,
+  .notification-pop-close, .feed-debug-close, #deep-way-close, #curve-lab #curve-close, .room-editor > header > button:last-child,
+  .mx-ticket [data-exit], .mx-pass [data-back], .poker-music-close, .rail-dismiss,
+  #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button) {
+  flex: none; box-sizing: border-box; width: var(--ui-close-size, 28px); height: var(--ui-close-size, 28px);
+  min-width: 0; min-height: 0; padding: var(--ui-close-pad, 0px);
+  border: var(--ui-close-border, 1px) solid var(--close-edge, var(--ui-face-edge, #ffffff26));
+  border-radius: var(--ui-r-close, var(--ui-r-in, 7px)); background: var(--close-face, var(--ui-face, #ffffff0f)) content-box;
+  box-shadow: none; color: var(--ui-text, var(--paper)); text-align: center; letter-spacing: normal;
+  font: 400 var(--ui-close-font, 18px)/1 var(--ui-font, system-ui, sans-serif); cursor: pointer;
 }
 
 /* The microphone dialog uses the voice-handoff title, slab and actions, and the same planked frame as the chat
@@ -633,8 +657,6 @@ details:not(.chat-about) > summary::-webkit-details-marker { display: none; }
 .profile-dialog button { font-family: var(--pf-font); }
 .profile-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 16px; }
 .profile-title { flex: 1; margin: 0; font-size: 15px; font-weight: 650; letter-spacing: normal; text-transform: none; text-shadow: none; }
-.profile-close { width: 32px; height: 32px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 17px; line-height: 1; cursor: pointer; }
-.profile-close:hover, .profile-close:focus-visible { background: var(--pf-face-hover); outline: none; border-color: var(--ui-highlight, var(--pf-gold-bright)); }
 .profile-main { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; padding: 0 14px 14px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .profile-side, .profile-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .profile-form[hidden], .profile-body[hidden] { display: none; }
@@ -797,7 +819,6 @@ ul.profile-note-steps { padding-left: 0; list-style: none; }
 .oc-action-icon svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* The profile opens above the room. Only the public GitHub and X destinations get provider marks. */
 .profile-dialog .profile-head { padding: 10px 14px 10px 18px; }
-.profile-dialog .profile-close { border-radius: 50%; height: 40px; width: 40px; }
 .profile-dialog .profile-body.slab { border-radius: var(--pf-r); }
 .profile-dialog .profile-body { gap: 13px; padding: 16px; background: #ffffff04; }
 .profile-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }

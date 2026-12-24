@@ -689,7 +689,7 @@ body[data-active-scene="block"] .view-hud {
   width: 100%;
   max-width: none;
   height: var(--sheet-height, 52vh);
-  max-height: max(0px, calc(var(--chat-viewport, 100vh) - 74px - var(--safe-top)));
+  max-height: max(0px, calc(var(--chat-viewport, 100vh) - max(74px + var(--safe-top), var(--banner-foot, 0px))));
   border-radius: var(--radius) var(--radius) 0 0;
 }
 
@@ -1366,7 +1366,6 @@ body[data-active-scene="block"] .view-hud {
   #chat-panel .chat-tool[aria-expanded="true"],
   #chat-panel .chat-tool[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); }
   #chat-panel .chat-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  #chat-panel > .panel-title .people-close { flex: none; min-width: 40px; height: 40px; }
   #chat-panel > .panel-title h2 { min-width: 0; }
 
   /* The drawer's room goes to the conversation: the about note waits for full screen. */
@@ -1422,7 +1421,7 @@ body[data-active-scene="block"] .view-hud {
   }
   .sheet[data-dock="bottom"][data-open="true"]:not([hidden]):has(#chat-panel:not([hidden])) ~ :is(.joysticks, .bottom-hud > .act) { display: none !important; }
   #chat-panel > .panel-title { min-height: 36px; }
-  #chat-panel .chat-tool:not([hidden]), #chat-panel > .panel-title .people-close { height: 36px; min-width: 36px; }
+  #chat-panel .chat-tool:not([hidden]) { height: 36px; min-width: 36px; }
   #chat-panel .chat-form input, #chat-panel .chat-display-form input, #chat-panel .chat-send, #chat-panel .commons-emoji, #chat-panel .chat-display-save { min-height: 44px; }
   #chat-panel .chat-row { padding: 6px 0; }
 }
@@ -1471,7 +1470,7 @@ body[data-active-scene="block"] .view-hud {
   flex: none;
   width: 28px;
   height: 28px;
-  margin: -4px -4px 0 0;
+  margin: 0;
   padding: 0;
   color: var(--paper);
   background: rgba(0, 0, 0, 0.22);
@@ -10793,8 +10792,8 @@ body[data-ui="next"] .notifications-signin-go {
 .notifications-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .notifications-foot p { margin: 0; font-size: 10px; line-height: 1; white-space: nowrap; color: var(--accent-text); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6)); }
 @media (pointer: coarse) {
-  .notification-drop { width: 36px; height: 36px; top: 4px; right: 0; }
-  .notification-review .notification-link { padding-right: 40px; }
+  .notification-drop { top: 0; right: 0; }
+  .notification-review .notification-link { padding-right: 48px; }
   .notification-link { min-height: 40px; }
   .notification-move-go { min-height: 40px; padding: 9px 14px; }
 }
@@ -17824,8 +17823,6 @@ body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .toast {
 .genesis-portal[hidden] { display: none; }
 .genesis-portal .gp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .genesis-portal .gp-kicker { font-size: 10px; letter-spacing: 0.12em; opacity: 0.7; }
-.genesis-portal .gp-x { background: none; border: 0; color: inherit; font: inherit; font-size: 18px; line-height: 1; cursor: pointer; opacity: 0.6; padding: 0 2px; }
-.genesis-portal .gp-x:hover { opacity: 1; }
 .genesis-portal h3 { margin: 4px 0 6px; font-size: 15px; letter-spacing: 0.08em; }
 .genesis-portal p { margin: 0 0 8px; }
 .genesis-portal .gp-prog { font-size: 11px; letter-spacing: 0.1em; color: var(--gn-gold); margin-bottom: 6px; }
@@ -18583,6 +18580,14 @@ dialog.poker-chips > p:empty { display:none; }
   }
 }
 
+/* The classic title takes the top of a short phone. Beside a lifted Jump there is still room for the radar. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  body[data-ui="classic"]:has(.sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])) .minimap {
+    right: calc(var(--safe-right) + var(--stick-size) + 40px);
+    --map-size: 64px;
+  }
+}
+
 /* The full-screen map: the world goes on running under it. */
 .minimap-full {
   position: fixed;
@@ -18973,6 +18978,15 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
 .minimap-switch-row { display: flex; align-items: center; gap: 12px; }
 .minimap-switch-row > span { flex: 1; display: flex; flex-direction: column; }
 .minimap-switch-row b { font-size: 14px; }
+/* On touch the radar's existing zoom buttons live with its switch, away from the play area. */
+@media (pointer: coarse) {
+  .minimap-switch-row { gap: 6px; }
+  .minimap-switch-row > button:not([role="switch"]) {
+    flex: none; width: 44px; height: 44px; padding: 0; border: 1px solid var(--ui-face-edge, var(--wood-edge));
+    border-radius: var(--ui-r-in, 6px); color: var(--paper); background: var(--ui-face, var(--stone)); font-size: 18px;
+  }
+  .minimap-switch-row > button:disabled { opacity: 0.45; }
+}
 .minimap-switch-row small { color: #a9a59c; font-size: 12px; }
 #minimap-switch {
   position: relative; flex: none; width: 52px; height: 30px; padding: 0; border: 1px solid #ffffff33; border-radius: 15px;
@@ -19557,12 +19571,7 @@ body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge:is(:active, :focus
    the menu's rows (below). */
 .people-close { display: none; }
 body[data-ui="next"] .sheet .sheet-expand { display: none; }
-body[data-ui="next"] .people-close {
-  position: relative; flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0;
-  border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in); background: var(--ui-face); color: var(--ui-text);
-  font: 18px/1 var(--ui-font); cursor: pointer;
-}
-body[data-ui="next"] .people-close:is(:hover, :focus-visible) { background: var(--ui-face-hover); }
+body[data-ui="next"] .people-close { position: relative; display: inline-grid; place-items: center; margin: 0; }
 
 /* Glass needs no carved lettering, nail heads or drop shadows: titles read as plain text. */
 body[data-ui="next"] :is(.sheet, .notifications, .sound-mixer, .game-menu) [data-sign][aria-label] > svg.sign { display: none; }
@@ -19618,28 +19627,6 @@ body[data-ui="next"] #poker dialog:is(.poker-leave, .poker-sheet) { background: 
 /* The emoji picker floats over the middle of the view, where the scene is busiest, so it stands nearly solid (the slab's
    own colour here is almost clear). */
 body[data-ui="next"] .reaction-picker { background: #0f1211f7; box-shadow: 0 10px 40px #000b, 0 0 0 1px var(--ui-edge); }
-/* Keep the same compact × on every panel. On touch screens the extra padding accepts taps without
-   painting a larger square, even while the button is highlighted. */
-body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close, .duel-close,
-  .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
-  #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button) {
-  flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; min-width: 0; min-height: 0; margin: 0; padding: 0;
-  border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in); background: var(--ui-face); color: var(--ui-text); box-shadow: none; opacity: 1;
-  font: 400 18px/1 var(--ui-font); cursor: pointer;
-}
-body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close, .duel-close,
-  .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
-  #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button):is(:hover, :focus-visible, .virtual-hover) {
-  background-color: var(--ui-face-hover); border-color: var(--ui-highlight, var(--ui-face-edge)); color: var(--ui-text);
-}
-@media (pointer: coarse) {
-  body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close, .duel-close,
-    .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
-    #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button) {
-    width: 44px; height: 44px; padding: var(--ui-close-pad); border: 0; border-radius: var(--ui-r-close);
-    background-clip: content-box; font-size: 16px;
-  }
-}
 .game-menu-head { display: flex; align-items: flex-start; gap: 8px; padding: 2px 2px 0 4px; }
 .game-menu-head > div { flex: 1; min-width: 0; }
 /* The title is carved in the island's letters (game-menu.js `carve`), as the panels' titles are. */

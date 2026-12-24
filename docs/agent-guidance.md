@@ -87,7 +87,7 @@ The comparison checks commits only. Check for local edits separately.
 If the tip moved, fetch again. Leave existing work intact and use a fresh
 worktree when needed. Record the matching SHA in the PR.
 
-This is a one-time check for new work. Hooks never run Git. Once the branch
+This is a one-time check for new work. Hook mode never compares HEAD. Once the branch
 has changes, use the ordinary refresh and follow the [merge queue](pull-requests.md#merging)
 rules. For an agreed stack of PRs, record the parent PR and its base instead.
 

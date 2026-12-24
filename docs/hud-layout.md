@@ -39,7 +39,8 @@ character studio and most suite pages do. The runner respects explicit `ui=next`
     in brings, with Sign in where the page can
   - the menu, which holds Map, so the rail has no Map of its own and no place shows the classic Map tile
 - **Touch minimap** shows just the round radar, aligned with Menu’s right edge. It shrinks to fit above
-  Jump when combat or the drawer lifts the controls. Tap it to open the full map for zoom and distance.
+  Jump when combat or the drawer lifts the controls. Tap it to open the full map. The controls beside
+  the Corner minimap switch change the radar’s range independently of the full map.
 - **New notifications**, on a desktop (wider than 720px, with a mouse), pop up under the rail as cards in its glass,
   newest on top, at most three: whatever the bell would list (someone signing in or out, a run of new lines in The
   Commons, a review of the visitor's pull request). Each goes after six seconds, or stays while the pointer rests on
