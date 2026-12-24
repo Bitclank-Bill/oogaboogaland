@@ -804,6 +804,12 @@ Open it for sound levels and the actions available to you in that room.
 Close the card with × or Escape. Only the holder sees
 **Give up reservation**. Choosing it ends the hold immediately.
 
+At your claimed door, **Copy design prompt** gives your assistant your
+current door key and the [local setup and preview steps](#preparing-a-room-change).
+Choose your furniture and check the proposed changes before publishing.
+If a saved placement needs repair, choose **Review room update** first.
+The bell lists the [next room step](review-notices.md#room-guidance) privately.
+
 Choose **Copy clanker prompt** at the door and paste it into your assistant.
 Publish to your linked public repository’s default branch and select **Check
 now** before time runs out, especially for a new repository. The first valid

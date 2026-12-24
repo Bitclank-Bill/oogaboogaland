@@ -87,7 +87,7 @@
   // Only fixed instructions and checked identifiers go to the clipboard. Errors can contain repository text.
   const repairs = {
     wait: "Check whether GitHub is unavailable, publishing is on hold or a daily limit applies. Wait for it to clear. Respect moderation decisions.",
-    room: "Check the current room assignment and main-room/room.json against the bedroom rules. Do not claim, release or move a room.",
+    room: "Check the current room assignment and main-room/room.json against the bedroom rules. Use OBL’s personal-ooga.mjs room validator and room-preview.mjs. Preserve named layouts and private placements. Do not claim, release or move a room.",
     wardrobe: "Compare wardrobe/outfits.json to the outfit rules. Preserve every saved outfit.",
     pets: "Check pets/pets.json and the declared pet collection. Keep the selected companion.",
     movements: "Check the declared movements file for my manifest handle and preserve my animations.",
@@ -320,7 +320,8 @@
     const offLive = BL.characterLive?.subscribe((handle) => { if (account && own()?.handle.toLowerCase() === handle.toLowerCase()) look(); });
     if (fixture) settle({ needed: true, publish: true, install: "https://github.com/apps/obl-characters/installations/new", repository: "", error: "" });
     else onNet();
-    return { get needed() { return needed; }, get title() { return titleOf(found); }, get node() { return node; },
+    return { get needed() { return needed; }, get roomProblem() { return needed && found?.problem === "room"; },
+      get title() { return titleOf(found); }, get node() { return node; },
       dispose: () => { disposed = true; stopLooking(); offNet(); offLive?.(); } };
   };
   BL.characterMove = { create, read, blocked, promptOf, renamePrompt, bakeOwn, summaryOf };
