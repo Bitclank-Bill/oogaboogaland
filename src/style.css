@@ -16827,14 +16827,31 @@ body.dsb-active #destination-return:not([hidden]) ~ #destination-waypoint {
   position: absolute;
   z-index: 15;
   left: 50%;
-  top: 20%;
+  top: calc(56px + var(--safe-top));
   transform: translateX(-50%);
+  box-sizing: border-box;
   width: min(460px, calc(100% - 24px));
+  /* Longer than most screens: it scrolls, and Close stays at its foot. */
+  max-height: calc(100% - 68px - var(--safe-top) - var(--safe-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  pointer-events: auto;
   padding: 12px 14px;
   border-radius: 10px;
   background: rgba(18, 11, 6, 0.92);
   color: #f7ecd8;
   font-size: 13px;
+}
+
+.block-help > button {
+  position: sticky;
+  bottom: 0;
+}
+
+/* Upright the place's buttons are a row lower. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) {
+  .block-help { top: calc(100px + var(--safe-top)); max-height: calc(100% - 112px - var(--safe-top) - var(--safe-bottom)); }
 }
 
 .block-tip {

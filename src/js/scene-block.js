@@ -1755,6 +1755,16 @@
   // B places a crate.
   // Caught first, as Tab is: a menu control left focused (the Ooga picker, a button) would otherwise take the key, and
   // only a text field keeps it.
+  // While Help is open its keys come first: up, down, the page keys, Home and End scroll it, and Escape closes it alone.
+  const HELP_SCROLL = { ArrowUp: -0.15, ArrowDown: 0.15, PageUp: -0.8, PageDown: 0.8, Home: -Infinity, End: Infinity };
+  const onHelpKey = (e) => {
+    const box = el.helpBox, by = HELP_SCROLL[e.key];
+    if (box.hidden || (!by && e.key !== "Escape") || panelLive() || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!by) box.hidden = true;
+    else box.scrollTop = Math.abs(by) < 1 ? box.scrollTop + by * box.clientHeight : by > 0 ? box.scrollHeight : 0;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
   const onBuildKey = (e) => {
     if ((e.key !== "b" && e.key !== "B" && e.code !== "KeyB") || !inRound() || quiz.open || e.metaKey || e.ctrlKey || e.altKey || panelLive()) return;
     const t = e.target;
@@ -3174,6 +3184,7 @@
     el.canvas.addEventListener("mousedown", onRightDown);
     el.canvas.addEventListener("contextmenu", noMenu);
     window.addEventListener("keydown", onCrouchKey);
+    window.addEventListener("keydown", onHelpKey, true);
     window.addEventListener("keydown", onBuildKey, true);
     window.addEventListener("keydown", onTabKey, true);
     window.addEventListener("keyup", onCrouchKey);
@@ -3404,6 +3415,7 @@
     el.canvas.removeEventListener("mousedown", onRightDown);
     el.canvas.removeEventListener("contextmenu", noMenu);
     window.removeEventListener("keydown", onCrouchKey);
+    window.removeEventListener("keydown", onHelpKey, true);
     window.removeEventListener("keydown", onBuildKey, true);
     window.removeEventListener("keydown", onTabKey, true);
     window.removeEventListener("keyup", onCrouchKey);

@@ -25625,6 +25625,11 @@ const blockTidy = { name: "block tidy start", why: "regression: a round's leftov
   const help = await b.evaluate(`(() => { const D = __ooga.block, box = document.getElementById("block-help-box"), open = () => { box.hidden = true; document.getElementById("block-help-btn").click(); return !box.hidden; };
     const seen = {}; D.start(13); seen.inRound = open(); D.showBoard(); seen.board = box.hidden; seen.onBoard = open(); D.start(14); seen.round = box.hidden; box.hidden = true; return seen; })()`);
   record("block tidy start: Help opens in a round and on the board, and closes as either gives way to the other", Object.values(help).every(Boolean), JSON.stringify(help));
+  // Help by keyboard: up, down and the page keys scroll it, and Escape closes it alone.
+  const keys = await b.evaluate(`(() => { const D = __ooga.block; D.start(15); __ooga.advance(21, 1 / 60); const h = document.getElementById("block-help-box"), key = (k) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+    key("?"); const r = h.getBoundingClientRect(), k = h.querySelector("button").getBoundingClientRect(), out = { open: !h.hidden, fits: r.bottom <= innerHeight, close: k.bottom <= innerHeight && k.bottom <= r.bottom }; key("ArrowDown"); out.down = h.scrollTop > 0; key("End"); out.end = h.scrollTop + h.clientHeight >= h.scrollHeight - 2; key("Home"); out.home = h.scrollTop === 0;
+    key("Escape"); out.shut = h.hidden && !D.paused; return out; })()`);
+  record("block tidy start: Help fits the window with Close in reach, its keys scroll it, and Escape closes it without pausing", Object.values(keys).every(Boolean), JSON.stringify(keys));
 } };
 const blockWalk = { name: "block walk", why: "rule: W A S D move the visitor's Ooga their way on screen, and Q and E turn it and the camera their way", run: async (b) => {
   await b.key("Enter");
@@ -50012,7 +50017,7 @@ scene("block", { label: "block phone held", query: "ui=next", opts: PHONE_SIZE, 
   }
   record("block phone: with a block held, upright, sideways and narrow, Drop, the gauges, the clock, the weapons, the map and the thumb buttons stand clear of each other", rows.every(r => !r.bad.length), JSON.stringify(rows));
 } }] });
-// Paused, on every phone shape: the words are a small plate where the weapons were.
+// Paused, and Help open, on every phone shape: the words are a small plate where the weapons were, Help fits and scrolls.
 scene("block", { label: "block phone pause", opts: PHONE_SIZE, steps: [{ name: "block phone pause", why: "regression: the pause message stood a word a line over the whole screen", run: async b => {
   if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
   const rows = [];
@@ -50031,6 +50036,20 @@ scene("block", { label: "block phone pause", opts: PHONE_SIZE, steps: [{ name: "
     await b.key("p");
   }
   record("block phone pause: the pause message is a small plate clear of every panel and button, upright, sideways and narrow", rows.every(r => !r.bad.length), JSON.stringify(rows));
+} }, { name: "block phone help", why: "regression: Help ran off the bottom of the screen with its Close button and couldn't scroll", run: async b => {
+  const rows = [];
+  for (const [width, height] of [[390,844],[320,568],[844,390]]) {
+    await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+    await b.evaluate(`__ooga.block.start(604);document.getElementById("block-help-box").hidden=true;document.getElementById("block-help-btn").click();0`); await b.sleep(150);
+    const at = await b.evaluate(`(() => { const h=document.getElementById("block-help-box"),r=h.getBoundingClientRect(),k=h.querySelector("button").getBoundingClientRect(),hit=document.elementFromPoint(k.x+k.width/2,k.y+k.height/2);return {fits:r.top>=0&&r.bottom<=innerHeight,over:h.scrollHeight-h.clientHeight,close:!!hit&&hit.closest("button")===h.querySelector("button"),x:r.x+r.width/2,y:r.y+r.height*.65,cx:k.x+k.width/2,cy:k.y+k.height/2}; })()`);
+    await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] });
+    for (let i = 1; i <= 6; i++) await b.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x, y: at.y - i * 12 }] });
+    await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await b.sleep(200);
+    const moved = await b.evaluate(`document.getElementById("block-help-box").scrollTop`);
+    if (at.close) { await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.cx, y: at.cy }] }); await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await b.sleep(150); }
+    rows.push({ width, height, fits: at.fits, over: at.over, close: at.close, moved, shut: await b.evaluate(`document.getElementById("block-help-box").hidden`) });
+  }
+  record("block phone help: Help fits the screen, a finger scrolls it and its Close button is always there to press", rows.every(r => r.fits && r.close && r.moved >= Math.min(20, r.over) - 1 && r.shut) && rows.some(r => r.over > 20), JSON.stringify(rows));
 } }] });
 scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", { card: '[data-intro="block"]', play: "__ooga.block.start()", required: ["#joy-move", "#act", "#block-paint", "#block-tools [data-tool=paint]"] }), {
   name: "block phone actions and results", why: "regression: Throw overlapped Jump and the sticks, and small results cards clipped names and action labels", run: async b => {

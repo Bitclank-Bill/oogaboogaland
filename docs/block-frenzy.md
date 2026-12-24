@@ -368,7 +368,8 @@ page-wide mute (`sound.js`: Menu → Sound and M when voice is off). Keys only B
 | V | Chase camera, first person or the Island view |
 | Z (held) | Everyone's live tally, by side (your own counts are always under the map) |
 | P | Pause, or play on. A live round can't be held: it runs on, says so, and only your Ooga stands still. While paused nothing acts (keys, the tool bar, touch Fire, the act button); only play on, Sides (the board) and Sound respond, and no held key, stick or trigger carries through. The words are a small dark plate; on a phone it stands where the weapons bar was |
-| Escape | One step back at a time: the captured mouse, then the view, then a pause, then the board (the round is given up), then the Arcade |
+| Escape | One step back at a time: Help if it is open, the captured mouse, then the view, then a pause, then the board (the round is given up), then the Arcade |
+| ↑ ↓, Page Up, Page Down, Home, End, with Help open | Scroll Help |
 | Tab outside a round | The page's own: moves the focus. In a round Tab throws (a game choice; Escape or X frees the mouse) |
 
 R fires the grappling hook at the crosshair (or lets it go), when you have one; the Ooga AK reloads itself when its magazine runs dry, and no other tool reloads.
