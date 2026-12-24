@@ -24366,7 +24366,13 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const move = change?.action === "move" && change.source === key && change.room === dest;
       vacant = [];
       rooms.push({ key: dest, owner: other });
+      // Leave the vacant room and enter it as a guest. Claimed rooms
+      // start with Room controls folded, even when a swap is available.
+      M.step(-1, target, 0);
       await visit(target);
+      const controls = document.querySelector(".hq-reopen");
+      const guestBar = card.hidden && !controls.closest("[hidden]") && controls.getAttribute("aria-expanded") === "false";
+      controls.click();
       choice("Request room swap").click();
       await act(choice("Send offer"));
       const offer = change?.action === "offer" && change.source === key && change.room === dest && change.other === other;
@@ -24385,7 +24391,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       await act(choice("Confirm swap"));
       const swap = change?.action === "accept" && change.source === dest && change.room === key && change.token === "latest";
       account = {}; rooms = []; await M.refresh();
-      return { replacementOnly, review, cancel, move, offer, stale, safeFocus, swap, all, mapped, single, home, persistent, free, restarted, protectedHold,
+      return { replacementOnly, review, cancel, move, guestBar, offer, stale, safeFocus, swap, all, mapped, single, home, persistent, free, restarted, protectedHold,
         restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
         M.open(room) && H.solids.props.stats.nodes === solids };
     } finally {
