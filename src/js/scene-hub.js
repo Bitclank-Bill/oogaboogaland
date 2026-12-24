@@ -12902,7 +12902,20 @@
     cloudRememberNodes(cloudNodeStart);
     mark("props");
     const petRug = cave => headquarters?.mainRooms?.petRug(cave);
-    const shared = { root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, overlayVisible: matrixOverlayVisible, zzzVisible: sleepMarksVisible, tickerAt: TICKER_AT, buildSpots: buildSpotsList, walkIn: WALK_IN, clampDrag, viewYaw: PILE_VIEW.yaw, bedrolls, pileScale: PILE_SCALE, pileY: ALTAR_HEIGHT + 0.02, matrixLivingPile: true, onLayout: layoutPile, crateRadius: () => Math.max(4.4, altar.platformRadius + 0.8), groundAt: playerSupportAt, petLanding, petRug, ceilingAt, wanderSpot, walkable, flyable, glideJetCeiling, useNear, abyssAt, abyssRespawnY: ABYSS_RESPAWN_Y, seaY: SEA_Y, jetpackAllowed, reticleTarget, phase: () => phase };
+    // Each viewer sees the same candidates: the local driver and the
+    // visible remote bodies on this floor, excluding the pet's own Ooga.
+    const rugVisitor = (owner, rug, x, z) => {
+      const local = clankerPlay?.player || crew.player, actors = remotes?.actors();
+      let nearest = null, best = 2.8 * 2.8;
+      for (let i = -1; i < (actors?.length || 0); i++) {
+        const body = i < 0 ? local : remotes.body(actors[i].id);
+        if (!body || body === owner || !body.root.visible) continue;
+        const p = body.root.position, d = (p.x - x) ** 2 + (p.z - z) ** 2;
+        if (d < best && rug.inside(p, p.y)) { nearest = p; best = d; }
+      }
+      return nearest;
+    };
+    const shared = { root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, overlayVisible: matrixOverlayVisible, zzzVisible: sleepMarksVisible, tickerAt: TICKER_AT, buildSpots: buildSpotsList, walkIn: WALK_IN, clampDrag, viewYaw: PILE_VIEW.yaw, bedrolls, pileScale: PILE_SCALE, pileY: ALTAR_HEIGHT + 0.02, matrixLivingPile: true, onLayout: layoutPile, crateRadius: () => Math.max(4.4, altar.platformRadius + 0.8), groundAt: playerSupportAt, petLanding, petRug, rugVisitor, ceilingAt, wanderSpot, walkable, flyable, glideJetCeiling, useNear, abyssAt, abyssRespawnY: ABYSS_RESPAWN_Y, seaY: SEA_Y, jetpackAllowed, reticleTarget, phase: () => phase };
     shared.ladders = headquarters.ladders;
     shared.lounge = headquarters.lounge;
     shared.headCeiling = (x, z, feet) => ceilingAt(x, z, feet + 0.02, null, false, false);

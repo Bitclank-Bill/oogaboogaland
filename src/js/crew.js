@@ -837,6 +837,10 @@
       let face = hold ? hold.yaw : aboard ? pet.berthYaw : pet.reptile || cave.jet ? h : r.rotation.y;
       pet.held = hold;
       if (hold) { tx = hold.x; tz = hold.z; }
+      else if (pet.reptile?.bask > .05 && !relocated) {
+        // Push up on planted feet before turning to follow the departing owner.
+        tx = pet.x; tz = pet.z; face = pet.heading;
+      }
       pet.reach = Math.max(0.3, pet.halfWidth * node.scale.x);
       if (keptOff(pet, tx, tz, r.position.y - cave.baseY)) {
         if (!pet.keeping || Math.hypot(KEEP.x - pet.keepX, KEEP.z - pet.keepZ) > PET_KEEP_MOVE) {
@@ -1053,7 +1057,11 @@
         pet.sit += ((sits ? 1 : 0) - pet.sit) * Math.min(1, dt * QUAD_GAIT.settle);
         const down = pet.down, sit = Math.min(pet.sit, down), lie = down - sit;
         const run = pet.runMix * (1 - down), phase = pet.step;
-        if (pet.reptile) { BL.reptileGait.pose(cave, distance, dt); return; }
+        if (pet.reptile) {
+          const settled = rug?.door && !moving && d < PET_ARRIVE && Math.abs(wrapAngle(face - pet.heading)) < .08;
+          BL.reptileGait.pose(cave, distance, dt, settled ? rug : null, ctx.rugVisitor);
+          return;
+        }
         if (pet.hop) {
           // Aloft it arcs and stretches out; on the ground it crouches, and lies or sits down as any legged pet does.
           const hop = pet.hop, a = hop.air > 0 ? hop.t : -1, up = 1 - down;

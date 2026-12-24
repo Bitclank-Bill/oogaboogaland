@@ -308,12 +308,18 @@
     // Centre the pet under the screen. The crocodile extends 3.23 m
     // behind its hips and 2.25 m ahead, so shift its hips along the rug.
     const rug = simple && layout.rug !== "none" && (row.placements?.rug || defaults.rug);
-    const petSpot = along => {
-      const a = rug.yaw * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
-      const p = at(rug.x + along * sin, rug.z + along * cos);
-      return { x: p.x, y: room.floor, z: p.z, yaw: group.rotation.y + a, walk: true, sit: true };
+    const petSpot = long => {
+      const p = at(rug.x, rug.z), door = room.entrance;
+      let yaw = group.rotation.y + rug.yaw * Math.PI / 180;
+      if (long) {
+        // Keep the body lengthwise even on a turned rug. The neck can
+        // cover the remaining angle between the near end and the doorway.
+        if ((door.x - p.x) * Math.sin(yaw) + (door.z - p.z) * Math.cos(yaw) < 0) yaw += Math.PI;
+        p.x += .49 * Math.sin(yaw); p.z += .49 * Math.cos(yaw);
+      }
+      return { x: p.x, y: room.floor, z: p.z, yaw, walk: true, sit: !long, door: long ? door : null, inside };
     };
-    const companion = rug && petSpot(0), croc = rug && petSpot(.49);
+    const companion = rug && petSpot(false), croc = rug && petSpot(true);
     const owner = rug && (BL.characters.ownedBy(row.owner)?.handle || row.owner);
     const petRug = cave => {
       const p = cave.root.position;
