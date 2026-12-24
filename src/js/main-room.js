@@ -284,7 +284,7 @@
     displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
     let active = true, next = 0, request = 0, offset = 0, near = null, own = null, vacant = [];
-    let revision = 0, hearthRoom = null;
+    let revision = 0, hearthRoom = null, denRoom;
     // The visitor's own claim: whose it is, the rooms it was read beside and when to read it again.
     let below = false, claim = null, claimOf = null, beside = "", claimAt = 0;
     let login = null, custom = false, backup = null, busy = false, folded = false, ready = false;
@@ -313,13 +313,15 @@
       button.type = "button"; actions.append(button); buttons.push(button);
     }
     actions.hidden = true; card.append(actions);
-    let editor = null, editingRoom = null;
-    const arrange = target => {
+    let editor = null, editingRoom = null, profileCurrent = null;
+    const arrange = (target, profile) => {
       if (editor || !claim?.library || !own || own.key !== claim.library.room || login !== BL.net.state.me?.login) return;
       editingRoom = own.room;
+      profileCurrent = profile?.current;
       const user = login, key = own.key;
       const closed = () => {
         editor = editingRoom = null;
+        profileCurrent = null;
         if (active) render();
       };
       card.hidden = reopen.hidden = true;
@@ -328,13 +330,15 @@
       const occupied = item => own?.group?.interiors?.occupied?.(item) ||
         item === "bed" && !!(mattress?.sleeper || upper?.sleeper);
       const write = async data => {
-        if (!active || !editor || user !== BL.net.state.me?.login || key !== own?.key) throw new Error("Room unavailable");
+        if (!active || !editor || user !== BL.net.state.me?.login || key !== own?.key ||
+            profile && (!profile.current() || data.operation !== "select")) throw new Error("Room unavailable");
         if (data.item && occupied(data.item)) throw new Error("Item occupied");
         const reply = await fetch("/api/characters/repo/room", { method: "PUT", signal: AbortSignal.timeout(10000),
           headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
         if (!reply.ok) throw new Error("Room changed");
         const { library } = await reply.json();
         if (!active || user !== BL.net.state.me?.login || key !== own?.key) throw new Error("Room changed");
+        if (profile?.current()) profile.saved(library);
         refresh();
         return library;
       };
@@ -343,7 +347,7 @@
         editor = BL.roomEditor.open({ room: target, rendererKind: renderer.kind, label: labelOf(target) + " · Private move preview",
           row: { owner: user, layout: slot.base, placements: slot.placements, builtIn: state.builtIn }, closed });
       } else editor = BL.roomEditor.open({ room: own.room, rendererKind: renderer.kind, owner: user,
-        label: labelOf(own.room), state: claim.library, write, closed, occupied });
+        label: labelOf(own.room), state: claim.library, start: profile?.index, write, closed, occupied });
     };
     let review = null, selected = null, presented = null, count = 0;
     const choice = (label, run) => {
@@ -645,7 +649,13 @@
     const receive = key => {
       if (sites.has(doors.get(key)?.room)) refresh();
     };
-    if (BL.roomPlacement) BL.roomPlacement.receive = receive;
+    const previewSaved = async (key, index, name, current, saved) => {
+      if (!active || editor || !current()) return false;
+      if (!await refresh() || !current() || own?.key !== key || claim?.library?.slots[index]?.name !== name) return false;
+      arrange(null, { index, current, saved });
+      return !!editor;
+    };
+    if (BL.roomPlacement) Object.assign(BL.roomPlacement, { receive, previewSaved });
     const remove = site => {
       site.group?.interiors?.dispose();
       if (site.ready) site.ready.reset();
@@ -689,7 +699,7 @@
         if (stale()) return;
         const feed = preview ? BL.bedroomInteriors.fixture() : shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
         // `now` is the server's clock when the list was read, which for a shared one was a while ago.
-        const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant]);
+        const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant, feed.denReserved]);
         let account = user === claimOf ? claim : null;
         const ask = user && (fresh || below && (!account || around !== beside || Date.now() >= claimAt || near && account.home === near.roomKey));
         if (ask) account = await read("/api/characters/repo/room").catch(() => null);
@@ -719,9 +729,11 @@
         for (const key of keys || []) if (doors.has(key)) eligible.add(doors.get(key).room);
         sites.clear(); visible.length = 0;
         hearthRoom = null;
+        denRoom = feed.denReserved ? null : undefined;
         login = user; ready = !!account; custom = !!account?.custom; backup = account?.backup; own = null;
         for (const [room, site] of seen) {
           if (site.portable && site.builtIn === "hearth") hearthRoom = room;
+          if (site.portable && site.builtIn === "den") denRoom = room;
           if (site.group && !site.group.parent) addChild(root, site.group);
           if (!site.plate.parent) addChild(root, site.plate);
           doors.get(room.roomKey).node.visible = !!(site.expiresAt || site.daysAway);
@@ -739,6 +751,7 @@
         clearInterval(interval);
         if (timed) { interval = setInterval(tick, 1000); tick(); }
         render();
+        return true;
       } catch { /* Preserve the last good view through a failed poll. */ }
     };
     // Walking phase already arrives with the normal body pose. Only
@@ -811,6 +824,7 @@
         folded = home && !claim?.offers?.some(incoming);
         render();
       }
+      if (profileCurrent && !profileCurrent()) editor.dispose();
       editor?.step();
       if (knockButton) {
         const dx = p.x - near.entrance.x, dz = p.z - near.entrance.z;
@@ -839,13 +853,14 @@
       editor?.dispose();
       switches?.dispose();
       if (displayed === sites) displayed = null;
-      if (BL.roomPlacement?.receive === receive) BL.roomPlacement.receive = null;
+      if (BL.roomPlacement?.receive === receive) BL.roomPlacement.receive = BL.roomPlacement.previewSaved = null;
       document.removeEventListener("keydown", escape, true);
       clearInterval(interval); card.remove(); reopen.remove();
       for (const site of sites.values()) remove(site);
       sites.clear(); visible.length = 0;
     };
     return { step, cut, dispose, refresh, sites, open, nearby, footstep, fireAt, canvasCullAt, get hearthRoom() { return hearthRoom; },
+      get denRoom() { return denRoom; },
       get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };
   BL.mainRoom = { create, observed, dress };

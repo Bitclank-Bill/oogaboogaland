@@ -760,6 +760,11 @@ active **Pan** button has focus. Zooming back to 100% recentres the room.
 **Reset view** also restores the starting angle. Looking around leaves
 your placement, active layout and undo history alone.
 
+With bedroom access enabled, open **My Room** in your profile to see your
+saved layouts and which one is active. Choose **Preview** to look around.
+**Use layout** asks for confirmation before it changes the room. Viewing
+other designs leaves the selection alone. Visit your room to move furniture.
+
 **Manage** organizes three named designs. Duplicate a layout under a new name,
 preview an inactive design or confirm a switch. Switch away before deleting a
 design. The original Home design follows verified repository updates. A duplicate keeps
@@ -795,6 +800,15 @@ The stone room follows its original contributor if they hold HQ 33 with a
 plain layout then. Later claims at those doors grant neither build. On the
 local island the account's build appears on any active standard door with
 a plain layout. A preset takes its place until the owner removes the preset.
+
+For the original owner of The Den with an existing permanent claim,
+the claimed room stays active and The Den joins the library as a fixed
+design. HQ 13 and The Den share one door and one guest list. B1 6 stays
+reserved with its old sign and bed hidden while that claim exists. The
+owner can rename both original designs and switch between them. Neither
+can be deleted. If all slots are already full, **Manage** lets the owner
+free a slot before adding The Den. The Den travels with the owner and
+fits its curtain and folded doors to the destination.
 
 On WebGL, **Edit room** and **Preview my room here** show the owner's
 fireside or stone room when the selected design has no preset. Orbit, zoom

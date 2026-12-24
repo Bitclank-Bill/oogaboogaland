@@ -113,7 +113,11 @@ names, the repository design, furniture placements, unresolved updates, the
 selection and a version used to reject stale edits. Only the signed-in owner
 can read that library while they hold a permanent room. The room feed and
 appearance moderation see the active decor and placement, never the library
-or a pending preview. All furniture edits stay on the device until confirmed.
+or a pending preview. My Room returns saved names and the active choice only
+to the owner viewing their own profile. The local room feed marks B1 6 as
+reserved while its original owner holds a standard claim. That marker is
+independent of the selected design. All furniture edits stay on the device
+until confirmed.
 After a successful save the island sends a refresh notice with the room key
 to admitted occupants. When a layout changes or moves, nearby clients with
 interiors enabled can also receive a request to refresh that room's mechanisms.

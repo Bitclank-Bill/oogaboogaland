@@ -20,7 +20,7 @@
 
 import { visibleFile, visibleRevisions } from "./appearance-revisions.js";
 import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows, roomAccount, changeRoom, refreshBedroomAccess } from "./main-room.js";
-import { editing, ownerLayouts, publication, parseDesigns, provision } from "./bedroom-layouts.js";
+import { DEN_OWNER, editing, ownerLayouts, publication, parseDesigns, provision } from "./bedroom-layouts.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
@@ -1132,6 +1132,8 @@ const roomList = async (env, ctx, revisions) => {
   for (const row of results) if (row.login) {
     const shown = byDoor.get(row.room_key);
     const entry = { key: row.room_key, owner: row.login, layout: shown?.layout ? JSON.parse(shown.layout) : null };
+    const den = entry.layout?.builtIn === "den";
+    if (den) delete entry.layout.builtIn;
     if (entry.layout?.placements) {
       entry.placements = entry.layout.placements;
       delete entry.layout.placements;
@@ -1146,15 +1148,20 @@ const roomList = async (env, ctx, revisions) => {
     else if (vacant?.id === row.id) entry.daysAway = vacant.days;
     if (builds) {
       entry.portable = true;
-      if (entry.layout && !entry.layout.palette && !shown.revoked && !entry.expiresAt && !entry.daysAway && builds.has(row.id))
-        entry.builtIn = builds.get(row.id);
+      if (entry.layout && !entry.layout.palette && !shown.revoked && !entry.expiresAt && !entry.daysAway) {
+        if (den && row.id === DEN_OWNER) entry.builtIn = "den";
+        else if (builds.has(row.id)) entry.builtIn = builds.get(row.id);
+      }
     }
     rooms.push(entry);
   }
   const keys = roomKeys.filter(key => available?.has(key) || !results.some(row => row.room_key === key && !row.login));
   // An unlisted incumbent may be eligible for replacement, but still owns the door.
   const vacant = keys.filter(key => !results.some(row => row.room_key === key));
-  return json({ rooms, now, keys, vacant }, 200, { "cache-control": "no-store" });
+  // Hide the original B1 set for the lifetime of the standard claim,
+  // including a hold or detached repository. Never publish saved choices.
+  const denReserved = builds && results.some(row => row.claimant === DEN_OWNER);
+  return json({ rooms, now, keys, vacant, ...(denReserved ? { denReserved: true } : {}) }, 200, { "cache-control": "no-store" });
 };
 
 // Bytes at a digest are immutable, permission to serve them is rechecked.

@@ -116,6 +116,30 @@
     details.append(summary, search, list);
     details.open = !!expanded;
     let serial = 0, busy = false, room = null;
+    const designs = make("div", "bedroom-list");
+    const showDesigns = saved => {
+      designs.replaceChildren();
+      designs.hidden = !saved;
+      if (!saved) return;
+      designs.append(make("strong", "", "Saved layouts"));
+      for (const [index, name] of saved.names.entries()) {
+        const item = make("div", "bedroom-row"), title = make("span", "", name);
+        if (index === saved.active) title.append(make("small", "", "Active"));
+        const preview = button("Preview", async () => {
+          if (!current() || busy) return;
+          busy = preview.disabled = true;
+          status.textContent = "Opening layout…";
+          try {
+            const opened = await BL.roomPlacement?.previewSaved?.(room, index, name, current,
+              library => showDesigns({ names: library.slots.map(slot => slot.name), active: library.active }));
+            if (current()) status.textContent = opened ? "" : "Reopen My Room on the main island to refresh your layouts.";
+          } finally { busy = preview.disabled = false; }
+        });
+        preview.setAttribute("aria-label", "Preview " + name);
+        item.append(title, preview);
+        designs.append(item);
+      }
+    };
     const change = async row => {
       if (!current() || busy) return;
       const enabled = row ? !row.granted : knocks.getAttribute("aria-pressed") !== "true";
@@ -178,6 +202,7 @@
         list.replaceChildren();
         if (self) {
           if (!term) {
+            showDesigns(data.saved);
             setKnocks(data.knocks);
             summary.textContent = "Guests (" + data.guests.length + ")";
           }
@@ -204,7 +229,7 @@
             });
             const switches = make("div", "bedroom-switches");
             switches.append(controls.node, knocks);
-            panel.replaceChildren(head, go, switches, details, status);
+            panel.replaceChildren(head, go, designs, switches, details, status);
           } else panel.replaceChildren(head, list, status);
           panel.hidden = false;
         }

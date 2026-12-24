@@ -8,6 +8,15 @@ import { revisionOf } from "./appearance-revisions.js";
 
 const { present, obstruction, defaults, same, conflict } = globalThis.BL.roomPlacement;
 export const editing = env => env.BEDROOM_EDITOR === "1" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.SITE_ORIGIN);
+// The same permanent account as B1 6 in 0048. The Den is a design,
+// never a second claim. Only the island can author this built-in marker.
+export const DEN_OWNER = 185141343;
+const addDen = (library, id) => {
+  if (id !== DEN_OWNER || library.slots.some(slot => slot.base.builtIn === "den")) return;
+  if (library.slots.length === 3) return;
+  const name = ["The Den", "The Den · B1", "The Den · B1 6"].find(n => !library.slots.some(slot => slot.name === n));
+  library.slots.push({ name, base: { format: 1, room: null, builtIn: "den" }, placements: {} });
+};
 const split = layout => {
   const { placements = {}, ...base } = layout;
   // Keep the field's position for byte-identical republication of a copy.
@@ -53,7 +62,9 @@ export const parseDesigns = text => {
 // permanent claim. Never write slot names or alternatives into the room feed.
 export const provision = (db, id, repo, layout, alternatives, generation) => {
   const library = initial(layout);
-  library.slots.push(...alternatives);
+  addDen(library, id);
+  for (const slot of alternatives)
+    if (library.slots.length < 3 && !library.slots.some(other => other.name === slot.name)) library.slots.push(slot);
   const winner = `SELECT m.player_id FROM main_room_claims m JOIN character_repos r USING(player_id)
     WHERE m.player_id = ?1 AND m.room_key = ?2 AND m.layout = ?3 AND m.repo_id = ?4
       AND r.repo_id = ?4 AND r.sync_id = ?5`;
@@ -77,7 +88,7 @@ const displayed = (library, room) => {
   return JSON.stringify({ ...base, room, ...(Object.keys(placements).length ? { placements } : {}) });
 };
 const read = async (db, id) => {
-  const row = await db.prepare(`SELECT m.room_key, m.layout, m.repo_id, o.token, l.version, l.designs, b.kind
+  const row = await db.prepare(`SELECT m.player_id, m.room_key, m.layout, m.repo_id, o.token, l.version, l.designs, b.kind
     FROM main_room_claims m JOIN appearance_owners o USING(player_id)
     JOIN players p ON p.id = m.player_id LEFT JOIN bedroom_layouts l USING(player_id)
     LEFT JOIN bedroom_builds b USING(player_id)
@@ -87,6 +98,7 @@ const read = async (db, id) => {
   if (!row) return null;
   row.revision = row.layout && await revisionOf({ ...row, kind: "room", subject: row.room_key });
   row.library = row.designs ? JSON.parse(row.designs) : row.layout && initial(JSON.parse(row.layout));
+  if (row.library) addDen(row.library, id);
   return row;
 };
 // Only the active design has to fit before a move. Derive any repairs to
@@ -100,6 +112,7 @@ const adjustment = ({ library, room_key }) => {
   }
 };
 const privateView = row => ({ ...row.library, conflict: adjustment(row), room: row.room_key, version: row.version || row.revision,
+  ...(row.player_id === DEN_OWNER ? { denOwner: true } : {}),
   ...(row.kind ? { builtIn: row.kind } : {}) });
 const quarantined = (db, revision) => db.prepare("SELECT 1 FROM appearance_quarantine WHERE revision = ?").bind(revision).first();
 export const ownerLayouts = async (db, id) => {
@@ -164,6 +177,7 @@ export const publication = async (db, id, repo, key, layout, generation, alterna
   if (!row || row.room_key !== key || row.repo_id !== repo) return null;
   const source = split(layout).base;
   const library = row.library ||= initial(layout);
+  addDen(library, id);
   library.source = source;
   const { slots } = library;
   const update = (slot, base) => {
@@ -212,6 +226,8 @@ export const editLayout = async (db, id, body) => {
   if (!Number.isInteger(index) || !slots[index]) return null;
   if (library.retained && action !== "select" && action !== "resolve") return null;
   const slot = slots[index];
+  if (slot.base.builtIn === "den" && action !== "select" && action !== "rename") return null;
+  if (id === DEN_OWNER && slot.repository === "" && action === "delete") return null;
   if (action === "duplicate" || action === "rename") {
     if (!named(name) || slots.some(entry => entry.name === name)) return null;
     if (action === "rename") slot.name = name;

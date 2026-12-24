@@ -2,6 +2,7 @@
 // authorize a change. A standing grant alone never changes a door or voice.
 import { allowed, fromSite, json, readBody, serviceSession } from "./http.js";
 import { nearBedroomDoor, refreshBedroomAccess } from "./main-room.js";
+import { editing, ownerLayouts } from "./bedroom-layouts.js";
 import { bedroomNotice, pushNoticeToRoom, retainNoticeStatements, RETAIN } from "./review-notices.js";
 
 const LIMIT = 64;
@@ -29,7 +30,8 @@ const accounts = `SELECT p.id, p.login, p.display, g.owner IS NOT NULL AS grante
   FROM players p LEFT JOIN bedroom_guests g ON g.guest = p.id AND g.owner = ?1
   WHERE p.id <> ?1 AND EXISTS (SELECT 1 FROM (${homes}) WHERE player_id = ?1)`;
 
-const profile = async (db, id, body) => {
+const profile = async (env, id, body) => {
+  const db = env.DB;
   const home = await bedroomOf(db, id);
   if (!home) return json({ room: null });
   if (body.login !== undefined) {
@@ -47,7 +49,14 @@ const profile = async (db, id, body) => {
         AND (instr(lower(p.login), lower(?2)) OR instr(lower(p.display), lower(?2)))
         ORDER BY lower(p.login) = lower(?2) DESC, p.login COLLATE NOCASE LIMIT 10`).bind(id, query.trim());
   const settings = query === undefined && await db.prepare("SELECT knocks FROM bedroom_settings WHERE player_id = ?").bind(id).first();
-  return json({ room: home.room_key, guests: (await rows.all()).results, knocks: settings?.knocks !== 0 });
+  const result = { room: home.room_key, guests: (await rows.all()).results, knocks: settings?.knocks !== 0 };
+  if (query === undefined && editing(env)) {
+    const library = await ownerLayouts(db, id);
+    if (library?.room === home.room_key) result.saved = {
+      names: library.slots.map(slot => slot.name), active: library.retained ? -1 : library.active
+    };
+  }
+  return json(result);
 };
 
 // Invoked only on the island Room. The page never names a sender or
@@ -136,7 +145,7 @@ export const handleBedroom = async (request, env, ctx) => {
         .bind(-(2 ** 52) - body.notice, id, Math.floor(Date.now() / 1000) - RETAIN).first();
       return json({ room: row?.room || null });
     }
-    if (body.action === "profile") return await profile(env.DB, id, body);
+    if (body.action === "profile") return await profile(env, id, body);
     const answer = body.action === "accept" || body.action === "decline";
     if (answer && (typeof body.token !== "string" || !/^[a-f0-9]{32}$/.test(body.token))) return json({}, 400);
     if ((answer || body.action === "grant" || body.action === "remove") && Number.isSafeInteger(body.guest) && body.guest > 0) {
