@@ -35642,6 +35642,18 @@ const hubCaveCabinets = { name: "hub cave cabinets", why: "regression: a click t
     E.tap(s.owner);
     const through = asked.length;
     stand(at.x - Math.sin(at.yaw) * 3, E.frame.floor + 1.6, at.z - Math.cos(at.yaw) * 3);
+    // Put the body under a cabinet, leaving the camera with a clear
+    // view upstairs. Neither a fresh prompt nor a stale press can play.
+    const p = a.root.position, old = { ...p }, yaw = a.root.rotation.y;
+    let underground = true;
+    for (const level of [B.island.headquarters, B.island.headquarters.basement]) {
+      p.x = at.x; p.y = level.floor + a.baseY; p.z = at.z; a.root.rotation.y = at.yaw;
+      underground &&= !E.nearby(p.x, level.floor + 1.1, p.z, a) && !E.tip(s.owner);
+      E.tap(s.owner);
+      E.use(s.action);
+      underground &&= asked.length === 0;
+    }
+    Object.assign(p, old); a.root.rotation.y = yaw;
     E.tap(s.owner);
     const inSight = asked.length;
     BL.net.takeCabinet = take;
@@ -35658,11 +35670,11 @@ const hubCaveCabinets = { name: "hub cave cabinets", why: "regression: a click t
       const { min, max } = BL.scene.boundsOf(shape);
       return { faces: shape.faces.length, width: max[0] - min[0], height: max[1] - min[1], letters: !marquee.sightHidden };
     });
-    return { through, inSight, asks, outlines };
+    return { through, underground, inSight, asks, outlines };
   })()`);
   record("hub cave cabinets: through rock each machine keeps a cabinet-sized outline without tracing its lettering or trim",
     r.outlines.length === 4 && r.outlines.every(o => o.faces > 0 && o.faces < 50 && o.width > 1 && o.height > 2 && !o.letters), JSON.stringify(r.outlines));
-  record("hub cave cabinets: a click through the rock does nothing, one in sight opens the cabinet, and walking into doors still loading asks to go through", r.through === 0 && r.inSight === 1 && r.asks, JSON.stringify(r));
+  record("hub cave cabinets: rock and both HQ floors block play, a visible surface cabinet opens, and walking into doors still loading asks to go through", r.through === 0 && r.underground && r.inSight === 1 && r.asks, JSON.stringify(r));
 } };
 scene("hub", { label: "cave cabinets", query: "solo=1&character=portlandhodl&pos=0", steps: [hubCaveCabinets] });
 scene("hub", { label: "entry failure", query: "hubcache=release", steps: [{ name: "hub entry failure", why: "regression: entry errors before or after the first yield left input held with no way to recover", run: async (b) => {
