@@ -25,7 +25,7 @@
     const geo = noShadow(BL.models.geometry()), n = 48;
     const inks = (rust ? ["#66352a", "#a14b32", "#b75b39", "#d7764a", "#f2aa6d"] :
       ["#163d42", "#245961", "#317275", "#438984", "#86c2ac"]).map(BL.math.hexToRgb);
-    const rx = rust ? .64 : .61, rz = rust ? .69 : .68;
+    const { w: rx, d: rz } = BL.roomPlacement.dimensions(rust ? "bed" : "sofa", true);
     let last;
     for (const [r, h, lift, tone] of [[.76, .01, 0, 0], [.95, .09, 0, 1], [1, .21, .1, 1],
       [.985, .236, .14, 4], [.98, .25, .15, 2], [.88, .34, .45, 2],
@@ -34,7 +34,7 @@
       for (let i = 0; i < n; i++) {
         const a = i * 2 * Math.PI / n, x = Math.cos(a), z = Math.sin(a);
         const fold = i % 6 ? 1 : .975, back = Math.max(0, -z);
-        const y = h * 1.64 + lift * back * back;
+        const y = h * 1.64 + 1.3 * lift * back * back;
         ring.push(BL.models.pushVert(geo, rx * r * x * fold, y, rz * r * z * fold));
       }
       if (last) for (let i = 0; i < n; i++) {
@@ -305,15 +305,15 @@
         Math.abs(c * dx - s * dz) <= room.width / 2 && Math.abs(s * dx + c * dz) <= room.depth / 2;
     };
     const inside = (p, feet) => holds(p.x, feet, p.z);
-    // Leave the bag side of the rug clear for feet. A crocodile reaches
-    // 3.23 m behind its hips and 2.25 m ahead, so centre its whole length.
+    // Centre the pet under the screen. The crocodile extends 3.23 m
+    // behind its hips and 2.25 m ahead, so shift its hips along the rug.
     const rug = simple && layout.rug !== "none" && (row.placements?.rug || defaults.rug);
-    const petSpot = (across, along) => {
+    const petSpot = along => {
       const a = rug.yaw * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
-      const p = at(rug.x + across * cos + along * sin, rug.z - across * sin + along * cos);
+      const p = at(rug.x + along * sin, rug.z + along * cos);
       return { x: p.x, y: room.floor, z: p.z, yaw: group.rotation.y + a, walk: true, sit: true };
     };
-    const companion = rug && petSpot(-.42, 0), croc = rug && petSpot(-1.05, .49);
+    const companion = rug && petSpot(0), croc = rug && petSpot(.49);
     const owner = rug && (BL.characters.ownedBy(row.owner)?.handle || row.owner);
     const petRug = cave => {
       const p = cave.root.position;

@@ -20,8 +20,8 @@
     bed: { x: 2, z: 3.25, yaw: -90 }, rug: { x: 0, z: 1, yaw: 0 } };
   // In HQ 2, +x points north and the entrance is on the west (-z) wall.
   // The firebox backing meets the stone. Only the trim projects into the room.
-  const study = { ...home, rug: { x: 1.45, z: 0, yaw: 0 }, worktop: { x: 2.43, z: 3.49, yaw: 100 },
-    bed: { x: 2.73, z: 1.58, yaw: -104.3 }, sofa: { x: 2.85, z: -.25, yaw: -87.74 },
+  const study = { ...home, rug: { x: -2.3, z: 0, yaw: 0 }, worktop: { x: 2.43, z: 3.49, yaw: 100 },
+    bed: { x: 2.51, z: 1.58, yaw: -104.6 }, sofa: { x: 2.66, z: -.39, yaw: -86.4 },
     fireplace: { x: 2.44, z: -4.19, yaw: 90 } };
   const mantelScale = .75;
   const defaults = (layout, key, simple) => layout?.architecture?.partition ? compact.has(key) ? vestibule : partitioned :
@@ -37,10 +37,10 @@
     rocker: { name: "Rocking chair", w: 0.53, d: 0.51, y: 0.58 }
   };
   const studyBounds = { ...bounds,
-    rug: { ...bounds.rug, w: 2.07, d: 3.3 },
+    rug: { ...bounds.rug, w: 1.2, d: 3.3 },
     worktop: { name: "Laptop table", w: .42, d: .77, y: .56 },
-    bed: { name: "Sleeping beanbag", w: .65, d: .70, y: .42 },
-    sofa: { name: "Guest beanbag", w: .62, d: .69, y: .42 },
+    bed: { name: "Sleeping beanbag", w: .80, d: .82, y: .42 },
+    sofa: { name: "Guest beanbag", w: .80, d: .82, y: .42 },
     fireplace: { ...bounds.fireplace, w: .16, d: 1.32 * mantelScale, y: 1.63 } };
   const dimensions = (id, simple) => (simple ? studyBounds : bounds)[id];
   const present = (layout, id, simple) => typeof id === "string" && Object.hasOwn(home, id) && !!layout?.palette &&
