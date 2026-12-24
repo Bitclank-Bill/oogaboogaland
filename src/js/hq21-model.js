@@ -76,7 +76,8 @@ window.BL.hq21Model = (doorZ, shift) => {
     const end=Math.abs(x)<1.5 ? doorZ : 4.5;
     for(let z=-4.5;z<end-.001;){
       let len=z>=4.499 ? end-z : Math.min(4.5-z,z===-4.5?.7+rand()*2.6:2.8+rand()*1.4);
-      if(end>4.5 && z<4.499 && z+len>=4.499)len+=(4-len)*.45;
+      // A short B1 landing can end before the first projecting board.
+      if(end>4.5 && z<4.499 && z+len>=4.499)len=Math.min(end-z,len+(4-len)*.45);
       box(x,-.027,z+len/2,pitch-.002,.054,len-.003,["#855032","#9e603a","#875035","#995838","#a26540"][i%5],wood,.003);
       for(const s of [-1,1])box(x+s*.063,.001,z+.04,.009,.002,.009,metal,iron);
       z+=len;
@@ -613,7 +614,7 @@ window.BL.hq21Model = (doorZ, shift) => {
   for(const sign of [-1,1])hits.push([sign*(jamb+.04)-.12,sign*(jamb+.04)+.12,start,doorZ,4.2]);
   return {parts,hits,door,hearth,halfWidth,shift,fireX:fireX+shift,lanternX:lanternX+shift,chairs,tail,catHead,sections,patch,masonry,jamb,pillow};
 };
-window.BL.hq21Pass = (gl,model,image,patio,fromEye,applyView,modelToWorld) => {
+window.BL.hq21Pass = (gl,model,image,patio,fromEye,applyView,modelToWorld,cutaway) => {
   "use strict";
 const {parts,door,hearth,chairs,tail,catHead,sections,patch,masonry}=model, {clamp}=BL.math;
 const {shift,halfWidth}=model;
@@ -940,6 +941,9 @@ vec3 bay(vec3 ray){
 }
 void main(){
  bright=vec4(0.,0.,0.,1.);
+ ${cutaway ? `// Keep the threshold and a short landing under the detached camera.
+ if(p.z>5.4 || p.y>3.84 || (p.y>.012 && p.z>4.19 && (eye.z>0. || p.z>4.55)))discard;
+ if(part==0 && p.y>.18 && p.x*sign(eye.x)>${halfWidth-.32})discard;` : ""}
  if(part==${door.area} && abs(p.x+build.z)>${model.jamb})discard;
  // Allow an orbiting camera to look in through the near wall.
  if((eye.y>4.21&&p.y>3.84)||(abs(eye.x)>${halfWidth-.07}&&p.x*sign(eye.x)>${halfWidth-.27})||

@@ -12,16 +12,20 @@
   let root, room, wallShift, camera, headquarters, solidProps, bed, original, crew;
   let gate, art, loading, model, pass, context, waitForDraw, terminal, desk, screen;
   let ready=false, approaching=false, inside=false, coldTime=0, waiting=0, failed=false;
+  const pictures = async () => {
+    const image = new Image(), patio = new Image();
+    image.src = BL.hq21Glass;
+    patio.src = BL.hq21Patio;
+    await Promise.all([BL.deferred.load("hq-hearth"),image.decode(),patio.decode()]);
+    return {image,patio};
+  };
   const load = async () => {
     const token = loading = {};
     try {
       // The hosted page carries only the two URLs. Start both pictures
       // alongside the model so opening the door costs one network round trip.
-      const image = new Image(), patio = new Image();
-      image.src = BL.hq21Glass;
-      patio.src = BL.hq21Patio;
-      await Promise.all([BL.deferred.load("hq-hearth"),image.decode(),patio.decode()]);
-      if (loading === token) art = {image,patio};
+      const ready = await pictures();
+      if (loading === token) art = ready;
     } catch {
       if (loading === token) fallback();
     } finally {
@@ -31,7 +35,7 @@
   const attach = (hub, hq, solids, view, actors) => {
     root = hub;
     camera = view;
-    room = hq.rooms.find(r => r.roomKey === key);
+    room = hq.mainRooms.hearthRoom || hq.rooms.find(r => r.roomKey === key);
     wallShift = room.width/2-3;
     headquarters = hq;
     solidProps = solids;
@@ -180,9 +184,14 @@
     if (stowed) gear(stowed,true);
   };
   const step = (dt,p,feet,actor,hub,hq,solids,view,actors) => {
+    // A transfer invalidates the old gate, seats, bed transform and any
+    // pending model upload before we bind to the new door's local frame.
+    const target=hq.mainRooms.hearthRoom;
+    if (root && (target ? room!==target : room.roomKey!==key)) leave();
     if (!root) attach(hub,hq,solids,view,actors);
     const site=headquarters.mainRooms.sites.get(room);
-    if (site?.layout?.room!==key || site.expiresAt || site.daysAway || site.layout.palette) {
+    if (!site?.layout || (site.portable ? site.builtIn!=="hearth" : site.layout.room!==key) ||
+        site.expiresAt || site.daysAway || site.layout.palette) {
       if (gate) reset();
       failed=false;
       return;
@@ -226,7 +235,32 @@
       (inside ? eyeZ>gate.z-.7 : eyeZ<gate.z+.7);
     gate.move(dt,ready && (approaching || crossing));
   };
+  // A detached editor owns its own GL resources. Never attach a second
+  // gate, widen the island bed, register solids or start the terminal.
+  const preview = async (scene, target, signal) => {
+    const images = await pictures();
+    signal.throwIfAborted();
+    const matrix = mat4.create(), projection = mat4.create(), local = {x:0,y:0,z:0};
+    mat4.fromTRS(matrix, {x:0,y:.012,z:0}, {x:0,y:-Math.PI,z:0}, fit);
+    const distance = target.radius-Math.hypot(target.entrance.x,target.entrance.z)-.37;
+    let model = BL.hq21Model(distance/fit.z,(target.width/2-3)/fit.x), pass;
+    scene.hearthPreview = (gl,view,viewProj,eyeViewProj,applyView,fromEye) => {
+      if (!pass) {
+        pass = BL.hq21Pass(gl,model,images.image,images.patio,fromEye,applyView,matrix,true);
+        model = null;
+      }
+      const p = view.position;
+      local.x = -p.x/fit.x; local.y = p.y-.012; local.z = -p.z/fit.z;
+      mat4.multiply(projection,viewProj,matrix);
+      pass.render(projection,local,1,eyeViewProj,p,null,0);
+    };
+    signal.addEventListener("abort", () => {
+      scene.hearthPreview = null;
+      pass?.dispose();
+    }, {once:true});
+  };
   const draw = (gl,scene,view,viewProj,day,eyeViewProj,applyView,fromEye) => {
+    if (scene.hearthPreview) return scene.hearthPreview(gl,view,viewProj,eyeViewProj,applyView,fromEye);
     if (scene!==root || view!==camera || !art) return;
     if (ready && !inside && !gate.open && !approaching) return;
     const p=view.position, dx=p.x-room.x, dz=p.z-room.z;
@@ -322,5 +356,5 @@
     }
     terminal.view(camera,size);
   };
-  BL.hq21 = {nearby,sit,step,draw,release,leave,deskView,get desk() { return desk; }};
+  BL.hq21 = {nearby,sit,step,draw,release,leave,deskView,preview,get desk() { return desk; }};
 })();

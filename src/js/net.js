@@ -787,6 +787,8 @@
       } else if (msg.ok) send(JSON.stringify({ t: "cabinet", op: "leave", id: msg.id, q: msg.q, ...(Number.isInteger(msg.slot) ? { slot: msg.slot } : {}) }));
     } else if (msg.t === "characters") {
       if (Array.isArray(msg.list)) for (const fn of characterSubscribers) fn(msg.list);
+    } else if (msg.t === "bedroom-changed") {
+      BL.roomPlacement?.receive?.(msg.key);
     } else if (msg.t === "feed") {
       for (const fn of feedSubscribers) fn(msg);
     } else if (msg.t === "highscore") {
