@@ -63,6 +63,7 @@ import { venueAudience, sendVenueAudience } from "./room-venue-voice.js";
 import * as transferVoice from "./voice-transfer.js";
 import * as voiceStage from "./voice-stage.js";
 import { readFeed } from "./feed-sources.js";
+import * as bedroomMoves from "./bedroom-moves.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
 const CLEANUP_JOBS_MAX = 64;
@@ -1209,6 +1210,12 @@ export class Room extends DurableObject {
     const list = changes.filter((c) => c && typeof c.handle === "string" && (c.digest === null || /^[a-f0-9]{64}$/.test(c.digest))).slice(0, 8)
       .map((c) => ({ handle: c.handle, digest: c.digest }));
     if (list.length) this.broadcast({ t: "characters", list });
+  }
+
+  // Binding only. The account comes from the authenticated Worker route.
+  commitBedroom(id, body) {
+    if (this.ctx.id.name !== "island") return null;
+    return this.ctx.blockConcurrencyWhile(() => bedroomMoves.commit(this, id, body));
   }
 
   // Binding-only account API. Saving in the hosted Studio never opens or replaces a room socket.

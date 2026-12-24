@@ -468,8 +468,13 @@ test("the island's states and caves come from Oogatron's stats, as a page's crew
 test("a world that cannot read Oogatron starts from the stats every deploy bakes into the page, as a page does", async () => {
   const h = harness();
   h.clock.now = Date.parse(globalThis.BL.jumbotronData.meta.generated_at) + 30 * 60e3;
-  await h.join(1, "island:crew:v1");
-  const sim = h.host.game.sim, now = h.clock.now, cast = castFrom(CAST_ROWS), check = globalThis.BL.islandSim.create();
+  const { ws } = await h.join(1, "island:crew:v1");
+  await h.host.working;
+  // The first reading advances the world ahead of the host clock even when both bindings are absent.
+  // Compare the page's activity at the same published world instant, including across a contribution boundary.
+  const now = states(ws).at(-1).s.at;
+  assert.equal(now, h.host.game.state().at);
+  const sim = h.host.game.sim, cast = castFrom(CAST_ROWS), check = globalThis.BL.islandSim.create();
   applyStats(cast, globalThis.BL.jumbotronData, now);
   check.setCast(cast);
   applyActivity(check, cast, now);
@@ -477,6 +482,35 @@ test("a world that cannot read Oogatron starts from the stats every deploy bakes
   assert.equal(wants(sim), wants(check), "each Ooga's state and caves as the baked snapshot gives them");
   assert.notEqual(wants(sim), wants((() => { const plain = globalThis.BL.islandSim.create(), bare = castFrom(CAST_ROWS); plain.setCast(bare); applyActivity(plain, bare, now); return plain; })()),
     "which is not the cast's own bundled dates");
+});
+
+test("the baked reading crosses the working-hour boundary at the published world instant", async () => {
+  const original = globalThis.BL.jumbotronData;
+  const generated = Date.parse("2030-01-01T12:00:00Z"), now = generated + 30 * 60e3;
+  const member = castFrom(CAST_ROWS).find((c) => !c.maintainer);
+  const stamp = new Date(now - 3600e3 + 500).toISOString();
+  globalThis.BL.jumbotronData = { meta: { schema_version: 3, org: "OogaBoogaX", generated_at: new Date(generated).toISOString() },
+    contributors: [{ login: member.login, last_seen_at: stamp }],
+    repos: [{ name: "lightningfoundry", contributors: [{ login: member.login, last_seen_at: stamp }] }] };
+  try {
+    const h = harness({ now });
+    const { ws } = await h.join(1, "island:crew:v1");
+    await h.host.working;
+    const at = states(ws).at(-1).s.at, cast = castFrom(CAST_ROWS), check = globalThis.BL.islandSim.create();
+    applyStats(cast, globalThis.BL.jumbotronData, now);
+    check.setCast(cast);
+    applyActivity(check, cast, now);
+    assert.equal(check.byName(member.name).want, 0, "still working at the host clock");
+    assert.notEqual(check.byName(member.name).mask, 0, "the cave is active");
+    assert.ok(at > now + 500, "the published world crosses the hour");
+    applyActivity(check, cast, at);
+    const actual = h.host.game.sim.byName(member.name), expected = check.byName(member.name);
+    assert.equal(expected.want, 1, "chilling at the published instant");
+    assert.equal(expected.mask, 0, "the cave is no longer active");
+    assert.deepEqual([actual.want, actual.mask], [expected.want, expected.mask]);
+  } finally {
+    globalThis.BL.jumbotronData = original;
+  }
 });
 
 test("the island's update reads who is active and the pile, one short socket every few minutes, and keeps both while it sleeps", async () => {

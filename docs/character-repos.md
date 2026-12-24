@@ -165,7 +165,7 @@ before deciding whether to share anything.
 | --- | --- |
 | No repository | A complete standard 2 proposal in `publish/` if the samples match |
 | Standard 2 with no character | Only the proposed manifest and new character in `publish/`. Keep the other files. See the movement requirement below |
-| A declared body in either layout, including a former handle | A second comparison against your checked-out JSON and the island builder in `reference/` for inspection. No replacement, even on an exact match |
+| A declared body in either layout, including a former handle | A second comparison against your checked-out JSON and the island builder and portrait in `reference/` for inspection. No replacement, even on an exact match |
 | A roster entry without an appearance, or an existing approved offline bake | No new migration. Keep your personal version |
 
 A different body digest can reflect edits the poses don't show. Preserve
@@ -199,6 +199,41 @@ the migration on the default branch. For a first body you can instead
 remove that handle from the manifest, keeping the file and other settings.
 Confirm the earlier digest or withdrawal after sync.
 
+### Audit the whole custom cast
+
+After both builds, run this in the same clean OBL checkout.
+
+```sh
+node scripts/personal-ooga.mjs audit untracked/cast-review
+```
+
+Use a new directory each time. The report includes every custom appearance,
+including reviewed offline bodies. It checks that expanding shared references
+reproduces each builder exactly. It compares fresh bodies through the game
+reader. For an offline body, it checks the built digest and legacy source,
+withdraws the body and restores it. The legacy builder can differ from the
+source used to make that body.
+
+Optionally add a directory as the last argument. Save the full public
+list there as `published.json` and each listed custom body from
+`/api/characters/published/<digest>` as `<digest>.json`. The audit checks
+the owner, handle (including a known rename) and body digest before
+rendering. A missing file or invalid input stops the audit. With no
+snapshot, publication status is unchecked. Unlisted only means absent
+from the supplied list. Check the owner's repository before migrating.
+
+Open `README.md` for comparison sheets. In `audit.json`, check the candidate
+and publication separately. A candidate mismatch exits nonzero. Publication
+differences call for owner review and leave the export check independent.
+Preserve the owner's edits even if the samples match. The report stages
+nothing for publication. Keep the output local.
+
+Review the shared helper names, fit and wardrobe evidence, and matching
+quoted names in top-level JS files under `src/js`, `src/ooga-chat` and
+`worker/src` (excluding `.gen.js`). These references can include roles,
+credits or artwork and miss indirect dependencies. No result authorizes
+removing a fallback, transferring permissions or changing the Chat atlas.
+
 ### Individual checks and exports
 
 Start with the owner’s approval and the current reviewed cast file. Use the
@@ -217,9 +252,10 @@ Use `check --all` for the whole custom cast, or list several handles after
 `check`. The survey skips identity-only entries and existing offline
 bakes. A difference exits nonzero and names what needs review. The check
 loads a fresh bake through the game's publication reader and compares
-portrait, standing, walking, running and seated images and poses, each
+portraits at both game and Chat sizes, standing, walking, running and seated images and poses, each
 current shared hat and its fit, axe swings, rifle aim, reloads and swaps,
-wardrobe support and voice with the reviewed cast. A head must take a
+wardrobe slots, a height change and reset where supported, signature action
+selection and voice with the reviewed cast. A head must take a
 shared hat unless the reviewed original and its copy both keep a one-piece
 gas mask with no removable hat and both refuse shared hats. The ordinary
 character baker still requires a compatible head for new designs.
@@ -234,7 +270,9 @@ encoding and pass the same image and pose checks.
 Deploy readers with coordinate table support before publishing a fresh
 migration. Older readers reject unknown mesh fields.
 The output directory must be new. It contains a standard 2 manifest, the
-Worker-validated body and the personal builder in `character/<handle>/src/`.
+Worker-validated body, an 80 by 80 `character/<handle>/portrait.png` and
+the personal builder in `character/<handle>/src/`. This portrait is a local
+candidate for offline review. Publishing it does not change Chat’s atlas.
 The tool rejects a mismatched owner, stale source stamp or equipped bake.
 Shared models, animation, collision, item rules and validation stay in OBL.
 The reviewed offline fallback stays in place until a separate review.
@@ -254,7 +292,7 @@ entry or character folder under the current or former name stops the
 addition. Compare the owner's version separately and keep their changes.
 Identity-only roster entries have no appearance to export.
 
-Where reviewed builders share identical routines, the export can leave a
+Where reviewed builders share identical routines or constants, the export can leave a
 `// OBL helper` line in their place. Keep these lines in the personal source.
 The [local author command](#local-authoring-with-a-reviewed-fallback) expands
 each name and hash from that handle's reviewed island file before baking.
@@ -729,6 +767,125 @@ the same display rules. In your new room, choose **Copy update prompt** to
 get help changing just the `room` key in `main-room/room.json` before you
 publish more changes. The island leaves your repository untouched. A file
 that still names your old door cannot undo the move or replace its new owner.
+
+### Local bedroom editor
+
+This draft is available only on a loopback Worker with `BEDROOM_EDITOR=1`
+and migrations `0052` and `0053`. Public islands keep the rules above. The signed-in
+owner opens **Edit room** on their permanent room card. The private 3D
+view stays open while choosing a layout, managing designs and positioning
+furniture. Click or tap a movable item in the room or choose it in the
+Furniture dropdown. The desk moves with its chair and drawers, the cabinet
+with its shelves and books, and the hearth with its candle. The bed, rug,
+sofa and rocking chair have separate positions. Fixed wall fittings stay
+in place. Keep the cabinet and the desk monitor clear of the power and
+light switches. The desktop can sit below a switch if the screen leaves
+it accessible. The sofa, rocker and hearth use the interactive interiors module.
+Drag to move a furnishing. Drag any gold corner around its
+centre to turn it, or type the angle in **Turn (°)**. Both controls show
+the same angle. You can also enter a position in metres. Grid snapping is
+optional. Dragging, resetting, undoing and redoing show a private preview.
+**Confirm** publishes a valid placement. **Cancel** discards it. Undo and
+redo last for the current editing session.
+
+Drag empty space to orbit and tilt the camera. A right-button drag also
+works over furniture. Scroll or pinch to zoom where you're pointing, or
+use the rotation arrows and zoom buttons below the room. Above 100% zoom,
+turn on **Pan** and drag anywhere, including over furniture. Turn **Pan**
+off to move items again. You can also Shift-drag, drag with the middle
+mouse button or slide two fingers to pan. The arrow keys pan when the
+active **Pan** button has focus. Zooming back to 100% recentres the room.
+**Reset view** also restores the starting angle. Looking around leaves
+your placement, active layout and undo history alone.
+
+With bedroom access enabled, open **My Room** in your profile to see your
+saved layouts and which one is active. Choose **Preview** to look around.
+**Use layout** asks for confirmation before it changes the room. Viewing
+other designs leaves the selection alone. Visit your room to move furniture.
+
+**Manage** organizes three named designs. Duplicate a layout under a new name,
+preview an inactive design or confirm a switch. Switch away before deleting a
+design. The original Home design follows verified repository updates. A duplicate keeps
+a snapshot. A conflicting update keeps the last valid design until the owner
+reviews the new position. With lighting and interiors enabled, a duplicate
+starts with the same switch and furnishing settings. They then change
+independently. Restoring the active layout returns it to the repository
+design and resets its settings to defaults, leaving other layouts alone.
+A move preview shows only your own decor at the new door. If the active
+layout would block the new entrance or another furnishing, adjust it or
+switch layouts before moving. A saved copy can travel with you even when
+it needs adjustments. Choose **Review room update** to reposition the
+highlighted item or **Reset item** to try its starting position at this
+door. Confirming a repair keeps the copy private until you choose **Use
+layout**. This also works for designs kept after losing a claim.
+
+The repository key starts a claim. Updates follow the current assignment,
+even when the file still names an old door. Linking a replacement repository
+keeps existing designs private until you select one. New named variations
+can fill free slots while the saved designs stay private. If your backup
+wins an expired hold, an earlier unchanged response cannot prevent the
+next sync from importing variations. If your own sync settles the hold,
+it can publish the current file or withdraw decor immediately.
+
+An owner cannot edit a quarantined design in the game. If a saved copy
+is quarantined, a corrected repository publication switches back to Home
+and keeps the copy private. If Home was deleted or needs a repair, the
+room shows the corrected preset while all saved designs stay private.
+
+Migration `0053` records existing built-in interiors once. The fireside room
+follows the permanent holder of HQ 21 with a plain layout at migration time.
+The stone room follows its original contributor if they hold HQ 33 with a
+plain layout then. Later claims at those doors grant neither build. On the
+local island the account's build appears on any active standard door with
+a plain layout. A preset takes its place until the owner removes the preset.
+
+For the original owner of The Den with an existing permanent claim,
+the claimed room stays active and The Den joins the library as a fixed
+design. HQ 13 and The Den share one door and one guest list. B1 6 stays
+reserved with its old sign and bed hidden while that claim exists. The
+owner can rename both original designs and switch between them. Neither
+can be deleted. If all slots are already full, **Manage** lets the owner
+free a slot before adding The Den. The Den travels with the owner and
+fits its curtain and folded doors to the destination.
+
+On WebGL, **Edit room** and **Preview my room here** show the owner's
+fireside or stone room when the selected design has no preset. Orbit, zoom
+and pan work as usual. The custom furniture stays fixed. The preview does
+not run the desk, seats or door. If WebGL or the artwork is unavailable,
+the caption identifies the standard room shown instead. Switching designs
+or restoring a layout sends everyone in the room back to the hall.
+
+On the local editor island, a format 1 preset can add a `layouts` array of
+up to two named variations in the same 2 KiB file. Each entry supplies a
+unique `name` and the settings it changes. It inherits the main preset and
+cannot set its own door or format. For example, add this field to a furnished
+preset.
+
+```json
+"layouts": [
+  { "name": "Moonlit library", "palette": "midnight", "lighting": "ice" },
+  { "name": "Cedar cabin", "palette": "cedar", "furniture": "console" }
+]
+```
+
+Use the same repository name to update a variation. An in-game rename changes
+its display name. A duplicate is independent. Imports fill available slots
+without replacing local snapshots. Each preset can include a validated
+[`architecture` object](bedroom-architecture.md) for its window, lights,
+door and partition. The shelf light moves with the cabinet and shares
+the master switch with the fixed lanterns.
+Only the active design goes into the claim. Copying or deleting a slot keeps
+its lighting and interactive state aligned.
+
+The desk or console has the stable ID `worktop`. Its local metres and yaw in
+degrees also position the chair, drawer travel, interaction targets and
+standing point. In the combined build the interiors controller replaces the
+static drawer fronts, updates the seat and handles with the worktop and
+refuses a move while the chair is occupied. The detached preview passes
+`privatePreview` so it cannot open a live interaction session. It uses the
+architecture builder for the saved window and lighting, cuts away the
+near partition, and shows the visible mesh and active light counts. Keep shared editing disabled
+until occupancy, relocation and access checks cover the same changes.
 
 ## Personal wardrobe
 

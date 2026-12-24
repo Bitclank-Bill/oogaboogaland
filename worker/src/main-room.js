@@ -1,5 +1,7 @@
 // Personal room claims, transfers and decor. The island owns the door, floor plan, lighting
 // budget, collision, beds and every anchor. No locations or assets in JSON.
+import "../../src/js/bedroom-design.js";
+import "../../src/js/room-placement.js";
 import { revisionOf } from "./appearance-revisions.js";
 import { contributorRows, oogatron, readContributorSnapshot } from "./contributor-policy.js";
 
@@ -233,6 +235,14 @@ const movable = async (db, key) => {
   return row;
 };
 
+// Only the island can write placements. A short entrance can change the
+// inner wall and default furniture positions. Check both directions against
+// the exact same claim snapshots pinned by the transfer transaction.
+const fits = (row, key) => {
+  const layout = row.layout && JSON.parse(row.layout);
+  return !layout?.placements || !globalThis.BL.roomPlacement.conflict(layout, layout.placements, key);
+};
+
 // PUT is distinct from the original reservation POST even with an older Worker.
 // Source always means the offerer's door, including when the recipient accepts.
 // The island can refresh admission directly under its input gate. Calling
@@ -255,6 +265,7 @@ export const changeRoom = async (env, id, body, refresh = true) => {
   if (!a || !move && !b) return false;
   if ((accept ? b : a).player_id !== id) return false;
   if (!move && (accept ? a : b).login !== other) return false;
+  if (!fits(a, room) || accept && !fits(b, source)) return false;
   const remote = accept ? source : room;
   if (!move && (await inactiveRooms(env, remote, id)).has(remote)) return false;
 
@@ -287,7 +298,7 @@ export const changeRoom = async (env, id, body, refresh = true) => {
 // Avoid a write on every visitor poll. Never show an expired door as free
 // before the first valid backup has received it.
 export const roomRows = async (db, env) => {
-  const query = db.prepare(`SELECT m.room_key, m.layout, p.login, r.player_id AS id,
+  const query = db.prepare(`SELECT m.room_key, m.layout, p.login, r.player_id AS id, m.player_id AS claimant,
       (SELECT token FROM appearance_owners WHERE player_id = m.player_id) AS token,
       CASE WHEN p.last_login_at = 0 AND w.installation_id IS NOT NULL THEN NULL ELSE r.checked_at END AS checked_at, NULL AS expires_at, 0 AS waiting, NULL AS occupant
     FROM main_room_claims m LEFT JOIN character_repos r USING(player_id, repo_id)
@@ -296,7 +307,7 @@ export const roomRows = async (db, env) => {
     AND NOT EXISTS (SELECT 1 FROM character_blocks b WHERE b.player_id = r.player_id)
     WHERE NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = m.room_key)
     UNION ALL SELECT h.room_key, CASE WHEN old.login IS NOT NULL THEN m.layout END,
-      p.login, h.player_id, (SELECT token FROM appearance_owners WHERE player_id = m.player_id), r.checked_at, h.expires_at, b.player_id IS NOT NULL, old.login
+      p.login, h.player_id, m.player_id, (SELECT token FROM appearance_owners WHERE player_id = m.player_id), r.checked_at, h.expires_at, b.player_id IS NOT NULL, old.login
     FROM main_room_holds h JOIN players p ON p.id = h.player_id LEFT JOIN character_repos r USING(player_id)
     LEFT JOIN main_room_backups b ON b.room_key = h.room_key
     LEFT JOIN main_room_claims m ON m.room_key = h.room_key AND m.player_id = h.replaces
