@@ -54,7 +54,8 @@ After a handoff the visible page checks every 20 seconds for up to 20 minutes. W
 optional files or a metadata retry remain, automatic checks read the synced commit without
 using the owner's daily file checks. **Check now** still requests a fresh sync. The account's
 copy time in localStorage lets a reload resume checks for up to two days. Successful completion
-clears it. A publishing hold stops polling.
+clears it. A timeout on reload resumes the retry card only for a recent handoff.
+A publishing hold stops polling.
 
 Folded under it, for a player with no agent, where the Worker can save to repositories:
 

@@ -219,7 +219,7 @@
       // The publication is authoritative even when its optional metadata times out. Never leave
       // a stale download button up for a now-published body, or announce completion prematurely.
       if (next.uncertain && !next.needed) {
-        if (!needed || !next.published) return null;
+        if (!next.published || (!needed && !askedLately(id))) return null;
         next.needed = next.retry = true;
       }
       return next;
