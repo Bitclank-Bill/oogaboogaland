@@ -355,8 +355,26 @@ building the Worker data.
 node scripts/personal-ooga.mjs room "$checkout" "$layout" untracked/room-update
 ```
 
-Review both files together. This directory contains only the proposed
-`ooga.json` and `main-room/room.json`. Keep all other files in the checkout.
+Use a new output directory outside the personal checkout. Review both files
+together. This directory contains only the proposed `ooga.json` and
+`main-room/room.json`. Keep all other files in the checkout. The input is a
+complete room file. When editing one design, start with the current file and
+preserve the other variations. Named [layouts](#bedroom-editor) keep just
+their overrides so they can inherit later changes to Home. The hosted
+editor's [architecture](bedroom-architecture.md) and all variations share
+the 2 KiB limit. The tool uses compact JSON if indentation would exceed it.
+
+Check either the proposed directory or an existing standard 2 checkout
+without writing anything.
+
+```sh
+node scripts/personal-ooga.mjs room untracked/room-update
+node scripts/personal-ooga.mjs room "$checkout"
+```
+
+Both forms report the file's door key and design names. An earlier door key
+can remain after a move. Check the current assignment and active layout on
+the island. Editor settings, saved copies and guest lists stay with OBL.
 The command never reserves a room or checks live availability. The Worker
 decides eligibility and assignment at publication. Until the owner wants a
 room, leave `mainRoom` absent. A personal builder stays local. New objects,
