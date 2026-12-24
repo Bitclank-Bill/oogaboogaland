@@ -9,6 +9,13 @@ const BASE_HEADERS = { "cache-control": "no-store", "x-content-type-options": "n
 export const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { ...BASE_HEADERS, "content-type": "application/json; charset=utf-8", ...headers } });
 
+// Old island pages and Chat edges use the disabled response to keep their bundled cast.
+export const retiredCharacterAsset = (request) => {
+  const headers = { ...BASE_HEADERS, "cross-origin-resource-policy": "same-origin", "content-type": "application/json; charset=utf-8" };
+  if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405, { ...headers, allow: "GET, HEAD" });
+  return new Response(request.method === "HEAD" ? null : '{"error":"catalog_disabled"}', { status: 404, headers });
+};
+
 export const text = (body, status, headers = {}) =>
   new Response(body, { status, headers: { ...BASE_HEADERS, "content-type": "text/plain; charset=utf-8", ...headers } });
 

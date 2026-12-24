@@ -407,7 +407,6 @@
       });
       feeding.open(mode === "demo");
     };
-    BL.oogaChatPortraits?.configure(() => adapter.contributors());
     // Renamed elsewhere (on the island, or in another of this account's tabs or devices: the Room's `renamed`, through
     // the Commons): the account controller takes the name at once and has the server ask the island for it, so this
     // account's chosen name here follows the island's (ooga-chat-auth.js `renamed`). Never written back: the island's own
