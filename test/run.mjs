@@ -58592,6 +58592,19 @@ const gillChecks = (BL) => {
     record("gills: another player's copy sways them too, and is otherwise the copy it was", same && Math.max(...turns) <= 0 && Math.min(...turns) < -0.1, JSON.stringify({ same, least: Math.min(...turns), most: Math.max(...turns) }));
     pool.dispose();
   } finally { BL.net = oldNet; }
+  // The clean room's visor is sized once, as the suit goes on: the same glass wherever the gills are then.
+  const suit = BL.cleanroomSuit.create({ renderer: { releaseGeometry: noop } }), gill = BL.models.geometry();
+  gill.verts = [0, 0, -0.03, 0.5, 0.3, 0.06, 0.45, 0, 0.06]; gill.faces = [{ i: [0, 1, 2], c: [200, 100, 255] }];
+  const suited = (back) => {
+    const cave = BL.models.caveman(BL.contributors.traitsFor(BILL)), gills = grow(cave);
+    gills.forEach((node, k) => { node.geometry = gill; node.scale.x = k ? 1 : -1; node.rotation.y = k ? back : -back; node.rotation.z = k ? back / 8 : -back / 8; });
+    S.addChild(S.createNode(), cave.root); suit.wear(cave, 1);
+    return { glass: cave.parts.head.children.at(-2).geometry, held: gills[1].rotation.y === back && gills[1].rotation.z === back / 8 };
+  };
+  const visors = [0, 0.1, 0.18, 0.377].map(suited);
+  record("gills: a clean-room visor is the same size wherever they had swayed to, and they carry on from there",
+    !!visors[0].glass && visors.every((v) => v.glass === visors[0].glass && v.held), JSON.stringify({ sizes: suit.stats().visors, glass: !!visors[0].glass, held: visors.map((v) => v.held) }));
+  suit.dispose();
 };
 
 const petChecks = BL => {

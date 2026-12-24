@@ -47,7 +47,8 @@
     return false;
   };
   const ease = (x) => x * x * (3 - 2 * x);
-  // As they were built. A bed is fitted to every mesh on the head (crew.js `fitSleepPose`), so it asks for this first.
+  // As they were built. A bed (crew.js `fitSleepPose`) and a clean-room visor (cleanroom-suit.js) are fitted to every mesh
+  // on the head, so they ask for this first.
   const restGills = (cave) => {
     const gills = cave.parts.gills;
     if (gills) for (let i = 0; i < gills.length; i++) gills[i].rotation.y = gills[i].rotation.z = 0;
