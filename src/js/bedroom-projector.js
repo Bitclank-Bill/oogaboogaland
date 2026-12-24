@@ -6,6 +6,7 @@
   const { bevelBox, box, cached, lathe, merge, moved, noShadow, turnedZ } = BL.models;
   const width = 5.6, scale = width / BL.bedroomLaptop.width, height = BL.bedroomLaptop.height * scale;
   const top = 3.91, centre = top - (height + .16) / 2;
+  const clothX = -3.51, cabinetDepth = .31;
   const black = "#181b25", metal = "#424956", brass = "#c18b50";
   const block = (w, h, d, color, x = 0, y = 0, z = 0) =>
     bevelBox({ w, h, d, color, emissive: .11, offset: { x, y, z } });
@@ -19,7 +20,7 @@
       disc([[0, .382], [.084, .382], [.066, .391], [0, .396]], "#2c465d", -1)];
     for (const side of [-1, 1]) for (let i = 0; i < 7; i++)
       body.push(block(.012, .116, .013, black, -.295, .031, side * (.19 + .031 * i)));
-    const speaker = [block(.31, 1.25, .58, "#623c2c"), block(.038, 1.19, .53, black, .158),
+    const speaker = [block(cabinetDepth, 1.25, .58, "#623c2c"), block(.038, 1.19, .53, black, .158),
       block(.08, 1, .3, metal, -.175), block(.016, .027, .122, brass, .18, -.524)];
     for (const [y, r] of [[-.19, .217], [.296, .124]]) {
       speaker.push(moved(disc([[0, .176], [r, .176], [r, .2], [.9 * r, .212], [0, .212]], metal, 1), 0, y, 0),
@@ -35,22 +36,22 @@
       rail: noShadow(block(.087, .063, width + .22, black))
     };
   });
-  const build = (screen, picture, depth) => {
-    // The midpoint from the outer cloth edge to the corner gives a
-    // speaker the same clearance on both sides, including its cabinet.
-    const speaker = (depth + width + .16) / 4;
+  const build = (screen, picture, wallEnd) => {
+    // Centre each cabinet between the cloth and the cut corner. Keep its
+    // front level with the cloth so the gaps line up from either seat.
+    const speaker = (wallEnd + (width + .16) / 2) / 2, speakerX = clothX - cabinetDepth / 2;
     const kit = hardware();
     picture(kit.body, 3.32, 3.72, 0, 0);
     const lamp = picture(kit.lamp, 3.32, 3.72, 0, 0);
     picture(kit.roller, -3.55, top + .09, 0, 0);
-    const cloth = picture(kit.cloth, -3.51, top, 0, 0);
-    const rail = picture(kit.rail, -3.51, top, 0, 0);
+    const cloth = picture(kit.cloth, clothX, top, 0, 0);
+    const rail = picture(kit.rail, clothX, top, 0, 0);
     const image = picture(screen.geometry, -3.48, centre, 0, Math.PI / 2);
     image.scale.x = image.scale.y = scale;
     lamp.visible = image.visible = cloth.visible = false;
     let travel = 0;
-    return { on: false, image, left: picture(kit.speaker, -3.53, centre, speaker, 0),
-      right: picture(kit.speaker, -3.53, centre, -speaker, 0),
+    return { on: false, image, left: picture(kit.speaker, speakerX, centre, speaker, 0),
+      right: picture(kit.speaker, speakerX, centre, -speaker, 0),
       step(dt) {
         const target = this.on ? 1 : 0;
         if (travel === target) return;

@@ -2075,10 +2075,11 @@
     let reloadPrompt = false;
     const syncWeaponHud = () => {
       const cave = player(), weapon = cave && cave.weapon;
-      // With no weapon to aim, combat's crosshair is a single dot: none owned, or all of them laid under the hammock.
-      const unarmed = String(!!weapon && (!weapon.primaryOwned && !weapon.secondaryOwned || !!cave.camp.seat?.lying));
+      // Combat uses a dot when the Ooga owns no weapons or has parked them to rest.
+      const seat = cave?.camp.seat;
+      const unarmed = String(!!weapon && (!weapon.primaryOwned && !weapon.secondaryOwned || !!seat?.lying || !!seat?.beanbag));
       if (reticle.dataset.unarmed !== unarmed) reticle.dataset.unarmed = unarmed;
-      const ready = !!crew?.weaponsEnabled && !!weapon && !cave.grabbedBy && !crew.sleeping && (!cave.camp.seat || cave.camp.seat.allowWeapons) && !cave.bedTravel.mode;
+      const ready = !!crew?.weaponsEnabled && !!weapon && !cave.grabbedBy && !crew.sleeping && (!seat || seat.allowWeapons) && !cave.bedTravel.mode;
       const primaryReady = ready && weapon.primaryOwned;
       const secondaryReady = ready && weapon.secondaryOwned;
       if (primaryButtonCave && (primaryButtonCave !== cave || !primaryReady || !weapon.primaryEquipped)) {
@@ -2303,7 +2304,7 @@
     // alone; the scene gives the view back for the new mode itself.
     const modeAction = (action, held = false) => {
       const cave = player();
-      if (cave && (firstOnly || cave.camp.seat?.beanbag)) {
+      if (cave && firstOnly) {
         hud.hint("First person only in here");
         return true;
       }
@@ -3724,7 +3725,14 @@
       if (!seat?.beanbag) {
         const restore = cave && cave === bagViewer && beforeBag.view !== "first-person";
         bagViewer = null;
-        if (restore && !crew.sleeping) adopt(beforeBag);
+        if (restore && !crew.sleeping) {
+          // Keep the mode chosen in the bag when returning to third person.
+          if (beforeBag.combat !== cave.weapon.aiming) {
+            beforeBag.combat = cave.weapon.aiming;
+            beforeBag.view = beforeBag.combat ? "shoulder" : "orbit";
+          }
+          adopt(beforeBag);
+        }
         return;
       }
       if (cave !== bagViewer) {
