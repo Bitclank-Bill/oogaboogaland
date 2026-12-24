@@ -280,7 +280,7 @@
 
   // `showBed` redraws a bed after its `dressed` bedding is set or cleared.
   const create = (root, hq, viewed, holds, assignBeds, { renderer, camera, showBed, previewDoors }) => {
-    const doors = new Map(), sites = new Map(), visible = [], eligible = new Set();
+    const doors = new Map(), sites = new Map(), originals = new Map(), visible = [], eligible = new Set();
     displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
     let active = true, next = 0, request = 0, offset = 0, near = null, own = null, vacant = [];
@@ -731,6 +731,7 @@
         eligible.clear();
         for (const key of keys || []) if (doors.has(key)) eligible.add(doors.get(key).room);
         sites.clear(); visible.length = 0;
+        for (const site of originals.values()) visible.push(site);
         hearthRoom = null;
         denRoom = feed.denReserved ? null : undefined;
         login = user; ready = !!account; custom = !!account?.custom; backup = account?.backup; own = null;
@@ -820,6 +821,7 @@
       const signs = BL.net.state.bedroomAccess ? hq.roomSigns : hq.hangingSigns;
       if (underground) for (let i = 0; i < signs.length; i++) {
         const room = signs[i].room;
+        if (denRoom !== undefined && room === hq.denSite.source) continue;
         if ((eligible.has(room) || BL.net.state.bedroomAccess && !doors.has(room.roomKey)) && holds(room, p.x, feet, p.z, 1)) { closest = room; break; }
       }
       if (BL.petPresence?.home) BL.petPresence.visit(root, sites.get(closest), closest && viewed(closest) && holds(closest, p.x, feet, p.z, 0));
@@ -842,15 +844,24 @@
       }
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];
-        if (spaces.length && !site.expiresAt && !site.daysAway && site.layout) {
+        if (site.original) {
+          // Only the original assignment gets a gate here. A stored or
+          // relocated Den must not leave a second entrance in B1.
+          const session = BL.bedroomSession;
+          const assigned = session.connected || session.gates.size ? session.gates.has(site.room.roomKey) : previewDoors;
+          if (!assigned || site.original.room !== site.room) {
+            site.gates?.dispose();
+            site.gates = null;
+            continue;
+          }
+          site.gates ||= BL.bedroomGates.create(root, hq, site);
+        } else if (spaces.length && !site.expiresAt && !site.daysAway && site.layout) {
           // The hearth owns its door and its first-draw fence. HQ 33 has a painted window.
           const hearth = renderer.kind === "webgl2" && !site.layout.palette &&
             (site.portable ? site.builtIn === "hearth" : site.layout.room === "HQ-21");
-          if (!hearth) {
-            site.gates ||= BL.bedroomGates.create(root, hq, site);
-            site.gates.step(dt, p, feet, camera.position, actors);
-          }
+          if (!hearth) site.gates ||= BL.bedroomGates.create(root, hq, site);
         }
+        site.gates?.step(dt, p, feet, camera.position, actors);
         if (site.interior) stepInterior(site, now, p, feet);
         else if (site.group) {
           site.group.visible = viewed(site.room);
@@ -877,7 +888,16 @@
     // The visual owner of a custom door also need not be a standard gate.
     const spaces = [], petAt = { x: 0, y: 0, z: 0 }, previous = { x: 0, y: 0, z: 0 };
     let drive = null, petWindow = null;
+    const gatesFor = room => (sites.get(room) || originals.get(room))?.gates;
     const enablePrivacy = () => {
+      // These rooms already own their signs and beds. Share the entrance
+      // controller without putting a second assignment into the claim feed.
+      for (const original of hq.denSites) {
+        const room = original.source || original.room;
+        const site = { original, room, owner: original.spec.owner, gates: null };
+        originals.set(room, site);
+        visible.push(site);
+      }
       for (const sign of hq.roomSigns) {
         const room = sign.room;
         spaces.push({ room, s: Math.sin(room.angle), c: Math.cos(room.angle),
@@ -893,7 +913,7 @@
         const z = p.x * s - p.z * c;
         if (z < door - pad || z > room.radius + room.depth / 2 + pad ||
             Math.abs(p.x * c + p.z * s) > pad + (z < room.radius - room.depth / 2 - pad ? room.corridorWidth / 2 : room.width / 2)) continue;
-        const gates = sites.get(room)?.gates;
+        const gates = gatesFor(room);
         if (!pad && gates?.outsideWindow(p)) continue;
         if (BL.bedroomSession.gates.has(room.roomKey) || gates) return room;
       }
@@ -906,7 +926,7 @@
       const room = spaceAt(p), eye = camera.position;
       // A pet's eye alone never makes the driver an occupant.
       if (room !== spaceAt(eye) || room && BL.bedroomSession.gates.get(room.roomKey)?.inside === false) return false;
-      return !room || sites.get(room)?.gates?.labelsVisible(eye, p) !== false;
+      return !room || gatesFor(room)?.labelsVisible(eye, p) !== false;
     };
     const privateAt = p => {
       const room = spaceAt(p);
@@ -937,7 +957,7 @@
       const next = pet?.drive;
       if (!next) { drive = petWindow = null; return; }
       petAt.x = next[0]; petAt.y = next[1]; petAt.z = next[2];
-      const room = forbidden(petAt, 0), gates = room && sites.get(room)?.gates;
+      const room = forbidden(petAt, 0), gates = room && gatesFor(room);
       const crossed = gates && drive === next && BL.bedroomSession.gates.get(room.roomKey).pane &&
         (petWindow === gates || gates.crossesWindow(previous, petAt));
       // A solo pet can cross while its pilot stays on the ledge.
@@ -967,7 +987,7 @@
         eye.x = pet.x; eye.z = pet.z;
       }
       const room = forbidden(eye, radius);
-      if (room && !(petWindow && pet?.drive === drive && sites.get(room)?.gates === petWindow)) {
+      if (room && !(petWindow && pet?.drive === drive && gatesFor(room) === petWindow)) {
         const safe = haveEye && !forbidden(lastEye, radius);
         eye.x = safe ? lastEye.x : room.approach.x;
         eye.y = safe ? lastEye.y : room.floor + 1.6;
@@ -987,7 +1007,7 @@
     const cut = hide => {
       for (let i = 0; i < visible.length; i++) {
         const { group, plate } = visible[i];
-        hide(plate);
+        if (plate) hide(plate);
         if (group?.visible) for (let j = 0; j < group.children.length; j++) hide(group.children[j]);
       }
     };
@@ -1003,6 +1023,8 @@
       document.removeEventListener("keydown", escape, true);
       clearInterval(interval); card.remove(); reopen.remove();
       for (const site of sites.values()) remove(site);
+      for (const site of originals.values()) site.gates?.dispose();
+      originals.clear();
       sites.clear(); visible.length = 0;
     };
     return { step, cut, dispose, refresh, sites, open, nearby, footstep, fireAt, canvasCullAt, get hearthRoom() { return hearthRoom; },

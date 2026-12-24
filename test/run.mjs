@@ -24656,6 +24656,25 @@ const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHas
     JSON.stringify({ away: r.away, again: r.again, back: r.back }));
   record("hq bedroom: a sleeper's club, rifle and jetpack stand in view behind the mattress and in front of the headboard they lean on",
     r.sleep.asleep && r.sleep.gear.every((g) => g && g[0] > r.sleep.top - 0.05 && g[1] < r.sleep.board), JSON.stringify(r.sleep));
+  // Regression: the three fitted rooms have no standard claim rows. A
+  // neighbour opening a door changes the sound path, never our permission.
+  const gates = await b.evaluate(`(() => {
+    const H = __ooga.headquarters, session = BL.bedroomSession;
+    const rooms = H.denSites.map(site => site.room);
+    const sample = (mask, enter) => {
+      session.receive({ t: "bedrooms", gates: rooms.map(room => [room.roomKey, mask, enter, false, false]) });
+      H.mainRooms.step(-1, rooms[0].approach, 0, 1);
+      return rooms.map(room => {
+        const y = room.floor + 1.6, a = { ...room.entrance, y }, b = { x: room.x, y, z: room.z };
+        return [BL.mainRoom.cameraClear(a.x, y, a.z, b.x, y, b.z, .1), BL.mainRoom.transmission(a, b)];
+      });
+    };
+    try { return [sample(0, false), sample(1, false), sample(1, true)]; }
+    finally { session.disconnect(true); H.mainRooms.step(-1, rooms[0].approach, 0); }
+  })()`);
+  record("hq bedroom: original doors block sound when closed and only clear the camera for an admitted visitor",
+    gates.every((rows, i) => rows.length === 3 && rows.every(([clear, gain]) => clear === (i === 2) && gain === (i ? 1 : 0))),
+    JSON.stringify(gates));
 } };
 const hubBunkLadders = { name: "bunk ladders", why: "regression: walking into a bunk ladder must clear the lower mattress even on a long step, hold on release and land on the upper bed", run: async (b) => {
   const r = await b.evaluate(`(() => {
