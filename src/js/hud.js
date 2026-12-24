@@ -1118,6 +1118,7 @@
       // and `plain` with it gives a page that says its own note nearly all of it (the note stays for a screen reader).
       // Optional `hover(x,y)`, `dragStart(x,y)`, `dragMove(x,y)`, `dragEnd(cancelled)` and `onClose()` keep interactive
       // canvases in their own pixel coordinates; a captured drag suppresses its following click.
+      // `swipe` lets a drag sideways across the picture, by finger or mouse, turn a page as the chevrons do.
       // A `floating` board also supplies `paused` and `setPaused`, and keeps island input available.
       let board = null, boardShown = -1, boardDots = -1;
       let controlsHidden = saved?.controlsHidden === true;
@@ -1214,7 +1215,37 @@
         screenPoint.x = (e.clientX - r.left - el.boardScreen.clientLeft) * src.width / el.boardScreen.clientWidth;
         screenPoint.y = (e.clientY - r.top - el.boardScreen.clientTop) * src.height / el.boardScreen.clientHeight;
       };
+      // A swipe: the picture gives a little under the finger, and past SWIPE_PX across it turns the page on letting go.
+      const SWIPE_PX = 40;
+      let swipePointer = -1, swipeX = 0, swipeY = 0;
+      const endSwipe = () => {
+        if (swipePointer < 0) return;
+        const id = swipePointer; swipePointer = -1;
+        el.boardScreen.style.translate = "";
+        if (el.boardScreen.hasPointerCapture(id)) el.boardScreen.releasePointerCapture(id);
+      };
+      on(el.boardScreen, "pointerdown", e => {
+        if (swipePointer >= 0) { endSwipe(); return; }
+        if (!board?.swipe || board.count < 2 || e.button !== 0 || !e.isPrimary) return;
+        swipePointer = e.pointerId; swipeX = e.clientX; swipeY = e.clientY;
+        if (e.isTrusted) el.boardScreen.setPointerCapture(e.pointerId);
+      });
+      on(el.boardScreen, "pointermove", e => {
+        if (e.pointerId === swipePointer && !reducedMotion.matches) el.boardScreen.style.translate = `${Math.max(-60, Math.min(60, (e.clientX - swipeX) * 0.35))}px`;
+      });
+      on(el.boardScreen, "pointerup", e => {
+        if (e.pointerId !== swipePointer) return;
+        const dx = e.clientX - swipeX, step = dx < 0 ? 1 : -1;
+        endSwipe();
+        // (a press that moved is no pick of what it lands on)
+        if (Math.hypot(dx, e.clientY - swipeY) > 10) suppressScreenPick = true;
+        if (Math.abs(dx) < SWIPE_PX || Math.abs(dx) < Math.abs(e.clientY - swipeY)) return;
+        pageBoard(step);
+        if (!reducedMotion.matches) el.boardScreen.animate([{ translate: `${step * 60}px`, opacity: 0.3 }, { translate: "0px", opacity: 1 }], { duration: 160, easing: "ease-out" });
+      });
+      for (const type of ["pointercancel", "lostpointercapture"]) on(el.boardScreen, type, e => { if (e.pointerId === swipePointer) endSwipe(); });
       const finishScreenPointer = (cancelled) => {
+        endSwipe();
         if (screenPointer < 0) return;
         const id = screenPointer; screenPointer = -1;
         if (el.boardScreen.hasPointerCapture(id)) el.boardScreen.releasePointerCapture(id);
@@ -1566,6 +1597,7 @@
         el.board.classList.toggle("board-caption-above", !!board.captionAbove);
         el.board.classList.toggle("board-carousel", !!board.carousel);
         el.boardScreen.classList.toggle("board-pickable", !!board.pick && board.pickable);
+        el.boardScreen.classList.toggle("board-swipe", !!board.swipe);
         if (board.floating) {
           paintBoardControls();
           boardCenter.prepend(el.boardCaption);
