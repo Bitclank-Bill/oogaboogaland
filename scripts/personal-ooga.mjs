@@ -1,11 +1,12 @@
 // Local handoff from a reviewed cast file to its owner's standard 2 checkout.
 // Never load a personal builder, update a checkout, reserve a door or push.
 // Run npm run build:worker-data first for the Worker's current cast.
+import { createHash } from "node:crypto";
 import { constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sourceOf } from "./character-bake.mjs";
-import { expandHelpers, personalSource, sharedHelpers } from "./character-helpers.mjs";
+import { expandHelpers, HelperReferenceError, personalSource, sharedHelpers } from "./character-helpers.mjs";
 import { compareCast } from "./character-migration.mjs";
 import { auditCast } from "./character-audit.mjs";
 import fallbackPins from "../src/character-fallbacks.json" with { type: "json" };
@@ -151,11 +152,11 @@ export const ownerCast = (login, repo) => {
 };
 
 // Re-open the checkout after rendering. A previous handle keeps its own directory and current body.
-const checkedParent = (login, repo, row) => {
+const checkedParent = (login, repo, row, allowPinned = false) => {
   const { handle, named, source, personal, standard } = ownerCast(login, repo);
   if (!personal || handle !== row.handle || named !== row.named || source !== row.source || personal !== row.personal || standard !== row.standard)
     throw new Error("Expected the same declared character and checkout");
-  if (Object.hasOwn(offlineSources, handle)) throw new Error("Use the reviewed offline importer for " + handle);
+  if (!allowPinned && Object.hasOwn(offlineSources, handle)) throw new Error("Use the reviewed offline importer for " + handle);
   return dirname(characterPath(standard, named));
 };
 
@@ -201,15 +202,23 @@ const existingFile = (dir, path) => {
   return !!file;
 };
 
+const expectedFiles = (row, files) => {
+  if (files.size !== row.migration_files.length || row.migration_files.some(path => !files.has(path)))
+    throw new Error("Archive requirements changed. Rebuild Worker data and the game first.");
+  return files;
+};
+const migrationFiles = (row, builder, archived, portrait) => {
+  const files = new Map([["portrait.png", png(portrait)]]);
+  for (const [name, bytes] of legacyFiles(row.handle, builder, archived)) files.set("legacy/" + name, bytes);
+  return expectedFiles(row, files);
+};
+
 // Existing bodies are never staged. Their own rendered portrait is the candidate.
 // Only an exact fresh export can use the island builder as its editable source.
 export const completion = (login, repo, row, text, archived, portrait) => {
   const parent = checkedParent(login, repo, row), dir = join(repo, parent);
   const builder = builderFor(castSource(row.handle)), source = "src/" + row.named + ".js";
-  const files = new Map([["portrait.png", png(portrait)]]);
-  for (const [name, bytes] of legacyFiles(row.handle, builder, archived)) files.set("legacy/" + name, bytes);
-  if (files.size !== row.migration_files.length || row.migration_files.some(path => !files.has(path)))
-    throw new Error("Archive requirements changed. Rebuild Worker data and the game first.");
+  const files = migrationFiles(row, builder, archived, portrait);
   const additions = [], notes = [];
   if (existingFile(dir, source)) notes.push("Keep your existing " + source + ". Check your authoring workflow separately.");
   else if (row.personal === text && row.handle === row.named) files.set(source, builder);
@@ -241,8 +250,7 @@ const legacy = async (login, repo, out) => {
 
 // Compare a downloaded public list to the exact checked JSON, including
 // the Worker's mapping of a former name onto the current cast handle.
-export const verifyBody = async (login, repo, list) => {
-  const { handle, personal } = ownerCast(login, repo);
+const published = async ({ handle, personal }, list) => {
   if (!personal) throw new Error("No personal character declared for " + handle);
   const snapshot = JSON.parse(read(list, 1024 * 1024));
   const found = snapshot?.standard === 1 && Array.isArray(snapshot.characters)
@@ -250,6 +258,61 @@ export const verifyBody = async (login, repo, list) => {
   if (found.length !== 1 || found[0].digest !== await digestOf(personal))
     throw new Error(handle + " is missing or differs in the supplied publication list");
   return handle + " body matches the supplied publication list";
+};
+export const verifyBody = async (login, repo, list) => published(ownerCast(login, repo), list);
+
+// Compare text and bytes only. A source stamp can detect a stale builder,
+// but cannot certify what an owner's code would do if run.
+export const verifyFiles = (login, repo, row, archived, portrait) => {
+  const dir = join(repo, checkedParent(login, repo, row, true));
+  const pin = fallbackPins.characters[row.handle], fallback = castSource(row.handle);
+  const expected = pin ? expectedFiles(row, new Map([["portrait.png", pin.portrait], ["legacy/voxel.js", pin.voxel],
+    ["legacy/fit.json", pin.crown], ["legacy/shell.json", pin.shell]]))
+    : migrationFiles(row, builderFor(fallback), archived, portrait);
+  const source = "src/" + row.named + ".js", checks = [];
+  for (const path of [source, ...expected.keys()]) {
+    if (!existingFile(dir, path)) {
+      checks.push({ path, status: "missing" });
+      continue;
+    }
+    const bytes = read(join(dir, path), 1024 * 1024, null);
+    let same;
+    if (path === source) {
+      try {
+        const expanded = expandHelpers(bytes.toString("utf8"), fallback);
+        same = sourceOf(expanded) === JSON.parse(row.personal).made?.source;
+      } catch (error) {
+        if (!(error instanceof HelperReferenceError)) throw error;
+        same = false;
+      }
+    } else same = pin ? createHash("sha256").update(bytes).digest("hex") === expected.get(path)
+      : bytes.equals(Buffer.from(expected.get(path)));
+    checks.push({ path, status: same ? "match" : "review" });
+  }
+  if (present(dir, "legacy")) {
+    for (const file of readdirSync(join(dir, "legacy")))
+      if (!expected.has("legacy/" + file)) throw new Error("Review unexpected files in legacy/");
+  }
+  return checks;
+};
+
+const verifyMigration = async (login, repo, list) => {
+  const row = ownerCast(login, repo);
+  console.log(await published(row, list));
+  const report = (archived, portrait) => {
+    const checks = verifyFiles(login, repo, row, archived, portrait);
+    console.log(dirname(characterPath(row.standard, row.named)));
+    for (const { path, status } of checks) console.log(status, path);
+    if (checks.some(check => check.status !== "match")) {
+      console.log("Keep existing files. Check other source locations, custom artwork and unpublished edits with the owner.");
+      process.exitCode = 1;
+    }
+  };
+  if (Object.hasOwn(fallbackPins.characters, row.handle)) return report();
+  await compareCast([row], (handle, differences, text, result, existing) => {
+    if (!existing || differences.length) throw new Error(handle + " needs a fresh cast comparison");
+    report(result.archived, existing.portrait);
+  });
 };
 
 const migrate = async (login, target, out, complete = false) => {
@@ -391,6 +454,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   else if ((command === "legacy" && args.length === 3 && args[2]) || (command === "verify-legacy" && args.length === 2))
     await legacy(...args);
   else if (command === "verify" && args.length === 3) console.log(await verifyBody(...args));
+  else if (command === "verify-migration" && args.length === 3) await verifyMigration(...args);
   else if (command === "audit" && (args.length === 1 || args.length === 2))
     await auditCast(await auditRows(args[1]), args[0], !!args[1]);
   else if (command === "check" && args.length) {
@@ -421,5 +485,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
       exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text, result.portrait, result.archived);
     }, exact);
-  } else throw new Error("Expected complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir> or room <checkout> [<layout.json> <new-dir>]");
+  } else throw new Error("Expected complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json> or room <checkout> [<layout.json> <new-dir>]");
 }
