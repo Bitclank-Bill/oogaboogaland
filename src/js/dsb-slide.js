@@ -1,9 +1,14 @@
-// Bellyflop Classic. A local ride in the live DSB exterior, with the visitor's own Ooga.
+// Bellyflop Classic. Local controls and scoring, shared rider poses in the DSB exterior.
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,{clamp,lerp,quat}=BL.math,SEA=BL.dsbCoast.LEVEL,TAU=2*Math.PI;
   const AIR=1200,TOP_SPEED=46,LIFT_TICKS=324;
   const PICKUP=3.5,RETURN=6.1,THROW=1.35,BOUNCE=.95;
+  // Spare visual gait codes between pet mounts and ladders. The stride mix carries
+  // progress, so a spectator joining mid-ride needs no start event or private timer.
+  const MIN_RANGE=144,EXTRA_RANGE=61;
+  const LIFT=1710,DIVE=1711,CHUTE=1712,FLIGHT=CHUTE+100,PICKING_UP=FLIGHT+9;
+  const SAILING=PICKING_UP+EXTRA_RANGE+1,SHORE=SAILING+EXTRA_RANGE+1;
   const names=["Back cork left","Backflip","Back cork right","Left twist","","Right twist","Front cork left","Front flip","Front cork right"];
   const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
   const set=(v,x,y,z)=>{v.x=x;v.y=y;v.z=z;};
@@ -82,7 +87,7 @@
     return {cue,rush,glide,arm,slap,siren,stop,dispose:()=>{stop();horn.stop();alarm.disconnect();hit.disconnect();noise.stop();tone.stop();wash.disconnect();wind.disconnect();note.disconnect();}};
   };
   const create=({models,land,olympus,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer})=>{
-    const sheet=olympus.sheets[1];
+    const sheet=olympus.sheets[1],source=olympus.stream[0];
     const {track,ambulance,spray,plume,lift}=models,{boat,pad}=ambulance,{start,end}=track,body=avatar.root,p=body.position,parts=avatar.parts;
     const west=land.harborDecks.find(d=>d.id==="west"),east=land.harborDecks.find(d=>d.id==="east");
     const quay=land.harborDecks.find(d=>d.id==="quay");
@@ -92,12 +97,13 @@
     // Discard the spiral's full turns before blending into the boat's heading.
     const launchYaw=Math.atan2(s,c);
     const at={},ahead={},pose=quat.create(),turn=quat.create(),off=new Float32Array(3);
-    const centre=avatar.bodyHeight*.5-avatar.baseY,belly=avatar.bodyHeight*.21;
+    const belly=avatar.bodyHeight*.21;
     // Look over the brink to the spiral instead of into the back of the tank.
     const lip={},run={};
     track.sample(2.4,lip);track.sample(39,run);
     const heading=Math.atan2(run.x-lip.x,run.z-lip.z),hx=Math.sin(heading),hz=Math.cos(heading);
-    const topView={position:lip,yaw:heading+Math.PI,pitch:.76,dist:6};
+    const bankX=source.x+2.8,springReach=4;
+    const topView={position:{x:bankX,y:land.heightAt(bankX,source.z),z:source.z},yaw:1.25,pitch:.58,dist:5};
     const topX=lip.x-2.6*hx,topY=lip.y+13,topZ=lip.z-2.6*hz;
     const topCamera=mix=>{
       const tall=renderer.size.height>renderer.size.width;
@@ -105,15 +111,6 @@
       set(eye,lerp(eye.x,topX,mix),lerp(eye.y,topY,mix),lerp(eye.z,topZ,mix));
       set(target,lerp(target.x,topX+hx*6,mix),lerp(target.y,topY-12,mix),lerp(target.z,topZ+hz*6,mix));
       camera.fov=lerp(camera.fov,span,mix);
-    };
-    // Moving, zooming or turning away gives the camera back to the pilot.
-    const preview=()=>{
-      const o=pilot.orbit;
-      const left=Math.hypot(p.x-lip.x,p.z-lip.z)+Math.max(0,Math.abs(p.y-avatar.baseY-lip.y)-.45);
-      const turn=Math.abs(o.yaw-topView.yaw)+Math.abs(o.pitch-topView.pitch);
-      const mix=1-smooth(left+turn*3+Math.abs(o.dist-topView.dist));
-      if(mix>0)topCamera(mix);
-      return mix>0;
     };
     const returnView={position:noderunner.dropOff,yaw:noderunner.building.yaw+.41,pitch:-.2,dist:5};
     // Open sand between the last mooring and the coils and barrels uphill.
@@ -127,28 +124,35 @@
     const skip=panel.querySelector('[data-action="dsb-skip-lift"]'),ticket=document.getElementById("dsb-ticket");
     const headline=ticket.querySelector("strong"),description=ticket.querySelector("p"),board=ticket.querySelector("button");
     const reduced=matchMedia("(prefers-reduced-motion: reduce)");
-    let ticketTime=0,originX=0,originZ=0,flips=0,twists=0,corks=0;
-    const dismiss=()=>{ticket.hidden=true;ticketTime=0;};
+    let direct=false,ticketTime=0,originX=0,originY=0,originZ=0,flips=0,twists=0,corks=0;
+    const dismiss=()=>{ticket.hidden=true;ticketTime=0;direct=false;};
     const count=(n,name)=>n+" "+name+(n===1?"":"s");
-    const offer=completed=>{
-      originX=p.x;originZ=p.z;ticketTime=completed?15:12;
+    const offer=(completed,spring=false)=>{
+      direct=spring;originX=p.x;originY=p.y;originZ=p.z;ticketTime=completed?15:12;
       headline.textContent=completed?"Bellyflop Classic · "+state.score+"/10":"Olympus Bellyflop Classic";
       description.textContent=completed
         ?(state.moves?[flips&&count(flips,"flip"),twists&&count(twists,"twist"),corks&&count(corks,"corkscrew")].filter(Boolean).join(" · "):"A textbook belly flop!")+"\n"+state.range+" m through the air"
+        :spring?"The spring leads to the hidden slide.\nReady for a 94 m plunge?"
         :"Ready for a 94 m plunge?\nThe lift takes you straight to the top.";
       board.textContent=completed?"Ride Again":"Ride Slide";
       ticket.hidden=false;
     };
-    // Resolve only deliberate taps against the actual triangles. The channel's
-    // bounding sphere alone covers most of town. Keep it out of hover and combat.
-    const picker=BL.weaponTargets.create(models.targets.map(node=>({node,owner:models}))),ray={},hit={};
+    // Pick the actual spring and first stretch of river, not the overhead course.
+    const targets=[olympus.spring,olympus.river,lift.dock,lift.wheel,lift.pod];
+    const picker=BL.weaponTargets.create(targets.map(node=>({node,owner:models}))),ray={},hit={};
     const hitTest=(x,y,solids)=>{
       renderer.ray(x,y,camera,ray);
       const {ox,oy,oz,dx,dy,dz}=ray;
       if(!picker.ray(hit,ox,oy,oz,dx,dy,dz,camera.far))return false;
+      const spring=hit.node===olympus.spring||hit.node===olympus.river;
+      if(spring&&Math.hypot(hit.x-source.x,hit.z-source.z)>springReach)return false;
       for(let t=.5;t<hit.distance-.1;t+=.5)if(oy+t*dy<land.heightAt(ox+t*dx,oz+t*dz))return false;
-      const dock=hit.node===lift.dock||hit.node===lift.wheel||hit.node===lift.pod;
-      return solids.segmentClear(ox,oy,oz,hit.x,hit.y,hit.z,.01,.01,dock?lift.shell:models.group);
+      if(!solids.segmentClear(ox,oy,oz,hit.x,hit.y,hit.z,.01,.01,spring?null:lift.shell))return false;
+      return spring?"spring":"lift";
+    };
+    const invite=entrance=>{
+      if(!entrance)return false;
+      offer(false,entrance==="spring");return true;
     };
     const atDock=(radius=5)=>{
       const x=p.x-lift.x,z=p.z-lift.z;
@@ -169,11 +173,9 @@
       // The Slide click can itself be the gesture that opens the weather context.
       if(state.phase==="slide"||state.phase==="lift")startSound();
     };
-    // Keep the walk-up entrance at the original waterfall as well as the high start.
-    const near=()=>{
-      const feet=p.y-avatar.baseY;
-      return atDock()||(Math.abs(feet-start.y)<5||Math.abs(feet-(sheet.top-1.8))<5)&&Math.hypot(p.x-start.x,p.z-start.z)<6;
-    };
+    const atSpring=()=>Math.abs(p.y-avatar.baseY-source.ground)<3&&Math.hypot(p.x-source.x,p.z-source.z)<springReach;
+    const near=()=>atDock()||atSpring()||
+      Math.abs(p.y-avatar.baseY-(sheet.top-1.8))<5&&Math.hypot(p.x-sheet.x,p.z-sheet.z)<6;
     const phase=(name,label,hint)=>{
       tick=0;readout=-1;state.phase=name;title.textContent=label;help.textContent=hint;
     };
@@ -219,8 +221,8 @@
     };
     const begin=()=>{
       if(state.phase!=="idle"||pilot.player!==avatar)return false;
+      const onTop=ticket.hidden?atSpring():direct;
       dismiss();
-      const onTop=Math.abs(p.y-avatar.baseY-start.y)<5&&Math.hypot(p.x-start.x,p.z-start.z)<6;
       input.reset();pilot.setActive(false);pilot.setExternalControl(true);
       // Clear steering, jump state and articulated walking poses before crew updates pause.
       crew.relocatePlayer(start,start.yaw);
@@ -291,7 +293,7 @@
         distance+=speed/120;
         if(turbo)boost+=speed/120;
         if(distance+2.4<track.length)return;
-        state.range=Math.round(144+61*Math.min(1,boost/(track.length-2.4)));
+        state.range=Math.round(MIN_RANGE+EXTRA_RANGE*Math.min(1,boost/(track.length-2.4)));
         landX=end.x+s*state.range;landZ=end.z+c*state.range;
         BL.scene.hideFromCamera(parts.head,state,false);spray.root.visible=false;
         phase("air","10 seconds to show off",touch?"Up/down flips · Side twists · Diagonal corks":"W/S flip · A/D twist · Diagonals corkscrew");
@@ -322,7 +324,7 @@
       }
     };
 
-    const limbs=(reach,spread,tuck)=>{
+    const limbs=(reach,spread,tuck,parts=avatar.parts)=>{
       parts.armL.rotation.x=parts.armR.rotation.x=-reach;
       parts.armL.rotation.z=spread;parts.armR.rotation.z=-spread;
       parts.legL.rotation.x=parts.legR.rotation.x=-tuck;
@@ -330,17 +332,24 @@
       parts.head.rotation.x=-reach*.16;
     };
     // Pivot through the middle of the torso, not the feet, including for tall visitors.
-    const place=(x,y,z,yaw)=>{
-      quat.rotateVec(off,pose,0,centre,0);set(p,x-off[0],y-off[1],z-off[2]);body.rotation.y=yaw;
+    const place=(x,y,z,yaw,rider=avatar)=>{
+      const root=rider.root;
+      quat.rotateVec(off,root.quaternion,0,rider.bodyHeight*.5-rider.baseY,0);
+      set(root.position,x-off[0],y-off[1],z-off[2]);root.rotation.y=yaw;
+    };
+    const guestAt={};
+    const chute=(rider,along,dive,at)=>{
+      track.sample(along,at);
+      const yaw=at.yaw,dx=Math.sin(yaw),dz=Math.cos(yaw);
+      const lift=lerp(rider.bodyHeight*.5,rider.bodyHeight*.21,dive)+Math.sin(Math.PI*dive)*.82;
+      quat.fromEuler(rider.root.quaternion,dive*(Math.PI/2+at.pitch),yaw,0);
+      limbs(2.9*dive,.23,0,rider.parts);
+      const x=at.x+dx*Math.sin(at.pitch)*lift,y=at.y+Math.cos(at.pitch)*lift,z=at.z+dz*Math.sin(at.pitch)*lift;
+      place(x,y,z,yaw,rider);
     };
     const ride=t=>{
-      track.sample(Math.min(track.length,distance+1.25+1.15*smooth(t/.8)),at);
-      const dive=smooth(t/.8),yaw=at.yaw,dx=Math.sin(yaw),dz=Math.cos(yaw);
-      const lift=lerp(avatar.bodyHeight*.5,belly,dive)+Math.sin(Math.PI*dive)*.82;
-      quat.fromEuler(pose,dive*(Math.PI/2+at.pitch),yaw,0);
-      limbs(2.9*dive,.23,0);
-      const x=at.x+dx*Math.sin(at.pitch)*lift,y=at.y+Math.cos(at.pitch)*lift,z=at.z+dz*Math.sin(at.pitch)*lift;
-      place(x,y,z,yaw);
+      const dive=smooth(t/.8);
+      chute(avatar,Math.min(track.length,distance+1.25+1.15*dive),dive,at);
       // Cut on the dive. Follow the rider's head with the horizon level and
       // look through each bend, continuing along the tangent past the lip.
       if(t<.3)topCamera(1);
@@ -363,16 +372,19 @@
         result.textContent=(boost>0?"Turbo · ":"")+speedKmh+" km/h";
       }
     };
+    const flying=(rider,q,u,trick,k)=>{
+      const flip=Math.floor(trick/3)-1,twist=trick%3-1;
+      quat.fromEuler(q,Math.PI/2+end.pitch*(1-smooth(u*4))+TAU*flip*k,launchYaw,0);
+      quat.fromAxisAngle(turn,0,1,0,TAU*twist*k);quat.multiply(q,q,turn);
+      const curl=Math.sin(Math.PI*k),fan=smooth(u*6);
+      limbs(2.9*(1-fan)+curl*.85,lerp(.23,1.52,fan)*(1-curl*.85),Math.abs(flip)*curl*1.5,rider.parts);
+    };
     const flight=()=>{
       camera.fov=1.08;
       const u=state.airTicks/AIR,arc=u*(1-u),yaw=launchYaw;
       const along=state.range*u+belly*Math.sin(end.pitch)*(1-u);
       const x=end.x+s*along,y=lerp(end.y+belly*Math.cos(end.pitch),SEA+.14,u)+352*arc,z=end.z+c*along;
-      const k=duration?smooth(progress/duration):0,flip=Math.floor(move/3)-1,twist=move%3-1;
-      quat.fromEuler(pose,Math.PI/2+end.pitch*(1-smooth(u*4))+TAU*flip*k,yaw,0);
-      quat.fromAxisAngle(turn,0,1,0,TAU*twist*k);quat.multiply(pose,pose,turn);
-      const curl=Math.sin(Math.PI*k),fan=smooth(u*6);
-      limbs(2.9*(1-fan)+curl*.85,lerp(.23,1.52,fan)*(1-curl*.85),Math.abs(flip)*curl*1.5);
+      flying(avatar,pose,u,move,duration?smooth(progress/duration):0);
       place(x,y,z,yaw);
       const angle=yaw+smooth(u*1.65)*2.45,r=5.8+arc*3;
       set(eye,x-Math.sin(angle)*r,y+3+Math.cos(u*TAU)*1.2,z-Math.cos(angle)*r);
@@ -381,21 +393,23 @@
       const tenths=Math.ceil((AIR-tick)/12);
       if(readout!==tenths){readout=tenths;help.textContent=(tenths/10).toFixed(1)+" s · "+(touch?"↕ flip · ↔ twist · ↗ corkscrew":"W/S flip · A/D twist · Mix both");}
     };
-    const discharge=(t,bx,by,bz,yaw)=>{
+    const discharge=(t,bx,by,bz,yaw,rider)=>{
+      const belly=rider.bodyHeight*.21;
       // Fire over the timber crossbeam. One sandy bounce clears the
       // stacked barrels between the beach and the DJ console.
       const q=returnView.position,first=t<THROW,k=first?t/THROW:(t-THROW)/BOUNCE;
       const h=4*k*(1-k),air=first?k:1,roll=first?0:k;
       const x=first?lerp(bx,bank.x,k):lerp(bank.x,q.x,k),z=first?lerp(bz,bank.z,k):lerp(bank.z,q.z,k);
-      const y=first?lerp(by,bank.y+belly,k)+h*10.5:lerp(bank.y+belly,q.y+avatar.bodyHeight*.5,k)+h*4.2;
-      quat.fromEuler(pose,Math.PI*.5+TAU*air+Math.PI*1.5*smooth(roll),lerp(yaw,returnView.yaw-Math.PI,smooth(roll)),0);
-      limbs(1.6*h,1.36*(1-smooth(roll)),h*.87);place(x,y,z,yaw);
+      const y=first?lerp(by,bank.y+belly,k)+h*10.5:lerp(bank.y+belly,q.y+rider.bodyHeight*.5,k)+h*4.2;
+      quat.fromEuler(rider.root.quaternion,Math.PI*.5+TAU*air+Math.PI*1.5*smooth(roll),lerp(yaw,returnView.yaw-Math.PI,smooth(roll)),0);
+      limbs(1.6*h,1.36*(1-smooth(roll)),h*.87,rider.parts);place(x,y,z,yaw,rider);
+      if(rider!==avatar)return;
       const close=smooth(roll),r=lerp(touch?11:8,5,close),angle=lerp(.66,returnView.yaw,close);
       set(eye,x+Math.sin(angle)*r,y+lerp(3.6,-.65,close),z+Math.cos(angle)*r);
       set(target,x,y+.55,z);
     };
-    const rescue=t=>{
-      const pickup=state.phase==="splash",shore=state.phase==="shore";
+    const rescue=(t,pickup,shore,rider,ambulance,landX,landZ)=>{
+      const {boat,pad}=ambulance,belly=rider.bodyHeight*.21;
       const u=pickup?0:shore?1:1-(1-t/RETURN)**1.45;
       // Round the outer beacons before entering the channel. Match the cubic's
       // final tangent and speed to the straight run between the two piers.
@@ -414,7 +428,7 @@
       set(boat.position,x-approach*dx,SEA+.06*Math.sin(clock*5)+skip*1.55,z-approach*dz);
       boat.rotation.y=yaw;boat.rotation.x=skip*(jump-.5)*.96;
       ambulance.run(clock,pickup?Math.min(1,left/.9):shore?0:Math.min(1,(RETURN-t)*2));
-      if(!shore)audio?.siren(clock);
+      if(!shore&&rider===avatar)audio?.siren(clock);
       const deploy=pickup?smooth((t-1.76)/.55):0,lift=pickup?smooth((t-2.45)/.98):1;
       const retract=pickup?smooth((t-2.86)/.54):1,out=deploy*(1-retract);
       const launch=shore?1-smooth(t/.5):pickup?0:smooth((t-RETURN+.18)/.18);
@@ -422,11 +436,12 @@
       ambulance.lift(reach*out,deck+launch*1.15,-launch*.67);
       const bx=x-dx*along+dz*pad.position.x,bz=z-dz*along-dx*pad.position.x;
       const by=boat.position.y+deck+belly+launch*1.15;
-      if(shore){discharge(t,bx,SEA+2.31+belly,bz,yaw);return;}
+      if(shore){discharge(t,bx,SEA+2.31+belly,bz,yaw,rider);return;}
       const py=pickup?Math.max(SEA+.16,by):by;
-      quat.fromEuler(pose,Math.PI/2,lerp(launchYaw,yaw+TAU,lift),0);
+      quat.fromEuler(rider.root.quaternion,Math.PI/2,lerp(launchYaw,yaw+TAU,lift),0);
       const waiting=pickup&&t<2.45;
-      limbs(0,1.5-lift*1.34,0);place(waiting?landX:bx,waiting?SEA+.16:py,waiting?landZ:bz,yaw);
+      limbs(0,1.5-lift*1.34,0,rider.parts);place(waiting?landX:bx,waiting?SEA+.16:py,waiting?landZ:bz,yaw,rider);
+      if(rider!==avatar)return;
       const focusX=waiting?landX:bx,focusZ=waiting?landZ:bz;
       const angle=yaw+lerp(-1.32,-.29,smooth(u*3)),r=touch?13:8.4;
       set(eye,focusX-Math.sin(angle)*r,SEA+4.45,focusZ-Math.cos(angle)*r);
@@ -441,11 +456,84 @@
         camera.fov=1.08+wide*(tall?.36:.2);
       }
     };
+    // The chute uses hundredths of a percent along the same arc the mesh uses.
+    // The boat needs the landing range as well as its phase to round the piers.
+    const share=v=>{
+      let gait=LIFT,mix=0;
+      if(state.phase==="slide"){
+        if(tick<96){gait=DIVE;mix=Math.round(100*smooth(tick/96));}
+        else{
+          const along=Math.min(9999,Math.round(10000*(distance+2.4)/track.length));
+          gait=CHUTE+Math.floor(along/100);mix=along%100;
+        }
+      }else if(state.phase==="air"){
+        gait=FLIGHT+move;mix=duration?Math.round(100*smooth(progress/duration)):0;
+      }else if(state.phase==="splash"||state.phase==="rescue"){
+        const pickup=state.phase==="splash";
+        gait=(pickup?PICKING_UP:SAILING)+state.range-MIN_RANGE;
+        mix=Math.round(100*tick/(120*(pickup?PICKUP:RETURN)));
+      }else if(state.phase==="shore"){gait=SHORE;mix=Math.round(100*tick/(120*(THROW+BOUNCE)));}
+      v[17]=gait;v[22]=mix;
+    };
+    // Draw only visible outdoor bodies. Release before the remote pool restores
+    // normal gaits, even on cancellation, scene changes or a lost connection.
+    const guests=[],pods=[],boats=[],plumes=[],targetPose=quat.create();
+    let podCount=0,boatCount=0,plumeCount=0;
+    const releaseGuests=()=>{
+      while(guests.length)guests.pop().root.quaternion=null;
+      while(podCount)pods[--podCount].visible=false;
+      while(boatCount)boats[--boatCount].boat.visible=false;
+      while(plumeCount)plumes[--plumeCount].root.visible=false;
+    };
+    const showGuests=(remotes,dt)=>{
+      const list=remotes?.actors(),blend=list?.length?1-Math.exp(-10*dt):0;
+      for(let i=0;list&&i<list.length;i++){
+        const id=list[i].id,rec=BL.net.remotes.get(id);
+        if(!rec?.visualBody||!rec.visual||rec.poseZone!=="dsb-outside"||rec.zone!==rec.poseZone)continue;
+        const code=rec.visual[17],u=rec.visual[22]/100;
+        if(code<LIFT||code>SHORE)continue;
+        const rider=remotes.body(id);
+        if(!rider?.root.visible)continue;
+        guests.push(rider);
+        const root=rider.root,pos=root.position,g=rider.slidePose??={q:quat.create(),phase:0,value:0};
+        root.quaternion=g.q;
+        if(code===LIFT){
+          const pod=pods[podCount]??=models.guestPod();podCount++;
+          pod.visible=true;pod.rotation.y=root.rotation.y;
+          set(pod.position,pos.x,pos.y-rider.baseY,pos.z);
+          quat.fromEuler(g.q,0,root.rotation.y,0);limbs(.65,1.1,0,rider.parts);
+        }else if(code<FLIGHT){
+          // Ease distance, not a chord through the wall of a tight bend.
+          const dive=code===DIVE?u:1;
+          const along=code===DIVE?1.25+1.15*u:track.length*(code-CHUTE+u)/100;
+          g.value=g.phase===CHUTE&&Math.abs(along-g.value)<10?lerp(g.value,along,blend):along;
+          chute(rider,g.value,dive,guestAt);
+        }else if(code<PICKING_UP){
+          const away=(pos.x-end.x)*s+(pos.z-end.z)*c;
+          flying(rider,targetPose,clamp(away/MIN_RANGE,0,1),code-FLIGHT,u);
+          quat.slerpTo(g.q,targetPose,g.phase===FLIGHT?blend:1);
+        }else{
+          const pickup=code<SAILING,shore=code===SHORE;
+          const range=MIN_RANGE+(shore?0:code-(pickup?PICKING_UP:SAILING));
+          const t=u*(pickup?PICKUP:shore?THROW+BOUNCE:RETURN);
+          g.value=g.phase===code&&Math.abs(t-g.value)<.5?lerp(g.value,t,blend):t;
+          const craft=boats[boatCount]??=models.guestBoat();boatCount++;
+          const x=end.x+s*range,z=end.z+c*range;
+          craft.boat.visible=true;
+          rescue(g.value,pickup,shore,rider,craft,x,z);
+          if(pickup&&g.value<2.35){
+            const splash=plumes[plumeCount]??=models.guestPlume();plumeCount++;
+            splash.update(x,SEA,z,g.value);
+          }
+        }
+        g.phase=code===LIFT||code>=PICKING_UP?code:code<FLIGHT?CHUTE:FLIGHT;
+      }
+    };
     const update=(dt,time)=>{
       models.flow(time,renderer.quality==="low");
       if(!ticket.hidden){
         if(!ticket.contains(document.activeElement))ticketTime-=dt;
-        if(ticketTime<=0||Math.hypot(p.x-originX,p.z-originZ)>2)dismiss();
+        if(ticketTime<=0||Math.hypot(p.x-originX,p.y-originY,p.z-originZ)>2)dismiss();
       }
       if(state.phase==="idle")return;
       const axes=pilot.controls.read();
@@ -458,7 +546,7 @@
       if(state.phase==="lift")ascent(t);
       else if(state.phase==="slide")ride(t);
       else if(state.phase==="air")flight();
-      else rescue(t);
+      else rescue(t,state.phase==="splash",state.phase==="shore",avatar,ambulance,landX,landZ);
       if(state.phase==="rescue"){
         wake+=dt;
         if(wake>.045){
@@ -472,7 +560,7 @@
         }
       }
     };
-    return {state,track,lift,boat,pad,bank,lights:ambulance.lights,spray:spray.root,plume:plume.root,topView,preview,near,atDock,label,hitTest,invite:()=>offer(false),dismiss,get offered(){return !ticket.hidden;},begin,skipLift,finish,connect,update,get active(){return state.phase!=="idle";},dispose:()=>{dismiss();finish();audio?.dispose();models.dispose();}};
+    return {state,track,lift,boat,pad,bank,share,releaseGuests,showGuests,lights:ambulance.lights,spray:spray.root,plume:plume.root,topView,rideRoot:models.ride,near,atDock,label,hitTest,invite,dismiss,get offered(){return !ticket.hidden;},begin,skipLift,finish,connect,update,get active(){return state.phase!=="idle";},dispose:()=>{releaseGuests();dismiss();finish();audio?.dispose();models.dispose();}};
   };
   BL.dsbSlide={create};
 })();

@@ -26,7 +26,8 @@ BEGIN
 END;
 
 -- main_room_settle promotes just the primary layout before the backup
--- cascades away. Read that winner's file once more for private variations.
+-- cascades away. Invalidate the cached head without superseding the
+-- winner's own publication or withdrawal if it is settling this hold.
 CREATE TRIGGER bedroom_layout_settle AFTER DELETE ON main_room_backups
 WHEN EXISTS (SELECT 1 FROM main_room_claims WHERE room_key = OLD.room_key
   AND player_id = OLD.player_id AND repo_id = OLD.repo_id AND layout = OLD.layout)

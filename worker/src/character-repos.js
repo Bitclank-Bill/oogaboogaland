@@ -19,7 +19,7 @@
 // Live pages use ?revisions=1 to verify notices and the current decision, including an extras-only change.
 
 import { visibleFile, visibleRevisions } from "./appearance-revisions.js";
-import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows, roomAccount, changeRoom } from "./main-room.js";
+import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows, roomAccount, changeRoom, refreshBedroomAccess } from "./main-room.js";
 import { pilot } from "./bedroom-laptop.js";
 import { editing, ownerLayouts, publication, parseDesigns, provision } from "./bedroom-layouts.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
@@ -312,7 +312,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   const publish = (id, app, token) => `${current(id, app, token, true)} AND ${allowedNow(id)}`;
   let error = link.error ?? null, head = link.head ?? null, repo = link.repo ?? null, repoId = link.repo_id ?? null, verified = link.verified_at ?? 0;
   // undefined keeps the previous snapshot, null withdraws it.
-  let outfits, decoration, alternatives;
+  let outfits, decoration, alternatives, checkedFiles = false;
   const changes = await moveToCast(env, player, current("?3", "?4", "?5"), [grant, sync]), notices = [];
   // Record every committed step, even if a later step for this handle
   // never runs. A replacement or removal updates the one pending hint.
@@ -493,7 +493,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
           }
           if (layout && !held && !problems.length) decoration = layout;
           if (presets && !held && !problems.length) outfits = JSON.stringify(presets);
-          if (!held) head = sha;
+          if (!held) { head = sha; checkedFiles = true; }
           error = held || (problems.length ? problems.join("; ").slice(0, 500) : null);
         }
       }
@@ -504,9 +504,11 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   // The final transaction can consume this generation only once. Pass
   // the new token to the door writes so a failed comparison authorizes
   // neither a claim nor a withdrawal. An intervening pause allows removals.
+  // An unchanged response must not restore a cached head invalidated
+  // by backup settlement while the request was in flight.
   const committed = crypto.randomUUID(), permitted = allowedNow("?1");
   const update = env.DB.prepare(`UPDATE character_repos SET repo_id = ?2, repo = ?3, forced_until = 0,
-    head = CASE WHEN ${permitted} THEN ?4 END, verified_at = ?5, checked_at = ?6,
+    head = CASE WHEN ${permitted} AND (?16 OR head IS NOT NULL) THEN ?4 END, verified_at = ?5, checked_at = ?6,
     error = CASE WHEN EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1) THEN ?12
       WHEN NOT (${permitted}) AND ?7 IS NULL THEN ?13 ELSE ?7 END,
     outfits = CASE WHEN EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1) THEN NULL
@@ -514,7 +516,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
     sync_id = CASE WHEN ?14 OR (${permitted}) THEN ?15 ELSE sync_id END
     WHERE player_id = ?1 AND ${current("?1", "?9", "?11")}`)
     .bind(playerId, repoId, repo, head, verified, now, error, outfits ?? null, grant, outfits === undefined ? 0 : 1,
-      sync, BLOCKED, "Publishing is paused on the island for now; your newest is read once it resumes", decoration ? 0 : 1, committed);
+      sync, BLOCKED, "Publishing is paused on the island for now; your newest is read once it resumes", decoration ? 0 : 1, committed, checkedFiles ? 1 : 0);
   // Relinking clears the previous decor, but never changes the assigned door.
   if (editing(env) && decoration && link.room_key) decoration.room = link.room_key;
   const key = decoration?.room;
@@ -525,7 +527,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   const room = following ? await publication(env.DB, playerId, repoId, link.room_key, decoration, committed, alternatives) :
     decoration !== undefined && repoId ? publishRoom(env.DB, playerId, repoId, decoration, replacing?.id, committed) : [];
   if (!following && decoration && alternatives?.length && repoId)
-    room.push(provision(env.DB, playerId, repoId, decoration, alternatives, committed));
+    room.push(...provision(env.DB, playerId, repoId, decoration, alternatives, committed));
   const result = await env.DB.batch([update, ...(room || []),
     env.DB.prepare("SELECT error, head FROM character_repos WHERE player_id = ?").bind(playerId)]);
   // Earlier handle transactions stand even when another read finished
@@ -546,6 +548,9 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
       .bind(error, following ? 1 : 0, playerId, committed).run();
   }
   if (changes.length) await clearLists();
+  // Room-driven sweeps use their in-object charactersPublished callback.
+  if (tell === tellRoom && room?.length && !changes.length && result.slice(1, -1).some(r => r.meta.changes))
+    await refreshBedroomAccess(env);
   await tell(env, changes);
   for (const notice of notices) await Promise.resolve().then(() => notify(env, playerId, notice)).catch(() => {});
   return { repo, head, error, checkedAt: now, changes };
@@ -822,6 +827,30 @@ const status = async (env, playerId) => {
     save: { available: appConfigured(env), install: installUrl(env) } };
 };
 
+// The bell alone asks about the layout. Use the last successful manifest head, which can be newer
+// than an unchanged body's publication. Never download a builder or turn a failed read into a gap.
+const migrationStatus = async (env, player, handle, state) => {
+  const { head, repository, repositoryId, error, characters } = state;
+  if (!repositoryId || !repository || !SHA.test(head) || error) return null;
+  let layout = null;
+  try {
+    if (!await allowed(env.CHARACTER_READ_LIMITER, "migration:" + player.id)) return null;
+    const { standard, characters: names } = parseManifest(await file(repository, head, "ooga.json", MANIFEST_BYTES));
+    const own = handle.toLowerCase();
+    const named = names.find(h => h.toLowerCase() === own) ||
+      names.find(h => castName(h, player.login).toLowerCase() === own);
+    layout = { standard, named: named || null };
+    if (named && state.canExport && characters.some(c => c.handle.toLowerCase() === own)) {
+      layout.source = null;
+      const path = characterPath(standard, named).replace("character.json", "src/" + named + ".js");
+      const reply = await fetch(`https://raw.githubusercontent.com/${repository}/${head}/${path}`,
+        { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(3000) });
+      if (reply.status === 200 || reply.status === 404) layout.source = reply.status === 200;
+    }
+  } catch { /* The owner can still see their last sync and retry. */ }
+  return layout;
+};
+
 // POST /api/characters/repo/save: the studio's Save for a character its owner publishes from their repository. The page
 // bakes the Ooga as it is now dressed (character-baked.js, with `made` naming the island's code and the look it wears)
 // and sends `{ handle, base, character }`, `base` the digest it was editing (null: none published yet). The Worker checks
@@ -1015,9 +1044,19 @@ const handleRepo = async (request, env, url) => {
   catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
   if (!found) return json({ error: "unauthenticated" }, 401);
   const player = found.player;
+  const report = async () => {
+    const state = await status(env, player.id);
+    if (url.searchParams.get("migration") === "1") {
+      const cast = CAST.get(found.character.handle.toLowerCase());
+      state.ownerId = player.id;
+      state.canExport = !!cast?.custom_character && (cast.has_look_code || Object.keys(cast.look).length > 0);
+      state.migration = await migrationStatus(env, player, found.character.handle, state);
+    }
+    return json(state);
+  };
   if (url.pathname === "/api/characters/repo") {
     if (request.method !== "GET") return json({ error: "method not allowed" }, 405, { allow: "GET" });
-    return json(await status(env, player.id));
+    return report();
   }
   const room = url.pathname === "/api/characters/repo/room";
   const custom = room && CAST.get(castHandleOf(player.login)?.toLowerCase())?.custom_character === true;
@@ -1051,6 +1090,7 @@ const handleRepo = async (request, env, url) => {
       if (!Number.isSafeInteger(body.expiresAt)) return json({ error: "Choose a current reservation." }, 400);
       if (!await releaseRoom(env.DB, player.id, key, body.expiresAt))
         return json({ error: "This reservation is no longer yours to release." }, 409);
+      await refreshBedroomAccess(env);
       return json({ released: true });
     }
     const held = await heldBack(env, player.id);
@@ -1058,6 +1098,7 @@ const handleRepo = async (request, env, url) => {
     const replacing = (await inactiveRooms(env, key, player.id)).get(key);
     if (!await reserveRoom(env.DB, player.id, key, custom, replacing?.id))
       return json({ error: "Only a custom Ooga can reserve one open room at a time." }, 409);
+    await refreshBedroomAccess(env);
     return json({ reserved: true });
   }
   if (url.pathname === "/api/characters/repo/save") return saveCharacter(request, env, player);
@@ -1066,7 +1107,7 @@ const handleRepo = async (request, env, url) => {
     ON CONFLICT(player_id) DO UPDATE SET acted_at = excluded.acted_at WHERE character_repos.acted_at <= ?`).bind(player.id, now, now - CHECK_EVERY_S).run();
   if (!claimed.meta?.changes) return json({ error: "Checked a moment ago; try again shortly" }, 429, { "retry-after": String(CHECK_EVERY_S) });
   await syncRepository(env, player, { force: true });
-  return json(await status(env, player.id));
+  return report();
 };
 
 // Recover a missed webhook even while the owner is away. Only already
@@ -1074,7 +1115,7 @@ const handleRepo = async (request, env, url) => {
 // interval across visitors. Keep the last snapshot on a network error.
 const ROOM_CHECK_S = 300;
 const roomList = async (env, ctx, revisions) => {
-  const results = await roomRows(env.DB);
+  const results = await roomRows(env.DB, env);
   const now = Math.floor(Date.now() / 1000), first = results.find(row => row.login && row.checked_at !== null);
   if (ctx && first && first.checked_at <= now - ROOM_CHECK_S) {
     const refresh = async () => {

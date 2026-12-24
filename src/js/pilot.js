@@ -5,8 +5,6 @@
   const { boundsOf, updateWorld, hideFromCamera } = BL.scene;
   const { create: createControls } = BL.controls;
   const { ACTION: PAD, state: pad } = BL.gamepad, padActions = pad.actions;
-  // The same eye line sets the leg extension and both the free and aiming views.
-  const shellEye = cave => cave.baseY + BL.appleLegs.eyeOffset(cave);
   const BASE_FOV = 48 * Math.PI / 180;
   const MAX_FOV = 64 * Math.PI / 180;
   const MIN_HFOV = 58 * Math.PI / 180;
@@ -352,9 +350,9 @@
     // Where a reset puts a carried Ooga's view: the scene's `follow.view` (pitch, dist), else the shoulder's angle
     // at the trailing distance.
     const carryView = follow && follow.view ? follow.view : { pitch: SHOULDER_PITCH, dist: carryOrbitMin };
-    // Carry has no shoulder view: its nearest orbit is as far off as combat's shoulder. A scroll in from there goes on
-    // into the Ooga's own eyes, and a scroll out of them comes back to it.
-    const carryNear = clamp(SHOULDER_DISTANCE, DIST_MIN, DIST_MAX);
+    // A driven Ooga can come closer than the free camera. The same distance
+    // starts the dolly into the eyes and stops the first gesture back out.
+    const carryNear = Math.min(2, DIST_MAX);
     const overheadDefault = ctx.birdsEyeMin ?? Math.max(OVERHEAD_MIN + 1, DIST_MAX * 0.5);
     let overheadActive = false, overheadMix = 0, overheadExit = 0, overheadTime = 0;
     let overheadHeight = overheadDefault, overheadWanted = overheadHeight, overheadVelocity = 0, overheadYaw = 0;
@@ -513,6 +511,17 @@
     const aimView = () => armed() && (closeWanted || shoulderView);
     const lyingType = (cave) => cave && (closeWanted || closeMix > 0) && cave.root.quaternion
       ? restingView(cave) ? 1 : cave.camp.rolling ? 2 : 0 : 0;
+    // The shell's eyes are painted on its curved front. At their midpoint the
+    // face reaches the front of the head mesh. Follow its pitch and leg pose
+    // in both views, leaving the shoulder and the weapon on the body.
+    const shellEye = cave => {
+      const head = cave.parts.head;
+      BL.scene.updateLocal(cave.root);
+      BL.scene.updateLocal(head);
+      mat4.multiply(headPartMatrix, cave.root.local, head.local);
+      mat4.transformPoint(headEye, headPartMatrix, 0, cave.traits.shell.eye * cave.traits.height / 16, boundsOf(head.geometry).max[2]);
+      return headEye;
+    };
     const posedHeadFrame = (cave) => {
       updateWorld(cave.root, cave.root.parent ? cave.root.parent.world : undefined);
       const head = cave.parts.head, bounds = boundsOf(head.geometry), m = head.world;
@@ -2345,8 +2354,8 @@
         crew.stopBurst(cave);
         crew.releaseSwing(cave, true);
         unlockAim();
-        // Carry has no shoulder view: syncAim's handoff swoops out from the shoulder to the near orbit.
-        if (shoulderView) { shoulderView = false; savedDist = carryNear; }
+        // Keep the shoulder distance through the handoff. Zoom can then bring the orbit closer.
+        if (shoulderView) { shoulderView = false; savedDist = clamp(SHOULDER_DISTANCE, DIST_MIN, DIST_MAX); }
       } else {
         // A freshly possessed character can carry its primary without an
         // equipped slot yet. Match scroll/right-click entry before posing it.
@@ -2822,7 +2831,9 @@
           return;
         }
         const fromDistance = orbit.tDist;
-        if (factor < 1 && carryExitMode === 2) stopCarryExit();
+        // Inward zoom ends the shoulder handoff indoors too. Holding its
+        // height on a shorter boom can put the eye directly above its target.
+        if (factor < 1 && carryExitMode) stopCarryExit();
         const minimum = cave ? carryNear : DIST_MIN;
         orbit.tDist = clamp(fromDistance * factor, Math.min(fromDistance, minimum), Math.max(fromDistance, DIST_MAX));
         zoomPitch(cave, fromDistance);
@@ -3174,19 +3185,20 @@
       }
       const cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch), sy = Math.sin(orbit.yaw), cy = Math.cos(orbit.yaw);
       const shoulderHeight = cave.headOffset * 0.95 + cave.viewLift;
-      const eyeClearance = closeMix && BL.crew.shellRig(cave) ? shoulderHeight + closeMix * (shellEye(cave) - shoulderHeight) : shoulderHeight;
+      const face = closeMix && BL.crew.shellRig(cave) ? shellEye(cave) : null;
+      const eyeClearance = face ? shoulderHeight + closeMix * (face[1] - p.y + cave.baseY - shoulderHeight) : shoulderHeight;
       const eyeY = p.y - cave.baseY + eyeClearance;
       // Aiming down the sights narrows the view only: the eye holds its place,
       // so the zoom spreads the actor out from the crosshair rather than in.
       const distance = shoulderDistance(cave, orbit.pitch) * h * (1 - closeMix), side = shoulderSide * h * (1 - closeMix);
-      const eyeForward = 0.16 * h * closeMix;
+      const eyeForward = face ? 0 : 0.16 * h * closeMix;
       // Ordinary aim stays above the head. Only a steep upward look lowers
       // the boom; distance supplies the room needed to keep the feet in view.
       const boomPitch = shoulderBoomPitch(orbit.pitch), horizontal = Math.cos(boomPitch) * distance - cp * eyeForward;
       const peek = peekMix * PEEK_CAMERA * h;
-      const x = p.x + sy * horizontal + cy * (side + peek);
+      const x = p.x + sy * horizontal + cy * (side + peek) + (face ? (face[0] - p.x) * closeMix : 0);
       const y = eyeY + Math.sin(boomPitch) * distance + shoulderLift(orbit.pitch) * h * (1 - closeMix);
-      const z = p.z + cy * horizontal - sy * (side + peek);
+      const z = p.z + cy * horizontal - sy * (side + peek) + (face ? (face[2] - p.z) * closeMix : 0);
       if (aimMix < 1 && closeMix > 0) {
         // A fresh inward scroll may arrive before shoulder entry finishes.
         // Approach the eyes directly; a polar arc flips sides as it crosses
@@ -3566,10 +3578,15 @@
           eyeX = headEye[0]; eyeY = headEye[1]; eyeZ = headEye[2];
           eyeClearance = Math.max(0.1, eyeY - close.groundAt(eyeX, eyeZ, eyeY - 0.1));
         } else if (cave) {
-          const heading = cave.root.rotation.y, forward = close.eyeForward;
-          eyeX = cave.root.position.x + Math.sin(heading) * forward;
-          eyeY = cave.root.position.y - cave.baseY + (BL.crew.shellRig(cave) ? shellEye(cave) : cave.headOffset * close.eyeRatio + cave.viewLift);
-          eyeZ = cave.root.position.z + Math.cos(heading) * forward;
+          if (BL.crew.shellRig(cave)) {
+            const face = shellEye(cave);
+            eyeX = face[0]; eyeY = face[1]; eyeZ = face[2];
+          } else {
+            const origin = bodyOrigin(cave), heading = cave.root.rotation.y, forward = close.eyeForward;
+            eyeX = origin.x + Math.sin(heading) * forward;
+            eyeY = origin.y - cave.baseY + cave.headOffset * close.eyeRatio + cave.viewLift;
+            eyeZ = origin.z + Math.cos(heading) * forward;
+          }
           eyeClearance = eyeY - close.groundAt(eyeX, eyeZ, cave.root.position.y - cave.baseY - cave.hop);
         }
       }

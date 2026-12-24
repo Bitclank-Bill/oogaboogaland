@@ -68,6 +68,7 @@
   };
   BL.destinationMap = BL.destinationMap.create({ current: () => active, ready: () => !!active && !transition });
   const minimap = BL.minimap.create({ current: () => active, ready: () => !!active && !transition });
+  BL.bedroomAccess.bind(() => !transition && active === scenes.hub ? active : null, minimap);
   // Map opens the full minimap wherever it can draw, and its own dialog elsewhere.
   BL.destinationMap.useMerged({ open: () => minimap.open(), close: chosen => minimap.close(chosen) });
   let helpHeld = false;
@@ -851,7 +852,8 @@
       stepTransition(dt);
     }
     if (pulse.epoch !== -Infinity) pulse.sample(net.serverNow(), !transition && !arrival.active &&
-      (active?.id === "hub" || active?.id === "factory" || active?.id === "poker"));
+      (active?.id === "hub" || active?.id === "factory" || active?.id === "poker" ||
+       (active?.id === "dsb" && active.renderOpts?.blockSky === pulse)));
     // Hold the fully black frame while resumable pure builders run; the old visit keeps its graph and controls.
     if (transition && transition.building) { drawFade(); return; }
     // The panels hold the scene, unless a live session needs it to keep stepping.

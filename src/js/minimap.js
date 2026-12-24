@@ -482,7 +482,9 @@
     let tab = "places", layer = "all", places = [], lands = [];
     const empty = [];
     let floorPlaces = null, localPlaces = null, level = null, floorRevision = 0;
-    const landmarks = () => mode === "terrain" ? map.points : localPlaces || (map ? empty : fullOpen ? places : floorPlaces || empty);
+    let bedroom = null, bedroomPoints = null;
+    const landmarks = () => bedroomPoints || baseLandmarks();
+    const baseLandmarks = () => mode === "terrain" ? map.points : localPlaces || (map ? empty : fullOpen ? places : floorPlaces || empty);
     const placeInfo = new Map(), landInfo = new Map();
     // The Keep's rooms stack at the same coordinates. Only mark the room on the visitor's floor.
     const onLayer = p => {
@@ -726,13 +728,14 @@
     const showLabels = v => !v.round && v.scale >= 2.4 * v.k;
     const drawLandmarks = v => {
       if (mode === "floor") current()?.floorGuide?.(v, project);
-      if (!showPlaces.checked) return;
+      if (!showPlaces.checked && !bedroom) return;
       const points = landmarks();
       const g = v.g, k = v.k, labels = showLabels(v), size = v.round ? radarIconScale() : 1, r0 = (v.round ? 7 * size : 13) * k;
       if (labels) project(v, at.x, at.z, 1e9);
       const selfX = out.x, selfY = out.y;
       for (let i = 0; i < points.length; i++) {
         const p = points[i];
+        if (!showPlaces.checked && p !== bedroom) continue;
         const caption = labels && captions.get(p.name);
         if (caption) caption.bottom = 0;
         if (!Number.isFinite(p.x) || !onLayer(p)) continue;
@@ -1075,6 +1078,10 @@
       const stops = !localPlaces && current().floorPlaces?.();
       places = localPlaces || stops || BL.destinationMap.places();
       if (home) places = places.concat(BL.destinationMap.places().filter(p => p.landing || p.layer !== home));
+      if (bedroom) {
+        places = [bedroom, ...places];
+        bedroomPoints = [...baseLandmarks(), bedroom];
+      }
       lands = localPlaces ? empty : BL.destinationMap.lands();
       placesList.scrollTop = 0;
       const groups = new Map();
@@ -1327,8 +1334,21 @@
       fullClose.focus({ preventScroll: true });
       return true;
     };
+    // A private destination exists only for this opening of the map. It
+    // has neither a landing nor a travel action and leaves the player's pin alone.
+    const openBedroom = room => {
+      if (!room || !openFull()) return false;
+      bedroom = { name: "bedroom-grant", x: room.x, z: room.z, icon: "bunk", marker: true, group: "Bunk rooms",
+        layer: room.basement ? "basement" : "hq", label: BL.bedroomAccess.label(room.roomKey),
+        about: room.balcony ? "Upper level · Walk to the door" : "Lower level · Walk to the door" };
+      buildPlaces();
+      setLayer(bedroom.layer);
+      pickPlace(bedroom);
+      return true;
+    };
     const closeFull = (chosen = false) => {
       if (!fullOpen) return;
+      bedroom = bedroomPoints = null;
       fullOpen = false;
       if (full.open) full.close();
       pointers.clear(); dragging = false; pinch = 0;
@@ -1523,7 +1543,7 @@
     showToggle();
 
     return {
-      update, get on() { return on; }, toggle: () => setOn(!on), set: setOn, open: openFull, close: closeFull,
+      update, get on() { return on; }, toggle: () => setOn(!on), set: setOn, open: openFull, openBedroom, close: closeFull,
       debug: {
         get baked() { return painted / TERRAIN; }, get shown() { return shown; }, get full() { return fullOpen; }, get range() { return radarRange(); },
         get players() { return playerCount; }, get faces() { return faces.size; }, get selected() { return selected.kind; }, get tracked() { return tracked; },

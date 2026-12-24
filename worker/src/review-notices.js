@@ -82,7 +82,9 @@ const shape = (row) => ({ id: row.id, repo: row.repo, number: row.number, title:
 // A single newest-first order and cap for listing and all writers. The signed ID breaks a tie between
 // a GitHub ID and the local sequence, which can have the same absolute value in the same second.
 const ROOM_ID = -(2 ** 52);
-const sources = [["review_notices", "id"], ["character_update_notices", "-id"], ["room_update_notices", "-id"]];
+// Grant receipts occupy the negative range below the single mainland notice.
+const sources = [["review_notices", "id"], ["character_update_notices", "-id"], ["room_update_notices", "-id"],
+  ["bedroom_notices", ROOM_ID + " - id"]];
 const timeline = `SELECT *, id AS tie FROM review_notices WHERE player_id = ?1 AND created_at >= ?2
   UNION ALL
   SELECT -id, player_id, created_at, seen, '', 0, handle, '', 0, 'character', '', url, id
@@ -91,7 +93,12 @@ const timeline = `SELECT *, id AS tie FROM review_notices WHERE player_id = ?1 A
   SELECT -id, player_id, created_at, seen, 'oogaboogaland', 1764,
     'Your room is now 7.5 × 9 m, 25% larger. Your number stayed the same. Please check that everything still looks and works as expected.',
     'Ooga Booga Land', 0, 'room', '', 'https://github.com/OogaBoogaX/oogaboogaland/issues/1764', id
-  FROM room_update_notices WHERE player_id = ?1 AND created_at >= ?2`;
+  FROM room_update_notices WHERE player_id = ?1 AND created_at >= ?2
+  UNION ALL
+  SELECT ${ROOM_ID} - n.id, n.player_id, n.created_at, n.seen, '', 0, b.room_key, coalesce(p.display, p.login),
+    0, 'bedroom', '', '', n.id
+  FROM bedroom_notices n JOIN bedroom_owners b ON b.player_id = n.owner JOIN players p ON p.id = n.owner
+  WHERE n.player_id = ?1 AND n.created_at >= ?2 AND p.banned_at IS NULL`;
 const newest = `FROM (${timeline}) ORDER BY created_at DESC, tie DESC, id DESC LIMIT ?3`;
 const list = async (db, player) => (await db.prepare(`SELECT * ${newest}`)
   .bind(player, Math.floor(Date.now() / 1000) - RETAIN, CAP).all()).results.map(shape);
@@ -101,6 +108,13 @@ const list = async (db, player) => (await db.prepare(`SELECT * ${newest}`)
 export const retainNoticeStatements = (db, player, now) =>
   sources.map(([table, signedId]) => db.prepare(`DELETE FROM ${table}
     WHERE player_id = ?1 AND ${signedId} NOT IN (SELECT id ${newest})`).bind(player, now - RETAIN, CAP));
+
+export const bedroomNotice = async (db, guest, owner) => {
+  const row = await db.prepare(`SELECT * FROM (${timeline}) WHERE state = 'bedroom'
+    AND id = (SELECT ${ROOM_ID} - id FROM bedroom_notices WHERE owner = ?3 AND player_id = ?1)`)
+    .bind(guest, Math.floor(Date.now() / 1000) - RETAIN, owner).first();
+  return row && shape(row);
+};
 
 export const characterNotice = ({ id, handle, url, created_at }) => ({
   id: -id, repo: "", number: 0, title: handle, reviewer: "", reviewerId: 0,
@@ -177,7 +191,8 @@ export const createReviewsHandler = (session = getSessionFromRequest) => async (
     if (!ids || ids.length > CAP || !ids.every(noticeId)) return json({ error: "bad ids" }, 400);
     const statements = [];
     for (const [table, list] of [["review_notices", ids.filter((n) => n > 0)],
-      ["character_update_notices", ids.filter((n) => n < 0 && n !== ROOM_ID).map((n) => -n)],
+      ["character_update_notices", ids.filter((n) => n < 0 && n > ROOM_ID).map((n) => -n)],
+      ["bedroom_notices", ids.filter(n => n < ROOM_ID).map(n => ROOM_ID - n)],
       ["room_update_notices", ids.filter((n) => n === ROOM_ID).map((n) => -n)]]) {
       if (list.length) statements.push(env.DB.prepare(`UPDATE ${table} SET seen = 1 WHERE player_id = ?1 AND id IN (SELECT value FROM json_each(?2))`)
         .bind(player, JSON.stringify(list)));
@@ -192,8 +207,8 @@ export const createReviewsHandler = (session = getSessionFromRequest) => async (
   if (method === "DELETE" && /^\/-?[1-9]\d{0,15}$/.test(rest)) {
     const n = Number(rest.slice(1));
     if (!noticeId(n)) return json({ error: "not found" }, 404);
-    const table = n === ROOM_ID ? "room_update_notices" : n < 0 ? "character_update_notices" : "review_notices";
-    await env.DB.prepare(`DELETE FROM ${table} WHERE player_id = ?1 AND id = ?2`).bind(player, Math.abs(n)).run();
+    const table = n < ROOM_ID ? "bedroom_notices" : n === ROOM_ID ? "room_update_notices" : n < 0 ? "character_update_notices" : "review_notices";
+    await env.DB.prepare(`DELETE FROM ${table} WHERE player_id = ?1 AND id = ?2`).bind(player, n < ROOM_ID ? ROOM_ID - n : Math.abs(n)).run();
     return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
   }
   if (rest === "" || rest === "/seen") return json({ error: "method not allowed" }, 405);

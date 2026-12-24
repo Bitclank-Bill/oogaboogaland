@@ -469,13 +469,12 @@
   };
   const create=({root,land,sheet,structures})=>{
     const track=course(sheet),group=add(root,null),start=track.start;
-    add(group,spill(sheet));
-    add(group,spill({x:start.x,z:start.z,top:start.y+1.8,dx:Math.sin(start.yaw),dz:Math.cos(start.yaw),nx:-Math.cos(start.yaw),nz:Math.sin(start.yaw)}));
-    const targets=[add(group,tower(start,sheet)),add(group,channel(track)),add(group,trestles(track,land))];
-    structures.push(...targets);
-    const lift=station(group,land,structures);
-    targets.push(lift.dock,lift.wheel,lift.pod);
-    const streaks=Array.from({length:84},()=>add(group,foam())),p={};
+    // The course belongs to the exterior even between rides. Only the dock has a footprint.
+    const lift=station(group,land,structures),ride=add(group,null);
+    add(ride,spill(sheet));
+    add(ride,spill({x:start.x,z:start.z,top:start.y+1.8,dx:Math.sin(start.yaw),dz:Math.cos(start.yaw),nx:-Math.cos(start.yaw),nz:Math.sin(start.yaw)}));
+    add(ride,tower(start,sheet));add(ride,channel(track));add(ride,trestles(track,land));
+    const streaks=Array.from({length:84},()=>add(ride,foam())),p={};
     const flow=(time,low)=>{
       lift.wheel.rotation.z=time*1.45;
       for(let i=0;i<streaks.length;i++){
@@ -487,7 +486,9 @@
         n.rotation.y=p.yaw;n.rotation.x=p.pitch;n.scale.x=.09+.04*(i%3);n.scale.z=Math.min(s,track.length-s,.5+(i%4)*.25);
       }
     };
-    return {track,lift,targets,group,ambulance:ambulance(group),flow,spray:createSpray(group),plume:createPlume(group),dispose:()=>S.removeChild(root,group)};
+    // Shared meshes, separate transforms. Allocate only for simultaneous visible guests.
+    const guestPod=()=>add(group,piston()),guestBoat=()=>ambulance(group),guestPlume=()=>createPlume(group);
+    return {track,lift,ride,guestPod,guestBoat,guestPlume,ambulance:ambulance(group),flow,spray:createSpray(group),plume:createPlume(group),dispose:()=>S.removeChild(root,group)};
   };
   BL.dsbSlideModels={create};
 })();

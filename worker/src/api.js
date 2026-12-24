@@ -9,6 +9,8 @@
 // Its `xLink`, for a signed-in player, says the Worker can link an X account to their profile (x-link.js), and its `seat` which
 // table keeps their chair since their page went (game-summaries.js `keptSeat`), for the page to load back into.
 
+import { refreshBedroomAccess } from "./main-room.js";
+import { handleBedroom } from "./bedroom-access.js";
 import { handleMerchant } from "./merchants.js";
 import { cookieNames, isSecureOrigin, serializeCookie } from "./cookies.js";
 import { deletePlayer, getPlayer, publicPlayer, sanitizeDisplay, updateDisplay } from "./db.js";
@@ -36,6 +38,7 @@ const me = async (request, env, ctx) => {
   if (request.method === "GET") return json({ player: found ? publicPlayer(found.player) : null,
     character: found ? found.character : null, donations: !!env.DONATIONS, tess: !!env.ANTHROPIC_API_KEY, highscores: !!env.DB, highscoreSnapshots: !!env.DB, arcadePlays: !!env.DB, connectionReports: !!env.DB && !!env.CONNECTION_REPORT_LIMITER, reviews: !!env.DB,
     games: env.GAMES ? [...GAME_KINDS.values()].filter(k => !k.enabled || k.enabled(env)).map(k => k.id) : [], equipment: equipmentEnabled(env), characterRepos: characterReposEnabled(env),
+    ...(found && env.BEDROOM_ACCESS === "1" ? { bedroomAccess: true } : {}),
     ...(seat ? { seat } : {}),
     ...(openJoining(env) ? { openJoining: true } : {}),
     ...(found && teamMember(env, found.player.id) ? { moderator: true } : {}),
@@ -73,6 +76,7 @@ const me = async (request, env, ctx) => {
     catch { return json({ error: "account cleanup unavailable" }, 503, { "retry-after": "5" }); }
     // What a read under way published since is named by the rows still, which are read as they go.
     const repos = characterReposEnabled(env), [published] = await deletePlayer(env.DB, found.player.id, repos ? [publishedDigests(env, found.player.id)] : []);
+    await refreshBedroomAccess(env);
     if (repos) {
       await dropFiles(env, published.results.map((r) => r.digest));
       await announce(env, published.results.map(({ handle }) => ({ handle, digest: null })));
@@ -94,6 +98,7 @@ const me = async (request, env, ctx) => {
 
 export const handleApi = (request, env, url, ctx) => {
   if (url.pathname.startsWith("/api/merchants/")) return handleMerchant(request, env, url);
+  if (url.pathname === "/api/bedroom") return handleBedroom(request, env, ctx);
   if (url.pathname === "/api/me") return me(request, env, ctx);
   if (url.pathname === "/api/health") return text("ok", 200);
   return json({ error: "not found" }, 404);

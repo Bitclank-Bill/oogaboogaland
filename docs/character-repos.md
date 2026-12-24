@@ -32,6 +32,11 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     by that name and a valid manifest, with a fallback to `ooga-characters`, then followed by GitHub's numeric id (a rename keeps it; a transfer, deletion or turning private
     withdraws everything it published). `GET /api/characters/repo` says what was read for the signed-in account;
     `POST /api/characters/repo/sync` is Check now.
+    The [migration notice](review-notices.md#moving-your-ooga-srcjscharacter-movejs) adds `?migration=1` to either
+    request. Only this private reply includes the account ID and a layout hint from the synced head.
+    After a successful sync the Worker can read one bounded manifest and check one conventional builder
+    path by HEAD, subject to the character read limiter per owner. Neither check changes publication.
+    An unavailable hint or unknown source status gives no evidence of a missing file.
   - Reading: on sign-in; at once on a push, from the island App's webhook or the repository's own
     (`POST /api/characters/push`, unsigned, limited per address and used only as a nudge: it names a repository the
     Worker already reads, by id, and the Worker reads it from GitHub as always, at most once every 10 s an account; an
@@ -311,8 +316,10 @@ height in a player's pose.
 The camera, portraits, seated poses, equipment, effects and nameplates
 still fit the drawing. Players can stand on the visible tops of other
 players' heads. Animals ridden as mounts keep their own clearance.
-An oversized hat can pass through a low ceiling and a shot through its
-brim alone misses. Extending the legs gives no extra reach.
+In jetpack flight the visible body adjusts so the top of the posed head
+meets the roof, including when the legs change length. The flight path
+and reach stay the same. On foot an oversized hat can still pass through
+a low ceiling and a shot through its brim alone misses.
 
 ### Reviewing extensions
 
@@ -636,7 +643,9 @@ Bad decor keeps the last good publication and reports the file in repository
 status. Remove the flag to withdraw decor or a waiting backup. This keeps an existing permanent claim.
 Losing a repository detaches its ID and clears decor. The same numeric
 player keeps the door and can publish it from a newly verified replacement.
-If the inactivity rule later opens a detached door, it appears without the former owner's name.
+While detached, the door hides the owner's name and accepts no knocks. The owner
+keeps private access and the guest list. If the inactivity rule opens the door
+for replacement, eligible visitors can still reserve it.
 The room remains usable without a publication. Active reads can catch a missed
 push while the owner is away. The active hub reads
 `/api/characters/published?rooms=1` every 20 seconds underground, or takes the
@@ -677,6 +686,17 @@ keeps the door closed. An eligible door shows the hash under the current
 owner's name and whole days away. A new reservation protects the next hour.
 The existing decor stays until a replacement claim succeeds. Without a
 successful claim or backup, the incumbent keeps the room.
+
+In the Personal Bedrooms preview a permanent owner can add or remove
+guests and enable or silence knocks under My Room in the island profile.
+Guest lists follow the owner through moves and swaps. Losing a claim
+deletes the list. A one-hour reservation grants no guest controls.
+A visitor can knock or view the owner from the corridor. An eligible
+owner can request a swap there without guest access. Do Not Disturb
+suppresses both new requests. In the combined local doors preview,
+use the door card or My Room to turn Do Not Disturb on or off. Turning
+it off restores the owner's choice about knocks. Removing a guest while
+the door is secured returns them to the hall.
 
 ### Move or swap bedrooms
 
@@ -720,7 +740,9 @@ furniture. Click or tap a movable item in the room or choose it in the
 Furniture dropdown. The desk moves with its chair and drawers, the cabinet
 with its shelves and books, and the hearth with its candle. The bed, rug,
 sofa and rocking chair have separate positions. Fixed wall fittings stay
-in place. The sofa, rocker and hearth use the interactive interiors module.
+in place. Keep the cabinet and the desk monitor clear of the power and
+light switches. The desktop can sit below a switch if the screen leaves
+it accessible. The sofa, rocker and hearth use the interactive interiors module.
 Drag to move a furnishing. Drag any gold corner around its
 centre to turn it, or type the angle in **Turn (°)**. Both controls show
 the same angle. You can also enter a position in metres. Grid snapping is
@@ -740,7 +762,7 @@ your placement, active layout and undo history alone.
 
 **Manage** organizes three named designs. Duplicate a layout under a new name,
 preview an inactive design or confirm a switch. Switch away before deleting a
-design. The first slot follows verified repository updates. A duplicate keeps
+design. The original Home design follows verified repository updates. A duplicate keeps
 a snapshot. A conflicting update keeps the last valid design until the owner
 reviews the new position. With lighting and interiors enabled, a duplicate
 starts with the same switch and furnishing settings. They then change
@@ -756,10 +778,16 @@ layout**. This also works for designs kept after losing a claim.
 
 The repository key starts a claim. Updates follow the current assignment,
 even when the file still names an old door. Linking a replacement repository
-keeps existing designs private until you select one. If your backup wins
-an expired hold, the next sync imports its variations even without a new commit.
-An owner cannot edit a quarantined design in the game. A corrected repository
-revision can replace it.
+keeps existing designs private until you select one. New named variations
+can fill free slots while the saved designs stay private. If your backup
+wins an expired hold, an earlier unchanged response cannot prevent the
+next sync from importing variations. If your own sync settles the hold,
+it can publish the current file or withdraw decor immediately.
+
+An owner cannot edit a quarantined design in the game. If a saved copy
+is quarantined, a corrected repository publication switches back to Home
+and keeps the copy private. If Home was deleted or needs a repair, the
+room shows the corrected preset while all saved designs stay private.
 
 Migration `0053` records existing built-in interiors once. The fireside room
 follows the permanent holder of HQ 21 with a plain layout at migration time.
@@ -790,9 +818,10 @@ preset.
 
 Use the same repository name to update a variation. An in-game rename changes
 its display name. A duplicate is independent. Imports fill available slots
-without replacing local snapshots. With Stage 3 loaded, each preset can
-include a validated `architecture` object for its window, lights, door and
-partition. Without that validator the island refuses architecture changes.
+without replacing local snapshots. Each preset can include a validated
+[`architecture` object](bedroom-architecture.md) for its window, lights,
+door and partition. The shelf light moves with the cabinet and shares
+the master switch with the fixed lanterns.
 Only the active design goes into the claim. Copying or deleting a slot keeps
 its lighting and interactive state aligned.
 

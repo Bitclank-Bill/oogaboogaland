@@ -66,6 +66,10 @@ go to GitHub. On island account deletion, the Worker resolves
 the numeric user ID and asks GitHub for that login's installation to prevent
 automatic restoration. No private contents or unrelated repository lists are fetched.
 
+For the [migration notice](review-notices.md) the Worker can request the public `ooga.json` and
+the headers alone for `src/<handle>.js` under the character's directory on `raw.githubusercontent.com`.
+Both requests use the synced public repository name and commit, without credentials or browser details.
+
 The island Worker also uses GitHub on behalf of players who opt into a
 [personal wardrobe](character-repos.md#personal-wardrobe). It reads the
 public outfit file and any declared [main room](character-repos.md#main-room) at a specific commit. Only the verified owner of the repository can submit a room. At capacity the room service checks team activity through Oogatron before reopening an inactive claim. On an explicit Studio save the
