@@ -12,21 +12,20 @@ BEGIN
   SELECT RAISE(ABORT, 'Resolve the overlapping legacy bedroom assignment before migration');
 END;
 
--- Only during setup, an existing claim, hold or backup takes precedence.
--- Always send a door collision to the trigger, even if the player also matches.
+-- Only an uncontested permanent claim takes precedence during setup.
+-- Let the trigger reject door conflicts and temporary overlaps until settled.
 WITH builtins(player_id, room_key) AS (VALUES
   (289396684, '0,-7,23.25'),                -- HQ 4
   (185141343, '10.065472,-12.5,14.922676'), -- B1 6
   (85768073, '-3.434562,-12.5,17.669289')   -- B1 8
-), existing AS (
-  SELECT player_id, room_key FROM main_room_claims
-  UNION ALL SELECT player_id, room_key FROM main_room_holds
-  UNION ALL SELECT player_id, room_key FROM main_room_backups
 )
 INSERT INTO bedroom_legacy (player_id, room_key)
 SELECT b.player_id, b.room_key FROM builtins b
-WHERE NOT EXISTS (SELECT 1 FROM existing WHERE player_id = b.player_id)
-   OR EXISTS (SELECT 1 FROM existing WHERE room_key = b.room_key);
+WHERE NOT EXISTS (SELECT 1 FROM main_room_claims c WHERE c.player_id = b.player_id
+    AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = c.room_key))
+   OR EXISTS (SELECT 1 FROM main_room_claims WHERE room_key = b.room_key)
+   OR EXISTS (SELECT 1 FROM main_room_holds WHERE player_id = b.player_id OR room_key = b.room_key)
+   OR EXISTS (SELECT 1 FROM main_room_backups WHERE player_id = b.player_id OR room_key = b.room_key);
 
 CREATE VIEW bedroom_owners AS
   SELECT m.player_id, m.room_key FROM main_room_claims m

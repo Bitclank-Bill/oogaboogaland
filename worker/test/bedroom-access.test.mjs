@@ -17,34 +17,44 @@ const beforeAccess = t => {
   return { db, apply: () => migrate("0048_bedroom_access.sql") };
 };
 
-test("regression: installing bedroom access keeps a furnished claim, hold and waiting backup ahead of built-in rooms", t => {
+const records = db => ["claims", "holds", "backups"].map(table => db.prepare("SELECT * FROM main_room_" + table).all());
+
+test("regression: a furnished claim supersedes only its owner's built-in assignment", t => {
   const { db, apply } = beforeAccess(t);
-  db.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES
-    (185141343, 'owner', 1, 1), (289396684, 'holder', 1, 1), (85768073, 'waiting', 1, 1);
-    INSERT INTO character_repos(player_id, repo_id) VALUES (185141343, 1), (85768073, 2);
+  db.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (185141343, 'owner', 1, 1);
+    INSERT INTO character_repos(player_id, repo_id) VALUES (185141343, 1);
     INSERT INTO main_room_claims VALUES ('HQ-21', 185141343, 1,
-      '{"format":1,"room":"HQ-21","palette":"cedar","lighting":"amber","furniture":"writing-desk","art":"orchard","rug":"diamond","shelf":["books","apple","plant"],"welcome":"Hello"}');
-    INSERT INTO main_room_holds VALUES ('HQ-12', 289396684, unixepoch() + 3600, NULL);
-    INSERT INTO main_room_backups VALUES ('HQ-12', 85768073, 2, '{"format":1,"room":"HQ-12"}')`);
-  const records = () => ["claims", "holds", "backups"].map(table => db.prepare("SELECT * FROM main_room_" + table).all());
-  const before = records();
+      '{"format":1,"room":"HQ-21","palette":"cedar","lighting":"amber","furniture":"writing-desk","art":"orchard","rug":"diamond","shelf":["books","apple","plant"],"welcome":"Hello"}')`);
+  const before = records(db);
   apply();
-  assert.deepEqual(records(), before);
-  const owners = () => db.prepare("SELECT * FROM bedroom_owners ORDER BY room_key").all().map(row => ({ ...row }));
-  const claimed = { player_id: 185141343, room_key: "HQ-21" };
-  assert.deepEqual(owners(), [claimed]);
-  db.exec("DELETE FROM main_room_holds WHERE room_key = 'HQ-12'");
-  assert.deepEqual(owners(), [{ player_id: 85768073, room_key: "HQ-12" }, claimed]);
+  assert.deepEqual(records(db), before);
+  assert.deepEqual(db.prepare("SELECT * FROM bedroom_owners ORDER BY player_id").all().map(row => ({ ...row })), [
+    { player_id: 85768073, room_key: "-3.434562,-12.5,17.669289" },
+    { player_id: 185141343, room_key: "HQ-21" },
+    { player_id: 289396684, room_key: "0,-7,23.25" }
+  ]);
 });
 
-test("rule: a built-in door collision still aborts even when its intended owner already has a claim", t => {
-  const { db, apply } = beforeAccess(t);
-  db.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (289396684, 'owner', 1, 1), (2, 'holder', 1, 1);
-    INSERT INTO character_repos(player_id, repo_id) VALUES (289396684, 1);
-    INSERT INTO main_room_claims VALUES ('HQ-12', 289396684, 1, NULL);
-    INSERT INTO main_room_holds VALUES ('0,-7,23.25', 2, unixepoch() + 3600, NULL)`);
-  assert.throws(apply, /overlapping legacy/);
-  assert.equal(db.prepare("SELECT count(*) AS n FROM bedroom_legacy").get().n, 0);
+test("rule: temporary overlaps and occupied built-in doors stop setup without changing assignments", t => {
+  const claim = "INSERT INTO main_room_claims VALUES ('HQ-12', 85768073, 1, NULL);";
+  for (const [reason, setup] of [
+    ["hold", "INSERT INTO main_room_holds VALUES ('HQ-12', 85768073, unixepoch() + 3600, NULL)"],
+    ["unsettled expiry", "INSERT INTO main_room_holds VALUES ('HQ-12', 85768073, 1, NULL)"],
+    ["backup", `INSERT INTO main_room_holds VALUES ('HQ-12', 2, unixepoch() + 3600, NULL);
+      INSERT INTO main_room_backups VALUES ('HQ-12', 85768073, 1, '{"format":1,"room":"HQ-12"}')`],
+    ["pending replacement", claim + "INSERT INTO main_room_holds VALUES ('HQ-12', 2, unixepoch() + 3600, 85768073)"],
+    ["door claimed", claim + "INSERT INTO main_room_claims VALUES ('-3.434562,-12.5,17.669289', 2, 2, NULL)"],
+    ["door held", claim + "INSERT INTO main_room_holds VALUES ('-3.434562,-12.5,17.669289', 2, unixepoch() + 3600, NULL)"]
+  ]) {
+    const { db, apply } = beforeAccess(t);
+    db.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (85768073, 'owner', 1, 1), (2, 'other', 1, 1);
+      INSERT INTO character_repos(player_id, repo_id) VALUES (85768073, 1), (2, 2)`);
+    db.exec(setup);
+    const before = records(db);
+    assert.throws(apply, /overlapping legacy/, reason);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM bedroom_legacy").get().n, 0, reason);
+    assert.deepEqual(records(db), before, reason);
+  }
 });
 
 const origin = "https://site.test";
