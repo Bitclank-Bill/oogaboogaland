@@ -41609,6 +41609,12 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
     // Every lesson, through the dialog: its title lettered, its four pages turned.
     const lessons = {};
     for (const id of Object.keys(BL.cleanroomLessons.LESSONS)) { try { const board = BL.cleanroomLessons.board(id).open(); hud.openBoard(board); for (let i = 0; i < board.count; i++) { board.go(i); B.advance(1 / 30, 1 / 30); } lessons[id] = board.count; hud.closeBoard(); } catch (error) { lessons[id] = String(error.message || error); } }
+    // A drag across a lesson's picture turns its page either way; a short one, or one up or down, turns nothing.
+    const swiped = [], leaf = BL.cleanroomLessons.board("entropy").open(), drag = (dx, dy) => { for (const [type, x, y] of [["pointerdown", 0, 0], ["pointermove", dx, dy], ["pointerup", dx, dy]]) document.getElementById("board-screen").dispatchEvent(new PointerEvent(type, { pointerId: 7, isPrimary: true, button: 0, clientX: 400 + x, clientY: 300 + y, bubbles: true, cancelable: true })); swiped.push(leaf.index); };
+    hud.openBoard(leaf); drag(-90, 6); drag(-90, 6); drag(90, 6); drag(-15, 0); drag(-60, 120);
+    // A press on a painted tab opens it, and one on the page's words turns nothing.
+    { const screen = document.getElementById("board-screen"), r = screen.getBoundingClientRect(), k = screen.clientWidth / screen.width, tap = (x, y) => { drag(0, 0); swiped.pop(); screen.dispatchEvent(new MouseEvent("click", { clientX: r.left + screen.clientLeft + x * k, clientY: r.top + screen.clientTop + y * k, bubbles: true, cancelable: true })); swiped.push(leaf.index); }; tap(400, 160); tap(60, 160); tap(400, 400); }
+    hud.closeBoard();
     // The other stations, each from its own console.
     const one1 = (id, n = 1, wait = 0) => { press(con(id), n); if (wait) B.advance(wait, 1 / 30); return { ...S.state()[id] }; };
     // (the format chosen then Secure entry on; three transactions by turns; an invoice and one for another network;
@@ -41659,7 +41665,7 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
     coin.press(true); play();
     pieces.coin = { flips, staff: +Math.cos(coin.pick.rotation.x).toFixed(3) };
     for (const g of staff) g.dur = 0;
-    return { stand, acts, used, picked, deriving, one, grounded, lessons, more, logged, wiping, ended, after, furnished: S.furnished, bays: CM.LAYOUT.BAYS.map((x) => x.id), heard, pieces }; })()`);
+    return { stand, acts, used, picked, deriving, one, grounded, lessons, swiped, more, logged, wiping, ended, after, furnished: S.furnished, bays: CM.LAYOUT.BAYS.map((x) => x.id), heard, pieces }; })()`);
   const sum = (a) => a.reduce((x, y) => x + y, 0);
   record("cleanroom stations: every spot to press is a place to stand, at the entropy bay's console the act button says ROLL, and the seed phrase's follows its procedure: PICK WORDS, then FINAL WORD",
     r.stand.length > 0 && r.stand.every(Boolean) && r.acts.entropy === "ROLL" && r.acts.seed === "PICK WORDS" && r.acts.seedNext === "FINAL WORD", JSON.stringify({ stand: r.stand, acts: r.acts }));
@@ -41673,10 +41679,10 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
     && m.lightning.runs === 1 && m.lightning.kind === 0 && !m.lightning.busy && m.testnet.runs === 2 && m.testnet.kind === 1 && m.core.runs === 1 && m.core.kind === 0 && !m.core.busy && m.failed.runs === 2 && m.failed.kind === 1 && !m.failed.busy
     && m.bip85.index === 1 && m.bip85.app === 0 && m.address.derived === 1 && m.address.sent === 0 && m.privacy.sent === 2 && m.privacy.lit === 2 && m.scan.found === 2 && !m.scan.busy && m.scan.mode === 0 && r.pieces.rack.sent === 13 && r.pieces.rack.lit === 1
     && !m.vanity.on && m.vanity.found > 0 && m.vanity.chars === 2 && /^bc1q[ac-hj-np-z02-9]{2}$/.test(m.vanity.prefix), JSON.stringify({ ...m, rack: r.pieces.rack }));
-  record("cleanroom stations: every bay's lesson and the lobby's two open in the board dialog with six pages, the journal has logged what the stations were given, and End Session at its console wipes every station after its four passes",
-    r.bays.every((id) => r.lessons[id] === 6) && r.lessons.offline === 6 && r.lessons.verify === 6 && r.logged === 28 && r.wiping.wiping === true && r.wiping.ended === 0 && r.ended.ended === 1 && !r.ended.wiping && r.ended.events === 0
+  record("cleanroom stations: every bay's lesson and the lobby's two open in the board dialog with six pages a swipe or a press on a tab turns, the journal has logged what the stations were given, and End Session at its console wipes every station after its four passes",
+    r.bays.every((id) => r.lessons[id] === 6) && r.lessons.offline === 6 && r.lessons.verify === 6 && String(r.swiped) === "1,2,1,1,1,2,0,0" && r.logged === 28 && r.wiping.wiping === true && r.wiping.ended === 0 && r.ended.ended === 1 && !r.ended.wiping && r.ended.events === 0
     && r.after.entropy.rolls === 0 && r.after.seed.pass === false && r.after.seed.stage === 0 && r.after.keys.type === 84 && r.after.multisig.signed.every((x) => !x)
-    && r.after.psbt.runs === 0 && r.after.bip85.index === -1 && r.after.privacy.sent === 0 && r.after.privacy.mode === 0 && r.after.vanity.found === 0 && r.after.privkey.secure === false && r.after.privkey.stage === 0, JSON.stringify({ lessons: r.lessons, logged: r.logged, wiping: r.wiping, ended: r.ended, after: r.after }));
+    && r.after.psbt.runs === 0 && r.after.bip85.index === -1 && r.after.privacy.sent === 0 && r.after.privacy.mode === 0 && r.after.vanity.found === 0 && r.after.privkey.secure === false && r.after.privkey.stage === 0, JSON.stringify({ lessons: r.lessons, swiped: r.swiped, logged: r.logged, wiping: r.wiping, ended: r.ended, after: r.after }));
   record("cleanroom stations: each demonstration is heard where it happens: dice rattle twelve times, two keys turn, the quorum's valve opens with the seed train's two and the tube's two, the inspector warns twice and the decoder and the wallet check once each, the robot's servo runs twice, parcels and children land and the autoclave lets off steam",
     r.heard.roll === 12 && r.heard.key === 2 && r.heard.valve === 5 && r.heard.warn === 4 && r.heard.pass >= 11 && r.heard.servo === 2 && r.heard.drop >= 4 && r.heard.steam === 1 && r.heard.beep >= 22 && r.heard.zap === 2, JSON.stringify(r.heard));
   const p = r.pieces;
@@ -41746,7 +41752,11 @@ const cleanroomGuess = { name: "cleanroom guess", why: "playthrough: Beat the Go
     go().click(); out.early = G.game.coin === null; B.advance(1, 1 / 30); const bay = JSON.stringify(S.state().entropy);
     go().click(); for (let i = 0; i < 300 && !document.querySelector(".guess-table"); i++) B.advance(0.1, 1 / 30);
     out.two = { n: G.game.coin.flips.length, sides: new Set(G.game.coin.flips).size }; out.card = text(); out.bay = bay === JSON.stringify(S.state().entropy);
-    go().click(); out.again = [G.game.you.flips.length, G.game.coin === null]; press("H"); press("Escape"); out.gone = G.game === null && !modal.open;
+    go().click(); out.again = [G.game.you.flips.length, G.game.coin === null];
+    // A peek turns over the guess already kept, and the flip after it is left out of the score, three times a round.
+    const lock = () => document.querySelector(".guess-lock").textContent, score = () => document.querySelector(".guess-reader strong").textContent; out.peeks = []; press("H"); press("T");
+    for (let i = 0; i < 4; i++) { const kept = G.game.you.kept, was = score(), down = lock(); press("P"); const up = lock(); press("TH"[1 - kept]); out.peeks.push([/^\\?Locked in/.test(down), up.startsWith(["TAILS", "HEADS"][kept]), score() === was].map(Number).join("")); }
+    for (let i = 0; i < 60 && G.game.on; i++) press("TH"[i % 2]); out.peeked = [G.game.you.flips.length, G.game.you.off.length, C.habits(G.game.you.flips, G.game.you.off).moves]; press("Escape"); out.gone = G.game === null && !modal.open;
     out.stored = stored.filter((s) => /guess|gorilla|flips/i.test(s)); window.fetch = real; Storage.prototype.setItem = put;
     // It plays a habit well and can do nothing with a fair coin (a coin of its own seed, so the figure never moves).
     const rnd = BL.math.mulberry32(7), rate = (next) => { let right = 0; for (let g = 0; g < 400; g++) { const h = []; for (let i = 0; i < C.FLIPS; i++) { const guess = C.guess(h), side = next(h); if (guess === side) right++; h.push(side); } } return right / 400 / C.FLIPS; };
@@ -41755,6 +41765,7 @@ const cleanroomGuess = { name: "cleanroom guess", why: "playthrough: Beat the Go
   record("cleanroom guess: the gorilla's stand is reached on foot and shuts nothing else off, and Space opens the game", r.reach && !r.shut.length && r.act === "PLAY" && /Bet I can guess/.test(r.intro), JSON.stringify([r.reach, r.shut, r.act, r.intro]));
   record("cleanroom guess: both rounds play to forty flips by the letter keys, each judged on a guess kept before it, and the card names the habit", r.kept.length === 40 && r.kept.every(Boolean) && r.one.n === 40 && r.one.right > 20 && r.over === 40 && r.early && r.two.n === 40 && r.two.sides === 2 && /^What gave you away/.test(r.card) && /You switched sides \d+ times out of 39/.test(r.card) && /doesn't show that flips are secure/.test(r.card) && /Never make up the randomness/.test(r.card), JSON.stringify(r));
   record("cleanroom guess: the gorilla calls out to a visitor who is out of the air shower, until he has been seen to once", String(r.called) === "0,1,1,2,2,2", JSON.stringify(r.called));
+  record("cleanroom guess: his card lies face down, a peek shows the guess already kept, and only three flips a round go uncounted for it", String(r.peeks) === "111,111,111,100" && String(r.peeked) === "43,3,39", JSON.stringify([r.peeks, r.peeked]));
   record("cleanroom guess: it guesses a habit and not a coin", Math.abs(r.rates[0] - 0.5) < 0.02 && r.rates[1] > 0.6, JSON.stringify(r.rates));
   record("cleanroom guess: nothing is sent or saved, the bay's own count is left alone, and closing it forgets the flips", r.sent === 0 && !r.stored.length && r.bay && r.again[0] === 0 && r.again[1] && r.gone, JSON.stringify([r.sent, r.stored, r.bay, r.again, r.gone]));
 } };
