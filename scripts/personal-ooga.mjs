@@ -56,7 +56,7 @@ const checkout = repo => {
 
 // An existing body, even under a former handle or in an undeclared folder,
 // belongs to the owner. Never supply a replacement from the island snapshot.
-const outside = (repo, out) => {
+export const outside = (repo, out) => {
   const parent = relative(realpathSync(repo), realpathSync(dirname(out)));
   if (parent !== ".." && !parent.startsWith(".." + sep)) throw new Error("Stage outside the personal checkout");
 };
@@ -372,12 +372,9 @@ export const verifyRoom = repo => {
 export const stageRoom = (repo, layout, out) => {
   const manifest = checkout(repo);
   const input = read(layout, MAIN_ROOM_BYTES);
-  parseDesigns(input);
+  const designs = parseDesigns(input);
   outside(repo, out);
-  const file = JSON.parse(input), pretty = json(file);
-  const text = Buffer.byteLength(pretty) <= MAIN_ROOM_BYTES ? pretty : JSON.stringify(file);
-  const designs = parseDesigns(text);
-  stage(out, { ...manifest, mainRoom: true }, [[MAIN_ROOM_PATH, text]]);
+  stage(out, { ...manifest, mainRoom: true }, [[MAIN_ROOM_PATH, input]]);
   return designs;
 };
 

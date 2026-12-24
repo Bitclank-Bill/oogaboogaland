@@ -235,6 +235,7 @@ test("rule: a room overlay preserves the personal manifest, leaves the checkout 
   assert.ok(!existsSync(dest));
   const proposal = prepare(custom), staged = join(dest, "main-room", "room.json");
   assert.deepEqual(verifyRoom(dest), proposal);
+  assert.equal(text(staged), text(layout), "the owner's file survives byte for byte");
   assert.deepEqual(JSON.parse(text(staged)), custom, "preserve overrides without expanding inherited values");
   assert.ok(Buffer.byteLength(JSON.stringify(custom, null, 2)) > 2048 && Buffer.byteLength(text(staged)) <= 2048);
   assert.equal(proposal.alternatives[0].base.furniture, room.furniture);

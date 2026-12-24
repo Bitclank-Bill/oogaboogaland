@@ -362,7 +362,7 @@ complete room file. When editing one design, start with the current file and
 preserve the other variations. Named [layouts](#bedroom-editor) keep just
 their overrides so they can inherit later changes to Home. The hosted
 editor's [architecture](bedroom-architecture.md) and all variations share
-the 2 KiB limit. The tool uses compact JSON if indentation would exceed it.
+the 2 KiB limit. The tool preserves the validated room file's formatting.
 
 Check either the proposed directory or an existing standard 2 checkout
 without writing anything.
@@ -372,7 +372,21 @@ node scripts/personal-ooga.mjs room untracked/room-update
 node scripts/personal-ooga.mjs room "$checkout"
 ```
 
-Both forms report the file's door key and design names. An earlier door key
+Both forms report the file's door key and design names. For a local picture
+of each design, build the game and use Chrome as for character previews.
+
+```sh
+node scripts/room-preview.mjs "$login" untracked/room-update untracked/room-pictures
+```
+
+Choose a new directory outside the checkout. The private editor draws
+`room-0.png` for Home and then one numbered PNG per named variation in
+file order. The login supplies the sign. Only validated JSON reaches the
+preview. Run your own trusted builder separately. The preview uses the
+repository defaults at the file's door. It has no live occupants, saved
+placements, private designs or account-specific pilot features.
+
+An earlier door key
 can remain after a move. Check the current assignment and active layout on
 the island. Editor settings, saved copies and guest lists stay with OBL.
 The command never reserves a room or checks live availability. The Worker
