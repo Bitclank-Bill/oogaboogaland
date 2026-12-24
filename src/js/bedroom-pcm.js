@@ -1,4 +1,4 @@
-// Loopback preview only. Mono at 24 kHz. Each socket packet holds 85 ms.
+// Loopback preview only. Interleaved stereo at 48 kHz. Each socket packet holds 85 ms.
 // At most three buffers in flight from the publisher. The listener drops
 // stale audio instead of letting the room drift farther behind.
 class BedroomPCM extends AudioWorkletProcessor {
@@ -7,8 +7,9 @@ class BedroomPCM extends AudioWorkletProcessor {
     this.sender = options.processorOptions.sender;
     this.free = [];
     this.queue = [];
+    this.waiting = true;
     this.index = 0;
-    if (this.sender) for (let i = 0; i < 3; i++) this.free.push(new Int16Array(2050));
+    if (this.sender) for (let i = 0; i < 3; i++) this.free.push(new Int16Array(8194));
     this.port.onmessage = ({ data }) => {
       if (this.sender) this.free.push(new Int16Array(data));
       else {
@@ -19,22 +20,29 @@ class BedroomPCM extends AudioWorkletProcessor {
   }
   process(inputs, outputs) {
     if (this.sender) {
-      const input = inputs[0][0], packet = this.free[0];
-      if (!input || !packet) return true;
-      for (let i = 0; i < input.length; i++) {
-        packet[2 + this.index++] = Math.round(Math.min(1, Math.max(-1, input[i])) * 32767);
+      const left = inputs[0][0], right = inputs[0][1], packet = this.free[0];
+      if (!left || !packet) return true;
+      for (let i = 0; i < left.length; i++) {
+        packet[2 + this.index++] = Math.round(Math.min(1, Math.max(-1, left[i])) * 32767);
+        packet[2 + this.index++] = Math.round(Math.min(1, Math.max(-1, right[i])) * 32767);
       }
-      if (this.index === 2048) {
+      if (this.index === 8192) {
         this.index = 0;
         this.free.shift();
         new DataView(packet.buffer).setUint32(0, 0x31414c42, true);
         this.port.postMessage(packet.buffer, [packet.buffer]);
       }
     } else if (this.queue.length) {
-      const out = outputs[0][0], packet = this.queue[0];
-      for (let i = 0; i < out.length; i++) out[i] = packet[this.index++] / 32768;
+      // Keep one packet in reserve so a late arrival does not make a gap.
+      if (this.waiting && this.queue.length < 2) return true;
+      this.waiting = false;
+      const left = outputs[0][0], right = outputs[0][1], packet = this.queue[0];
+      for (let i = 0; i < left.length; i++) {
+        left[i] = packet[this.index++] / 32768;
+        right[i] = packet[this.index++] / 32768;
+      }
       if (this.index === packet.length) { this.index = 0; this.queue.shift(); }
-    }
+    } else this.waiting = true;
     return true;
   }
 }

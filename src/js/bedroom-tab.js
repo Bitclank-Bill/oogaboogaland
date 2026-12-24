@@ -7,8 +7,10 @@
   const select = async () => {
     if (!navigator.mediaDevices?.getDisplayMedia) throw Error("Share a tab in desktop Chrome.");
     const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { displaySurface: "browser", width: { ideal: 1280 }, frameRate: { max: 30 } },
-      audio: { suppressLocalAudioPlayback: true }, selfBrowserSurface: "exclude",
+      video: { displaySurface: "browser", width: { ideal: 1920 }, frameRate: { max: 30 } },
+      audio: { suppressLocalAudioPlayback: true, channelCount: { ideal: 2 },
+        echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      selfBrowserSurface: "exclude",
       surfaceSwitching: "exclude", monitorTypeSurfaces: "exclude", systemAudio: "exclude"
     });
     if (stream.getVideoTracks()[0]?.getSettings().displaySurface === "browser") return stream;
@@ -23,7 +25,7 @@
     const back = Math.hypot(room.back.x, room.back.z);
     const canvas = surface.canvas, g = canvas.getContext("2d");
     let active = true, video, frame, encoding = false, decoding = false, next = 0;
-    let ctx, transport, pcm, direct, gain, speaker, filter, source, sender, volume = 1;
+    let ctx, transport, pcm, gain, speaker, source, sender, volume = 1;
     const paint = (image, w, h) => {
       const k = Math.min(canvas.width / w, canvas.height / h);
       g.fillStyle = "#050810";
@@ -48,7 +50,7 @@
         if (!active) return;
         if (video.videoWidth && video.videoHeight) {
           paint(video, video.videoWidth, video.videoHeight);
-          if (!encoding && now >= next) {
+          if (!BL.bedroomInteriors.preview && !encoding && now >= next) {
             next = now + 100;
             encoding = true;
             small.drawImage(canvas, 0, 0, 640, 360);
@@ -66,25 +68,25 @@
     let signal = false;
     const listen = async () => {
       if (!ctx) return;
-      if (stream) await Promise.all([ctx.resume(), transport.resume()]);
+      if (ctx !== transport) await Promise.all([ctx.resume(), transport.resume()]);
       else await ctx.resume();
       if (active && gain) status(stream && !signal ? "Audio ready. Waiting for sound from the tab." : "Audio follows open doors and windows.");
     };
     const startAudio = async () => {
       try {
-        // Keep the host's original channels and device rate independent of
-        // the mono 24 kHz relay. A visitor only needs the relay context.
-        transport = new AudioContext({ sampleRate: 24000 });
-        ctx = stream ? new AudioContext() : transport;
+        // Monitor the original capture locally. Only a host with a
+        // different device rate needs a separate context for the relay.
+        ctx = stream ? new AudioContext() : new AudioContext({ sampleRate: 48000 });
+        transport = ctx.sampleRate === 48000 ? ctx : new AudioContext({ sampleRate: 48000 });
         listen().catch(() => { if (active) status("Use Enable audio to listen."); });
         await transport.audioWorklet.addModule("/bedroom-pcm.js");
         if (!active) return;
         pcm = new AudioWorkletNode(transport, "bedroom-pcm", {
           numberOfInputs: stream ? 1 : 0, numberOfOutputs: stream ? 0 : 1,
-          channelCount: 1, channelCountMode: "explicit", processorOptions: { sender: !!stream } });
+          outputChannelCount: stream ? [] : [2], channelCount: 2, channelCountMode: "explicit", processorOptions: { sender: !!stream } });
         if (stream) {
           source = ctx.createMediaStreamSource(stream);
-          sender = transport.createMediaStreamSource(stream);
+          sender = transport === ctx ? source : transport.createMediaStreamSource(stream);
           sender.connect(pcm);
           pcm.port.onmessage = ({ data }) => {
             if (!active) return;
@@ -101,21 +103,12 @@
             pcm.port.postMessage(data, [data]);
           };
         }
-        filter = ctx.createBiquadFilter();
-        filter.type = "lowpass";
-        filter.channelCount = 1;
-        filter.channelCountMode = "explicit";
-        speaker = ctx.createPanner();
-        speaker.panningModel = "HRTF";
-        speaker.rolloffFactor = 0;
+        // A single stereo path avoids mixing delayed HRTF audio with
+        // the source. Stay outside the island's outgoing soundscape mix.
+        speaker = ctx.createStereoPanner();
         gain = ctx.createGain();
         gain.gain.value = 0;
-        // Keep received media out of the island's outgoing soundscape mix.
-        const input = source || pcm;
-        direct = ctx.createGain();
-        direct.gain.value = 0;
-        input.connect(direct).connect(ctx.destination);
-        input.connect(filter).connect(speaker).connect(gain).connect(ctx.destination);
+        (source || pcm).connect(speaker).connect(gain).connect(ctx.destination);
         if (ctx.state !== "running" || transport.state !== "running") status("Use Enable audio to listen.");
         else if (stream && !signal) status("Audio ready. Waiting for sound from the tab.");
       } catch {
@@ -144,23 +137,18 @@
       const fx = camera.target.x - camera.position.x, fz = camera.target.z - camera.position.z;
       const norm = Math.max(.001, distance * Math.hypot(fx, fz));
       const t = ctx.currentTime;
-      speaker.positionX.setTargetAtTime((dz * fx - dx * fz) / norm, t, .035);
-      speaker.positionZ.setTargetAtTime(-(dx * fx + dz * fz) / norm, t, .035);
-      filter.frequency.setTargetAtTime(800 + 10500 * through, t, .035);
       const local = BL.sound.muted ? 0 : BL.sound.master * volume;
-      // Keep most of the original stereo mix across the room. Bring out
-      // direction outside and ease to silence before the relay cuts off.
+      const pan = BL.math.clamp((dz * fx - dx * fz) / norm, -1, 1);
       const spatial = .012 * beyond + .75 * outside;
       const fade = 1 - outside * outside * (3 - 2 * outside);
-      const level = local * through * (1 - .01 * beyond) * fade;
-      direct.gain.setTargetAtTime(level * (1 - spatial), t, .035);
-      gain.gain.setTargetAtTime(level * spatial, t, .035);
+      speaker.pan.setTargetAtTime(pan * spatial, t, .035);
+      gain.gain.setTargetAtTime(local * through * (1 - .01 * beyond) * fade, t, .035);
     };
     let pictures = 0;
     const packet = async (data, magic) => {
       if (stream) return;
       if (magic === 0x31414c42) {
-        if (pcm && ctx.state === "running") pcm.port.postMessage(data, [data]);
+        if (data.byteLength === 16388 && pcm && ctx.state === "running") pcm.port.postMessage(data, [data]);
         return;
       }
       if (decoding) return;
@@ -175,16 +163,16 @@
     };
     const dispose = () => {
       active = false;
-      if (video) { video.cancelVideoFrameCallback(frame); video.pause(); video.srcObject = null; }
+      if (video) { video.cancelVideoFrameCallback(frame); video.pause(); video.srcObject = null; video.remove(); }
       if (stream) for (const track of stream.getTracks()) { track.onended = null; track.stop(); }
       pcm?.port.close();
       source?.disconnect();
-      sender?.disconnect();
+      if (sender !== source) sender?.disconnect();
       if (transport !== ctx) transport?.close();
       pcm?.disconnect();
       ctx?.close();
     };
-    return { update, packet, dispose, startAudio, listen, discardPicture: () => { pictures++; }, volume: value => { volume = value; } };
+    return { video, update, packet, dispose, startAudio, listen, discardPicture: () => { pictures++; }, volume: value => { volume = value; } };
   };
   BL.bedroomTab = { select, create };
 })();

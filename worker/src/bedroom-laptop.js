@@ -146,7 +146,7 @@ export class BedroomLaptop {
         !owns(room, p, s.gate) || p.watchUntil < now) return;
     const audio = magic === AUDIO;
     if (audio) {
-      if (!s.msg.audio || data.byteLength !== 4100 || now < this.nextSound) return;
+      if (!s.msg.audio || data.byteLength !== 16388 || now < this.nextSound) return;
       this.nextSound = now + 42;
     } else {
       if (data.byteLength < 24 || data.byteLength > 49152 || now < this.nextPicture) return;

@@ -32,12 +32,14 @@ test("contract: a guest cannot publish and each opening carries only nearby audi
   assert.equal(laptop.source, null);
   await command(owner, "tab", { audio: true });
   command(guest, "stop");
-  const picture = new ArrayBuffer(240), sound = new ArrayBuffer(4100);
+  const picture = new ArrayBuffer(240), sound = new ArrayBuffer(16388);
   sent.length = 0;
   laptop.frame(guest, picture, VIDEO);
   laptop.frame(owner, picture, VIDEO);
   assert.deepEqual(sent.map(row => row.ws), [2]);
   sent.length = 0;
+  laptop.frame(owner, new ArrayBuffer(4100), AUDIO);
+  assert.equal(sent.length, 0, "a legacy mono packet never reaches stereo listeners");
   laptop.frame(owner, sound, AUDIO);
   assert.deepEqual(sent.map(row => row.ws), [2, 3]);
   gate.audible = 0;

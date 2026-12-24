@@ -48,21 +48,32 @@
       levelText.textContent = "Volume " + volume.value + "%";
       tab?.volume(volume.valueAsNumber / 100);
     };
+    // The host can show the source directly, without baking the desk's
+    // 16:9 padding into fullscreen. The video stays muted in both views.
+    const viewer = element(stage, "div");
+    viewer.className = "bedroom-screen";
+    viewer.append(canvas);
+    const bar = element(viewer, "div");
+    const fit = button(bar, "Fit entire tab", () => {
+      const fitted = viewer.classList.toggle("fitted");
+      fit.textContent = fitted ? "Fill screen" : "Fit entire tab";
+    });
+    const exit = () => {
+      if (document.fullscreenElement === viewer) document.exitFullscreen().catch(() => {});
+    };
+    button(bar, "Exit fullscreen", exit);
     const full = button(body, "Fullscreen", () => {
-      canvas.requestFullscreen().catch(() => note("Fullscreen unavailable in this browser."));
+      if (tab?.video && !tab.video.isConnected) viewer.insertBefore(tab.video, bar);
+      viewer.requestFullscreen().catch(() => note("Fullscreen unavailable in this browser."));
     });
     const rejoin = button(body, "Sync to room", () => youtube?.join());
-    // Keep a real canvas in the document for fullscreen. Its texture is
-    // depth tested by the ordinary room renderer in both camera modes.
-    canvas.className = "bedroom-screen";
-    stage.append(canvas);
     const release = () => {
       clearTimeout(closeTimer);
       if (stream) for (const track of stream.getTracks()) { track.onended = null; track.stop(); }
       stream = null;
     };
     const clearPicture = () => {
-      if (document.fullscreenElement === canvas) document.exitFullscreen().catch(() => {});
+      exit();
       BL.bedroomLaptop.sunset(canvas.getContext("2d"), canvas.width, canvas.height);
       surface.version++;
     };
@@ -136,7 +147,7 @@
         end.hidden = !media && !stream;
         seek.hidden = !youtube;
       }
-      full.hidden = !tab || level !== 2 || !canvas.requestFullscreen;
+      full.hidden = !tab || level !== 2 || !viewer.requestFullscreen;
       sound.hidden = !tab || !media.audio;
       rejoin.hidden = !youtube;
     };
@@ -195,7 +206,7 @@
       window.removeEventListener("pagehide", leave);
       write("leave");
       release(); reset();
-      panel.remove(); canvas.remove();
+      panel.remove(); viewer.remove(); canvas.remove();
     };
     const refresh = setInterval(() => {
       if (Date.now() - responseAt > 12000) { leave(); return; }
