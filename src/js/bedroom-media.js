@@ -36,7 +36,7 @@
     const sound = element(body, "section"), row = element(sound, "div");
     sound.className = "bedroom-volume";
     const levelText = element(row, "span");
-    button(row, "Enable audio", () => tab?.listen().catch(() => note("Chrome could not resume laptop audio.")));
+    button(row, "Enable audio", () => tab?.listen().catch(() => note("Could not resume shared audio.")));
     const volume = element(sound, "input");
     volume.type = "range"; volume.min = 0; volume.max = 100; volume.value = 70;
     volume.setAttribute("aria-label", "Laptop volume");
@@ -50,7 +50,7 @@
     const framing = element(body, "section");
     const framingRow = element(framing, "div");
     let fill = true;
-    const sizing = button(framingRow, "Fit entire tab", () => {
+    const sizing = button(framingRow, "Fit entire picture", () => {
       fill = !fill;
       sizePicture();
     });
@@ -59,7 +59,7 @@
     zoom.type = "range"; zoom.min = 100; zoom.max = 200; zoom.value = 100;
     zoom.setAttribute("aria-label", "Extra zoom on room screens");
     const sizePicture = () => {
-      sizing.textContent = fill ? "Fit entire tab" : "Fill video";
+      sizing.textContent = fill ? "Fit entire picture" : "Fill video";
       zoom.hidden = zoomText.hidden = !fill;
       zoomText.textContent = "Zoom " + zoom.value + "%";
       tab.crop.set(fill, fill ? zoom.valueAsNumber / 100 : 1);
@@ -80,8 +80,9 @@
     };
     button(bar, "Exit fullscreen", exit);
     const full = button(body, "Fullscreen", () => {
-      viewer.classList.remove("fitted");
-      fit.textContent = "Fit picture";
+      const fitted = !tab.crop || !fill;
+      viewer.classList.toggle("fitted", fitted);
+      fit.textContent = fitted ? "Fill screen" : "Fit picture";
       if (tab?.video && !tab.video.isConnected) viewer.insertBefore(tab.video, bar);
       viewer.requestFullscreen().catch(() => note("Fullscreen unavailable in this browser."));
     });
@@ -111,7 +112,7 @@
     };
     const choose = async () => {
       const token = ++picking;
-      note("Choose a Chrome tab and enable tab audio.");
+      note("Choose a tab, window or screen. Include audio if offered.");
       try {
         const selected = await BL.bedroomTab.select();
         if (disposed || !owner || token !== picking || media) {
@@ -122,12 +123,15 @@
         const track = stream.getVideoTracks()[0];
         track.onended = () => { if (stream === selected) stop(); };
         if (track.readyState !== "live") { stop(); return; }
-        write("tab", { audio: !!stream.getAudioTracks().length });
-        render();
+        // All capture types use the same channel. No window titles or
+        // display identifiers are sent to the room.
+        const audio = stream.getAudioTracks()[0];
+        write("tab", { audio: audio?.readyState === "live" });
         closeTimer = setTimeout(() => { stop(); note("No confirmation from the room. Try again."); }, 6000);
         render();
       } catch (error) {
-        if (!disposed && owner && token === picking) note(error.name === "NotAllowedError" ? "Sharing cancelled." : error.message);
+        if (!disposed && owner && token === picking) note(error.name === "NotAllowedError" || error.name === "AbortError" ?
+          "Sharing cancelled or permission denied." : error.message);
       }
     };
     const ownerControls = () => {
@@ -148,8 +152,10 @@
         link.value = "";
         link.blur();
       };
-      button(controls, "Share browser tab", choose);
-      element(controls, "small", "People in this room can watch. Nearby players may hear tab audio through an open door or window. Share only what you intend everyone here to see.");
+      const share = button(controls, "Share screen", choose);
+      share.disabled = !navigator.mediaDevices?.getDisplayMedia;
+      element(controls, "small", share.disabled ? "Screen sharing is unavailable in this browser. You can still paste a YouTube link." :
+        "Choose a tab, window or screen. Include audio if offered. Everyone in the room can watch. Nearby players can hear through open doors and windows. Check for notifications and sound from other apps.");
       seek = element(body, "form");
       const time = element(seek, "input");
       time.type = "number"; time.min = 0; time.max = 604800; time.required = true;
@@ -163,7 +169,7 @@
     };
     const render = () => {
       live.hidden = !owner || !media && !stream;
-      heading.textContent = media ? youtube ? "YouTube" : level === 1 ? "Laptop audio" : "Live tab" : "Laptop";
+      heading.textContent = media ? youtube ? "YouTube" : level === 1 ? "Laptop audio" : "Screen share" : "Laptop";
       if (project) {
         project.textContent = projector.on ? "Turn projector off" : "Turn projector on";
         project.setAttribute("aria-pressed", String(projector.on));
@@ -175,6 +181,7 @@
       framing.hidden = !owner || !tab?.crop;
       full.hidden = !tab || level !== 2 || !viewer.requestFullscreen;
       sound.hidden = !tab || !media.audio;
+      volume.hidden = levelText.hidden = !tab?.monitor;
       rejoin.hidden = !youtube;
       showMedia(owner || media ? menu : null);
     };
@@ -207,17 +214,17 @@
           if (owner && !stream) { stop(); return; }
           tab = BL.bedroomTab.create(site, surface, stream, send, stop, note);
           if (tab.crop) {
-            fill = true;
+            fill = tab.browser;
             zoom.value = 100;
             sizePicture();
           }
           tab.volume(volume.value / 100);
           if (media.audio) tab.startAudio();
-          note(media.audio ? "Audio follows open doors and windows." : "No audio track. Share again with tab audio enabled.");
+          else note(owner ? "Sharing video only. To include sound, share again and enable audio if offered." : "The host is sharing video only.");
         } else if (media?.op === "youtube") {
           youtube = BL.bedroomYoutube.create(stage, media, at);
           if (projector) projector.nativePlayer = true;
-          note(owner ? "Use Seek everyone for shared changes. Share a tab for mirrored video and spatial audio." :
+          note(owner ? "Use Seek everyone for shared changes. Use Share screen for mirrored video and spatial audio." :
             "Player controls are local. Sync to room rejoins the shared timeline.");
         }
       }

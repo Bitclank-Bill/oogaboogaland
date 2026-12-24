@@ -117,17 +117,21 @@ On a direct return, the director starts restoring buffers in slices as the outgo
 
 The local [bedroom pilot](bedroom-laptop.md) uses the writing desk's transform.
 The laptop and retractable wall screen share a depth-tested canvas and its
-version counter. The host samples a small local copy of the tab on a slow
-timer to detect stable dark borders. Framing happens before the room relay.
+version counter. In Fill mode the host samples a small local copy of the capture
+on a slow timer to detect stable dark borders. Framing happens before the room relay.
 Fullscreen applies the detected trim to the native capture at display resolution.
 One native YouTube player can move between the room surfaces.
-The host monitors the captured tab at the device rate. A same-origin worklet
+The browser picker accepts tabs, windows and displays. All three reuse the
+existing `tab` operation and its audio flag. Tabs use local monitoring at the
+device rate. Other surfaces skip local playback to avoid recapturing game
+audio unless the browser confirms both playback suppression and own-audio
+restriction. A same-origin worklet
 relays stereo PCM at 48 kHz, using a second context only for a rate conversion.
 Visitors keep the same audio context when crossing an open threshold.
 The laptop uses a stereo panner. Projection crossfades to separate left and
 right channels panned from the wall speakers. Outside, sound comes
 from the opening and fades over eight metres. Gate transmission, master
-volume, laptop volume and mute apply before playback. Tab audio stays
+volume, laptop volume and mute apply before playback. Shared audio stays
 outside the outgoing soundscape mix. Fullscreen uses the host's muted
 video or the viewer's received canvas. YouTube uses its own player and audio.
 Leaving disposes the tracks, contexts, player and subscriptions.

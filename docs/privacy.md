@@ -124,10 +124,13 @@ Expired limits are cleared with expired offers. Account deletion removes
 that player's limits and offers. There is no public list or move history.
 
 **Bedroom laptop (local pilot only).** The [laptop](bedroom-laptop.md) sends
-a video ID and start time or the browser-selected tab and its optional audio
-to the local island. Switching pages in the captured tab changes what others
-see. Admitted viewers in the room receive the picture. Nearby visitors may
-receive tab audio within eight metres of an open door or window on the
+a video ID and start time or the picture and optional audio from a tab,
+window or display chosen by the owner in the browser. A share can reveal
+navigation, notifications, other windows and sound from other apps. The
+local island receives no separate window title or display identifier.
+Cropping the picture does not restrict what the browser captures.
+Admitted viewers in the room receive the picture. Nearby visitors may
+receive shared audio within eight metres of an open door or window on the
 same floor. The entrance passage carries audio only. The owner sees counts for both
 audiences. No microphone access, recording, saved media links or playback
 history. The island holds the source, time, projector state and recipients in memory.
