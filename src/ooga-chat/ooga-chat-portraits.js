@@ -8,7 +8,16 @@
   const changed = key => { for (const fn of listeners) fn(key); };
   let signal, enabled = false, loadingLive = false, retryLive = 0;
   const waiting = new Set(), drawn = new WeakMap();
-  const enable = lifetime => { signal = lifetime; enabled = true; };
+  const enable = lifetime => {
+    signal = lifetime;
+    enabled = true;
+    signal?.addEventListener("abort", () => {
+      stages.clear();
+      profileName = null;
+      waiting.clear();
+      updatePriority();
+    }, { once: true });
+  };
   const observe = name => {
     if (!enabled || signal?.aborted || !name || !/^[a-z0-9-]{1,39}$/i.test(name)) return;
     if (subscribed) return BL.characterLive.portrait(name, signal);
@@ -22,13 +31,32 @@
       subscribed = true;
       for (const handle of waiting) BL.characterLive.portrait(handle, signal);
       waiting.clear();
+      updatePriority();
       changed();
     }, () => { loadingLive = false; retryLive = Date.now() + RETRY_MS; });
   };
   let subscribed = false;
-  const prioritize = name => {
-    const entry = subscribed && !signal?.aborted && BL.characters.get(name);
-    if (entry) BL.characterLoads.view(entry.handle, true);
+  // A profile outranks a visible tile, which outranks offscreen bodies.
+  // Keep the names through cold chunk loads and slow file verification.
+  const stages = new Map();
+  let profileName = null;
+  const updatePriority = () => {
+    if (!subscribed) return;
+    const ranks = new Map(), handle = name => BL.characters.get(name)?.handle || name.toLowerCase();
+    for (const entries of stages.values()) for (const name of entries.values()) ranks.set(handle(name), 0);
+    if (profileName) ranks.set(handle(profileName), -1);
+    BL.characterLoads.display(ranks);
+  };
+  const visible = (stage, entries) => {
+    if (!enabled || signal?.aborted) return;
+    if (entries?.size) stages.set(stage, entries);
+    else stages.delete(stage);
+    updatePriority();
+  };
+  const profile = name => {
+    if (!enabled || signal?.aborted || name === profileName) return;
+    profileName = name;
+    updatePriority();
   };
   const installed = name => {
     observe(name);
@@ -101,5 +129,5 @@
     out.getContext("2d").drawImage(sheet, (i % faces.columns) * size, Math.floor(i / faces.columns) * size, size, size, 0, 0, size, size);
     canvases.set(key, out); return out;
   };
-  BL.oogaChatPortraits = { enable, observe, prioritize, canvas, participantImage, onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
+  BL.oogaChatPortraits = { enable, observe, visible, profile, canvas, participantImage, onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
 })();

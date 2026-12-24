@@ -175,7 +175,7 @@
     // `again` builds it anew even when the handle and outfit are the same, for a revision published since.
     const show = (handle, display, outfit, again = false) => {
       BL.oogaChatPortraits?.observe(handle);
-      BL.oogaChatPortraits?.prioritize(handle);
+      BL.oogaChatPortraits?.profile(handle);
       const character = BL.characters.get(handle);
       // Chat participants can have saved equipment without a registry entry.
       const filtered = character?.filtered || BL.characters.visibility?.hidden(handle);

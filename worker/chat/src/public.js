@@ -128,7 +128,7 @@ export const handlePublic = async (request, env, url, deps) => {
     if (!payload) return refusal("not_found", 404);
     // Only convey a match for this exact digest. The island still checks
     // publication authority before deciding whether to send a 304.
-    if (file && request.headers.get("if-none-match") === '"' + payload.digest + '"') payload.revalidate = true;
+    if (file && request.headers.get("if-none-match")?.replace(/^W\//, "") === '"' + payload.digest + '"') payload.revalidate = true;
     if (!(await allowed(env.CHAT_PUBLIC_LIMITER, clientIp(request)))) return refusal("rate_limited", 429, { retryable: true, retryAfter: 60 });
     const reply = await bridgeCall(env, "appearance", payload);
     const result = reply.ok && reply.result;

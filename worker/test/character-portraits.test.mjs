@@ -64,8 +64,10 @@ const portraitClient = () => {
 const drain = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
 test("contract: a mounted Chat portrait follows the installed Ooga, a hold and a withdrawal", async () => {
-  const { BL, portraits, images } = portraitClient();
+  const { BL, portraits, images, context, clock } = portraitClient();
   let current, publish, paints = 0;
+  context.window.navigator = { deviceMemory: 4 };
+  runInNewContext(readFileSync(new URL("../../src/js/character-loads.js", import.meta.url), "utf8"), context);
   BL.oogaChatChunks = { load: async group => assert.equal(group, "live") };
   BL.characterLive = { subscribe(fn) { publish = fn; }, portrait() {}, observedRevision: () => current?.revision };
   BL.characters = { get: () => current, traitsFor: handle => handle };
@@ -76,7 +78,28 @@ test("contract: a mounted Chat portrait follows the installed Ooga, a hold and a
   const fallback = face();
   let mounted;
   portraits.onChange(() => { mounted = face(); });
-  portraits.enable(); face(); await drain();
+  const lane = BL.characterLoads, body = {}, stage = {}, resumed = [];
+  BL.characterLive.retire = name => lane.release(name);
+  BL.characterLive.revisit = name => resumed.push(name);
+  lane.measure(body, { bytes: 1, faces: 1, verts: 1 });
+  for (let i = 0; i < lane.stats().limits.bodies; i++) assert.ok(lane.admit("other" + i, body));
+  assert.equal(lane.admit("alice", body), false);
+  portraits.enable();
+  portraits.visible(stage, new Map([[{}, "Alice"]]));
+  face(); await drain();
+  assert.deepEqual(resumed, ["alice"]);
+  clock.at += 5000;
+  assert.ok(lane.admit("alice", body), "a slow visible tile outranks an offscreen body");
+  portraits.profile("NewProfile");
+  clock.at += 5000;
+  assert.ok(lane.admit("newprofile", body), "priority predates the first profile request");
+  portraits.visible(stage, null);
+  portraits.profile(null);
+  const full = {};
+  lane.measure(full, { bytes: lane.stats().limits.bytes, faces: 1, verts: 1 });
+  portraits.profile("Next");
+  assert.ok(lane.admit("next", full), "neither the old tile nor the closed profile is still pinned");
+  portraits.profile(null);
   current = { handle: "Alice", revision: "initial" };
   publish("Alice");
   assert.equal(mounted.name, "Alice");

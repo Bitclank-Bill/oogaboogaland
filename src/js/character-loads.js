@@ -19,8 +19,19 @@
     item.distance = eye ? Math.hypot(position.x - eye.x, position.z - eye.z) : 0;
     if (entered && parked.delete(handle)) BL.characterLive.revisit(handle);
   };
+  // A mounted portrait has explicit enter and leave events, independent
+  // of frame hints. It can be visible before its first read even starts.
+  let displayed = null;
+  const display = next => {
+    const previous = displayed;
+    displayed = next;
+    for (const [handle, rank] of next) {
+      if (rank < (previous?.get(handle) ?? Infinity) && parked.delete(handle)) BL.characterLive.revisit(handle);
+    }
+  };
   const priority = (handle, now, own) => {
     if (handle === own) return -1;
+    if (displayed?.has(handle)) return displayed.get(handle);
     const item = views.get(handle);
     return item?.until > now ? item.distance : Infinity;
   };
@@ -154,5 +165,5 @@
 
   const forget = handle => { cancel(handle); views.delete(handle); release(handle); };
   const stats = () => ({ active, waiting: waiting.length, turns: turns.length, reads: READS, limits, ...totals() });
-  BL.characterLoads = { isParked: handle => parked.has(handle), request, cancel, turn, forget, view, stats, measure, admit, release, rebuild, full };
+  BL.characterLoads = { isParked: handle => parked.has(handle), request, cancel, turn, forget, view, display, stats, measure, admit, release, rebuild, full };
 })();

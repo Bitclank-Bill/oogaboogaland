@@ -431,15 +431,22 @@
     const offLevels = ctx.media.subscribeLevels(() => tiles.levels((id) => id === self ? ctx.media.ownLevel() : ctx.media.level(id)));
     // Let a parked Ooga compete for a model slot when scrolled into view.
     // Observe the tile, not the picture that a publication replaces.
-    const subjects = new WeakMap();
+    const subjects = new WeakMap(), onScreen = new Map();
     const visible = window.IntersectionObserver && new window.IntersectionObserver(entries => {
+      if (listeners.signal.aborted) return;
       for (const { target, isIntersecting } of entries) {
         const p = subjects.get(target);
-        if (!p || !isIntersecting || !list.contains(target)) continue;
-        const name = p.character || (p.id.startsWith("gh:") && p.login);
-        if (name) BL.oogaChatPortraits.prioritize(name);
+        const name = p && (p.character || (p.id.startsWith("gh:") && p.login));
+        if (name && isIntersecting && list.contains(target)) onScreen.set(target, name);
+        else onScreen.delete(target);
       }
+      BL.oogaChatPortraits.visible(list, onScreen);
     });
+    const resetVisible = () => {
+      visible?.disconnect();
+      onScreen.clear();
+      BL.oogaChatPortraits.visible(list, null);
+    };
     const render = () => {
       frame = 0;
       tiles.draw(people, describe);
@@ -503,7 +510,7 @@
       if (voice.role !== role) ctx.reactions.bars.refresh();
       if (now.version !== version || moved) {
         version = now.version;
-        visible?.disconnect();
+        resetVisible();
         people = withSelf(now.list, state.session.identity);
         if (!frame) frame = requestAnimationFrame(render);
       } else if (mics && !frame) tiles.repaint(describe);
@@ -517,7 +524,7 @@
       cancelAnimationFrame(frame);
       offPop();
       offLevels();
-      visible?.disconnect();
+      resetVisible();
       tiles.dispose();
       volumeButtons.clear();
       foot.dispose();
