@@ -113,6 +113,34 @@ On a direct return, the director starts restoring buffers in slices as the outgo
 - **Ember Den audio preload.** On unmuted entry before the first user gesture, `poker-audio.js` can warm the browser’s audio service by preloading two silent PCM samples in an `<audio>` element. The page creates the WAV in memory and uses a `blob:` URL allowed by `media-src`. The element never plays or makes a network request. Web Audio still waits for user activation. On load, error, audio initialization, mute or disposal, the first of these events revokes the URL and clears the element’s source.
 - **Observatory acoustics.** `room-acoustics.js` adds lazy, pooled 37/67/113 ms filtered stereo reflections while the Architect room is active, with no feedback. Footsteps and room cues keep their sound channels; received voice echoes enter before each voice’s own mute/volume/limiter and never enter the microphone or environment bus. Exit cuts the wet output; source disposal removes the parallel path. `architect-audio.js` owns activation and a quiet, slowly changing harmonic/air bed, attenuated during conversation.
 
+### Bedroom laptop preview
+
+The local [bedroom pilot](bedroom-laptop.md) uses the writing desk's transform.
+The laptop and retractable wall screen share a depth-tested canvas and its
+version counter. In Fill mode the host samples a small local copy of the capture
+on a slow timer to detect stable dark borders. Framing happens before the room relay.
+Fullscreen applies the detected trim to the native capture at display resolution.
+One native YouTube player can move between the room surfaces.
+The browser picker accepts tabs, windows and displays. All three reuse the
+existing `tab` operation and its audio flag. Tabs use local monitoring at the
+device rate. Other surfaces skip local playback to avoid recapturing game
+audio unless the browser confirms both playback suppression and own-audio
+restriction. A same-origin worklet
+relays stereo PCM at 48 kHz, using a second context only for a rate conversion.
+While the host page is hidden, the staged `hidden-clock-worker.js` drives
+frame capture and lease renewal. Page timers provide a slower fallback.
+Stopping the share releases the clock and the capture tracks.
+Visitors keep the same audio context when crossing an open threshold.
+Each share computes source positions from local transforms up through the
+room, so hall listeners can hear before the renderer visits the furniture.
+The laptop uses a stereo panner. Projection crossfades to separate left and
+right channels panned from the wall speakers. Outside, sound comes
+from the opening and fades over eight metres. Gate transmission, master
+volume, laptop volume and mute apply before playback. Shared audio stays
+outside the outgoing soundscape mix. Fullscreen uses the host's muted
+video or the viewer's received canvas. YouTube uses its own player and audio.
+Leaving disposes the tracks, contexts, player and subscriptions.
+
 ### Go Live pilot
 
 If the detached eye or its near plane touches Mainland terrain or an HQ entrance, the preview and feed use the opaque rock texture at the original aspect ratio. The renderer skips that detached view to keep hidden interiors out of both pictures. The director renders any other approved detached lens first, then settles and draws the ordinary gameplay view last for picking. My View uses that render and the Mainland wall and silhouette layer alone. The general overlay canvas and document never enter `gameplay-capture.js`. Go Live uses the immediate outdoor scope or Ember Den's admission and lock state, and closes capture on a transition or unknown state. The optional Soundscape tap is downstream of game levels on the Web Audio output gates. It excludes separate stage audio, voice and standalone media elements. One video and one sound track share the gameplay peer. No desktop or microphone capture is used for that peer.
