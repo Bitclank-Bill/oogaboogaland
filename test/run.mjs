@@ -10340,6 +10340,24 @@ const gameRulesChecks = async (pokerClub) => {
       const at = (t) => S.ARENA.stands[t].z, seen = { home: says("blue", at("blue")) + says("red", at("red")), away: [says("blue", at("red")), says("red", at("blue"))], other: says("blue", at("red"), false) };
       record("block landing: only a landing on the rivals' side is called one, for either team", seen.home === "" && seen.away.every((w) => /their side/.test(w)) && seen.other === "", JSON.stringify(seen));
     }
+    {
+      // B up on a tower: no crate appears on the ground far below, and none is used up. From a crate's top it still goes
+      // down in front, and on open ground as before.
+      const rows = [];
+      for (const map of S.MAPS) for (const team of S.TEAMS) {
+        const r = S.create({ map, team, seed: 4, size: 2, prep: 0 }), a = r.actors[0], z = S.ARENA.zips[team], made = [];
+        for (const c of r.crates) c.live = false;
+        Object.assign(a, { x: z.ax, z: z.az, y: S.CONFIG.TOWER_TOP, grounded: true, crates: 3 });
+        for (let k = 0; k < 8; k++) if (S.build(r, 0, k * Math.PI / 4)) made.push(k);
+        const up = made.length === 0 && a.crates === 3 && r.crates.every((c) => !c.live);
+        let low = false;
+        for (let k = 0; k < 40 && !low; k++) { const x = -14 + k * 0.7, gz = (team === "blue" ? 1 : -1) * 6; Object.assign(a, { x, z: gz, y: 0 }); if (S.groundAt(x, gz, 9) === 0 && S.build(r, 0, 0)) low = r.crates.filter((c) => c.live).length === 1 && r.crates.find((c) => c.live).y === 0 && a.crates === 2; }
+        const c = r.crates.find((q) => q.live); Object.assign(a, { x: c.x, z: c.z, y: S.CONFIG.CRATE_H });
+        const top = [0, 1, 2, 3].some((k) => S.build(r, 0, k * Math.PI / 2)) && r.crates.filter((q) => q.live).every((q) => q.y === 0) && a.crates === 1;
+        rows.push({ map, team, up, low, top });
+      }
+      record("block crates: placing one from a tower puts none on the ground below and keeps it, on every map; open ground and a crate's top work as before", rows.every((r) => r.up && r.low && r.top), JSON.stringify(rows.filter((r) => !(r.up && r.low && r.top))));
+    }
     // A round of two pages, and the frame that carries one page's sim to the other.
     const pairUp = (tag, arena) => {
       const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena), G = session(52, arena);

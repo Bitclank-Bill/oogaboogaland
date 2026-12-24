@@ -66,7 +66,7 @@ card), `src/style.css` (the game's panels, appended), `test/run.mjs` (rules in t
 - **Crates.** Wooden crates anyone can push by walking into them, stand on, pick up (`F`), carry overhead, set down
   or stack three high (`F` again), or throw (click): a thrown crate that hits a rival stuns them as paint does (BONK!),
   then lands as a crate. Each fort starts with some, each Ooga
-  has three to place (`B`) on its own half, and a round opens with 20 s of fortifying with each side kept to its own
+  has three to place (`B`) on its own half, near the ground and never down from a tower, and a round opens with 20 s of fortifying with each side kept to its own
   half and the blocks locked: the bots plug their gates three deep and block their alleys, so getting in takes a push,
   a double jump over the wall, or the alley behind the fort. No crate lands on a stand.
 - **Quiz traps.** Eight green Matrix pads. Step on one and a bubble closes round you: you can't move, throw, pick up or
