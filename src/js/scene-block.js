@@ -771,6 +771,7 @@
     cam.warm = false;
     cam.lift = 0; cam.close = false; cam.dist = CAM.dist;
     controls.reset();
+    leaveScope();
     tool = "paint";
     updateTools();
     lockMouse();
@@ -1561,13 +1562,15 @@
     el.toolName.dataset.show = "true";
     placeToolName();
   };
+  // The rifle put away: the view goes back if the scope changed it.
+  const leaveScope = () => {
+    if (scope.on && !scope.first && cam.first) setMode(scope.island ? "island" : "chase", true);
+    scope.on = false;
+  };
   const chooseTool = (k) => {
-    // The rifle out starts at the scope's widest step; put away, the view goes back if the scope changed it.
+    // The rifle out starts at the scope's widest step.
     if (k === "sniper" && tool !== "sniper") scope.zoom = 0;
-    else if (k !== "sniper" && tool === "sniper") {
-      if (scope.on && !scope.first && cam.first) setMode(scope.island ? "island" : "chase", true);
-      scope.on = false;
-    }
+    else if (k !== "sniper" && tool === "sniper") leaveScope();
     // Say the new weapon, whatever changed it, so it shows with the bar hidden too.
     tool = k;
     showToolName(k);
