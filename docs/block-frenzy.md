@@ -49,7 +49,8 @@ card), `src/style.css` (the game's panels, appended), `test/run.mjs` (rules in t
   block, plays "doesn't need to be home" and any other count plays classic (`blockWire.ruleFor`); the pick leaves with
   whoever made it, however they stop being first in (the Worker keeps who picked, `picker`, and `pickOf` counts it only
   while they are `reg[0]`). The first in waiting through a round can pick for the next. The lobby's status line, the start of the round, the status strip and the help card all name the rule.
-  A throw scores too, by the same rule: their block coming down in your capture zone (within `STAND_R` of your stand, or
+  A score sends the scorer's own block home as well, out of a
+  rival's hands if one has it. A throw scores too, by the same rule: their block coming down in your capture zone (within `STAND_R` of your stand, or
   `GOAL_R` of a map's own scoring spot, on the ground rather than a roof over it, including falling there off a wall) is
   a capture for whoever threw it, and wins the Golden AKs as a carried one does. Under classic, if your own block isn't
   home the same banner says so and the block lies where it landed. A side can't score by throwing its own block, and a

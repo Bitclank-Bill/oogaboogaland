@@ -1111,6 +1111,8 @@
   // Block `f` mined for `a`'s side, by `a` carrying it in or throwing it in (`thrown` 1: the event's y says which).
   // (x, z) is where it happened. Both blocks go home; `a` is credited, wherever it now stands.
   const capture = (sim, a, f, x, z, thrown) => {
+    // Under `anyTime` a rival may be carrying the block that goes home: it leaves their hands too, or they'd score it.
+    for (const b of sim.actors) if (b.carrying === a.team) b.carrying = null;
     homeFlag(f);
     homeFlag(sim.flags[a.team]);
     a.captures++;

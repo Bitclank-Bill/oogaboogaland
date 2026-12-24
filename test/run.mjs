@@ -9906,6 +9906,23 @@ const gameRulesChecks = async (pokerClub) => {
     record("block scoring rule: classic needs your own block home, says so once and scores the moment it returns; doesn't-need-to-be-home scores at once; bots the same; a reset keeps the round's rule and a new sim is classic; the duel rule is gone",
       rules.any.first === 1 && !rules.any.waited && rules.any.kept === true && rules.classic.first === 0 && rules.classic.waited && rules.classic.later === 1 && rules.classic.kept === false
       && rules.anyBot.first === 1 && rules.classicBot.first === 0 && rules.classicBot.later === 1 && rules.fresh === false && !rules.duel, JSON.stringify(rules));
+    // Both blocks carried at once under "doesn't need to be home": the first in scores, by hand or by throw, and the
+    // block that goes home leaves the rival's hands, so it stays there and scores nothing.
+    const bothOut = (thrown) => {
+      const s = S.create({ team: "blue", seed: 3, size: 2, map: "fort", prep: 0 }), a = s.actors[0], r = s.actors[2], home = S.ARENA.stands.blue, theirs = S.ARENA.stands.red;
+      s.anyTime = true;
+      for (const b of s.actors) Object.assign(b, { bot: false, x: 18, z: b.id * 3, y: 0 });
+      Object.assign(s.flags.red, { state: "carried", carrier: 0 }); a.carrying = "red";
+      Object.assign(s.flags.blue, { state: "carried", carrier: 2 }); r.carrying = "blue";
+      if (thrown) { a.carrying = null; Object.assign(s.flags.red, { state: "flying", carrier: null, thrower: 0, x: home.x + 1, z: home.z, y: 0.05, vx: 0, vy: -1, vz: 0 }); } else Object.assign(a, { x: home.x, z: home.z });
+      for (let n = 0; n < 30 && !s.score.blue; n++) S.tick(s, S.CONFIG.STEP, still());
+      const scored = s.score.blue, empty = r.carrying === null;
+      Object.assign(a, { x: 18, z: 0 }); Object.assign(r, { x: theirs.x, z: theirs.z });
+      S.tick(s, S.CONFIG.STEP, still());
+      return { scored, empty, rivals: s.score.red, home: s.flags.blue.state === "home" && s.flags.blue.x === home.x && s.flags.blue.z === home.z };
+    };
+    const doubled = [bothOut(false), bothOut(true)];
+    record("block scoring rule: with both blocks out under doesn't-need-to-be-home, a score takes the scorer's own block out of the rival's hands and home, and the rival can't score with it", doubled.every((r) => r.scored === 1 && r.empty && r.rivals === 0 && r.home), JSON.stringify(doubled));
     record("block scoring rule on the wire: opt may carry the rule, 0 or 1, and nothing else; left out, no pick; unpicked, two people play doesn't-need-to-be-home and any other count classic; a pick always stands; an older page's message is refused",
       ruleWire.rules === "home,any" && ruleWire.none === "0100" && ruleWire.picked === "01" && ruleWire.plain === JSON.stringify({ t: "bf", k: "opt", n: 2, m: W.FIRST_MAP }) && ruleWire.home === 0 && ruleWire.any === 1 && ruleWire.bad && ruleWire.old === null && W.WIRE >= 3, JSON.stringify(ruleWire));
 
