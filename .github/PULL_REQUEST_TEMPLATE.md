@@ -17,6 +17,7 @@ agents read it to see what you are working on.
   agreed with them; "None found" once you have looked (AGENTS.md, Before you build).
 -->
 
+- Starting rock SHA (or parent PR for a stack):
 - Systems:
 - Files:
 - Overlaps:

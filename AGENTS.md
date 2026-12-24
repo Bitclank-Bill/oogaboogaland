@@ -40,6 +40,8 @@ The page is static with four live feeds: the mempool.space socket (`mempool.js`)
 
 ## Before you build: what exists and what is in flight
 
+For a new PR, once Git work is authorized, fetch `rock` from [the official repository](https://github.com/OogaBoogaX/oogaboogaland), even in a fork. Start a clean branch at that fetched commit. Before editing, run `node scripts/agent-guidance.mjs --base` and record the matching SHA in Scope. [If it differs](docs/agent-guidance.md#starting-a-branch), preserve local work. For an existing PR keep its branch, refresh guidance normally and let the queue handle updates.
+
 Many people's agents work on this repository at once. Before editing anything for a new piece of work (not a follow-up inside a PR you already own), find out whether it is built, being built, or would collide with something being built, and tell the person what you found before you start.
 
 1. **What exists.** Search the code and docs for the feature's words (`grep -rn` over `src/`, `worker/`, `docs/` and this file) and the history (`git log --oneline -S '<name>'`, `git log --oneline --grep '<word>'`). [docs/modules.md](docs/modules.md) names most systems; a "new" idea is often a flag, a debug key or a module already listed there.
