@@ -1,15 +1,25 @@
 # Characters from contributors' own repositories
 
-Status: the baked format, its validator, the repository reader, the Worker's side and saving from the studio are
-built. For example, w-s-bitcoin's Ooga is read from
-[w-s-bitcoin/ooga](https://github.com/w-s-bitcoin/ooga). The Worker's side is on in staging and
-production (`CHARACTER_REPOS`), each with its own GitHub App for saving from the studio (Saving from the island,
-below). New players start here: their Ooga goes to their repository, with no pull request where open joining is on
-([open-joining.md](open-joining.md)) and one joining file to the cast where it is not yet. Still to do: a
-"Check now" button in the page, the studio changing a joined Ooga's body and colours (its code is not in the cast,
-so its hat, mask, pet species and pet size can change there), and the body version
-rules (Body versions and lands, agreed and not yet built). How a contributor's
-agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
+With [open joining](open-joining.md), sign in with GitHub to play. To share a
+custom look, publish it in your own public `ooga` repository. If you already
+use `ooga-characters` or a linked repository you renamed, keep its history
+and existing layout. The island reads the default branch. Only when joining
+is closed does a newcomer without a cast entry need a joining PR.
+
+Staging and production both read personal repositories (`CHARACTER_REPOS`).
+Each has its own GitHub App for [saving from Studio](#saving-from-the-island).
+[Make your Ooga](make-your-ooga.md#10-your-own-character-repository) covers
+setup, baking and publication.
+
+## When a change appears
+
+The island ships its [built-in cast](character-bundles.md) with each game release.
+Ooga Chat bundles the cast for profile previews and ships its own [face sheet](ooga-chat-app.md#artwork).
+On the island, a verified personal revision can replace a look without waiting for a release.
+A failed download or digest check leaves the last good look in place.
+
+Older tabs receive a 404 for the retired catalog and keep their bundled cast.
+The Worker leaves historical catalog files and portraits in storage.
 
 ## What exists now
 
@@ -34,9 +44,11 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     `POST /api/characters/repo/sync` is Check now.
     The [migration notice](review-notices.md#moving-your-ooga-srcjscharacter-movejs) adds `?migration=1` to either
     request. Only this private reply includes the account ID and a layout hint from the synced head.
-    After a successful sync the Worker can read one bounded manifest and check one conventional builder
-    path by HEAD, subject to the character read limiter per owner. Neither check changes publication.
-    An unavailable hint or unknown source status gives no evidence of a missing file.
+    After a successful sync the Worker can read one bounded manifest and check up to five conventional
+    paths by HEAD under one deadline, subject to the character read limiter per owner. These are the
+    editable source, portrait, original builder and, where applicable, fittings and a historical Chat
+    tile or pinned shell. The reviewed cast determines the list. These checks do not change publication.
+    A 404 indicates a missing path. A failed request is inconclusive. Presence alone cannot verify contents.
   - Reading: on sign-in; at once on a push, from the island App's webhook or the repository's own
     (`POST /api/characters/push`, unsigned, limited per address and used only as a nudge: it names a repository the
     Worker already reads, by id, and the Worker reads it from GitHub as always, at most once every 10 s an account; an
@@ -83,8 +95,9 @@ Both ways, with the repository the one place the look is kept:
 
 - **The repository to the island.** A push (by hand, or a contributor's agent baking anew) reaches every page through
   the webhook, the sweep and `/api/me`, as above.
-- **The island to the repository.** In the studio, Save on a character its owner publishes from their repository (or
-  has a repository for) bakes the Ooga as it is now dressed, in the page, from the cast's own code of it
+- **The island to the repository.** Studio waits for a pending body before saving. If the published revision is held
+  or cannot be built, the owner can still save account equipment without publishing the fallback body.
+  For a first publication or a change to a look the page can reproduce, Studio bakes the Ooga as dressed from the cast's own code
   (`characterWardrobe.bake`, which records `made`), and sends it to `POST /api/characters/repo/save` with the digest it
   was editing. The Worker checks it as it checks a file read from the repository, reads the repository first if it has
   moved since (so a push not yet read is never written over), refuses with 409 when the character is no longer at that
@@ -174,6 +187,31 @@ Review the named differences with the owner. Don't replace their builder
 or settings to force a match. The comparison covers the body only. Check
 personal outfits, movement clips, pets and special actions separately.
 
+### Finish a partial migration
+
+If your manifest already names your character, keep the original checkout intact.
+Use a clean OBL build and a new output directory outside your repository.
+
+```sh
+node scripts/personal-ooga.mjs complete your-login /path/to/ooga untracked/my-files
+```
+
+Read `README.md` and compare both sheets. Keep the report and `reference/` local.
+Only `additions/` contains proposed files. Check for alternate locations first.
+Review the current portrait rendered from your own checked-out body separately
+from the historical tile in `legacy/`. Generic Chat tiles stay shared. A missing
+editable builder can be proposed only for an identical fresh bake under its
+original name. Otherwise locate your own source and review any differences.
+
+The command leaves existing files in place, even in a partial archive. A
+different personal design can still produce a nonzero comparison result.
+Stop and review it with the owner. Never replace the live design to force
+a match. Use the declared spelling and folder, including standard 1 or a
+former name. If the layout or checkout changes, regenerate before copying.
+Compare the [archive](#legacy-archive) with `verify-legacy` and the live body
+with `verify` separately. A [pinned offline copy](#reviewed-offline-copies)
+uses its original reviewed files and separate importer instead.
+
 ### Publish only when you choose
 
 Keep the report, previews and reference local. Save the prior commit and
@@ -199,6 +237,32 @@ the migration on the default branch. For a first body you can instead
 remove that handle from the manifest, keeping the file and other settings.
 Confirm the earlier digest or withdrawal after sync.
 
+### Check a published migration
+
+For one read-only check of the published body and optional backups, build
+the game and Worker data first. Use a fresh public list as above and the
+same Chrome setup as for the migration preview.
+
+```sh
+node scripts/personal-ooga.mjs verify-migration your-login /path/to/ooga untracked/published.json
+```
+
+The body must match the list before the tool checks local files. It follows
+the declared folder, including a former name. It resolves shared OBL helper
+references and compares the editable source with the bake's source stamp
+without running it. A matching stamp alone cannot prove what a builder makes.
+The portrait is compared byte for byte with a fresh rendering of the owner's
+body. The legacy files use the original cast. For a reviewed offline copy
+the portrait and archive use the island's existing file pins instead.
+
+Each file shows `match`, `missing` or `review`. An unresolved helper marks
+the source for review and leaves the other checks running. Missing or differing files
+give a nonzero result. A custom portrait, a different PNG encoding or a
+builder saved elsewhere may be intentional. Preserve these and check with
+the owner. Only use [complete](#finish-a-partial-migration) for missing files.
+The check does not publish, verify ownership, change permissions or replace
+the [offline importer](#reviewed-offline-copies).
+
 ### Audit the whole custom cast
 
 After both builds, run this in the same clean OBL checkout.
@@ -222,7 +286,10 @@ rendering. A missing file or invalid input stops the audit. With no
 snapshot, publication status is unchecked. Unlisted only means absent
 from the supplied list. Check the owner's repository before migrating.
 
-Open `README.md` for comparison sheets. In `audit.json`, check the candidate
+Open `README.md` for comparison sheets. Select a character's name for
+their local review guide. It shows the relevant files and next check,
+including former names and pinned copies. It cannot tell which files are
+already in a player's checkout. In `audit.json`, check the candidate
 and publication separately. Compare the `samples` hashes before and after
 a fitting change using the same browser and machine. The hash covers the
 sampled images, transforms and behaviour, including the cleanroom suit and
@@ -309,17 +376,94 @@ migrated. The live reader still takes only validated data.
 
 ### Preparing a room change
 
-After choosing a door, use its exact key and the [room format](#main-room).
-An owner’s local builder can generate the settings file. To prepare the edit
-without changing an existing personal checkout, run this from OBL after
-building the Worker data.
+For a first claim or a small change, start from a current standard 2
+checkout. Copy the exact door key from Room controls into `door`.
+Run these commands from OBL after `npm run build:worker-data`.
+
+```sh
+mkdir -p untracked
+node scripts/personal-ooga.mjs room-design "$checkout" "$door" untracked/room-update palette=lagoon rug=stripe "welcome=Come in!"
+node scripts/personal-ooga.mjs room-design untracked/room-update "$door" untracked/with-study layout=Reading study=true
+```
+
+For a claim alone, omit all settings. Use `--new` in place of the checkout
+only for a new room-only repository. Never replace an existing manifest
+with a room-only one. A different door stops the edit. After a move or swap,
+check My Room and reconcile the key in a separate local copy first.
+
+Choose `palette`, `lighting`, `furniture`, `art`, `rug`, `welcome`,
+`shelf=books,plant,none` or `study=true` / `study=false` using the
+[room rules](#main-room). The first decoration of an empty room starts
+with cedar, amber, a writing desk, no art, a diamond rug, empty shelves
+and “Welcome”. Otherwise only the settings you name change. Omit `layout`
+for Home. A named layout edits that exact variation or adds one of the two
+allowed variations. Check all previews because variations inherit from Home.
+The tool validates the whole proposal and writes only to a new directory.
+It cannot check a reservation, see private placements or switch a live room.
+
+For architecture changes or a complete file from your own local builder,
+stage the validated file directly.
 
 ```sh
 node scripts/personal-ooga.mjs room "$checkout" "$layout" untracked/room-update
 ```
 
-Review both files together. This directory contains only the proposed
-`ooga.json` and `main-room/room.json`. Keep all other files in the checkout.
+Use a new output directory outside the personal checkout. Review both files
+together. This directory contains only the proposed `ooga.json` and
+`main-room/room.json`. Keep all other files in the checkout. The input is a
+complete room file. When editing one design, start with the current file and
+preserve the other variations. Named [layouts](#bedroom-editor) keep just
+their overrides so they can inherit later changes to Home. The hosted
+editor's [architecture](bedroom-architecture.md) and all variations share
+the 2 KiB limit. The tool preserves the validated room file's formatting.
+
+Check either the proposed directory or an existing standard 2 checkout
+without writing anything.
+
+```sh
+node scripts/personal-ooga.mjs room untracked/room-update
+node scripts/personal-ooga.mjs room "$checkout"
+```
+
+Both forms report the file's door key and design names. For a local picture
+of each design, build the game and use Chrome as for character previews.
+
+```sh
+node scripts/room-preview.mjs "$login" untracked/room-update untracked/room-pictures
+```
+
+Choose a new directory outside the checkout. The private editor draws
+`room-0.png` for Home and then one numbered PNG per named variation in
+file order. The login supplies the sign. Only validated JSON reaches the
+preview. Run your own trusted builder separately. The preview uses the
+repository defaults at the file's door. It has no live occupants, saved
+placements, private designs or account-specific pilot features.
+
+To review an update against an existing room, give the proposed folder
+first and the current checkout after `--compare`. Both need a declared room.
+
+```sh
+node scripts/room-preview.mjs "$login" untracked/room-update untracked/review --compare "$checkout" --door="$door"
+```
+
+Open `untracked/review/index.html` locally to see the two versions side
+by side. Select either picture to enlarge it. Keep the report folder
+together and outside the personal repository. **From Home** means that
+a variation inherits that setting. An explicit override can match Home
+today and still appear in the table because it will stay fixed if Home
+changes later.
+
+The preview draws both sets at the same door. The `current-` pictures
+follow the original file order and the `room-` pictures follow the proposal.
+`comparison.json` pairs them by exact layout name and lists settings that
+changed, including those inherited from Home. A rename appears as a removal
+and an addition. Removing a name from a file does not delete a saved design.
+
+An earlier door key can remain after a move. Check the current assignment
+and active layout on the island. Use `--door` for a local preview at
+that key without editing either file. It is required when the file keys
+differ. Otherwise the preview defaults to the file key. Editor settings,
+saved copies and guest lists stay with OBL.
 The command never reserves a room or checks live availability. The Worker
 decides eligibility and assignment at publication. Until the owner wants a
 room, leave `mainRoom` absent. A personal builder stays local. New objects,
@@ -674,14 +818,25 @@ across the player, other viewers and the ghost.
 
 ## Main room
 
+Read the [personal bedroom customization rules](personal-bedroom-rules.md)
+for what you can publish yourself, the fixed room footprint and the boundary
+between personal designs and new shared game capabilities.
+
 Walk up to an open bedroom in HQ or B1. The map updates open doors and owners while you stay on the same floor. With a
 custom Ooga, choose **Reserve for 1 hour** to get exclusive time to publish.
 Your GitHub login and the time remaining appear above the original sign.
 With a default Ooga you can claim directly through GitHub without reserving.
 
-The card stays at the top center while you move around the room. Close it
-with × or Escape and use the room button to reopen it. Only the holder sees
+Every HQ and B1 bedroom has **Room controls** at the top of the screen.
+Open it for sound levels and the actions available to you in that room.
+Close the card with × or Escape. Only the holder sees
 **Give up reservation**. Choosing it ends the hold immediately.
+
+At your claimed door, **Copy design prompt** gives your assistant your
+current door key and the [local setup and preview steps](#preparing-a-room-change).
+Choose your furniture and check the proposed changes before publishing.
+If a saved placement needs repair, choose **Review room update** first.
+The bell lists the [next room step](review-notices.md#room-guidance) privately.
 
 Choose **Copy clanker prompt** at the door and paste it into your assistant.
 Publish to your linked public repository’s default branch and select **Check
@@ -721,6 +876,18 @@ or mountains, and the rug accepts diamond or stripe. Each of those three can
 also be none. Fill the three shelf positions with books, apple, plant or none.
 The greeting takes 1–32 ASCII letters, digits, spaces, periods, hyphens, straight
 apostrophes or exclamation marks. No leading or trailing spaces. Maximum 2 KiB.
+
+With the bedroom editor enabled, add `"study": true` to a furnished design
+to choose the [study](bedroom-laptop.md). Use a writing desk, three empty
+shelf positions (`"none"`), no partition and no window cover. Keep the
+projector wall clear. Use only `entry` and `window` switches (including
+the master) and keep wall lights off `side`. The two beanbags
+face a projector showing the laptop's idle picture. The owner can sleep on
+the rust bag. Choose a rug for the owner's companion to rest on. The study
+hides the greeting and wall art. Keep both fields for the ordinary layout.
+Named layouts inherit the choice. Set `"study": false` to use ordinary
+furniture in one of them. Omitting the field preserves the existing default.
+This choice grants no playback, capture or sharing permissions.
 
 The Worker checks this file at the same commit as the character and wardrobe.
 Bad decor keeps the last good publication and reports the file in repository
@@ -777,7 +944,7 @@ Guest lists follow the owner through moves and swaps. Losing a claim
 deletes the list. A one-hour reservation grants no guest controls.
 A visitor can knock or view the owner from the corridor. An eligible
 owner can request a swap there without guest access. Do Not Disturb
-suppresses both kinds of requests. Use the door card or **My Room**
+suppresses both kinds of requests. Use **Room controls** or **My Room**
 to turn Do Not Disturb on or off. Turning
 it off restores the owner's choice about knocks. Removing a guest while
 the door is secured returns them to the hall.
@@ -1064,8 +1231,7 @@ a pause or after a [daily limit](open-joining.md) is reached.
   HQ checks room décor independently on its existing 20-second visit poll.
   The hub also reads the worn equipment
   for public wardrobes. See [ghost tracks](auth-and-presence.md).
-- **UX.** First load is the same as today. A change arrives within a sign-in or a
-  push, not at the next midnight bundle or approval.
+- **Updates.** The island checks on sign-in and after a push. [Check now](#when-the-island-reads-it) requests another read.
 
 ## The baked format
 
@@ -1320,22 +1486,21 @@ This is the rule every character and every land follows. It is agreed; the parts
   there.
 - The studio is the friendly path: edit, preview and Save, which commits to the
   player's repository through the island's GitHub App (Saving from the island).
-- `docs/make-your-ooga.md` becomes "make your Ooga repository": create it from our
-  template repository, edit, check, push.
+- [Make your Ooga](make-your-ooga.md) covers the local preview, approval and publication steps.
 
 ## Moving the current cast
 
-1. Build the baked format, the validator and the bake tool for the current body
-   version. Bake all 58 existing characters with them, as a check that the format
-   carries everything the cast does today. A character it cannot carry shows which
-   behaviour needs adding to the list.
-2. Ship the reading side behind a switch: the island reads baked characters from the
-   page and from R2, and the room carries revision digests.
-3. Open linking. Each existing contributor gets a template repository already holding
-   their baked character, to adopt when they like. Until they do, the in-tree
-   version stays.
-4. Once the cast has moved, retire the manual bundle lane, then the daily lane.
-   `src/characters/` keeps only what has not moved.
+Moving is optional. The built-in cast stays available, including existing
+[reviewed offline copies](#reviewed-offline-copies). A contributor can
+[preview a migration](#preview-your-own-migration), compare it with their
+current design and publish when ready. Start with the owner's existing
+repository and preserve any unpublished work. Use `rock` as the default
+branch for a new or empty repository.
+
+On the island, **Check now** in the move prompt rechecks the linked
+repository. An invalid edit leaves the last good revision in place.
+Later personal edits use the same repository. Changes to a hosted design
+follow the [maintainer PR path](character-bundles.md).
 
 ## Costs and limits
 

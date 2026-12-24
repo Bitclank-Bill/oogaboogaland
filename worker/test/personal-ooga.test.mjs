@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { auditRows, checkLegacy, exportCast, ownerCast, stageRoom, verifyBody } from "../../scripts/personal-ooga.mjs";
+import { auditRows, checkLegacy, completion, exportCast, ownerCast, stageRoom, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
 import { digestOf } from "../src/character-repos.js";
 import { sourceOf } from "../../scripts/character-bake.mjs";
+import { ownerGuide } from "../../scripts/character-audit.mjs";
 import { expandHelpers, personalSource, sharedHelpers } from "../../scripts/character-helpers.mjs";
 import { parseMainRoom } from "../src/main-room.js";
 
@@ -50,6 +51,9 @@ test("contract: a personal export requires a matching owner, source and empty de
   assert.deepEqual(JSON.parse(text(join(out, "ooga.json"))), { standard: 2, characters: [handle] });
   assert.equal(text(join(out, "character", handle, "character.json")), text(file));
   assert.equal(text(join(out, "character", handle, "src", handle + ".js")), source);
+  const pins = verifyFiles(handle, out, ownerCast(handle, out));
+  assert.deepEqual(pins.filter(c => c.status === "match").map(c => c.path), ["src/w-s-bitcoin.js", "portrait.png"]);
+  assert.deepEqual(pins.filter(c => c.status === "missing").map(c => c.path), ["legacy/voxel.js", "legacy/fit.json", "legacy/shell.json"]);
   assert.throws(() => exportCast(handle, handle, file, out, null, compared), { code: "EEXIST" });
 
   const overlay = join(root, "overlay"), path = join(out, "ooga.json");
@@ -127,15 +131,40 @@ test("contract: a renamed owner's checked-out body must match the current handle
   assert.ok(!existsSync(installed));
   cpSync(folder, installed, { recursive: true });
   legacy();
+  const ownerArt = "data:image/png;base64," + Buffer.from("owner portrait").toString("base64");
+  const fill = () => completion(handle, root, row, "different body", archived, ownerArt);
+  assert.deepEqual(fill().additions, [[join("characters", former, "portrait.png"), Buffer.from("owner portrait")]]);
+  assert.ok(fill().notes.some(n => n.includes("reference only")), "never propose a fallback as the owner's edited source");
+  writeFileSync(join(dir, "portrait.png"), "my drawing");
+  mkdirSync(join(dir, "src"));
+  writeFileSync(join(dir, "src", former + ".js"), "throw new Error('never load');");
+  assert.deepEqual(fill().additions, []);
+  const inspect = () => Object.fromEntries(verifyFiles(handle, root, row, archived, ownerArt).map(c => [c.path, c.status]));
+  assert.deepEqual(inspect(), { "src/Bitcoin-Bill.js": "review", "portrait.png": "review", "legacy/voxel.js": "match",
+    "legacy/fit.json": "match", "legacy/portrait.png": "match" });
+  rmSync(join(installed, "fit.json"));
+  writeFileSync(join(dir, "src", former + ".js"), "  // OBL helper arms stale");
+  const stale = inspect();
+  assert.equal(stale["src/Bitcoin-Bill.js"], "review");
+  assert.equal(stale["legacy/fit.json"], "missing");
+  assert.deepEqual(fill().additions, [[join("characters", former, "legacy/fit.json"), text(join(folder, "fit.json"))]]);
+  assert.equal(text(join(dir, "portrait.png")), "my drawing");
+  assert.equal(text(body), original);
+  cpSync(join(folder, "fit.json"), join(installed, "fit.json"));
   assert.throws(() => legacy(join(out, "duplicate")), /existing legacy/);
   writeFileSync(join(installed, "fit.json"), JSON.stringify({ ...fit, reviewedBody: true }));
+  assert.equal(inspect()["legacy/fit.json"], "review");
   assert.throws(() => legacy(), /fit.json/);
   cpSync(join(folder, "fit.json"), join(installed, "fit.json"));
   writeFileSync(join(installed, "voxel.js"), "throw new Error('never load');");
   assert.throws(() => legacy(), /voxel.js/);
+  assert.deepEqual(fill().additions, []);
+  assert.ok(fill().notes.some(n => n.includes("differs at legacy/voxel.js")));
   rmSync(installed, { recursive: true });
   symlinkSync(folder, installed, "dir");
   assert.throws(() => legacy(), /legacy directory/);
+  assert.throws(fill, /directory for legacy/);
+  assert.throws(inspect, /directory for legacy/);
   const digest = await digestOf(row.personal);
   const snapshot = (...characters) => writeFileSync(list, JSON.stringify({ standard: 1, characters }));
   snapshot({ handle, digest });
@@ -146,6 +175,23 @@ test("contract: a renamed owner's checked-out body must match the current handle
   assert.equal(cast.find(c => c.handle === handle).personal, row.personal);
   assert.equal(cast.filter(c => c.personal).length, 1);
   assert.ok(cast.find(c => c.handle === "w-s-bitcoin").offline);
+  for (const c of cast) {
+    assert.ok(c.migration_files.includes("legacy/voxel.js") && c.migration_files.includes("portrait.png"));
+    assert.ok(c.migration_files.length <= 4);
+    assert.equal(c.migration_files.includes("legacy/shell.json"), !!c.offline);
+  }
+  assert.deepEqual(cast.find(c => c.handle === "Nobyar").migration_files, ["portrait.png", "legacy/voxel.js"]);
+  const guide = (name, status, publication, differences = []) => ownerGuide(cast.find(c => c.handle === name),
+    { handle: name, status, candidate: {}, kind: "fresh", differences, publication });
+  const renamed = guide(handle, "review differences", { handle: former, digest, differences: ["voice"] });
+  assert.match(renamed, /src\/Bitcoin-Bill\.js/);
+  assert.match(renamed, /verify-migration Bitclank-Bill/);
+  assert.doesNotMatch(renamed, /migrate Bitclank-Bill/);
+  assert.match(guide("w-s-bitcoin", "unlisted"), /pinned offline/);
+  assert.doesNotMatch(guide("Nobyar", "unlisted"), /legacy\/(fit|portrait)/);
+  assert.match(guide("Nobyar", "unlisted"), /migrate Nobyar/);
+  assert.doesNotMatch(guide("Nobyar", "unchecked"), /migrate Nobyar/);
+  assert.doesNotMatch(guide("Nobyar", "unlisted", null, ["voice"]), /migrate Nobyar/);
   assert.ok(cast.some(c => c.helpers.length));
   writeFileSync(saved, JSON.stringify({ ...data, made: { ...data.made, source: "1".repeat(64) } }));
   await assert.rejects(auditRows(root), /digest mismatch/);
@@ -170,8 +216,9 @@ test("contract: a renamed owner's checked-out body must match the current handle
   await assert.rejects(verifyBody(handle, root, list), /No personal character/);
 });
 
-test("rule: a room overlay preserves the personal manifest, leaves the checkout alone and accepts only approved decor", t => {
-  const root = scratch(t), path = join(root, "ooga.json"), layout = join(root, "layout.json"), out = join(root, "out");
+test("rule: a room overlay preserves the personal manifest, leaves the checkout alone and accepts only approved decor", async t => {
+  const { designRoom, verifyRoom } = await import("../../scripts/personal-ooga.mjs");
+  const root = scratch(t), path = join(root, "ooga.json"), layout = join(root, "layout.json"), out = join(scratch(t), "out");
   const original = { standard: 2, characters: ["w-s-bitcoin"], wardrobe: true, pets: true };
   writeFileSync(path, JSON.stringify(original));
   writeFileSync(layout, JSON.stringify({ format: 1, room: "HQ-13", script: "owner.js" }));
@@ -182,9 +229,106 @@ test("rule: a room overlay preserves the personal manifest, leaves the checkout 
   const room = { format: 1, room: "HQ-13", palette: "cedar", lighting: "amber", art: "orchard", rug: "diamond",
     furniture: "writing-desk", shelf: ["apple", "books", "plant"], welcome: "Welcome!" };
   writeFileSync(layout, JSON.stringify(room));
+  assert.throws(() => stageRoom(root, layout, join(root, "out")), /outside/);
+  assert.ok(!existsSync(join(root, "out")));
   stageRoom(root, layout, out);
   assert.deepEqual(parseMainRoom(text(join(out, "main-room", "room.json"))), room);
   assert.deepEqual(JSON.parse(text(join(out, "ooga.json"))), { ...original, mainRoom: true });
   assert.equal(text(path), JSON.stringify(original));
   assert.ok(!existsSync(join(root, "main-room")));
+  assert.throws(() => verifyRoom(root), /No mainRoom/);
+  assert.deepEqual(verifyRoom(out), { primary: room, alternatives: [] });
+
+  const architecture = { window: { material: "stained", cover: "curtains" }, master: "side",
+    lights: [{ kind: "wall", at: "window", switch: "window", color: "#ffb752", brightness: 1 }],
+    door: { material: "timber", pattern: "bands" },
+    partition: { material: "stone", door: { material: "bronze", studs: true }, airlock: true } };
+  const custom = { ...room, architecture, layouts: [
+    { name: "Library", palette: "midnight", architecture: { ...architecture, window: { material: "wall" } } },
+    { name: "Study", lighting: "ice", architecture }
+  ] };
+  const dest = join(scratch(t), "next");
+  const prepare = value => {
+    writeFileSync(layout, JSON.stringify(value));
+    return stageRoom(out, layout, dest);
+  };
+  for (const change of [{ name: "Home" }, { name: "Other", room: "HQ-14" },
+    { name: "Other", architecture: { door: { material: "timber", script: "owner.js" } } },
+    { name: "Other", placements: {} }])
+    assert.throws(() => prepare({ ...room, layouts: [change] }), /main-room/);
+  assert.ok(!existsSync(dest));
+  const proposal = prepare(custom), staged = join(dest, "main-room", "room.json");
+  assert.deepEqual(verifyRoom(dest), proposal);
+  assert.equal(text(staged), text(layout), "the owner's file survives byte for byte");
+  assert.deepEqual(JSON.parse(text(staged)), custom, "preserve overrides without expanding inherited values");
+  assert.ok(Buffer.byteLength(JSON.stringify(custom, null, 2)) > 2048 && Buffer.byteLength(text(staged)) <= 2048);
+  assert.equal(proposal.alternatives[0].base.furniture, room.furniture);
+  assert.equal(proposal.alternatives[0].base.architecture.window.material, "wall");
+  assert.deepEqual(verifyRoom(out).primary, room, "the existing layout stays unchanged");
+  assert.throws(() => prepare(custom), { code: "EEXIST" });
+  const proposalDir = name => join(scratch(t), name);
+  const empty = proposalDir("claim"), key = "HQ-13";
+  assert.deepEqual(designRoom("--new", key, empty).primary, { format: 1, room: key });
+  assert.deepEqual(JSON.parse(text(join(empty, "ooga.json"))), { standard: 2, characters: [], mainRoom: true });
+  const derived = proposalDir("derived");
+  const first = designRoom(empty, key, derived, "layout=Reading", "study=true");
+  assert.deepEqual(first.primary, { format: 1, room: key });
+  assert.equal(first.alternatives[0].base.study, true);
+  const decorated = proposalDir("decor");
+  const home = designRoom(root, key, decorated, "shelf=books,plant,none", "welcome=Come in!");
+  assert.equal(home.primary.welcome, "Come in!");
+  assert.deepEqual(home.primary.shelf, ["books", "plant", "none"]);
+  assert.deepEqual(JSON.parse(text(join(decorated, "ooga.json"))), { ...original, mainRoom: true });
+  const revised = proposalDir("revised");
+  designRoom(dest, key, revised, "layout=Library", "art=none");
+  const copy = JSON.parse(text(join(revised, "main-room", "room.json")));
+  assert.deepEqual(copy.layouts[0], { ...custom.layouts[0], art: "none" });
+  assert.deepEqual(copy.layouts[1], custom.layouts[1]);
+  assert.deepEqual(verifyRoom(revised).primary, proposal.primary);
+  assert.deepEqual(JSON.parse(text(staged)), custom);
+  const bad = proposalDir("bad");
+  for (const args of [["room=HQ-14"], ["script=bad"], ["layout=Full"], ["study=yes"], ["study=true"],
+    ["palette=cedar", "palette=lagoon"], ["shelf=apple"], ["layout=Home", "lighting=bright"]])
+    assert.throws(() => designRoom(dest, key, bad, ...args));
+  assert.throws(() => designRoom(dest, "HQ-14", bad), /Door differs/);
+  assert.throws(() => designRoom(dest, key, join(dest, "nested")), /outside/);
+  assert.throws(() => designRoom(root, key, revised), { code: "EEXIST" });
+  assert.ok(!existsSync(bad));
+  const { comparisonPage, previewPlan } = await import("../../scripts/room-comparison.mjs");
+  const compare = (checkout, door) => previewPlan(checkout, bad, { compare: dest, door });
+  const { comparison, pictures } = compare(revised);
+  assert.deepEqual(comparison.layouts.map(row => row.status), ["Unchanged", "Changed", "Unchanged"]);
+  assert.deepEqual(comparison.layouts[1].edits, [{ field: "art", from: { value: "orchard", inherited: true },
+    to: { value: "none", inherited: false } }]);
+  assert.equal(pictures.length, 6);
+  assert.throws(() => previewPlan(revised, join(dest, "nested"), { compare: dest }), /outside/);
+  assert.throws(() => compare(revised, "HQ-99"), /eligible/);
+  const moved = proposalDir("moved");
+  const name = "Rain & <snow>";
+  writeFileSync(layout, JSON.stringify({ ...custom, room: "B1-10", lighting: "off",
+    layouts: [{ name }, { ...custom.layouts[0], art: room.art }] }));
+  stageRoom(dest, layout, moved);
+  assert.throws(() => compare(moved), /different doors/);
+  const atDoor = compare(moved, key);
+  assert.ok(atDoor.pictures.every(p => p.layout.room === key));
+  assert.equal(atDoor.comparison.proposedDoor, "B1-10");
+  const rows = atDoor.comparison.layouts;
+  assert.deepEqual(rows.map(row => row.status), ["Changed", "Added", "Changed", "Removed"]);
+  assert.equal(rows[1].proposed, "room-1.png");
+  assert.equal(rows[2].current, "current-1.png");
+  assert.equal(rows[2].proposed, "room-2.png");
+  assert.deepEqual(rows[2].edits.map(edit => edit.field).sort(), ["art", "lighting"]);
+  assert.equal(rows[2].edits.find(edit => edit.field === "art").from.inherited, true);
+  const page = comparisonPage(atDoor.comparison, "HQ 13");
+  assert.ok(page.includes("Rain &amp; &lt;snow&gt;") && !page.includes(name));
+  assert.match(page, /Check your assignment/);
+  assert.match(page, /From Home/);
+  assert.equal(verifyRoom(moved).primary.room, "B1-10");
+  assert.ok(!existsSync(bad));
+  rmSync(staged);
+  assert.throws(() => designRoom(dest, key, bad), /Missing/);
+  assert.throws(() => verifyRoom(dest), /Missing/);
+  symlinkSync(layout, staged);
+  assert.throws(() => verifyRoom(dest), /regular file/);
+  assert.throws(() => designRoom(dest, key, bad), /regular file/);
 });

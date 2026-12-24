@@ -22,6 +22,24 @@
       "-10.065472,-12.5,14.922676"].map((key, i) => [key, "B1 " + i])
   ]);
   const label = key => legacy.get(key) || key.replace("-", " ");
+  // Keep owner instructions independent of free text in the repository.
+  const guidance = ({ kind, room }) => {
+    const where = room ? label(room) + " · " : "";
+    let text;
+    switch (kind) {
+      case "hold": text = "Reserved. Copy the claim prompt in Room controls. Publish and choose Check now before time runs out."; break;
+      case "backup": text = "You’re first in line. Wait for the reservation to end. No new claim needed."; break;
+      case "missing": text = "Your manifest lists a room. Restore main-room/room.json on the default branch, then check again."; break;
+      case "invalid": text = "Check main-room/room.json with the room validator. Preview each layout before republishing."; break;
+      case "door": text = "Check your claim or reservation and the door key before publishing again."; break;
+      case "retry": text = "Your room changed during publication. Refresh your room and check again."; break;
+      case "fit": text = "A saved layout needs space at this door. Open Review room update and adjust the highlighted item."; break;
+      case "update": text = "Your new decor conflicts with saved furniture. Choose Review room update to adjust it."; break;
+      case "retained": text = "Your saved designs are private. Preview them in My Room and choose Use layout to show one."; break;
+      default: return null;
+    }
+    return { text: where + text, room, repair: ["missing", "invalid", "door", "retry"].includes(kind) };
+  };
   const request = async (account, action, fields) => {
     const res = await fetch("/api/bedroom", { method: "POST", credentials: "same-origin", cache: "no-store",
       headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(8000),
@@ -33,7 +51,8 @@
   // access-only build has no such session and cannot offer a lock.
   const privacy = (key, atDoor, onChange) => {
     const node = make("div", "bedroom-switches");
-    const options = atDoor ? [["locked", "Lock door"], ["held", "Leave open"], ["dnd", "Do Not Disturb"]] :
+    const options = atDoor ? [["locked", "Lock door"], ["held", "Leave door open"],
+      ["pane", "Leave window open"], ["dnd", "Do Not Disturb"]] :
       [["locked", "Lock door"], ["pane", "Leave window open"], ["dnd", "Do Not Disturb"],
         ["suspend", "Suspend guest access"], ["away", "Allow guests while away"]];
     const switches = options.map(([op, title]) => {
@@ -53,7 +72,7 @@
       for (let i = 0; i < options.length; i++) {
         const [op, title] = options[i], control = switches[i];
         const set = dnd && op === "locked" || !(dnd && op === "pane") && own[op];
-        control.hidden = op === "suspend" && !dnd || op === "pane" && !own.window;
+        control.hidden = op === "suspend" && !dnd || op === "pane" && (!own.window || atDoor && !own.inside);
         control.disabled = dnd && (op === "locked" || op === "pane") || op === "held" && (dnd || !own.inside);
         control.textContent = title + (set ? " · On" : " · Off");
         control.setAttribute("aria-pressed", String(set));
@@ -260,5 +279,5 @@
       typeof msg.login === "string" && /^[a-z0-9-]{1,39}$/i.test(msg.login)) listener?.(msg);
   };
   const listen = fn => { listener = fn; return () => { listener = null; }; };
-  BL.bedroomAccess = { panel, show, clear, request, label, bind, locate, receive, listen, privacy };
+  BL.bedroomAccess = { panel, show, clear, request, label, guidance, bind, locate, receive, listen, privacy };
 })();

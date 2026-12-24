@@ -38,11 +38,14 @@
   const dress = (room, row, pieces = null, camera, size, interiors) => {
     const interactive = interiors || row.privatePreview;
     const l = row.layout, [dark, wood, cloth, trim] = palettes[l.palette];
-    const initial = row.portable && l.architecture?.partition && BL.roomPlacement.defaults(l, row.key);
+    const simple = BL.roomPlacement.simpleStudy(l, row.laptop);
+    if (simple) row = { ...row, placements: BL.roomPlacement.studyPlacements(l, row.placements, row.key) };
+    const initial = (simple || row.portable && l.architecture?.partition) && BL.roomPlacement.defaults(l, row.key, simple);
     const light = l.lighting === "ice" ? "#8fe7ff" : l.lighting === "amber" ? "#ffbe53" : dark;
     const glow = l.lighting === "off" ? 0 : 0.95, back = room.depth / 2 - 0.25, side = room.width / 2 - 0.25;
     const group = createNode({ position: { x: room.x, y: room.floor, z: room.z },
       rotation: { x: 0, y: Math.PI - room.angle, z: 0 }, visible: false });
+    if (simple) group.studyPlacements = row.placements;
     const parts = [];
     // Keep the built-in lanterns and shelf strip on the master supply.
     // Rooms without a circuit still bake them into the existing mesh.
@@ -56,40 +59,45 @@
       addChild(parent, node);
       return node;
     };
-    // Two lanterns frame the view, above the headboard and the work surface.
-    for (const s of [-1, 1]) {
-      slab(s * 1.6, 2.91, back, 0.38, 0.75, 0.12, dark);
-      accent(s * 1.6, 2.91, back - 0.13, 0.23, 0.49, 0.2);
-      for (const y of [2.62, 3.2]) slab(s * 1.6, y, back - 0.13, 0.34, 0.09, 0.31, trim);
+    if (!simple) {
+      // Two lanterns frame the view, above the headboard and the work surface.
+      for (const s of [-1, 1]) {
+        slab(s * 1.6, 2.91, back, 0.38, 0.75, 0.12, dark);
+        accent(s * 1.6, 2.91, back - 0.13, 0.23, 0.49, 0.2);
+        for (const y of [2.62, 3.2]) slab(s * 1.6, y, back - 0.13, 0.34, 0.09, 0.31, trim);
+      }
+      slab(0, 3.28, back, 2.62, 0.77, 0.14, wood);
+      picture(panel(2.54, 0.69, 768, 208, (g, w, h) => {
+        g.fillStyle = dark; g.fillRect(0, 0, w, h);
+        g.strokeStyle = trim; g.lineWidth = 5; g.strokeRect(9, 9, w - 18, h - 18);
+        g.textAlign = "center"; g.fillStyle = trim; g.font = "bold 42px monospace";
+        g.fillText(row.occupant || row.owner, w / 2, 78, w - 60);
+        g.font = "bold 56px sans-serif"; g.fillStyle = "#fff4cc";
+        g.fillText(l.welcome, w / 2, 155, w - 62);
+      }), 0, 3.28, back - 0.075, Math.PI, 0, pieces?.backWall);
+      // Only the detached preview cuts away the window wall from behind.
+      if (pieces?.backWall) picture(noShadow(merge(...parts.splice(0))), 0, 0, 0, 0, 0, pieces.backWall);
     }
-    slab(0, 3.28, back, 2.62, 0.77, 0.14, wood);
-    picture(panel(2.54, 0.69, 768, 208, (g, w, h) => {
-      g.fillStyle = dark; g.fillRect(0, 0, w, h);
-      g.strokeStyle = trim; g.lineWidth = 5; g.strokeRect(9, 9, w - 18, h - 18);
-      g.textAlign = "center"; g.fillStyle = trim; g.font = "bold 42px monospace";
-      g.fillText(row.occupant || row.owner, w / 2, 78, w - 60);
-      g.font = "bold 56px sans-serif"; g.fillStyle = "#fff4cc";
-      g.fillText(l.welcome, w / 2, 155, w - 62);
-    }), 0, 3.28, back - 0.075, Math.PI, 0, pieces?.backWall);
-    // Only the detached preview cuts away the window wall from behind.
-    if (pieces?.backWall) picture(noShadow(merge(...parts.splice(0))), 0, 0, 0, 0, 0, pieces.backWall);
     // The right wall leaves a straight route to the window, the opposite
     // ladder and the standing spot between the two bunks.
     if (l.furniture !== "none") {
-      const separate = pieces || initial || row.placements?.worktop, start = parts.length;
+      const laptop = simple || row.laptop && l.furniture === "writing-desk";
+      const separate = laptop || pieces || initial || row.placements?.worktop, start = parts.length;
       const desk = l.furniture === "writing-desk", x = separate ? 0 : -side + 0.38, z = separate ? 0 : 1.5;
-      slab(x, 0.85, z, 0.8, 0.12, 2.48, wood);
-      slab(x + 0.4, 0.86, z, 0.018, 0.05, 2.48, trim);
-      for (const end of [-1, 1]) {
-        slab(x, 0.4, z + end * 1.08, 0.66, 0.8, 0.13, dark);
-        if (interactive || desk && end < 0) continue;
-        for (let j = 0; j < 3; j++) {
-          const y = 0.21 + j * 0.23;
-          slab(x, y, z + end * 0.73, 0.66, 0.215, 0.54, cloth);
-          slab(x + 0.35, y, z + end * 0.73, 0.06, 0.04, 0.17, trim);
+      if (!simple) {
+        slab(x, 0.85, z, 0.8, 0.12, 2.48, wood);
+        slab(x + 0.4, 0.86, z, 0.018, 0.05, 2.48, trim);
+        for (const end of [-1, 1]) {
+          slab(x, 0.4, z + end * 1.08, 0.66, 0.8, 0.13, dark);
+          if (interactive || desk && end < 0) continue;
+          for (let j = 0; j < 3; j++) {
+            const y = 0.21 + j * 0.23;
+            slab(x, y, z + end * 0.73, 0.66, 0.215, 0.54, cloth);
+            slab(x + 0.35, y, z + end * 0.73, 0.06, 0.04, 0.17, trim);
+          }
         }
       }
-      if (desk) {
+      if (desk && !laptop) {
         slab(x - 0.16, 1.16, z, 0.07, 0.51, 0.09, dark);
         slab(x - 0.16, 1.43, z, 0.09, 0.61, 1.02, dark);
         slab(x - 0.11, 1.43, z, 0.02, 0.52, 0.93, "#10252e");
@@ -101,49 +109,61 @@
         for (let k = 0; k < 3; k++) slab(x + 0.13 + 0.06 * k, 0.974, z, 0.036, 0.015, 0.59, "#b4b9b1");
       }
       if (separate) {
-        const node = picture(noShadow(merge(...parts.splice(start))), 0, 0, 0, 0);
+        const node = simple ? BL.bedroomDesk.build(picture) : picture(noShadow(merge(...parts.splice(start))), 0, 0, 0, 0);
         BL.roomPlacement.place(node, row.placements?.worktop || (initial || BL.roomPlacement.home).worktop);
+        if (laptop) group.laptop = BL.bedroomLaptop.build(node, panel, picture, simple);
+        if (simple) {
+          group.projector = BL.bedroomProjector.build(group.laptop, panel, picture, back);
+          // A furnished study displays only the idle desktop, including in the editor.
+          if (!row.laptop) {
+            group.projector.on = true;
+            group.projector.step();
+          }
+        }
         if (pieces) pieces.worktop = node;
       }
     }
-    const movable = pieces || initial || row.placements?.cabinet, shelfStart = parts.length;
-    const shelf = movable ? 0 : -1.55, edge = movable ? 0 : -side;
-    slab(edge, 1.74, shelf, 0.1, 1.82, 2.55, dark);
-    for (const y of [0.86, 1.2, 2.61]) slab(edge + 0.18, y, shelf, 0.46, 0.085, 2.65, wood);
-    if (!movable) accent(edge + 0.08, 2.53, shelf, 0.12, 0.05, 2.39);
-    if (accents !== parts) {
-      group.accents = createNode({ geometry: noShadow(merge(...accents)), sightHidden: true });
-      addChild(group, group.accents);
-    }
-    for (let i = 0; i < 3; i++) {
-      const x = edge + 0.22, z = shelf + (i - 1) * 0.8, piece = l.shelf[i];
-      if (piece === "plant") {
-        slab(x, 1.4, z, 0.28, 0.32, 0.31, "#c55e36");
-        slab(x, 1.56, z, 0.32, 0.08, 0.36, trim);
-        for (let j = -2; j <= 2; j++) slab(x, 1.72, z + j * 0.09, 0.21, 0.71 - Math.abs(j) * 0.21, 0.1, j % 2 ? "#3c9267" : "#72b55a");
-      } else if (piece === "books") {
-        for (let j = 0; j < 5; j++) {
-          if (interactive && j === 2) continue;
-          const h = 0.46 + (j % 3) * 0.085;
-          slab(x, 1.24 + h / 2, z + (j - 2) * 0.116, 0.27, h, 0.11, [cloth, wood, "#a03537", trim, cloth][j]);
-          slab(x + 0.14, 1.35, z + (j - 2) * 0.116, 0.015, 0.035, 0.09, "#ffda95");
+    if (!simple) {
+      const movable = pieces || initial || row.placements?.cabinet, shelfStart = parts.length;
+      const shelf = movable ? 0 : -1.55, edge = movable ? 0 : -side;
+      slab(edge, 1.74, shelf, 0.1, 1.82, 2.55, dark);
+      for (const y of [0.86, 1.2, 2.61]) slab(edge + 0.18, y, shelf, 0.46, 0.085, 2.65, wood);
+      if (!movable) accent(edge + 0.08, 2.53, shelf, 0.12, 0.05, 2.39);
+      if (accents !== parts) {
+        group.accents = createNode({ geometry: noShadow(merge(...accents)), sightHidden: true });
+        addChild(group, group.accents);
+      }
+      for (let i = 0; i < 3; i++) {
+        const x = edge + 0.22, z = shelf + (i - 1) * 0.8, piece = l.shelf[i];
+        if (piece === "plant") {
+          slab(x, 1.4, z, 0.28, 0.32, 0.31, "#c55e36");
+          slab(x, 1.56, z, 0.32, 0.08, 0.36, trim);
+          for (let j = -2; j <= 2; j++) slab(x, 1.72, z + j * 0.09, 0.21, 0.71 - Math.abs(j) * 0.21, 0.1, j % 2 ? "#3c9267" : "#72b55a");
+        } else if (piece === "books") {
+          for (let j = 0; j < 5; j++) {
+            if (interactive && j === 2) continue;
+            const h = 0.46 + (j % 3) * 0.085;
+            slab(x, 1.24 + h / 2, z + (j - 2) * 0.116, 0.27, h, 0.11, [cloth, wood, "#a03537", trim, cloth][j]);
+            slab(x + 0.14, 1.35, z + (j - 2) * 0.116, 0.015, 0.035, 0.09, "#ffda95");
+          }
+        } else if (piece === "apple") {
+          slab(x, 1.28, z, 0.31, 0.08, 0.47, trim);
+          slab(x, 1.49, z, 0.29, 0.34, 0.31, "#d83232");
+          slab(x, 1.51, z, 0.27, 0.22, 0.4, "#d83232");
+          slab(x, 1.71, z, 0.05, 0.12, 0.04, wood);
+          slab(x, 1.75, z + 0.1, 0.09, 0.08, 0.18, "#7fc352");
         }
-      } else if (piece === "apple") {
-        slab(x, 1.28, z, 0.31, 0.08, 0.47, trim);
-        slab(x, 1.49, z, 0.29, 0.34, 0.31, "#d83232");
-        slab(x, 1.51, z, 0.27, 0.22, 0.4, "#d83232");
-        slab(x, 1.71, z, 0.05, 0.12, 0.04, wood);
-        slab(x, 1.75, z + 0.1, 0.09, 0.08, 0.18, "#7fc352");
+      }
+      if (movable) {
+        const node = picture(noShadow(merge(...parts.splice(shelfStart))), 0, 0, 0, 0);
+        BL.roomPlacement.place(node, row.placements?.cabinet || (initial || BL.roomPlacement.home).cabinet);
+        group.shelfAccent = picture(noShadow(box({ w: 0.12, h: 0.05, d: 2.39, color: light, emissive: glow })),
+          0.08, 2.53, 0, 0, 0, node);
+        if (pieces) pieces.cabinet = node;
       }
     }
-    if (movable) {
-      const node = picture(noShadow(merge(...parts.splice(shelfStart))), 0, 0, 0, 0);
-      BL.roomPlacement.place(node, row.placements?.cabinet || (initial || BL.roomPlacement.home).cabinet);
-      group.shelfAccent = picture(noShadow(box({ w: 0.12, h: 0.05, d: 2.39, color: light, emissive: glow })),
-        0.08, 2.53, 0, 0, 0, node);
-      if (pieces) pieces.cabinet = node;
-    }
-    if (l.art !== "none") {
+    // The study reserves this wall for the retractable screen.
+    if (!simple && l.art !== "none") {
       slab(-side, 2.59, 1.5, 0.12, 1.44, 2.36, wood);
       if (pieces?.artWall) picture(noShadow(parts.pop()), 0, 0, 0, 0, 0, pieces.artWall);
       picture(panel(2.21, 1.31, 384, 224, (g, w, h) => {
@@ -162,25 +182,32 @@
       }), -side + 0.064, 2.59, 1.5, Math.PI / 2, 0, pieces?.artWall);
     }
     if (l.rug !== "none") {
-      const node = picture(panel(2.96, 3.36, 300, 340, (g, w, h) => {
+      const size = BL.roomPlacement.dimensions("rug", simple);
+      const node = picture(panel(2 * size.w, 2 * size.d, 300, simple ? Math.round(300 * size.d / size.w) : 340, (g, w, h) => {
         g.fillStyle = dark; g.fillRect(0, 0, w, h);
         g.fillStyle = cloth; g.fillRect(15, 15, w - 30, h - 30);
         g.lineWidth = 5; g.strokeStyle = trim; g.strokeRect(9, 9, w - 18, h - 18);
         g.translate(w / 2, h / 2);
         if (l.rug === "diamond") {
-          g.rotate(Math.PI / 4);
-          for (let d = 24; d < 175; d += 35) g.strokeRect(-d / 2, -d / 2, d, d);
+          for (let i = simple ? -1 : 0; i <= (simple ? 1 : 0); i++) {
+            g.save(); g.translate(0, i * h / 3); g.rotate(Math.PI / 4);
+            for (let d = 24; d < 175; d += 35) g.strokeRect(-d / 2, -d / 2, d, d);
+            g.restore();
+          }
         } else {
           if (row.portable) g.fillStyle = trim;
-          for (let y = -120; y <= 120; y += 30) g.fillRect(-115, y, 230, 7);
+          const limit = 30 * Math.floor((h / 2 - 30) / 30);
+          for (let y = -limit; y <= limit; y += 30) g.fillRect(-115, y, 230, 7);
         }
       }), 0, 0.016, -1.38, 0, -Math.PI / 2);
       if (row.placements?.rug || initial) BL.roomPlacement.place(node, row.placements?.rug || initial.rug);
       if (pieces) pieces.rug = node;
     }
-    picture(noShadow(merge(...parts)), 0, 0, 0, 0);
-    if (interactive) {
-      group.interiors = BL.bedroomInteriors.create(room, group, row, palettes[l.palette], panel, camera, size);
+    if (parts.length) picture(noShadow(merge(...parts)), 0, 0, 0, 0);
+    // The study replaces the mattress even before a socket connects.
+    // Build the same seats and rest frame without opening a use session.
+    if (interactive || simple) {
+      group.interiors = BL.bedroomInteriors.create(room, group, row, palettes[l.palette], panel, camera, size, !interactive);
       if (pieces) pieces.interiors = group.interiors;
     }
     return group;
@@ -228,6 +255,13 @@
     "Create main-room/room.json with exactly " + JSON.stringify({ format: 1, room: room.roomKey }) +
     ". Help me publish it on the default branch so OBL can check my claim. Leave the interior as is.";
 
+  const designPrompt = (login, key) => "Help me customize my Ooga Booga Land room at " + JSON.stringify(key) +
+    " in my linked GitHub repository for " + login + ". Read https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-repos.md#preparing-a-room-change. " +
+    "Verify my account, repository and current door first. Ask which layout and furnishings I want. " +
+    "Use OBL’s room-design tool in a new folder. Keep the existing manifest entries, builder, overrides and other files. " +
+    "Do not move or claim a door, export private placements or run repository code. Validate and show me every room-preview image and the diff. " +
+    "Wait for my approval before changing my repository or publishing.";
+
   // Only offer reports for a layout actually on display in this visit.
   let displayed = null;
   const observed = name => {
@@ -240,7 +274,7 @@
   };
   // Keep both rest IDs, the ladder, weapons and the wake-up point on the
   // same transform. Never move the cached communal navigation endpoint.
-  const positionBed = (bed, placement, ladders) => {
+  const positionBed = (bed, placement, ladders, bag) => {
     if (!placement && !bed.originalWalk) return;
     // The hearth restores the stock mattress and aisle when it leaves.
     // Do that before capturing walkAt and moving the new preset's bed.
@@ -249,7 +283,15 @@
     const c = Math.cos(room.angle), s = Math.sin(room.angle);
     bed.node.position.x = bed.x = room.x - c * p.x + s * p.z;
     bed.node.position.z = bed.z = room.z - s * p.x - c * p.z;
-    const angle = bed.node.rotation.y = p.yaw * Math.PI / 180 - room.angle;
+    // The stored mattress faces the headboard. Both beanbags face forward.
+    const angle = bed.node.rotation.y = p.yaw * Math.PI / 180 - room.angle + (bag ? Math.PI : 0);
+    if (bag && !bed.bunk && !bed.stockBoxes) {
+      bed.stockBoxes = bed.collisionBoxes;
+      bed.collisionBoxes = new Float64Array([-.59, 0, -.63, .59, bed.sleep.surface, .63]);
+    } else if (!bag && bed.stockBoxes) {
+      bed.collisionBoxes = bed.stockBoxes;
+      bed.stockBoxes = null;
+    }
     bed.sr = Math.sin(angle);
     bed.cr = Math.cos(angle);
     if (bed.bunk) {
@@ -273,6 +315,12 @@
       bed.walkAt = { ...bed.walkAt };
       if (bed.standAt) bed.standAt = bed.walkAt;
     }
+    if (bag) {
+      // Sleep from the table side. Keep the front free for sitting.
+      bed.walkAt.x = bed.x + .87 * bed.cr + 1.16 * bed.sr;
+      bed.walkAt.z = bed.z - .87 * bed.sr + 1.16 * bed.cr;
+      return;
+    }
     const side = bed.sleep.width / 2 + 0.5;
     bed.walkAt.x = bed.x + side * bed.cr;
     bed.walkAt.z = bed.z - side * bed.sr;
@@ -281,35 +329,41 @@
   // `showBed` redraws a bed after its `dressed` bedding is set or cleared.
   const create = (root, hq, viewed, holds, assignBeds, { renderer, camera, showBed, previewDoors }) => {
     const doors = new Map(), sites = new Map(), originals = new Map(), visible = [], eligible = new Set();
+    const studies = [], rugs = new Map();
     displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
     let active = true, next = 0, request = 0, offset = 0, near = null, own = null, vacant = [];
-    let revision = 0, hearthRoom = null, denRoom;
+    let revision = 0, hearthRoom = null, denRoom, laptop = null;
     // The visitor's own claim: whose it is, the rooms it was read beside and when to read it again.
     let below = false, claim = null, claimOf = null, beside = "", claimAt = 0;
     let login = null, custom = false, backup = null, busy = false, folded = false, ready = false;
     const card = document.createElement("aside");
-    card.className = "hq-claim"; card.hidden = true;
+    card.className = "hq-claim menu-panel banner-panel"; card.hidden = true;
     card.setAttribute("role", "dialog");
-    card.setAttribute("aria-label", "HQ room");
+    card.setAttribute("aria-label", "Room controls");
     card.innerHTML = '<header class="sound-mixer-head"><h2></h2><time></time>' +
-      '<button type="button" class="modal-close" aria-label="Close room details">×</button></header>' +
+      '<button type="button" class="modal-close" aria-label="Close room controls">×</button></header>' +
       '<section class="slab"><p role="status"></p><textarea readonly hidden aria-label="Room prompt"></textarea></section>' +
       '<nav><button type="button" class="primary"></button><button type="button">Check now</button>' +
       '<button type="button" data-action="release">Give up reservation</button></nav>';
     const [title, timer, close, note, fallback, primary, check, release] = card.querySelectorAll("h2,time,button,p,textarea");
-    const reopen = document.createElement("button");
-    reopen.className = "hq-reopen"; reopen.type = "button"; reopen.hidden = true;
+    const bar = document.createElement("div"), reopen = document.createElement("button");
+    bar.className = "hq-room-bar banner-action"; bar.hidden = true;
+    card.id = "hq-room-controls";
+    reopen.className = "hq-reopen menu-button"; reopen.type = "button";
+    reopen.setAttribute("aria-controls", card.id);
+    reopen.setAttribute("aria-haspopup", "dialog");
+    bar.append(reopen);
     for (const type of ["pointerdown", "mousedown", "touchstart", "keydown"])
-      for (const node of [card, reopen]) node.addEventListener(type, e => e.stopPropagation());
-    document.body.append(card, reopen);
+      for (const node of [card, bar]) node.addEventListener(type, e => e.stopPropagation());
+    document.body.append(card, bar);
     const controls = previewDoors ? BL.bedroomSession.mount(card, () => near) : null;
     const open = room => eligible.has(room) && (!sites.has(room) || !!sites.get(room).daysAway);
     const left = site => Math.max(0, Math.ceil((site.expiresAt * 1000 - (Date.now() + offset)) / 1000));
     // Keep the original reservation controls separate. These buttons are
     // reused as the owner reviews a move, sends an offer or answers one.
     const actions = document.createElement("nav"), buttons = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       const button = document.createElement("button");
       button.type = "button"; actions.append(button); buttons.push(button);
     }
@@ -325,7 +379,7 @@
         profileCurrent = null;
         if (active) render();
       };
-      card.hidden = reopen.hidden = true;
+      card.hidden = bar.hidden = true;
       const mattress = hq.mattresses.find(bed => bed.room === own.room && !bed.bunk);
       const upper = hq.mattresses.find(bed => bed.room === own.room && bed.bunk);
       const occupied = item => own?.group?.interiors?.occupied?.(item) ||
@@ -340,14 +394,15 @@
         const { library } = await reply.json();
         if (!active || user !== BL.net.state.me?.login || key !== own?.key) throw new Error("Room changed");
         if (profile?.current()) profile.saved(library);
+        window.dispatchEvent(new Event("bedroom-update"));
         refresh();
         return library;
       };
       if (target) {
         const state = claim.library, slot = state.slots[state.active];
         editor = BL.roomEditor.open({ room: target, rendererKind: renderer.kind, label: labelOf(target) + " · Private move preview",
-          row: { owner: user, layout: slot.base, placements: slot.placements, builtIn: state.builtIn }, closed });
-      } else editor = BL.roomEditor.open({ room: own.room, rendererKind: renderer.kind, owner: user,
+          row: { owner: user, laptop: own.laptop, layout: slot.base, placements: slot.placements, builtIn: state.builtIn }, closed });
+      } else editor = BL.roomEditor.open({ room: own.room, rendererKind: renderer.kind, owner: user, laptop: own.laptop,
         label: labelOf(own.room), state: claim.library, start: profile?.index, write, closed, occupied });
     };
     let review = null, selected = null, presented = null, count = 0;
@@ -373,8 +428,11 @@
       if (mine && index < 0) index = Math.max(0, offers.findIndex(incoming));
       const item = offers[index], other = item?.other || site?.owner;
       const target = item ? labelOf(doors.get(item.outgoing ? item.target : item.source).room) : here;
-      const copy = () => claim.library ? choice(claim.library.conflict ? "Review room update" : "Edit room", () => arrange()) :
-        choice("Copy update prompt", () => act("update"));
+      const copy = () => {
+        if (!claim.library) return choice("Copy update prompt", () => act("update"));
+        choice(claim.library.conflict ? "Review room update" : "Edit room", () => arrange());
+        if (!claim.library.conflict) choice("Copy design prompt", () => act("design"));
+      };
       const payload = item ? { source: item.source, room: item.target, token: item.token, other } :
         { source: own.key, room: key, other };
       const action = mine ? item && !item.outgoing ? "accept" : null : site ? "offer" : "move";
@@ -486,8 +544,25 @@
       }
       render();
     };
+    // One room card for the door, the whole interior and nearby shared audio.
+    // Keep Stop and the audience visible even with the card folded.
+    let interior = null, media = null;
+    const showMedia = next => {
+      if (media === next) return;
+      if (media) { media.panel.remove(); media.live.remove(); }
+      media = next;
+      if (media) {
+        if (!near && !interior) folded = true;
+        note.parentNode.before(media.panel);
+      }
+      if (active) render();
+    };
+    const sound = document.createElement("nav"), levels = document.createElement("button");
+    levels.type = "button"; levels.textContent = "Sound levels";
+    levels.onclick = () => { dismiss(); document.getElementById("environment-sound").click(); };
+    sound.append(levels); card.append(sound);
     const render = () => {
-      if (editor) { card.hidden = reopen.hidden = true; return; }
+      if (editor) { card.hidden = bar.hidden = true; return; }
       const site = sites.get(near), mine = site && site.owner === login, held = site?.expiresAt;
       const owner = own && own.owner === login && !own.expiresAt && !own.daysAway && claim?.home === own.key &&
         Array.isArray(claim.offers) && !held && !site?.daysAway;
@@ -497,22 +572,39 @@
         owner && !site && !privateDoor && !vacant.includes(near.roomKey);
       actions.hidden = !owner || hidden; count = 0;
       if (!owner || hidden || folded) review = null;
-      card.hidden = hidden || folded;
-      reopen.hidden = hidden || !folded;
-      if (hidden) return;
+      const available = !hidden || !!interior || !!media;
+      card.hidden = !available || folded;
+      bar.hidden = !available || !folded;
+      reopen.setAttribute("aria-expanded", String(!card.hidden));
+      sound.hidden = !interior;
+      note.parentNode.hidden = hidden;
+      if (media) {
+        const dock = folded ? bar : media.panel;
+        if (media.live.parentNode !== dock) {
+          if (folded) bar.append(media.live);
+          else media.panel.prepend(media.live);
+        }
+      }
+      if (hidden) {
+        primary.parentNode.hidden = true;
+        if (!available) return;
+        title.textContent = labelOf(interior || media.room) + " · Room controls";
+        timer.textContent = "";
+        reopen.textContent = "Room controls";
+        return;
+      }
       const waiting = backup === near.roomKey, unavailable = own && !mine || backup && !waiting;
       const reserve = custom && open(near) && !unavailable && !mine;
       const label = labelOf(near);
       title.textContent = label + " · " + (mine ? held ? "Reserved for you" : "Your room" : held ? "Reserved" : owner && site ? "Claimed" : "Open");
       timer.textContent = held ? clock(left(site)) : "";
       const pending = owner && mine && claim.offers.some(incoming);
-      reopen.textContent = title.textContent + (pending ? " · Swap request ›" : " ›");
+      reopen.textContent = pending ? "Room controls · Swap request" : "Room controls";
       fallback.hidden = true;
       if (privateDoor && (!owner || !site)) {
         primary.parentNode.hidden = true;
         actions.hidden = true;
         title.textContent = label + (access.mine ? " · Your room" : " · " + access.login);
-        reopen.textContent = title.textContent + " ›";
         note.textContent = access.mine ? "Manage access from your profile." : "@" + access.login + "’s Room";
         return;
       }
@@ -538,9 +630,17 @@
       primary.parentNode.hidden = primary.hidden && release.hidden;
       primary.disabled = check.disabled = release.disabled = busy || !!held && !left(site);
     };
-    const dismiss = () => { folded = true; render(); };
+    const dismiss = event => {
+      const restore = !event?.detail && card.contains(document.activeElement);
+      folded = true; render();
+      if (restore && !bar.hidden) reopen.focus({ preventScroll: true });
+    };
     close.onclick = dismiss;
-    reopen.onclick = () => { folded = false; render(); };
+    reopen.onclick = e => {
+      folded = false; render();
+      card.scrollTop = 0;
+      if (!e.detail) close.focus({ preventScroll: true });
+    };
     card.addEventListener("click", e => { if (e.detail && e.target.tagName === "BUTTON") e.target.blur(); });
     const escape = e => {
       if (!card.hidden && e.key === "Escape" && !document.querySelector("dialog:modal")) {
@@ -551,16 +651,18 @@
     const act = async (action, change) => {
       const room = near, user = login;
       if (busy || !room || user !== BL.net.state.me?.login) return;
-      if (action === "copy" || action === "update") {
-        const text = action === "copy" ? promptFor(user, room) : "In my linked Ooga repository for " + user +
-          ", update only the room key in main-room/room.json to " + JSON.stringify(room.roomKey) +
+      if (action === "copy" || action === "update" || action === "design") {
+        const text = action === "copy" ? promptFor(user, room) : action === "design" ? designPrompt(user, room.roomKey) :
+          "In my linked Ooga repository for " + user +
+            ", update only the room key in main-room/room.json to " + JSON.stringify(room.roomKey) +
           ". Preserve my decor and all other files. Help me publish the updated file on the default branch.";
         try {
           await navigator.clipboard.writeText(text);
-          if (near === room) note.textContent = action === "update" ? "Copied. Paste into your clanker to update the door key." :
-            "Copied. Paste into your clanker, then check here once it’s published.";
+          if (near === room && login === user) note.textContent = action === "design" ? "Copied. Choose your design and review the previews before publishing." :
+            action === "update" ? "Copied. Paste into your clanker to update the door key." :
+              "Copied. Paste into your clanker, then check here once it’s published.";
         } catch {
-          if (near === room) { fallback.value = text; fallback.hidden = false; fallback.select(); }
+          if (near === room && login === user) { fallback.value = text; fallback.hidden = false; fallback.select(); }
         }
         return;
       }
@@ -575,6 +677,7 @@
         });
         const result = await reply.json();
         if (!active || user !== BL.net.state.me?.login) return;
+        window.dispatchEvent(new Event("bedroom-update"));
         await refresh();
         if (near === room && login === user) {
           if (change) {
@@ -719,7 +822,7 @@
           const interior = interiorOf(row);
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
             group: row.layout?.palette ? dress(room, row, null, camera, renderer.size, interiors) : null, painted: !!interior, interior: renderer.kind === "webgl2" ? interior : null };
-          if (site.group?.interiors) site.interiorActions = site.group.interiors;
+          if (interiors && site.group?.interiors) site.interiorActions = site.group.interiors;
           if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
           if (row.expiresAt) timed = true;
           seen.set(room, site);
@@ -732,10 +835,18 @@
         for (const key of keys || []) if (doors.has(key)) eligible.add(doors.get(key).room);
         sites.clear(); visible.length = 0;
         for (const site of originals.values()) visible.push(site);
-        hearthRoom = null;
+        studies.length = 0; rugs.clear();
+        hearthRoom = laptop = null;
         denRoom = feed.denReserved ? null : undefined;
         login = user; ready = !!account; custom = !!account?.custom; backup = account?.backup; own = null;
         for (const [room, site] of seen) {
+          // Only the Worker's local pilot flag may connect a laptop to media.
+          if (site.laptop && site.group?.laptop) laptop = site;
+          const props = site.group?.interiors;
+          if (props?.sleepingBag) {
+            studies.push(props);
+            if (props.rugOwner) rugs.set(props.rugOwner, props);
+          }
           if (site.portable && site.builtIn === "hearth") hearthRoom = room;
           if (site.portable && site.builtIn === "den") denRoom = room;
           if (site.group && !site.group.parent) addChild(root, site.group);
@@ -747,8 +858,16 @@
         if (editor && (editingRoom !== own?.room || !claim?.library || own?.owner !== login)) editor.dispose();
         if (changed) for (const bed of hq.mattresses) {
           const site = sites.get(bed.room);
-          const initial = site?.portable && site.layout?.architecture?.partition && BL.roomPlacement.defaults(site.layout, site.key);
-          positionBed(bed, site?.placements?.bed || initial?.bed, hq.ladders);
+          const bag = site?.group?.interiors?.sleepingBag;
+          const initial = (bag || site?.portable && site.layout?.architecture?.partition) &&
+            BL.roomPlacement.defaults(site.layout, site.key, bag);
+          positionBed(bed, (site?.group?.studyPlacements || site?.placements)?.bed || initial?.bed, hq.ladders, bag);
+          if (bag && !bed.bunk) {
+            site.bed = bed;
+            site.group.interiors.homeBed = bed;
+            bed.dressed = BL.bedroomInteriors.sleeper();
+            showBed(bed);
+          }
         }
         assignBeds(sites);
         if (near && BL.net.state.bedroomAccess) readDoor();
@@ -817,21 +936,33 @@
         next = now + 20;
         refresh(false);
       }
-      let closest = null;
-      const signs = BL.net.state.bedroomAccess ? hq.roomSigns : hq.hangingSigns;
-      if (underground) for (let i = 0; i < signs.length; i++) {
-        const room = signs[i].room;
+      // A local sound control is available even in an unclaimed or offline
+      // room. Only a recognised doorway can offer claims or private actions.
+      let closest = null, inside = null;
+      if (feet < -4) for (let i = 0; i < hq.roomSigns.length; i++) {
+        const room = hq.roomSigns[i].room;
         if (denRoom !== undefined && room === hq.denSite.source) continue;
-        if ((eligible.has(room) || BL.net.state.bedroomAccess && !doors.has(room.roomKey)) && holds(room, p.x, feet, p.z, 1)) { closest = room; break; }
+        if (!holds(room, p.x, feet, p.z, 1)) continue;
+        const dx = p.x - room.x, dz = p.z - room.z, s = Math.sin(room.angle), c = Math.cos(room.angle);
+        if (Math.abs(dx * s - dz * c) <= room.depth / 2 && Math.abs(dx * c + dz * s) <= room.width / 2) inside = room;
+        if (underground && (eligible.has(room) || BL.net.state.bedroomAccess && !doors.has(room.roomKey))) closest = room;
+        if (inside || closest) break;
       }
       if (BL.petPresence?.home) BL.petPresence.visit(root, sites.get(closest), closest && viewed(closest) && holds(closest, p.x, feet, p.z, 0));
+      const changedRoom = inside !== interior;
+      interior = inside;
       if (closest !== near) {
         editor?.dispose();
         near = closest; review = selected = null;
         controls?.render();
         readDoor();
         const home = !!own && !own.expiresAt && own.room === near;
-        folded = home && !claim?.offers?.some(incoming);
+        const site = sites.get(near);
+        const claimed = site && !site.expiresAt && !site.daysAway || near && !doors.has(near.roomKey);
+        folded = !near || (home ? !claim?.offers?.some(incoming) : !!claimed);
+        render();
+      } else if (changedRoom) {
+        if (!near) folded = true;
         render();
       }
       if (profileCurrent && !profileCurrent()) editor.dispose();
@@ -842,6 +973,13 @@
         const hide = along < -2.5 || along > .8 || Math.abs(dx * c + dz * s) >= 1.8 || Math.abs(feet - near.floor) > 1.5;
         if (knockButton.hidden !== hide) knockButton.hidden = hide;
       }
+      // The study has an owner-only rest. A visitor using an ordinary
+      // bunk should never end the owner's share.
+      const asleep = laptop?.bed ? laptop.group.interiors.sleeping() : laptop?.group.interiors?.ownerResting();
+      if (laptop) BL.bedroomLaptop.fold(laptop.group.laptop, !!asleep, dt);
+      const stop = asleep && (laptop === own || BL.bedroomInteriors.preview);
+      BL.bedroomMedia.step(stop ? null : laptop, camera, p, feet, showMedia);
+      laptop?.group.projector?.step(dt);
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];
         if (site.original) {
@@ -865,7 +1003,14 @@
         if (site.interior) stepInterior(site, now, p, feet);
         else if (site.group) {
           site.group.visible = viewed(site.room);
-          site.group.interiors?.step(dt, p, feet, site);
+          const props = site.group.interiors;
+          props?.step(dt, p, feet, site);
+          if (props?.sleepingBag && !site.laptop) {
+            const sleeping = props.sleeping();
+            BL.bedroomLaptop.fold(site.group.laptop, sleeping, dt);
+            site.group.projector.on = !sleeping;
+            site.group.projector.step(dt);
+          }
         }
       }
     };
@@ -1013,6 +1158,7 @@
     };
     const dispose = () => {
       active = false;
+      BL.bedroomMedia.leave();
       editor?.dispose();
       switches?.dispose();
       if (displayed === sites) displayed = null;
@@ -1021,13 +1167,20 @@
       if (BL.mainRoom.transmission === transmission) BL.mainRoom.transmission = BL.mainRoom.cameraClear = BL.mainRoom.privateAt = BL.mainRoom.labelsVisible = BL.mainRoom.protectView = BL.mainRoom.spaceAt = null;
       if (BL.roomPlacement?.receive === receive) BL.roomPlacement.receive = BL.roomPlacement.previewSaved = null;
       document.removeEventListener("keydown", escape, true);
-      clearInterval(interval); card.remove(); reopen.remove();
+      clearInterval(interval); card.remove(); bar.remove();
       for (const site of sites.values()) remove(site);
       for (const site of originals.values()) site.gates?.dispose();
       originals.clear();
-      sites.clear(); visible.length = 0;
+      sites.clear(); visible.length = studies.length = 0; rugs.clear();
     };
     return { step, cut, dispose, refresh, sites, open, nearby, footstep, fireAt, canvasCullAt, get hearthRoom() { return hearthRoom; },
+      beanbagFor(id) {
+        for (let i = 0; i < studies.length; i++) {
+          const seat = studies[i].beanbagFor(id);
+          if (seat) return seat;
+        }
+      },
+      petRug: cave => rugs.get(cave.traits.name)?.petRug(cave),
       get denRoom() { return denRoom; },
       get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };

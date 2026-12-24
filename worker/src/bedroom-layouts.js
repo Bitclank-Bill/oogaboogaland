@@ -30,28 +30,38 @@ const initial = layout => {
 // Parse extensions only with editing enabled. Validate every derived
 // preset with the normal room grammar. A preset never gets its own key.
 export const parseDesigns = text => {
-  const invalid = () => { throw Object.assign(new Error("main-room/room.json: invalid bedroom layouts"), { refusal: true }); };
-  if (typeof text !== "string" || new TextEncoder().encode(text).length > MAIN_ROOM_BYTES) invalid();
+  const invalid = reason => {
+    throw Object.assign(new Error("main-room/room.json: invalid bedroom layouts. " + reason), { refusal: true });
+  };
+  if (typeof text !== "string" || new TextEncoder().encode(text).length > MAIN_ROOM_BYTES) invalid("Keep all designs together within 2 KiB.");
   let file;
-  try { file = JSON.parse(text); } catch { invalid(); }
-  if (!file || typeof file !== "object" || Array.isArray(file)) invalid();
+  try { file = JSON.parse(text); } catch { invalid("Check the JSON syntax."); }
+  if (!file || typeof file !== "object" || Array.isArray(file)) invalid("Use one room object.");
   const { layouts = [], ...base } = file;
-  if (!Array.isArray(layouts) || layouts.length > 2) invalid();
-  const design = ({ architecture, ...settings }) => {
+  if (!Array.isArray(layouts) || layouts.length > 2) invalid("Use at most two named variations.");
+  const design = ({ architecture, study, ...settings }, where) => {
     const parsed = parseMainRoom(JSON.stringify(settings));
     if (architecture !== undefined) {
-      if (!globalThis.BL.bedroomDesign.valid(architecture)) invalid();
+      if (!globalThis.BL.bedroomDesign.valid(architecture)) invalid(where + " needs supported architecture.");
       parsed.architecture = architecture;
+    }
+    if (study !== undefined) {
+      if (typeof study !== "boolean" || !parsed.palette) invalid(where + " needs a furnished preset and a boolean study setting.");
+      parsed.study = study;
+      if (study && !globalThis.BL.roomPlacement.simpleStudy(parsed))
+        invalid(where + " needs a writing desk, empty shelves, no partition or cover and no side or near lights or switches.");
     }
     return parsed;
   };
-  const primary = design(base), names = new Set(["Home"]);
-  const alternatives = layouts.map(entry => {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) invalid();
+  const primary = design(base, "Home"), names = new Set(["Home"]);
+  const alternatives = layouts.map((entry, index) => {
+    const where = "Variation " + (index + 1);
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) invalid(where + " must be an object.");
     const { name, ...settings } = entry;
-    if (!named(name) || names.has(name) || "room" in settings || "format" in settings) invalid();
+    if (!named(name) || names.has(name)) invalid(where + " needs a unique name of 1 to 32 characters.");
+    if ("room" in settings || "format" in settings) invalid(where + " must inherit room and format from Home.");
     names.add(name);
-    const { base: preset } = split(design({ ...base, ...settings }));
+    const { base: preset } = split(design({ ...base, ...settings }, where));
     return { name, repository: name, base: preset, placements: {} };
   });
   return { primary, alternatives };
@@ -218,7 +228,7 @@ const review = library => {
 
 const named = name => typeof name === "string" && name.trim() === name && name.length > 0 &&
   name.length <= 32 && !/[\u0000-\u001f\u007f]/.test(name);
-export const editLayout = async (db, id, body) => {
+export const editLayout = async (db, id, body, laptop = false) => {
   const row = await read(db, id);
   if (!row?.layout || row.room_key !== body.room || (row.version || row.revision) !== body.version) return null;
   const library = row.library, { slots } = library, { action, index, name, item, position } = body;
@@ -257,9 +267,14 @@ export const editLayout = async (db, id, body) => {
     const resolving = action === "resolve", target = resolving ? adjustment(row) : slot;
     if (resolving ? index !== (target?.index ?? 0) || target?.item !== item : index !== library.active) return null;
     if (!resolving && (slot.pending || library.conflict && (library.conflict.index ?? 0) === index)) return null;
-    if (!target || !present(target.base, item) || obstruction(item, position, target.base, target.placements, row.room_key)) return null;
-    const { x, z, yaw } = position;
-    if (same(defaults(target.base, row.room_key)[item], position)) delete target.placements[item];
+    if (!target) return null;
+    // Publication and relocation conflicts name ordinary furnishings,
+    // including items hidden by the study. Match the editor's repair view.
+    const simple = !resolving && globalThis.BL.roomPlacement.simpleStudy(target.base, laptop);
+    const stored = simple && body.stored;
+    if (!present(target.base, item, simple) || obstruction(item, position, target.base, target.placements, row.room_key, simple, stored)) return null;
+    const { x, z, yaw } = stored || position;
+    if (!stored && same(defaults(target.base, row.room_key, simple)[item], position)) delete target.placements[item];
     else target.placements[item] = { x, z, yaw };
     // For relocations target.placements is the private slot itself. Keep
     // the current public design and any pending repository update intact.

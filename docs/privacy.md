@@ -123,6 +123,22 @@ move times to limit repeat requests and enforce the shared 24-hour cooldown.
 Expired limits are cleared with expired offers. Account deletion removes
 that player's limits and offers. There is no public list or move history.
 
+**Bedroom laptop (local pilot only).** The [laptop](bedroom-laptop.md) sends
+a video ID and start time or the picture and optional audio from a tab,
+window or display chosen by the owner in the browser. A share can reveal
+navigation, notifications, other windows and sound from other apps. The
+local island receives no separate window title or display identifier.
+Cropping the picture does not restrict what the browser captures.
+Only admitted viewers past the entrance passage and any inner door receive
+the picture. A vestibule gets audio only while the inner door passes sound.
+Nearby visitors may
+receive shared audio within eight metres of an open door or window on the
+same floor. The entrance passage carries audio only. The owner sees counts for both
+audiences. No microphone access, recording, saved media links or playback
+history. The island holds the source, time, projector state and recipients in memory.
+The embedded YouTube player contacts [external services](external-sources.md)
+when a viewer enters during playback. An active screen share defers the host’s ordinary ten-minute idle exit only while the room reports a viewer or listener. Voice keeps its own inactivity checks. Stopping, leaving or the owner sleeping in either bunk or the sleeping beanbag ends delivery.
+
 **Saved bedrooms.** With the [bedroom editor](character-repos.md#bedroom-editor)
 enabled, D1 stores a private library by numeric account ID. It includes layout
 names, the repository design, furniture placements, unresolved updates, the
@@ -130,7 +146,11 @@ selection and a version used to reject stale edits. Only the signed-in owner
 can read that library while they hold a permanent room. The room feed and
 appearance moderation see the active decor and placement, never the library
 or a pending preview. My Room returns saved names and the active choice only
-to the owner viewing their own profile. The room feed marks B1 6 as
+to the owner viewing their own profile. The bell checks the signed-in
+owner’s pending room step through the same private endpoint. It receives
+only a task type and, where applicable, a door key and seconds remaining.
+It keeps the read state in this page only, clears it on sign-out and
+creates no notification record. The room feed marks B1 6 as
 reserved while its original owner holds a standard claim. That marker is
 independent of the selected design. All furniture edits stay on the device
 until confirmed.
@@ -201,7 +221,8 @@ Three lists in `src/js/contributor-identities.js` are public, in the source and 
 **Guide me there** keeps the selected map destination in this browser’s localStorage under `ooga-map-guide` so the arrow can resume after a reload. Dismissing the guide or using Travel clears it. The key contains no coordinates or identity and stays on this device.
 
 For the signed-in owner's migration notice the Worker can recheck the public manifest and ask GitHub
-whether the conventional editable file exists at that commit. It returns the layout and file status
+whether the conventional editable file, portrait and applicable legacy assets exist at that commit.
+It asks for headers only, never downloads these assets, and returns the layout and file status
 only to the owner. It stores neither the hint nor the file. No other player receives the checklist.
 
 After **Copy message for my clanker**, this browser keeps the time it was copied under the account's id (localStorage `oogaboogaland.move-asked.<id>`), only to recheck migration progress on reload. It is removed on completion or a publishing hold and ignored after two days. It is never sent.
