@@ -10387,6 +10387,20 @@ const gameRulesChecks = async (pokerClub) => {
       const still2 = (paused, panel) => new Function("paused", "panelLive", `return ${gate};`)(paused, () => panel), seen = { live: say(true), solo: say(false), held: still2(true, false), panel: still2(false, true), free: !still2(false, false) };
       record("block pause: in a live round it says the match runs on and holds the Ooga still; alone it says paused", /still running/.test(seen.live) && !/PAUSED/.test(seen.live) && /^PAUSED/.test(seen.solo) && seen.held && seen.panel && seen.free, JSON.stringify(seen));
     }
+    {
+      // Reduced motion: the menu's camera on a narrow screen, the fire and its dancers, and the blocks hold still between
+      // two moments; without it each moves.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), take = (name) => src.match(new RegExp(`const ${name} = [\\s\\S]*?\\n  \\};`))[0];
+      const pose = (calm, elapsed) => {
+        const node = () => ({ position: {}, rotation: {}, scale: {}, target: {} }), camera = { ...node(), position: {}, target: {} }, fire = node(), dancer = { k: 1, body: node(), armL: node(), armR: node() }, blocks = { blue: { node: node(), tickRoot: node() }, red: { node: node(), tickRoot: node() } };
+        let bits = 0; const flags = { blue: { state: "home", x: 1, z: 2, y: 0 }, red: { state: "dropped", x: 3, z: 4, y: 0 } }, el = { previewName: {}, intro: {}, weaponCard: {}, oogaSlot: {} };
+        new Function("CLOUD_CALM", "elapsed", "camera", "fireNode", "dancers", "blocks", "fx", "sim", "el", "SIM", `const Math = Object.create(globalThis.Math, { random: { value: () => 0 } }), setVec = (v, x, y, z) => { v.x = x; v.y = y; v.z = z; }, selection = { team: "blue" }, fpGun = null, PREVIEW_MIN_W = 900, window = { innerWidth: 400 }, preview = {}, show = {}, CLOUD_Y = 220, peelNodes = [], ORANGE_BITS = 0, TEAM_INDEX = { blue: 0, red: 1 }, ticks = { blue: [], red: [] };
+          ${take("poseBlocks")} ${take("poseFire")} ${take("boardView")} poseBlocks(elapsed); poseFire(elapsed); boardView(elapsed, 0.1);`)(calm, elapsed, camera, fire, [dancer], blocks, { burst: () => bits++ }, { map: "fort", flags, peels: [], actors: [] }, el, { TEAMS: S.TEAMS, ARENA: S.ARENA, ARENAS: { fort: { fire: [0, 0] } } });
+        return { menu: JSON.stringify(camera), fire: JSON.stringify([fire, dancer]), blocks: JSON.stringify(blocks), bits };
+      };
+      const [a, b, c, d] = [pose(true, 1), pose(true, 2.7), pose(false, 1), pose(false, 2.7)], parts = ["menu", "fire", "blocks"];
+      record("block reduced motion: the menu's camera, the fire, its dancers and the blocks hold still, and move without it", parts.every((k) => a[k] === b[k] && c[k] !== d[k]) && a.bits === 0 && c.bits > 0, JSON.stringify(parts.map((k) => [k, a[k] === b[k], c[k] !== d[k]])));
+    }
     // A round of two pages, and the frame that carries one page's sim to the other.
     const pairUp = (tag, arena) => {
       const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena), G = session(52, arena);

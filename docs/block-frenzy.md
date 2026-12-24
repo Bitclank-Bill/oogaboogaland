@@ -389,6 +389,8 @@ Held weapons attach to the modelled forearms at the fists, including the second 
 scale accounted for. The first-person camera uses the Ooga's own head height. The trophy block rests on the MVP's
 raised hands using that body's hip, shoulders and arm length.
 
+With reduced motion the menu's camera, the fire and its dancers, and the blocks hold still.
+
 ## Checks
 
 The global tier plays the rules through the sim's own calls: pickup, a drop held until you step out, scoring only

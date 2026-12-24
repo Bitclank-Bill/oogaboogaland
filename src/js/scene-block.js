@@ -2094,6 +2094,7 @@
     }
   };
   const poseBlocks = (elapsed) => {
+    if (CLOUD_CALM) elapsed = 0;
     for (const t of SIM.TEAMS) {
       const f = sim.flags[t], b = blocks[t];
       let y = 1.3 + Math.sin(elapsed * 2.2 + TEAM_INDEX[t]) * 0.08;
@@ -2377,7 +2378,7 @@
     if (el.oogaSlot.hidden !== preview.wide) el.oogaSlot.hidden = preview.wide;
     // Up in the clouds, far above the map, whose island lies below the view.
     if (!preview.wide) {
-      const a = elapsed * 0.12;
+      const a = CLOUD_CALM ? 0 : elapsed * 0.12;
       setVec(camera.position, Math.sin(a) * 16, CLOUD_Y + 4, Math.cos(a) * 16);
       setVec(camera.target, 0, CLOUD_Y + 5, 0);
       return;
@@ -2993,11 +2994,12 @@
   };
   // The fire flickers and spits embers; the potato Oogas dance round it, hopping and waving.
   const poseFire = (elapsed) => {
+    if (CLOUD_CALM) elapsed = 0;
     const [cx, cz] = SIM.ARENAS[sim.map].fire;
     fireNode.scale.y = 1 + 0.18 * Math.sin(elapsed * 13) + 0.08 * Math.sin(elapsed * 31);
     fireNode.scale.x = fireNode.scale.z = 1 + 0.06 * Math.sin(elapsed * 17);
     fireNode.rotation.y = elapsed * 1.7;
-    if (Math.random() < 0.12) fx.burst(cx + (Math.random() - 0.5) * 0.4, 1, cz + (Math.random() - 0.5) * 0.4, 1, ORANGE_BITS, 0.9);
+    if (!CLOUD_CALM && Math.random() < 0.12) fx.burst(cx + (Math.random() - 0.5) * 0.4, 1, cz + (Math.random() - 0.5) * 0.4, 1, ORANGE_BITS, 0.9);
     // A peel someone slipped on is kicked away; a dancer drops a fresh one after a while.
     for (let i = 0; i < peelNodes.length; i++) peelNodes[i].visible = sim.peels[i].dark <= 0;
     for (const d of dancers) {
