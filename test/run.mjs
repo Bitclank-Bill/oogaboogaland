@@ -10161,6 +10161,19 @@ const gameRulesChecks = async (pokerClub) => {
       record("block controls: five whole groups (Move, Weapons, Hook, Block and crates, View and game) laid out as a grid, no key twice in a group, short actions, every key named is one the scene handles and every key it handles is named (the sniper scope, the hook's R, K, U among them)",
         ctl.names === "Move,Weapons,Hook,Block and crates,View and game" && !unknown.length && !missing.length && !dupes.length && longest <= 34 && ctl.sniper && ctl.hook && ctl.drop && ctl.bar && ctl.grid && ctl.summary, JSON.stringify(ctl));
     }
+    // Z has one job here, the tally. The scene's own key handler and listener phase beside the real shared controls, in
+    // which Z also rises: held, it opens the tally and lifts nothing; Space still rises.
+    {
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), listeners = [], quiet = { actions: { held: 0, pressed: 0, released: 0 }, lx: 0, ly: 0, rx: 0, ry: 0, frame: 0 };
+      const page = { window: { BL: { gamepad: { ACTION: {}, state: quiet, feel: { look: 1 } } }, addEventListener: (type, fn, capture) => listeners.push([type, fn, !!capture]), removeEventListener() {} }, performance };
+      for (const name of ["math", "controls"]) runGame(readFileSync(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), page);
+      const controls = page.window.BL.controls.create({ pressActions: true, canDescend: () => false }), shown = [];
+      const onTallyKey = new Function("setTally", `const tallyPinned = false, quiz = { open: false }, inRound = () => true, panelLive = () => false; ${src.match(/const onTallyKey = [\s\S]*?\n  \};/)[0]} return onTallyKey;`)((open) => shown.push(open));
+      for (const m of src.matchAll(/window\.addEventListener\("(key\w+)", onTallyKey(, true)?\);/g)) page.window.addEventListener(m[1], onTallyKey, !!m[2]);
+      const press = (type, key, code) => { let stopped = false; const e = { type, key, code, target: null, preventDefault() {}, stopImmediatePropagation() { stopped = true; } }; for (const phase of [true, false]) for (const [t, fn, capture] of listeners) if (t === type && capture === phase && !stopped) fn(e); return controls.read().up; };
+      const z = press("keydown", "z", "KeyZ"), zUp = press("keyup", "z", "KeyZ"), space = press("keydown", " ", "Space");
+      record("block controls: Z held shows the tally and never lifts the Ooga; Space still jumps and jets", z === 0 && zUp === 0 && space === 1 && shown.join() === "true,false", JSON.stringify({ z, zUp, space, shown }));
+    }
     // The weapons bar: what a slot shows is the rules' word (not yours yet, yours and out, ready, and the count beside
     // it), and the page's eight slots stand in key order, each named, the sniper rifle always among them.
     {

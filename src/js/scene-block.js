@@ -1008,7 +1008,11 @@
   // (or on the board) keeps it up until the next: a phone's way to it. A quiz card takes it down and holds it down.
   const onTallyKey = (e) => {
     if (e.type === "blur") setTally(false, tallyPinned);
-    else if (e.key === "z" || e.key === "Z") setTally(e.type === "keydown" && inRound() && !quiz.open && !panelLive() && !e.metaKey && !e.ctrlKey && !e.altKey, tallyPinned);
+    else if (e.key === "z" || e.key === "Z") {
+      // Caught first, as B is: Z also rises in the shared controls, which jumped and jetted under the tally.
+      if (e.type === "keydown" && !panelLive()) e.stopImmediatePropagation();
+      setTally(e.type === "keydown" && inRound() && !quiz.open && !panelLive() && !e.metaKey && !e.ctrlKey && !e.altKey, tallyPinned);
+    }
   };
   const onTallyTap = (e) => { e.preventDefault(); if (phase === "play" && !quiz.open) setTally(tallyHeld, !tallyPinned); };
   const updateStrip = () => {
@@ -3139,7 +3143,7 @@
     window.addEventListener("keydown", onBuildKey, true);
     window.addEventListener("keydown", onTabKey, true);
     window.addEventListener("keyup", onCrouchKey);
-    window.addEventListener("keydown", onTallyKey);
+    window.addEventListener("keydown", onTallyKey, true);
     window.addEventListener("keyup", onTallyKey);
     window.addEventListener("blur", onTallyKey);
     el.onPaint = (e) => { e.preventDefault(); if (inRound()) { trigger = true; paint(); } };
@@ -3368,7 +3372,7 @@
     window.removeEventListener("keydown", onBuildKey, true);
     window.removeEventListener("keydown", onTabKey, true);
     window.removeEventListener("keyup", onCrouchKey);
-    window.removeEventListener("keydown", onTallyKey);
+    window.removeEventListener("keydown", onTallyKey, true);
     window.removeEventListener("keyup", onTallyKey);
     window.removeEventListener("blur", onTallyKey);
     el.tallyOwn.removeEventListener("pointerdown", onTallyTap);
