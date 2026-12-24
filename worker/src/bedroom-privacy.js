@@ -1,5 +1,6 @@
 // One island authority. No D1 reads on movement. Private decisions never
 // come from a character, a displayed login, or a door's animation.
+import { access as bedroomsEnabled, editing } from "./bedroom-features.js";
 import "../../src/js/bedroom-window.js";
 import { bedroomBoundary, inactiveRooms } from "./main-room.js";
 import { visibleRevisions } from "./appearance-revisions.js";
@@ -37,7 +38,7 @@ const claims = "(SELECT player_id, room_key FROM main_room_claims WHERE room_key
 // must not inherit the painted window's sound and passage restrictions.
 const paintedWindow = async env => {
   const db = env.DB;
-  const portable = env.BEDROOM_EDITOR === "1" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.SITE_ORIGIN) &&
+  const portable = editing(env) &&
     await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bedroom_builds'").first();
   const build = portable ? "EXISTS (SELECT 1 FROM bedroom_builds WHERE player_id = p.id AND kind = 'stone')" :
     "m.room_key = 'HQ-33' AND p.login = 'rules-without-rulers'";
@@ -61,7 +62,7 @@ export class BedroomPrivacy {
     // Never edit the relationship graph. A paused account contributes
     // no outgoing edge to either island or Ooga Chat authorization.
     this.audibleLinks = { get: id => room.players.get(id)?.linksPaused ? undefined : room.links?.get(id) };
-    this.owners = room.env.BEDROOM_ACCESS === "1" ? "bedroom_owners" : claims;
+    this.owners = bedroomsEnabled(room.env) ? "bedroom_owners" : claims;
   }
 
   // Called under the island input gate on wake, roster changes and writes.
