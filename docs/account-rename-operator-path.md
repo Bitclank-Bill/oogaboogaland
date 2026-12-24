@@ -39,7 +39,7 @@ Use a source branch in this repository and a PR authored by a configured operato
 
 The trusted-base coordinator checks the pinned numeric ID through both GitHub `/user/<id>` and `/users/<new-login>`. Both must return a human account with that ID and the proposed current login. A proposed or reused login, old-login redirect, failed API request or operator display name is insufficient. The current character blob must match the PR base and the resulting registry must have no duplicate identity.
 
-The operator merges the original PR manually. `Character intake` records verified identity and history. `Character bundle safety` passes once those checks verify this exact head. No second operator approval is required. The identity-ownership check and other required branch checks remain enforced. A new head requires fresh verification. The existing unprivileged review signal still causes the trusted coordinator to refresh these checks.
+The operator puts the original PR in the merge queue. `Character intake` records verified identity and history. `Character bundle safety` passes once those checks verify this exact head. No second operator approval is required. The identity-ownership check and other required branch checks remain enforced. A new head requires fresh verification. The existing unprivileged review signal still causes the trusted coordinator to refresh these checks.
 
 This policy change must land on `rock` before an owner-login PR can pass, because submitted policy code is never used to validate itself. It needs a normal operator policy PR. It changes Actions tooling, not the application Worker, so installing the policy alone needs no Cloudflare deployment. The later actual character change does require the normal matching page/Worker deployment.
 
@@ -49,7 +49,7 @@ The unit workflow prepares a fresh Oogatron activity bake for a pinned, literal 
 
 Save the original variable/workflow states. During the separately authorized cutover window, keep the **Signal character changes** signal, **Check character identities** and **Check character PRs** workflows enabled. Set `CHARACTER_STANDALONE_PRS=false` and `CHARACTER_ACCOUNT_RENAMES_ENABLED=true` to run only account-rename verification and its refresh. Unrelated submissions receive no successful checks from this mode.
 
-Pause automatic page/contributor generation separately and keep Oogatron ingestion quiescent. Do not disable branch protections or fabricate statuses. Coordinate the verified owner PR, manual merge and explicit page/Worker deployment before restoring ordinary generation. Restore both variables and workflow states to their recorded values afterward. A prior absent variable should be restored to absent, not left enabled.
+Pause automatic page/contributor generation separately and keep Oogatron ingestion quiescent. Do not disable branch protections or fabricate statuses. Coordinate the verified owner PR, merge queue and explicit page/Worker deployment before restoring ordinary generation. Restore both variables and workflow states to their recorded values afterward. A prior absent variable should be restored to absent, not left enabled.
 
 ## Atomic database execution runbook
 

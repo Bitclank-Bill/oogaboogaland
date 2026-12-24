@@ -379,8 +379,12 @@ test("same-ID account rename rejects mixed diffs, reverted code changes and stal
 test("verified account-rename checks pass without a second operator's approval and write only statuses", async () => {
   const f = accountRenameFixture(), coordinator = createCoordinator(f.gh, "private-app[bot]");
   const gate = () => f.calls.filter((call) => call.data?.context === "Character bundle safety").at(-1)?.data.state;
+  const list = f.gh.list;
+  f.gh.list = async url => { assert.equal(url, "pulls/7/commits"); return list(url); };
   assert.equal(await runAccountRenameChecks(coordinator, { action: "synchronize", pull_request: { number: 7 } }), true);
   assert.equal(gate(), "success");
+  assert.equal(f.calls.at(-1).data.description, "Verified account rename PR #7; merge manually");
+  f.gh.list = list;
   await runAccountRenameChecks(coordinator, { workflow_run: { event: "pull_request_review" } }); assert.equal(gate(), "success");
   await runAccountRenameChecks(coordinator, { schedule: "17,37,57 * * * *" }); assert.equal(gate(), "success");
   f.account.id = 123;
@@ -498,7 +502,7 @@ test("verified account rename refuses another character's login", async () => {
   assert.ok(f.calls.filter((call) => call.method && call.method !== "GET").every((call) => call.url.startsWith("statuses/")));
 });
 
-test("daily character intake accepts only bounded data and never executes source", () => {
+test("plain character data is bounded and never executes source", () => {
   const source = characterSource({ handle: "owner", joined: 1, lastCommit: 2 });
   const accepted = scanCharacter(source);
   assert.equal(accepted.lane, "daily");
@@ -574,6 +578,8 @@ test("the scanner checks earlier character revisions and flags mixed PRs", async
   assert.equal(accepted.mixed, true);
   assert.deepEqual(accepted.entries.map((entry) => entry.path), [path]);
   assert.equal(accepted.entries[0].lane, "daily");
+  assert.equal(accepted.entries[0].source, source, "the original file keeps its exact bytes");
+  await assert.rejects(inspectSubmission(gh, { head }, rock), /require a pull request/);
   current = { source: characterSource({ handle: "owner", joined: 1, lastCommit: 3 }), sha: "e".repeat(40) };
   await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), /Character changed on rock/);
   current = null;
@@ -1140,7 +1146,7 @@ const overrideFixture = () => {
   const f = { char, custom, commit, permission: { maint: "admin" }, statuses: [], comments: new Map(), calls: [] };
   f.rock = commit([], { [char("kept")]: characterSource({ handle: "kept", joined: 1, lastCommit: 2 }), [char("bad-actor")]: sources.bad, "README.md": "readme\n" });
   // These old cast members can be restored even after their files have left rock.
-  commits.set(HOSTED_CAST, { tree: new Map(["kept", "bad-actor", "repaired", "natalievarty", "tiffanyvarty", "held"]
+  commits.set(HOSTED_CAST, { tree: new Map(["kept", "bad-actor", "repaired", "natalievarty", "tiffanyvarty"]
     .map((name) => [char(name), custom(name)])) });
   const r0 = f.rock;
   const head = commit([r0], { [char("bad-actor")]: null, [char("natalievarty")]: sources.natalie, [char("tiffanyvarty")]: sources.tiffany }, "maint", false);
@@ -1171,7 +1177,7 @@ const overrideFixture = () => {
         const sha = url.slice(8).split("?")[0], row = commits.get(sha);
         return { author: { login: row.author }, parents: row.parents.map((id) => ({ sha: id })), files: row.parents.length ? diff(row.parents[0], sha) : [], commit: { verification: { verified: row.verified } } };
       }
-      if (url.startsWith("statuses/")) { f.statuses.push({ sha: url.slice(9), ...data, creator: { login: f.statusCreator || bot } }); return {}; }
+      if (url.startsWith("statuses/")) { f.statuses.push({ sha: url.slice(9), ...data, creator: { login: bot } }); return {}; }
       if (/^issues\/\d+\/comments$/.test(url)) { const n = Number(url.split("/")[1]); f.comments.set(n, [...f.comments.get(n) || [], { user: { login: bot }, body: data.body }]); return {}; }
       throw new Error(`Unexpected request ${method} ${url}`);
     }
@@ -1288,6 +1294,7 @@ test("a maintainer override PR is verified and audited without parsing replaced 
   assert.equal(f.gate().state, "success");
   assert.ok(f.gate().description.startsWith(OVERRIDE_VERIFIED));
   assert.equal(f.gate("Character bundle safety").state, "success");
+  assert.equal(f.gate("Character bundle safety").description, "Verified override PR #600; merge manually");
   const audit = f.comments.get(600)[0].body;
   assert.match(audit, new RegExp(`exact head ${f.override.head.sha}`));
   assert.match(audit, /removed src\/characters\/bad-actor\.js \(was blob [a-f0-9]{40}\)/);
@@ -1527,6 +1534,16 @@ test("rock's merge queue gets a PR's character statuses only for the commit GitH
   pr.labels = [];
   review.state = "DISMISSED";
   assert.deepEqual(await forward(), all("failure"), "a dismissed review cannot be carried");
+  pr.user = OPERATORS[0];
+  pr.head.repo = { full_name: repo };
+  f.statuses[1].description = "Verified account rename PR #7; merge manually";
+  assert.deepEqual(await forward(), all("success"), "a verified operator rename keeps its manual path");
+  pr.head.ref = "character-override/repair";
+  f.statuses[0].description = OVERRIDE_VERIFIED;
+  f.statuses[1].description = "Verified override PR #7; merge manually";
+  assert.deepEqual(await forward(), all("success"), "a verified override keeps its manual path");
+  pr.head.repo = { full_name: "owner/land" };
+  assert.deepEqual(await forward(), all("failure"), "manual paths require a branch in the same repository");
   f.statuses = [{ context: "Character intake", state: "success", creator: { login: "someone" } }, ...f.statuses.slice(1)];
   assert.deepEqual(await forward(), all("failure"), "only the App's own intake result counts");
   f.entries = [{ headCommit: { oid: "d".repeat(40) }, pullRequest: { number: 7, headRefOid: head } }];

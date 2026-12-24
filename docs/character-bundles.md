@@ -19,8 +19,8 @@ without a PR submits nothing. If the change includes unrelated files, split it.
 For a rejected earlier revision, start a fresh branch with just the corrected file.
 
 - **Character intake** checks the author, history, source, hosting eligibility
-  and registry. The exact reviewed files land, so include the owning GitHub
-  login explicitly whenever the handle differs. Identity checks run separately.
+  and registry. Use the owner's GitHub login as the handle. Identity checks
+  run separately. The reviewed file lands unchanged.
 - **Character bundle safety** keeps its existing branch protection name.
   It waits for Watchtower's clean verdict and security report for the current
   commit from the pinned maintainer account. A new commit needs its own review.
@@ -83,11 +83,11 @@ and hosting eligibility. It posts an audit identifying the PR head, base,
 author, changed files, blob IDs and new identities, then rechecks the
 author's permission, PR and base before posting success. Update the
 branch if a touched file changed on `rock`. A new head needs a new audit.
-Normal review, CI and a manual merge still apply.
+After review and CI, a maintainer must put it in the merge queue.
 
 A [verified account rename](account-rename-operator-path.md) has its own
 checks for the signed operator history and the account's numeric ID.
-It also requires a manual merge.
+An operator must put it in the merge queue.
 
 ## Operators and repository configuration
 
