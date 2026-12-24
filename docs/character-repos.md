@@ -229,7 +229,9 @@ sampled images, transforms and behaviour, including the cleanroom suit and
 signature key. A candidate mismatch exits nonzero. Publication
 differences call for owner review and leave the export check independent.
 Preserve the owner's edits even if the samples match. The report stages
-nothing for publication. Keep the output local.
+nothing for publication. Keep the output local. The offline Chat column
+links to a historical tile where one exists. A generic face stays shared,
+and a pinned portrait keeps its separate approval.
 
 Review the shared helper names, fit and wardrobe evidence, and matching
 quoted names in top-level JS files under `src/js`, `src/ooga-chat` and
@@ -274,7 +276,8 @@ Deploy readers with coordinate table support before publishing a fresh
 migration. Older readers reject unknown mesh fields.
 The output directory must be new. It contains a standard 2 manifest, the
 Worker-validated body, an 80 by 80 `character/<handle>/portrait.png` and
-the personal builder in `character/<handle>/src/`. This portrait is a local
+the personal builder in `character/<handle>/src/`. The [legacy archive](#legacy-archive)
+also travels with the character. This portrait is a local
 candidate for offline review. Publishing it does not change Chat’s atlas.
 The tool rejects a mismatched owner, stale source stamp or equipped bake.
 Shared models, animation, collision, item rules and validation stay in OBL.
@@ -512,6 +515,40 @@ Each digit lists base terms first, then tip and spread terms.
 The island owns animation, timing, contact rules, shared gear and the
 standing eye target. Published measurements cannot select a local portrait,
 authorize wardrobe rebuilding or lower the minimum helmet size.
+
+### Legacy archive
+
+New cast exports include a `legacy/` folder beside the editable source.
+Keep the original `voxel.js` there, including any OBL helper references.
+Where the character has individual fit settings, `fit.json` records them.
+Where standalone Chat has an individual atlas cell, `legacy/portrait.png`
+preserves it separately from the newly rendered `portrait.png`. The
+generic tile stays in OBL. Keep the archive unchanged as you edit your
+current character.
+
+For an existing repository that already declares a body, use the same
+OBL checkout and Chrome as for migration. With the owner's consent, stage
+only a missing archive into a new directory outside that repository.
+
+```sh
+node scripts/personal-ooga.mjs legacy "$login" "$checkout" untracked/legacy-review
+```
+
+Compare the proposed folder to the original cast. It follows the declared
+name and layout, including a former handle. If accepted, copy only that
+folder to its matching location in the checkout. Never replace an existing
+folder. Check it from the same build before committing.
+
+```sh
+node scripts/personal-ooga.mjs verify-legacy "$login" "$checkout"
+```
+
+The check compares exact file bytes, including PNG encoding. Review any
+differences before proceeding. Neither command runs player code or changes
+the checkout, manifest, current art or body. The archive records the island
+fallback even when the live body has changed. It cannot grant permissions
+or install a replacement on the island. Pinned offline characters, including
+Apple, keep the separate importer below.
 
 ## Reviewed offline copies
 
