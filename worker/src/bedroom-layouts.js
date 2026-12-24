@@ -205,7 +205,7 @@ const review = library => {
 
 const named = name => typeof name === "string" && name.trim() === name && name.length > 0 &&
   name.length <= 32 && !/[\u0000-\u001f\u007f]/.test(name);
-export const editLayout = async (db, id, body) => {
+export const editLayout = async (db, id, body, laptop = false) => {
   const row = await read(db, id);
   if (!row?.layout || row.room_key !== body.room || (row.version || row.revision) !== body.version) return null;
   const library = row.library, { slots } = library, { action, index, name, item, position } = body;
@@ -242,9 +242,11 @@ export const editLayout = async (db, id, body) => {
     const resolving = action === "resolve", target = resolving ? adjustment(row) : slot;
     if (resolving ? index !== (target?.index ?? 0) || target?.item !== item : index !== library.active) return null;
     if (!resolving && (slot.pending || library.conflict && (library.conflict.index ?? 0) === index)) return null;
-    if (!target || !present(target.base, item) || obstruction(item, position, target.base, target.placements, row.room_key)) return null;
+    if (!target) return null;
+    const simple = globalThis.BL.roomPlacement.simpleStudy(target.base, laptop);
+    if (!present(target.base, item, simple) || obstruction(item, position, target.base, target.placements, row.room_key, simple)) return null;
     const { x, z, yaw } = position;
-    if (same(defaults(target.base, row.room_key)[item], position)) delete target.placements[item];
+    if (same(defaults(target.base, row.room_key, simple)[item], position)) delete target.placements[item];
     else target.placements[item] = { x, z, yaw };
     // For relocations target.placements is the private slot itself. Keep
     // the current public design and any pending repository update intact.

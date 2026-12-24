@@ -35,18 +35,18 @@ const anchors = {
   fireplace: { x: 3.12, z: -1.05, yaw: 0 }, sofa: { x: -2.42, z: -3.75, yaw: 0 },
   rocker: { x: 1.89, z: -3.57, yaw: .36 * 180 / Math.PI }, bed: { x: 2.375, z: 2.625, yaw: 0 }
 };
-const placement = (layout, key, id) => layout.placements?.[id] ||
-  globalThis.BL?.roomPlacement?.defaults?.(layout, key)?.[id] || anchors[id];
+const placement = (layout, key, id, simple) => layout.placements?.[id] ||
+  globalThis.BL?.roomPlacement?.defaults?.(layout, key, simple)?.[id] || anchors[id];
 const reachable = (p, key, layout, i, laptop) => {
-  // Keep the permanent IDs. Only the fire, desk chair, sofa and lower bed remain.
-  if (globalThis.BL.roomPlacement.simpleStudy(layout, laptop) &&
-      (i < 10 || i >= 13 && i <= 15 || i === 19 || i === 21)) return false;
+  // The beanbag uses the first sofa slot. The other cushion and torch are absent.
+  const simple = globalThis.BL.roomPlacement.simpleStudy(layout, laptop);
+  if (simple && i !== 10 && i !== 11 && i !== 16 && i !== 17 && i !== 20) return false;
   if (!present(p) || !insideBedroom(key, p)) return false;
   const f = bedroomFrame(key), y = p.y - f.floor;
   let x = -p.x * f.cos - p.z * f.sin, z = p.x * f.sin - p.z * f.cos - f.radius;
   const id = furniture(i);
   if (id) {
-    const point = placement(layout, key, id), a = point.yaw * Math.PI / 180;
+    const point = placement(layout, key, id, simple), a = point.yaw * Math.PI / 180;
     const c = Math.cos(a), s = Math.sin(a), dx = x - point.x, dz = z - point.z;
     x = dx * c - dz * s;
     z = dx * s + dz * c;
@@ -54,6 +54,7 @@ const reachable = (p, key, layout, i, laptop) => {
   if (i === 21) return Math.abs(y - 1.745) < .13 && Math.abs(x) < .8 && Math.abs(z) < 1.3;
   if (y > .35) return false;
   if (i === 20) return Math.hypot(x + 1.225, z) < 1.1;
+  if (simple && i === 17) return Math.hypot(x, z - .08) <= 2.3;
   if (id === "worktop") {
     const writing = layout.furniture === "writing-desk";
     if (layout.furniture === "none" || (i === 16 ? !writing : writing && i < 3)) return false;
@@ -65,7 +66,8 @@ const reachable = (p, key, layout, i, laptop) => {
   }
   if (i >= 13 && i <= 15 && layout.shelf[i - 13] !== "books") return false;
   const [tx, tz] = positions[i];
-  return Math.hypot(tx - x, tz - z) <= 2.3;
+  const scale = simple && id === "fireplace" ? globalThis.BL.roomPlacement.mantelScale : 1;
+  return Math.hypot(tx - x, tz * scale - z) <= 2.3;
 };
 const positions = {
   6: [.48,-.37], 7: [.48,.37], 8: [-1.52,4.03], 9: [.65,4.03],

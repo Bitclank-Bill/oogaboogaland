@@ -5,7 +5,7 @@
   const BL = window.BL;
   const { createNode, createCamera, addChild } = BL.scene;
   const { clamp } = BL.math;
-  const { home, bounds, position, same, obstruction } = BL.roomPlacement;
+  const { home, dimensions, position, same, obstruction } = BL.roomPlacement;
   const HISTORY = 21;
   // The private library supplies the build, never the destination door.
   // Keep the camera in the standard room frame, even after a swap.
@@ -157,6 +157,7 @@
       light: { x: 0.4, y: 0.8, z: -0.447 }, shadowStrength: 0.48, bloomStrength: 0.22 };
     const past = [], future = [];
     let renderer, root, pieces = {}, frame = 0, disposed = false, busy = false, drag;
+    let simple = BL.roomPlacement.simpleStudy(row?.layout, row?.laptop);
     let index, id, draft, reviewing, managing = false, action = "", history = null, taken = false;
     // Project handles from the same camera basis used to turn and move.
     // Invert the pitch foreshortening to measure turns in the item's plane.
@@ -165,7 +166,7 @@
     const project = () => {
       handles.hidden = panning || items.hidden || !!history || !Number.isFinite(draft.x + draft.z + draft.yaw);
       if (handles.hidden) return;
-      const { w, d, y, offset = 0 } = bounds[id], scale = canvas.clientHeight / camera.orthoHeight;
+      const { w, d, y, offset = 0 } = dimensions(id, simple), scale = canvas.clientHeight / camera.orthoHeight;
       const a = draft.yaw * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
       const dx = draft.x - camera.target.x, dz = draft.z - camera.target.z;
       cx = canvas.clientWidth / 2 - scale * (c * dx + s * dz);
@@ -297,7 +298,7 @@
     dialog.oncancel = e => { e.preventDefault(); if (!busy) dispose(); };
     close.onclick = dispose;
 
-    const initial = key => BL.roomPlacement.defaults(row.layout, room.roomKey)[key];
+    const initial = key => BL.roomPlacement.defaults(row.layout, room.roomKey, simple)[key];
     const saved = key => row.placements[key] || initial(key);
     // Use the same mesh picker as the island, scoped to this private scene.
     // A desk above a rug wins the ray at the visible surface, even after a turn.
@@ -305,7 +306,7 @@
     const pick = (x, y) => {
       if (!pieces.picker) {
         const targets = [];
-        for (const key in home) if (BL.roomPlacement.present(row.layout, key)) {
+        for (const key in home) if (BL.roomPlacement.present(row.layout, key, simple)) {
           const owner = { key };
           if (pieces[key]) targets.push({ node: pieces[key], owner });
           if (key === "bed") for (const node of pieces.bed.children) targets.push({ node, owner });
@@ -323,7 +324,7 @@
       const locked = busy || !!drag, editing = (active() || reviewing) && !managing && !!id;
       const dirty = editing && !same(draft, saved(id));
       taken = editing && !!occupied(id);
-      const reason = editing && (obstruction(id, draft, row.layout, row.placements, room.roomKey) || (taken ? "This item is occupied" : ""));
+      const reason = editing && (obstruction(id, draft, row.layout, row.placements, room.roomKey, simple) || (taken ? "This item is occupied" : ""));
       items.hidden = !editing;
       details.hidden = !managing || !!state.retained;
       close.disabled = busy;
@@ -368,12 +369,11 @@
         layouts.add(new Option(entry.name + (!state.retained && i === state.active ? " · Active" : ""), i));
       layouts.selectedIndex = index;
       name.value = slot.name;
-      const simple = BL.roomPlacement.simpleStudy(row.layout, row.laptop);
+      simple = BL.roomPlacement.simpleStudy(row.layout, row.laptop);
       furniture.replaceChildren();
-      for (const key in home) if (BL.roomPlacement.present(row.layout, key) &&
-          (!simple || key !== "cabinet" && key !== "rocker") &&
+      for (const key in home) if (BL.roomPlacement.present(row.layout, key, simple) &&
           (BL.bedroomInteriors || key !== "sofa" && key !== "rocker" && key !== "fireplace"))
-        furniture.add(new Option(BL.roomPlacement.name(key, row.layout), key));
+        furniture.add(new Option(BL.roomPlacement.name(key, row.layout, simple), key));
       id = reviewing ? design.item : furniture.value;
       furniture.value = id;
       draft = id && saved(id);
@@ -389,7 +389,7 @@
     const submit = async operation => {
       if (busy || drag) return;
       const place = operation === "place" || operation === "resolve";
-      if (place && (occupied(id) || obstruction(id, draft, row.layout, row.placements, room.roomKey))) { refresh(); return; }
+      if (place && (occupied(id) || obstruction(id, draft, row.layout, row.placements, room.roomKey, simple))) { refresh(); return; }
       busy = true; refresh();
       const step = place && { id, before: saved(id), after: draft };
       try {
@@ -436,7 +436,7 @@
     remove.onclick = () => ask("delete", "Delete " + state.slots[index].name + "?");
     restore.onclick = () => {
       const slot = state.slots[index];
-      row = { owner, layout: slot.repository ? slot.pending?.base || slot.base : state.source, placements: {}, builtIn: state.builtIn };
+      row = { owner, laptop, layout: slot.repository ? slot.pending?.base || slot.base : state.source, placements: {}, builtIn: state.builtIn };
       release();
       id = "";
       ask("restore", "Restore the repository design? Everyone will return to the hall.");

@@ -20,13 +20,33 @@
     return { keys: [key], rooms: [{ key, owner, layout }] };
   };
 
+  // A low fabric bowl with a raised, tapered back and a stitched lower edge.
+  const beanbag = BL.models.cached(() => {
+    const bag = BL.models.makeVox();
+    for (let x = -9; x < 9; x++) for (let z = -8; z < 8; z++) {
+      const u = (x + .5) / 9, v = (z + .5) / 8, r = u * u + v * v;
+      if (r > 1) continue;
+      const rim = Math.sqrt(1 - r);
+      const back = Math.max(0, -v - .12) * (1 - u * u);
+      const top = Math.round(3 + 3 * rim + 5 * u * u * rim + 19 * back * rim);
+      const bottom = Math.round(2 * (1 - rim));
+      for (let y = bottom; y < top; y++) {
+        const seam = y === 2 && r > .7;
+        const panel = Math.abs(u) > .57 || v < -.52;
+        bag.set(x, y, z, seam ? 3 : y < 2 ? 0 : panel ? 1 : 2);
+      }
+    }
+    return noShadow(BL.models.voxelGeometry(bag, { unit: .08, rects: true,
+      palette: ["#732b29", "#ae3c30", "#d45b3b", "#ffb65f"], emissive: [.08, .12, .14, .18] }));
+  });
+
   const create = (room, group, row, palette, panel, camera, size) => {
     const layout = row.layout, simple = BL.roomPlacement.simpleStudy(layout, row.laptop);
     const [dark, wood, cloth, trim] = palette, items = [];
     const c = Math.cos(group.rotation.y), s = Math.sin(group.rotation.y);
     const at = (x, z) => ({ x: room.x + x * c + z * s, z: room.z - x * s + z * c });
     const side = room.width / 2 - .25;
-    const defaults = BL.roomPlacement?.defaults(layout, row.key);
+    const defaults = BL.roomPlacement.defaults(layout, row.key, simple);
     const furniture = Object.create(null);
     const furnitureNodes = row.privatePreview ? { bed: [] } : null;
     // Each assembly has one local frame. Its moving parts animate within
@@ -42,6 +62,7 @@
       move(row.placements?.[id] || layout.placements?.[id] || defaults?.[id] || { x, z, yaw });
       const world = (x, z) => {
         const c = Math.cos(root.rotation.y), s = Math.sin(root.rotation.y);
+        z *= root.scale.z;
         return at(root.position.x + x * c + z * s, root.position.z - x * s + z * c);
       };
       if (furnitureNodes) furnitureNodes[id] = root.children;
@@ -52,6 +73,7 @@
     const couch = assembly("sofa", -2.42, -3.75);
     const chairFrame = !simple && assembly("rocker", 1.89, -3.57, .36 * 180 / Math.PI);
     const mantel = assembly("fireplace", side - .38, -1.05);
+    if (simple) mantel.root.scale.z = BL.roomPlacement.mantelScale;
     const node = (geometry, x, y, z, frame) => {
       const part = BL.scene.createNode({ geometry, position: { x, y, z }, sightHidden: true });
       BL.scene.addChild(frame ? frame.root : group, part);
@@ -159,20 +181,26 @@
       reading.pages.scale.x = reading.pages.scale.y = scale;
     };
 
-    // Keep the central path from the entrance to the ladder clear. Both
-    // cushions are separate seats, with their own exits in front of them.
-    const sofa = [
-      slab(0, .26, 0, 2.04, .37, .96, dark), slab(0, .77, -.41, 2.14, 1.16, .17, wood)
-    ];
-    for (const sign of [-1, 1]) {
-      sofa.push(slab(sign * .49, .47, .07, .95, .18, .83, cloth),
-        slab(sign * .49, .96, -.25, .95, .76, .23, cloth),
-        slab(sign * .49, 1.19, -.13, .95, .048, .04, trim),
-        slab(sign * 1.02, .54, 0, .15, .7, 1, wood));
-      // Step away from the cabinet corner on the left.
-      seat(sign < 0 ? 17 : 18, couch, sign * .49, .75, .07, "on sofa", sign < 0 ? -.14 : .49, 1.03);
+    if (simple) {
+      node(beanbag(), 0, 0, 0, couch);
+      const bag = seat(17, couch, 0, .61, .08, "on beanbag", 0, 1.12);
+      bag.seat.y = room.floor + .48;
+      bag.seat.seatFront = .5;
+    } else {
+      // Both cushions have their own exits in front of them.
+      const sofa = [
+        slab(0, .26, 0, 2.04, .37, .96, dark), slab(0, .77, -.41, 2.14, 1.16, .17, wood)
+      ];
+      for (const sign of [-1, 1]) {
+        sofa.push(slab(sign * .49, .47, .07, .95, .18, .83, cloth),
+          slab(sign * .49, .96, -.25, .95, .76, .23, cloth),
+          slab(sign * .49, 1.19, -.13, .95, .048, .04, trim),
+          slab(sign * 1.02, .54, 0, .15, .7, 1, wood));
+        // Step away from the cabinet corner on the left.
+        seat(sign < 0 ? 17 : 18, couch, sign * .49, .75, .07, "on sofa", sign < 0 ? -.14 : .49, 1.03);
+      }
+      node(noShadow(merge(...sofa)), 0, 0, 0, couch);
     }
-    node(noShadow(merge(...sofa)), 0, 0, 0, couch);
 
     let sway;
     if (!simple) {
@@ -248,7 +276,7 @@
       register(9, .65, 2.16, back, "blinds", "Close", "Open", blind);
     }
 
-    const fire = BL.bedroomFire.create(room, camera, side, node, slab, register, mantel);
+    const fire = BL.bedroomFire.create(room, camera, side, node, slab, register, mantel, simple);
     const holds = (x, feet, z) => {
       const dx = x - room.x, dz = z - room.z;
       return feet >= room.floor - .5 && feet < room.ceiling &&

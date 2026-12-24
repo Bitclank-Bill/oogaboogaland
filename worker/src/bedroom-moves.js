@@ -2,6 +2,7 @@
 // admitted set and the safe return to the hall. Never trust a client list.
 import { changeRoom, insideBedroom } from "./main-room.js";
 import { editing, editLayout } from "./bedroom-layouts.js";
+import { pilot } from "./bedroom-laptop.js";
 import * as protocol from "./protocol.js";
 
 const { interiors } = protocol;
@@ -67,7 +68,8 @@ export const commit = async (room, id, body) => {
     const p = room.players.get(id);
     if (gates && !admitted(room, p, key) || occupied(room, key, item)) return null;
   }
-  const write = () => editLayout(room.env.DB, id, { ...body, action: operation });
+  const laptop = pilot(room.env, id);
+  const write = () => editLayout(room.env.DB, id, { ...body, action: operation }, laptop);
   const state = placing && interiors ? await interiors.withLayoutEdit(room, key, item, write) : await write();
   if (!state) return null;
   const live = !state.retained && state.active === body.index;
@@ -80,8 +82,9 @@ export const commit = async (room, id, body) => {
   }
   if (placing && gates && item !== "rug" && live) {
     const slot = state.slots[state.active];
-    const { footprint, defaults } = globalThis.BL.roomPlacement;
-    const parts = footprint(item, slot.placements[item] || defaults(slot.base, key)[item], slot.base);
+    const { footprint, defaults, simpleStudy } = globalThis.BL.roomPlacement;
+    const simple = simpleStudy(slot.base, laptop);
+    const parts = footprint(item, slot.placements[item] || defaults(slot.base, key, simple)[item], slot.base, simple);
     const r = gates.rooms.get(key);
     const affected = gates.occupants(key).filter(actor => intersects(r, room.players.get(actor), parts));
     if (affected.length) clear(room, key, affected);

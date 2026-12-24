@@ -90,7 +90,7 @@
     return { update, cue, dispose };
   };
 
-  const create = (room, camera, side, node, slab, register, mantel) => {
+  const create = (room, camera, side, node, slab, register, mantel, simple) => {
     const fires = [], audio = sound(camera), stone = "#604e4e", brass = "#edaf55";
     const surround = [
       slab(.28, 1, 0, .20, 1.86, 2.42, "#2a1b21"),
@@ -108,7 +108,7 @@
     node(noShadow(merge(...surround)), 0, 0, 0, mantel);
     node(noShadow(merge(slab(0, 0, 0, .22, .05, .22, brass),
       slab(0, .18, 0, .14, .34, .14, "#ffefa5"))), -.28, 1.94, .88, mantel);
-    node(noShadow(merge(slab(.12, -.26, 0, .35, .12, .17, stone),
+    if (!simple) node(noShadow(merge(slab(.12, -.26, 0, .35, .12, .17, stone),
       slab(0, -.27, 0, .13, .76, .13, "#824331"), slab(0, .04, 0, .25, .16, .25, brass))), side - .38, 1.76, -3.26);
 
     const add = (name, x, y, z, scale, count, on, frame) => {
@@ -133,7 +133,7 @@
     };
     const hearth = add("fireplace", -.25, .43, 0, 1.65, 5, false, mantel);
     add("candle", -.28, 2.29, .88, .38, 1, true, mantel);
-    add("torch", side - .38, 1.88, -3.26, .89, 1, true);
+    if (!simple) add("torch", side - .38, 1.88, -3.26, .89, 1, true);
     let time = 0;
     const setBurning = (item, smoke) => {
       const f = item.fire;
