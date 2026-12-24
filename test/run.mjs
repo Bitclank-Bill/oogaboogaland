@@ -10334,6 +10334,12 @@ const gameRulesChecks = async (pokerClub) => {
     B.tell({ ...handed, phase: "lobby", reg: [20], ready: [0], seats: [] }); D.tell({ ...handed, phase: "lobby", reg: [20], ready: [0], seats: [] });
     record("block live: the round's end returns everyone to the lobby role", B.live.role === "none" && D.live.role === "none");
     A.live.dispose(); B.live.dispose(); D.live.dispose();
+    {
+      // The word for landing under a parachute is for the rivals' side: nothing at home, where every round opens.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), body = src.match(/e\.type === "touchdown"\) \{ (.*?) \}\n/)[1], says = (team, z, me = true) => { let said = ""; new Function("e", "me", "notice", body)({ team, z }, me, (w) => { said = w; }); return said; };
+      const at = (t) => S.ARENA.stands[t].z, seen = { home: says("blue", at("blue")) + says("red", at("red")), away: [says("blue", at("red")), says("red", at("blue"))], other: says("blue", at("red"), false) };
+      record("block landing: only a landing on the rivals' side is called one, for either team", seen.home === "" && seen.away.every((w) => /their side/.test(w)) && seen.other === "", JSON.stringify(seen));
+    }
     // A round of two pages, and the frame that carries one page's sim to the other.
     const pairUp = (tag, arena) => {
       const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena), G = session(52, arena);

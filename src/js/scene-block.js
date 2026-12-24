@@ -1361,7 +1361,7 @@
       } else if (e.type === "chute") {
         audio.cues.zipOn();
         if (me) notice("Parachute open · steer with W A S D · shoot on the way down", 2600);
-      } else if (e.type === "touchdown") { if (me) notice("Touchdown in their fort!", 1400); }
+      } else if (e.type === "touchdown") { if (me && (e.team === "blue" ? e.z : -e.z) < 0) notice("Touchdown on their side!", 1400); }
       else if (e.type === "gold") {
         fx.burst(e.x, e.y + 1.4, e.z, 24, ORANGE_BITS, 3);
         audio.cues.power();
