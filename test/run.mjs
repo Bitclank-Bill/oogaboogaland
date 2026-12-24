@@ -11091,6 +11091,24 @@ const gameRulesChecks = async (pokerClub) => {
       record("block frenzy piggyback: a rider beside a wall or post sits clear of it, not inside it",
         on && me.ride === 2 && clear, JSON.stringify({ on, ride: me.ride, rider: [me.x, me.z], gap: Math.hypot(me.x - cx, me.z - cz) }));
     }
+    {
+      // Off the open edge as a pair: the rider's block drops where the carrier last stood, on every map, whoever is on top.
+      const rows = [];
+      for (const map of S.MAPS) for (const bot of [false, true]) {
+        const r = S.create({ map, team: "blue", seed: 2, prep: 0, size: 2 }), [me, b1] = r.actors, C = S.CONFIG;
+        for (const b of r.actors) Object.assign(b, { bot: false, x: 0, z: -20, guard: 1e9 });
+        // From the last ground inside the side edge, the carrier walks straight out.
+        let x = 0; while (S.edgeDist(x + 0.1, 0) > 0.6) x += 0.1;
+        Object.assign(b1, { x, z: 0, y: S.groundAt(x, 0, 20) }); Object.assign(me, { x: x - 0.5, z: 0, y: b1.y });
+        const on = S.hopOn(r, 0, 1);
+        Object.assign(r.flags.red, { state: "carried", carrier: 0 }); me.carrying = "red"; me.bot = bot;
+        r.inputs = r.actors.map((q) => ({ ...still, x: q === b1 ? 1 : 0 }));
+        let edge = false, fell = false;
+        for (let n = 0; n < 8 / C.STEP && !fell; n++) { r.eventCount = 0; S.tick(r, C.STEP, still); for (let i = 0; i < r.eventCount; i++) { const e = r.events[i]; if (e.type === "edgedrop") edge = e.actor === 0 && S.onIsland(e.x, e.z) && Math.hypot(e.x - x, e.z) < 6; if (e.type === "respawn") fell = true; } }
+        rows.push({ map, bot, on, edge, fell, kept: me.carrying, state: r.flags.red.state });
+      }
+      record("block frenzy piggyback: a pair that goes off the open edge leaves the rider's block at the edge, never carries it to their own fort, on every map", rows.every((q) => q.on && q.fell && q.edge && !q.kept && q.state !== "carried"), JSON.stringify(rows.filter((q) => !(q.on && q.fell && q.edge && !q.kept))));
+    }
     const round = (seed) => { const r = S.create({ map: "fort", team: "red", seed }); r.actors[0].bot = "auto"; for (let t = 0; t < 900 && !r.over; t += 1 / 30) S.step(r, 1 / 30, still), r.eventCount = 0; return JSON.stringify({ over: r.over, winner: r.winner, score: r.score, time: Math.round(r.time) }); };
     const a = round(3), b = round(3);
     record("block frenzy rounds: a seeded round replays exactly and reaches three captures", a === b && JSON.parse(a).over && Math.max(...Object.values(JSON.parse(a).score)) === S.CONFIG.CAPTURES, JSON.stringify({ a, b }));

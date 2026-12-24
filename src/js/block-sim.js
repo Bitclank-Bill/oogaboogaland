@@ -2980,6 +2980,9 @@
           const at = rideAt(m);
           a.x = at.x; a.z = at.z; a.y = at.y;
           a.vx = m.vx; a.vz = m.vz; a.vy = 0; a.grounded = false; a.jumps = 0; a.moving = 0;
+          // The pair's edge is the carrier's, and a block in the rider's hands drops there as it would alone.
+          a.edgeX = m.edgeX; a.edgeY = m.edgeY; a.edgeZ = m.edgeZ;
+          if (a.carrying && a.y < -CONFIG.RIM && !inGrave(a.x, a.z)) dropFlag(sim, a, "edgedrop");
           if (a.carrying) { const f = sim.flags[a.carrying]; f.x = a.x; f.z = a.z; }
           continue;
         }
