@@ -37,12 +37,17 @@
     const note = text => { status.textContent = text; };
     let controls, link, end, seek, stream, tab, youtube, media, at, level, owner = false;
     let picking = 0, disposed = false, nearby = false, closeTimer, responseAt = Date.now();
-    const sound = element(body, "div");
-    button(sound, "Enable audio", () => tab?.listen().catch(() => note("Chrome could not resume laptop audio.")));
+    const sound = element(body, "section"), row = element(sound, "div");
+    sound.className = "bedroom-volume";
+    const levelText = element(row, "span", "Volume 100%");
+    button(row, "Enable audio", () => tab?.listen().catch(() => note("Chrome could not resume laptop audio.")));
     const volume = element(sound, "input");
     volume.type = "range"; volume.min = 0; volume.max = 100; volume.value = 100;
     volume.setAttribute("aria-label", "Laptop volume");
-    volume.oninput = () => tab?.volume(volume.value / 100);
+    volume.oninput = () => {
+      levelText.textContent = "Volume " + volume.value + "%";
+      tab?.volume(volume.valueAsNumber / 100);
+    };
     const full = button(body, "Fullscreen", () => {
       canvas.requestFullscreen().catch(() => note("Fullscreen unavailable in this browser."));
     });

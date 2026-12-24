@@ -16,6 +16,11 @@
   border-radius: 9px; padding: 8px 12px; min-height: 40px; font: 650 14px system-ui, sans-serif;
 }
 .bedroom-media input { flex: 1; min-width: 0; background: #100f0e; accent-color: #ffb85a; }
+.bedroom-media .bedroom-volume { gap: 0; font-variant-numeric: tabular-nums; }
+.bedroom-volume button { margin-left: auto; }
+.bedroom-media input[type="range"] {
+  width: 100%; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer; touch-action: pan-y;
+}
 .bedroom-media input::placeholder { color: #cdbea9; }
 .bedroom-media button { cursor: pointer; }
 .bedroom-media button:hover { border-color: #ffdb8d; }
