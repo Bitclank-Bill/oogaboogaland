@@ -6,6 +6,39 @@ New Oogatron contributors can receive a server-verified default character before
 their file reaches a deployed bundle. Eligibility, merge-time generation and the
 PR ownership check are described in [Contributor onboarding](contributor-onboarding.md).
 
+## Personal bedroom access
+
+On staging and production, `PERSONAL_BEDROOMS=1` with `CHARACTER_REPOS=1`
+enables access, admission, lighting, interiors and editing together after
+migrations 0048–0053. The island advertises `bedroomAccess` only to signed-in
+players. Local previews can still enable access alone with `BEDROOM_ACCESS=1`. The private POST to `/api/bedroom` checks origin, session
+and the account still open in the tab. The owner alone can search, list and
+change guests. A home request resolves only that account's destination.
+A grant receipt resolves a map marker only while the grant still applies.
+
+Use `bedroomOf(db, accountId)` for the current assignment and
+`bedroomAccess(db, roomKey, accountId)` for the numeric owner and this guest's
+standing grant. A missing assignment returns null. Read at admission and
+invalidate on permission or ownership changes. Never query D1 on every pose.
+No role bypasses the roster. The door material for a knock is
+`room.doorMaterial` when fitted.
+
+With bedroom admission enabled, the
+island Room reads `bedroom_owners` and `bedroom_guests` under its input gate.
+Roster writers await its binding-only `refreshBedrooms()` before replying.
+Claims and transfers also invalidate that snapshot. The Room applies lock,
+absence and privacy rules to the standing grant. Only its live owner state
+drives profile and door switches through the `bedroom-privacy` event.
+The privacy migration mirrors Do Not Disturb into `bedroom_settings.dnd`
+in the same write, cancelling pending answers without changing the knock preference.
+
+The Room checks its own visitor position at the entrance. `bedroom-knock`
+is a local sound and gesture cue. `bedroom-request` reaches the owner's live
+socket only, with a one-minute answer token. A visitor gets the same response
+whether the owner is home, elsewhere or offline. New swap offers and knocks
+check Do Not Disturb in the write. A grant stays in place until removed or
+ownership ends. Access alone never locks a room.
+
 ## B2 slot floor
 
 While on the Aquarium Lounge floor a page follows `/game/slots/aquarium`. A signed-out socket watches. A signed-in socket can request a pull with the cabinet id, its last serial and a listed chip stake. The host rejects stale and overlapping pulls. It reserves the exact wager from the poker bank before drawing a ticket. A durable checkpoint keeps the new meter, result and pending cash instruction together. Replays use the same sitting id and operation number for the debit and cash-out. A balance read or stake never grants free chips. The public round timestamp lets a spectator arriving mid-spin see the remaining reel stops. The room's regular seated pose shows the player in the chair.
@@ -152,7 +185,7 @@ The optional [cross-Room voice bridge](voice-coordinator.md#voice-across-island-
 
 **Held over a lost socket.** Most dropouts are a socket cut for a moment with no close frame (1006: a network blip, a Cloudflare edge restart), the page back within a second or two. The room used to forget the player at once, so everyone saw their Ooga leave and come back and their voice was rebuilt. Now a socket lost without a clean close (`wasClean` false), or closed by its own page with 4001 (`CLOSE_RECONNECT`: net.js closing a dead socket to open a new one at once, after missed pings or a network change), leaves the record held `HOLD_MS` (10 s): the Ooga stands where it was, its voice sessions stay and others keep hearing it, and nothing is broadcast. What only that connection held goes at once, as the page lets go of it at its own close: a cabinet, a hockey or Block Frenzy match, a duel, the doorway, door passes, the Studio, the chalkboard, a private conversation, its Tess queue turn (held as away) and an outdoor grant (retired as at a leave, so no public grant outlives its connection, #667). A held player neither hosts nor follows the NPCs. Every `welcome` carries a `resume` key; the page's next socket asks `/room?resume=<key>`, and the same account with that key takes the record back (`resume`): a new connection token and key, the same Ooga, place and voice sessions, its voice list sent again, and a `welcome` with `resumed: true`, followed by what arriving in its zone sends, which its page forgot at its close (`rearrive`: the locked room's PIN while it is still locked, the air hockey tables, a Block Frenzy match, a doorway crossing under way), after which voice that stayed up is kept (`voice.js` `resumed`) and anything else comes back as after any welcome. The key proves only that it is the same page; the session cookie already lets the account replace its record. Anyone else, a wrong key, or nobody within `HOLD_MS` ends the hold with the `leave` the close would have been (reason `closed`, the inspector's line saying it was held). A clean close (1000, 1001: signing out, a tab left alone, a tab closed) is still a leave at once. The same page back while its old socket still reads open (half-open, or its own close not yet arrived) ends that socket quietly with 4000 `resumed`, and its close later finds no record. The hold is one `setTimeout` per held player, which keeps the room awake those seconds and no longer; a room reset meanwhile closes every socket, so nothing is left held. The inspector logs `hold` and `resume` lines.
 
-Unreadable frames close with 4400. The usual limit is 256 characters. Chat and private messages have their own limits. A pose may append only an exact, valid camera array beyond that budget, at most 84 additional characters. Out-of-bounds poses, unknown types and unusable chat lines are ignored. A pose's fields (position, `g`, `j`, `w`, `v`, `r`) reach its socket's attachment at most once a second (`POSE_SAVE_MS`) or with any other change, and never more than a second after the last pose; the room finds each sender from a map of its sockets rather than reading the attachment. The pending save keeps the room awake up to a second after the last pose, so a room that hibernates has every pose; one reset meanwhile (a deploy included) closes its sockets with it, and every player rejoins and sends their place again. The pure rules are in `worker/src/protocol.js` with their checks in `worker/test/`.
+Unreadable frames close with 4400. The usual limit is 256 characters. Chat, private messages and Room speech have their own limits. A Room line can use the chat frame allowance for JSON escapes and still has a 160-character limit after decoding and cleaning. A pose may append only an exact, valid camera array beyond that budget, at most 84 additional characters. Out-of-bounds poses, unknown types and unusable chat lines are ignored. A pose's fields (position, `g`, `j`, `w`, `v`, `r`) reach its socket's attachment at most once a second (`POSE_SAVE_MS`) or with any other change, and never more than a second after the last pose; the room finds each sender from a map of its sockets rather than reading the attachment. The pending save keeps the room awake up to a second after the last pose, so a room that hibernates has every pose; one reset meanwhile (a deploy included) closes its sockets with it, and every player rejoins and sends their place again. The pure rules are in `worker/src/protocol.js` with their checks in `worker/test/`.
 
 **Live camera.** With `broadcast-v1`, the publishing island page adds `bc` to its normal pose. The first seven values give camera position in centimetres, yaw and pitch in centiradians, mount and length (now always a hovering drone and 0, kept so older pages still read the pose). Flying the drone adds six signed control percentages and the operator’s body yaw and head pitch in centiradians. The Room checks the publisher, scene, body, bounds and placed range. Other players in the same public scene receive these cosmetics in the welcome and subsequent `state.cameras` rows, each with player id and Room timestamp. This requires no media subscription. The ordinary avatar heading stays separate. The operator uses the last stable heading directly overhead. A socket hold clears the camera immediately and a silent sample expires after 800 ms. Camera fields stay out of saved socket attachments.
 
@@ -177,6 +210,43 @@ The hammock moves the actual primary, rifle and owned jetpack model to a fixed g
 
 **Beds.** The same `r` identifies a headquarters bed by its permanent `restId`, from 1 through `BEDS_MAX`. The hub looks up the door and bunk in `headquarters.bedsById`. Retired IDs stay unused so a page reconnecting across a release cannot put a sleeper in a different bed. The upper seat of a reserved or claimed bedroom stays numbered but unavailable, and the lower bed is for the owner's sleeping roster Ooga. Its phase is lying down (1) or at rest (2), its third number the side lain on (0 left, 1 stomach, 2 back, 3 right: crew.js `SLEEP_POSES`), and the last three are 0. Other pages fit the body to that bed with `crew.poseSleeper`. While lying down the yaw gives the starting heading. The visual gait (`BED_GAIT` plus the starting side) and its mix carry progress through lying down or rolling over. A viewer arriving mid-motion sees the turn in progress. Between samples the animation continues locally, and a settled sleeper sends no extra poses. With an older sender the viewer still knows the target side and animates the change locally. Its weapons and jetpack stand at the bed, its eyes are shut, and the bed is taken on every page that shows it; when two lie down in one at once, the lower id keeps it. An older page ignores a bed's `r` and shows the body standing there, as before.
 
+**Interactive bedrooms.** With interiors enabled, the
+two private mattress IDs remain available for authorized players. The
+ordinary pose above only animates a private bed when its occupant matches
+the island Room's grant. The elected crew host announces lower beds needed
+by owner NPCs. Each one displaces its player and never takes an upper bunk.
+
+The welcome flag `interiors` enables `interior` frames. A nearby client reads
+its own access and the latest state on approach and periodically while near.
+Every operation checks the authenticated account, zone, body, physical reach
+and current moderated claim. A claim without a preset has no interactive
+furnishings or reservations. The island resolves reach from the saved
+placement or the room’s default, including the rotated ladder approach.
+An occupied seat, book or bunk blocks moving its parent assembly. The
+lower bed also stays fixed for a sleeping NPC. A public seat needs no guest grant. Reading,
+sleeping or changing a furnishing needs the owner or a Stage 1 guest.
+A mechanism command supplies its desired position and expected version.
+The write rechecks the publication, slot, grant and version. Nearby clients
+get committed positions, a cue and occupancy even if the requester leaves
+during the write, provided the same publication and state are still current.
+Only the live requester gets an acknowledgement. Hiding the tab releases
+local use immediately, as does a failed read, timeout or lost connection.
+Returning to the tab or reconnecting requires a fresh snapshot. No movement
+frame reads D1.
+
+After a layout change, an `interior` frame with `refresh: true` and the
+room key tells nearby players to discard pending commands and read again.
+Restoring defaults can restart the version at zero without changing the
+public room revision. Renumbering the same layout preserves seated players.
+After an admission refresh, losing permission releases a book or bunk
+immediately even if the player can stay in the room. Public seating stays
+available to admitted visitors.
+
+The elected simulator reports the occupied home beds. Admitted players nearby
+receive the lower bunk's `home` flag on reads and when it changes. An NPC owner
+returning to sleep releases the player's lower bunk claim and leaves the
+upper bunk alone. The Sleep action returns when the owner gets up.
+
 **Live-player presentation (#464).** Optional `pose.v` adds 17 bounded integers to the existing pose, never another socket or message type: head pitch, weapon aim pitch/yaw (centiradians), flags, recoil remaining, reload cycle, handoff remaining, magazine-swap remaining, melee remaining, held wind-up elapsed, charge (0–100), ready-hold remaining, axe idle time, bash remaining and twirl remaining (durations in milliseconds), then two spare-magazine counts (0 absent, otherwise rounds + 1). Flags are primary/AK/jetpack ownership (1/2/4), reloading (8), spare loading (16), held wind-up (32), the Ember Den's card peek (64) and chip shuffle (128), handoff (bits 8–9: none/back-to-rifle/to-spare/between-spares) and twirl hand (1024), the loading magazine index (2048), the swapping magazine index (4096) and riding a skateboard (8192: other pages put the board under the feet through `crew.rideBoard`, an ollie while the gait is in the air). Ownership describes presentation only; it never changes inventory or ammunition. A page that poses the body itself adds six more: its gait (0 standing, a walk's step phase in centiradians plus 1, 1000 flying, 1001 falling from the island, 2000 plus a ladder's phase), the peek's lean (centiradians), a close walk's step sideways (−100 to 100) and back (0 or 1), the shoulder's turn round an obstacle (centiradians) and how far onto a ladder (0–100). Other pages pose the body from these through the crew's own `poseGait`, `poseCloseWalk` and lean, so it stands, walks, peeks and climbs as it does on its own page; an older page's 17 still ride, and that body walks at its own step. The room stamps receipt as `va`, carries `v/va` in welcome/join and socket attachments, and snapshots carry `[id, va, ...v]` rows in `vs`. Missing presentation clears prior state; only an owned Ooga retains it, and body/cabinet release clears it.
 
 A changed look or action sample earns a normal pose at the existing 10 Hz limit; an unchanged idle look adds no messages. Held wind-ups and reloads have a 300 ms pose heartbeat. Remote timers advance from the room sample's age; a reload or held action without a fresh sample ends visually after 500 ms, never completing ammunition or damage. Reconnect restores cached ownership/look with transient actions cleared and spare counts retained, then reconciles the next current sample. Existing shot/swing events remain the sole effect events; a new presentation sample supplies swing phase rather than replaying the event. Scene callbacks still park weapons where disallowed, including the poker and Timechain rooms.
@@ -184,6 +254,81 @@ A changed look or action sample earns a normal pose at the existing 10 Hz limit;
 The extension adds at most 88 JSON characters for `v` at its declared bounds (the full Ooga pose remains below 256), plus the id and receipt time per snapshot row. It adds no idle timer, database write, projectile stream or NPC snapshot field. A remote allocates its small weapon/quaternion state once when its rig is built and reuses it. Build/syntax checks do not establish two-client visual fidelity: carry/primary variants, reload interruption, continuous look, first-person differences and reconnect remain maintainer play-test checks unless an explicit runtime test run is requested.
 
 Old open pages still understand Ooga poses but interpret `gorilla:<handle>` as an unknown Ooga handle. They can show a hashed Ooga alongside their still-active local gorilla, rather than the remote companion. Refresh all participating pages together for multiplayer companion play; the room does not negotiate client versions. The extension carries locomotion, not attacks, captive Oogas, throws or authoritative combat damage.
+
+### Bedroom admission
+
+The hosted island reads the private `bedroom_owners` and `bedroom_guests`
+relations. A local island can test just admission with `ENVIRONMENT=local`,
+`BEDROOM_PRIVACY=1` and migration 0049. Without `BEDROOM_ACCESS=1` that
+preview reads permanent mainland claims and admits no named guests.
+Wake, reconnect, publication and preference writes refresh this snapshot.
+A guest or assignment writer must await the island binding's
+`refreshBedrooms()` before acknowledging a change. Moves and accepted swaps
+do this by default. An editor transfer already running inside the island
+passes `false` as the fourth argument to `changeRoom` and refreshes locally.
+Migration 0049 mirrors Do Not Disturb to the Stage 1 knock settings in
+the same transaction. Both 0048 and 0049 use `IF NOT EXISTS` for the
+shared settings table so a standalone preview can take the other migration
+later. The binding’s `bedroomRecipients(key)` returns
+current occupant IDs, `relocateBedroom(key, ids)` moves affected occupants
+out before structural changes and omitting the IDs clears the room.
+After a transfer, await `refreshBedrooms()` before sending the new layout.
+
+Players use **My Room** and the door card without a debug URL. The
+island sends the owner settings and grants secured chat membership.
+The Commons offers Room alongside Island and any Private conversation,
+without switching on entry. Room has its own log and draft. Both clear
+whenever membership changes or ends. Connection loss closes
+the controls and allows exit without retaining permission to enter. A
+held bedroom socket loses its Room token and both directions of voice,
+including links. The media sessions can survive the hold. A fresh accepted
+pose is required before voice or room membership resumes, including after
+a forced return to the hall. A resumed connection receives any outstanding
+hall correction again until a pose outside the room confirms it. The
+microphone setting stays unchanged. Signing
+out clears the restrictions for solo play. The minimap omits
+another bedroom’s occupants, while ordinary poses still draw nearby bodies.
+
+The island checks the coordinates before accepting a body pose, including
+a gorilla, and checks a separate pet position before relaying it. Driving
+a pet alone grants no room membership or occupant nameplates. If the pet
+loses access while the driver is outside, the island clears its last
+position without waiting for movement. Control returns to the Ooga and
+the pet follows again.
+
+A deliberate public opening admits a flying visitor or a separately
+controlled pet only across the window aperture. Both use the same inset
+glass plane and crossing limits. An automatic opening for another account
+never grants passage. A pet crossing lasts only while that same window is
+public and the pet stays inside. A claim refresh cannot turn old
+coordinates into a window visit. Leaving the zone or releasing a body
+clears its last bedroom position. The island also discards broadcast mounts
+with a body or camera inside a claimed bedroom. The island sends the physical
+openings separately from personal admission and returns a refused body to
+the common walk. An owner can hold the door only while inside. The previous
+lock survives. Do Not Disturb suppresses public openings and incoming swap
+offers. Guests who require an owner present have one minute to leave after
+an ordinary departure and five after a dropped socket.
+
+A private channel exists only during a secured visit. The socket must
+present its current membership token to speak. Opening a public entrance,
+unlocking, losing access or leaving invalidates the token. There is no
+replay. The voice plan filters ordinary pulls in both directions and
+rechecks active subscriptions on changes. A closing panel retains its voice
+route until the opening is covered. The listener scales its gain during
+the slide. A manual voice-link pause and
+an optional automatic pause during secured visits affect both directions
+of island and linked Ooga Chat audio. When the island wakes it restores
+these pauses before sending Ooga Chat its first partner list. Pausing leaves the link graph and
+ordinary proximity permissions intact. The Online Oogas panel withholds
+the distance and camera shortcut for someone in another bedroom.
+
+The hub checks the final eye of a targeted or pet view against the same
+socket decisions as the ordinary camera sweep. The pet camera also checks
+the distance from the pet's body to its eyes so a long muzzle cannot see
+through a closed panel. Overhead cutaways keep a
+rock ceiling over other players’ rooms and entrance passages. Glass and
+open doors still give a natural view from outside.
 
 ### Online Oogas across rooms
 

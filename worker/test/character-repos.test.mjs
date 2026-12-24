@@ -12,7 +12,6 @@ import { dirname, join } from "node:path";
 import { verifyFallbacks } from "../../scripts/character-fallbacks.mjs";
 import { gunzipSync } from "node:zlib";
 import { runInNewContext } from "node:vm";
-import "../../src/js/character-catalog-schema.js";
 import "../../src/js/contributor-identities.js";
 
 const { syncRepository, syncOnVisit, sweepRepositories, handleCharacterRepos } = await import("../src/character-repos.js");
@@ -79,6 +78,15 @@ test("rule: builds accept only the approved offline cast, without a personal che
     assert.throws(() => verifyFallbacks(root), /needs review/, path);
     writeFileSync(file, original);
   }
+  const policy = join(root, paths[0]), original = readFileSync(policy);
+  const changed = JSON.parse(original);
+  changed.legacy["2140data"].reviewedBody = true;
+  writeFileSync(policy, JSON.stringify(changed));
+  assert.throws(() => verifyFallbacks(root), /Stale legacy fittings/);
+  changed.legacy["W-S-BITCOIN"] = {};
+  writeFileSync(policy, JSON.stringify(changed));
+  assert.throws(() => verifyFallbacks(root), /Duplicate offline fitting/);
+  writeFileSync(policy, original);
   writeFileSync(join(root, paths[1]), "{}");
   assert.throws(() => verifyFallbacks(root), /Unreviewed owner/);
 });

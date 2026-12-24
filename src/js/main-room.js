@@ -1,11 +1,12 @@
 // HQ claims, moves, swap offers and decor. The server supplies the permanent room key and
 // approved settings. Geometry lives in the room's own frame, +z toward the
-// window, +x toward the bunk. Nothing here owns a collider, light or bed.
+// window, +x toward the bunk. The island owns the bed. Its live anchor follows the active layout.
 (() => {
   "use strict";
   const BL = window.BL;
   const { createNode, addChild, removeChild } = BL.scene;
   const { box, merge, noShadow } = BL.models;
+  const preview = BL.bedroomInteriors?.preview;
   const palettes = {
     cedar: ["#4a251c", "#ad5b37", "#b34934", "#fac478"],
     lagoon: ["#192c33", "#975633", "#137877", "#f3b463"],
@@ -18,6 +19,7 @@
       plate: { "74,51,25": [16, 13, 12], "143,101,56": [30, 25, 22], "156,112,64": [37, 31, 27], "58,42,24": [84, 84, 92] } }
   };
   const interiorOf = row => {
+    if (row.portable) return row.builtIn === "stone" ? INTERIORS["HQ-33"] : null;
     const own = INTERIORS[row.key];
     return own && row.owner === own.owner && row.layout && !row.layout.palette && !row.expiresAt && !row.daysAway ? own : null;
   };
@@ -33,21 +35,31 @@
       faces: [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.36 }],
       imageSurface: { canvas, version: 1, rect: [-x, -y, w, h], background: null, tessellated: false, smooth: true } };
   };
-  const dress = (room, row) => {
+  const dress = (room, row, pieces = null, camera, size, interiors) => {
+    const interactive = interiors || row.privatePreview;
     const l = row.layout, [dark, wood, cloth, trim] = palettes[l.palette];
+    const initial = row.portable && l.architecture?.partition && BL.roomPlacement.defaults(l, row.key);
     const light = l.lighting === "ice" ? "#8fe7ff" : l.lighting === "amber" ? "#ffbe53" : dark;
     const glow = l.lighting === "off" ? 0 : 0.95, back = room.depth / 2 - 0.25, side = room.width / 2 - 0.25;
     const group = createNode({ position: { x: room.x, y: room.floor, z: room.z },
       rotation: { x: 0, y: Math.PI - room.angle, z: 0 }, visible: false });
     const parts = [];
+    // Keep the built-in lanterns and shelf strip on the master supply.
+    // Rooms without a circuit still bake them into the existing mesh.
+    const accents = glow && row.revision && l.architecture?.lights ? [] : parts;
+    const accent = (x, y, z, w, h, d) =>
+      accents.push(box({ w, h, d, color: light, emissive: glow, offset: { x, y, z } }));
     const slab = (x, y, z, w, h, d, color, emissive = 0.07) =>
       parts.push(box({ w, h, d, color, emissive, offset: { x, y, z } }));
-    const picture = (geometry, x, y, z, yaw, pitch = 0) =>
-      addChild(group, createNode({ geometry, position: { x, y, z }, rotation: { x: pitch, y: yaw, z: 0 }, sightHidden: true }));
+    const picture = (geometry, x, y, z, yaw, pitch = 0, parent = group) => {
+      const node = createNode({ geometry, position: { x, y, z }, rotation: { x: pitch, y: yaw, z: 0 }, sightHidden: true });
+      addChild(parent, node);
+      return node;
+    };
     // Two lanterns frame the view, above the headboard and the work surface.
     for (const s of [-1, 1]) {
       slab(s * 1.6, 2.91, back, 0.38, 0.75, 0.12, dark);
-      slab(s * 1.6, 2.91, back - 0.13, 0.23, 0.49, 0.2, light, glow);
+      accent(s * 1.6, 2.91, back - 0.13, 0.23, 0.49, 0.2);
       for (const y of [2.62, 3.2]) slab(s * 1.6, y, back - 0.13, 0.34, 0.09, 0.31, trim);
     }
     slab(0, 3.28, back, 2.62, 0.77, 0.14, wood);
@@ -58,16 +70,19 @@
       g.fillText(row.occupant || row.owner, w / 2, 78, w - 60);
       g.font = "bold 56px sans-serif"; g.fillStyle = "#fff4cc";
       g.fillText(l.welcome, w / 2, 155, w - 62);
-    }), 0, 3.28, back - 0.075, Math.PI);
+    }), 0, 3.28, back - 0.075, Math.PI, 0, pieces?.backWall);
+    // Only the detached preview cuts away the window wall from behind.
+    if (pieces?.backWall) picture(noShadow(merge(...parts.splice(0))), 0, 0, 0, 0, 0, pieces.backWall);
     // The right wall leaves a straight route to the window, the opposite
     // ladder and the standing spot between the two bunks.
     if (l.furniture !== "none") {
-      const desk = l.furniture === "writing-desk", x = -side + 0.38, z = 1.5;
+      const separate = pieces || initial || row.placements?.worktop, start = parts.length;
+      const desk = l.furniture === "writing-desk", x = separate ? 0 : -side + 0.38, z = separate ? 0 : 1.5;
       slab(x, 0.85, z, 0.8, 0.12, 2.48, wood);
       slab(x + 0.4, 0.86, z, 0.018, 0.05, 2.48, trim);
       for (const end of [-1, 1]) {
         slab(x, 0.4, z + end * 1.08, 0.66, 0.8, 0.13, dark);
-        if (desk && end < 0) continue;
+        if (interactive || desk && end < 0) continue;
         for (let j = 0; j < 3; j++) {
           const y = 0.21 + j * 0.23;
           slab(x, y, z + end * 0.73, 0.66, 0.215, 0.54, cloth);
@@ -85,19 +100,30 @@
         slab(x + 0.19, 0.94, z, 0.23, 0.055, 0.69, dark);
         for (let k = 0; k < 3; k++) slab(x + 0.13 + 0.06 * k, 0.974, z, 0.036, 0.015, 0.59, "#b4b9b1");
       }
+      if (separate) {
+        const node = picture(noShadow(merge(...parts.splice(start))), 0, 0, 0, 0);
+        BL.roomPlacement.place(node, row.placements?.worktop || (initial || BL.roomPlacement.home).worktop);
+        if (pieces) pieces.worktop = node;
+      }
     }
-    const shelf = -1.55;
-    slab(-side, 1.74, shelf, 0.1, 1.82, 2.55, dark);
-    for (const y of [0.86, 1.2, 2.61]) slab(-side + 0.18, y, shelf, 0.46, 0.085, 2.65, wood);
-    slab(-side + 0.08, 2.53, shelf, 0.12, 0.05, 2.39, light, glow);
+    const movable = pieces || initial || row.placements?.cabinet, shelfStart = parts.length;
+    const shelf = movable ? 0 : -1.55, edge = movable ? 0 : -side;
+    slab(edge, 1.74, shelf, 0.1, 1.82, 2.55, dark);
+    for (const y of [0.86, 1.2, 2.61]) slab(edge + 0.18, y, shelf, 0.46, 0.085, 2.65, wood);
+    if (!movable) accent(edge + 0.08, 2.53, shelf, 0.12, 0.05, 2.39);
+    if (accents !== parts) {
+      group.accents = createNode({ geometry: noShadow(merge(...accents)), sightHidden: true });
+      addChild(group, group.accents);
+    }
     for (let i = 0; i < 3; i++) {
-      const x = -side + 0.22, z = shelf + (i - 1) * 0.8, piece = l.shelf[i];
+      const x = edge + 0.22, z = shelf + (i - 1) * 0.8, piece = l.shelf[i];
       if (piece === "plant") {
         slab(x, 1.4, z, 0.28, 0.32, 0.31, "#c55e36");
         slab(x, 1.56, z, 0.32, 0.08, 0.36, trim);
         for (let j = -2; j <= 2; j++) slab(x, 1.72, z + j * 0.09, 0.21, 0.71 - Math.abs(j) * 0.21, 0.1, j % 2 ? "#3c9267" : "#72b55a");
       } else if (piece === "books") {
         for (let j = 0; j < 5; j++) {
+          if (interactive && j === 2) continue;
           const h = 0.46 + (j % 3) * 0.085;
           slab(x, 1.24 + h / 2, z + (j - 2) * 0.116, 0.27, h, 0.11, [cloth, wood, "#a03537", trim, cloth][j]);
           slab(x + 0.14, 1.35, z + (j - 2) * 0.116, 0.015, 0.035, 0.09, "#ffda95");
@@ -110,8 +136,16 @@
         slab(x, 1.75, z + 0.1, 0.09, 0.08, 0.18, "#7fc352");
       }
     }
+    if (movable) {
+      const node = picture(noShadow(merge(...parts.splice(shelfStart))), 0, 0, 0, 0);
+      BL.roomPlacement.place(node, row.placements?.cabinet || (initial || BL.roomPlacement.home).cabinet);
+      group.shelfAccent = picture(noShadow(box({ w: 0.12, h: 0.05, d: 2.39, color: light, emissive: glow })),
+        0.08, 2.53, 0, 0, 0, node);
+      if (pieces) pieces.cabinet = node;
+    }
     if (l.art !== "none") {
       slab(-side, 2.59, 1.5, 0.12, 1.44, 2.36, wood);
+      if (pieces?.artWall) picture(noShadow(parts.pop()), 0, 0, 0, 0, 0, pieces.artWall);
       picture(panel(2.21, 1.31, 384, 224, (g, w, h) => {
         g.fillStyle = cloth; g.fillRect(0, 0, w, h);
         g.fillStyle = "#ffda85"; g.beginPath(); g.arc(273, 74, 42, 0, 2 * Math.PI); g.fill();
@@ -125,10 +159,10 @@
           g.fillStyle = "#ff6241";
           for (const [x, y] of [[39, 78], [79, 45], [129, 96], [151, 66], [73, 102]]) g.fillRect(x, y, 16, 16);
         }
-      }), -side + 0.064, 2.59, 1.5, Math.PI / 2);
+      }), -side + 0.064, 2.59, 1.5, Math.PI / 2, 0, pieces?.artWall);
     }
     if (l.rug !== "none") {
-      picture(panel(2.96, 3.36, 300, 340, (g, w, h) => {
+      const node = picture(panel(2.96, 3.36, 300, 340, (g, w, h) => {
         g.fillStyle = dark; g.fillRect(0, 0, w, h);
         g.fillStyle = cloth; g.fillRect(15, 15, w - 30, h - 30);
         g.lineWidth = 5; g.strokeStyle = trim; g.strokeRect(9, 9, w - 18, h - 18);
@@ -136,10 +170,19 @@
         if (l.rug === "diamond") {
           g.rotate(Math.PI / 4);
           for (let d = 24; d < 175; d += 35) g.strokeRect(-d / 2, -d / 2, d, d);
-        } else for (let y = -120; y <= 120; y += 30) g.fillRect(-115, y, 230, 7);
+        } else {
+          if (row.portable) g.fillStyle = trim;
+          for (let y = -120; y <= 120; y += 30) g.fillRect(-115, y, 230, 7);
+        }
       }), 0, 0.016, -1.38, 0, -Math.PI / 2);
+      if (row.placements?.rug || initial) BL.roomPlacement.place(node, row.placements?.rug || initial.rug);
+      if (pieces) pieces.rug = node;
     }
     picture(noShadow(merge(...parts)), 0, 0, 0, 0);
+    if (interactive) {
+      group.interiors = BL.bedroomInteriors.create(room, group, row, palettes[l.palette], panel, camera, size);
+      if (pieces) pieces.interiors = group.interiors;
+    }
     return group;
   };
 
@@ -195,13 +238,53 @@
     }
     return null;
   };
+  // Keep both rest IDs, the ladder, weapons and the wake-up point on the
+  // same transform. Never move the cached communal navigation endpoint.
+  const positionBed = (bed, placement, ladders) => {
+    if (!placement && !bed.originalWalk) return;
+    // The hearth restores the stock mattress and aisle when it leaves.
+    // Do that before capturing walkAt and moving the new preset's bed.
+    if (bed.hearth) BL.hq21.leave();
+    const room = bed.room, p = placement || BL.roomPlacement.home.bed;
+    const c = Math.cos(room.angle), s = Math.sin(room.angle);
+    bed.node.position.x = bed.x = room.x - c * p.x + s * p.z;
+    bed.node.position.z = bed.z = room.z - s * p.x - c * p.z;
+    const angle = bed.node.rotation.y = p.yaw * Math.PI / 180 - room.angle;
+    bed.sr = Math.sin(angle);
+    bed.cr = Math.cos(angle);
+    if (bed.bunk) {
+      bed.bunk.position.x = bed.x;
+      bed.bunk.position.z = bed.z;
+      bed.bunk.rotation.y = angle;
+      const ladder = ladders.find(entry => entry.bunk === bed.bunk), local = bed.bunk.geometry.bunk.ladder;
+      ladder.nx = bed.cr;
+      ladder.nz = -bed.sr;
+      ladder.x = bed.x + bed.cr * local.x + bed.sr * local.z;
+      ladder.z = bed.z - bed.sr * local.x + bed.cr * local.z;
+    }
+    if (!placement) {
+      if (bed.standAt) bed.standAt = bed.originalWalk;
+      bed.walkAt = bed.originalWalk;
+      bed.originalWalk = null;
+      return;
+    }
+    if (!bed.originalWalk) {
+      bed.originalWalk = bed.walkAt;
+      bed.walkAt = { ...bed.walkAt };
+      if (bed.standAt) bed.standAt = bed.walkAt;
+    }
+    const side = bed.sleep.width / 2 + 0.5;
+    bed.walkAt.x = bed.x + side * bed.cr;
+    bed.walkAt.z = bed.z - side * bed.sr;
+  };
+
   // `showBed` redraws a bed after its `dressed` bedding is set or cleared.
-  const create = (root, hq, viewed, holds, assignBeds, { renderer, camera, showBed }) => {
-    const doors = new Map(), sites = new Map(), visible = [], eligible = new Set();
+  const create = (root, hq, viewed, holds, assignBeds, { renderer, camera, showBed, previewDoors }) => {
+    const doors = new Map(), sites = new Map(), originals = new Map(), visible = [], eligible = new Set();
     displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
     let active = true, next = 0, request = 0, offset = 0, near = null, own = null, vacant = [];
-    let revision = 0;
+    let revision = 0, hearthRoom = null, denRoom;
     // The visitor's own claim: whose it is, the rooms it was read beside and when to read it again.
     let below = false, claim = null, claimOf = null, beside = "", claimAt = 0;
     let login = null, custom = false, backup = null, busy = false, folded = false, ready = false;
@@ -220,6 +303,7 @@
     for (const type of ["pointerdown", "mousedown", "touchstart", "keydown"])
       for (const node of [card, reopen]) node.addEventListener(type, e => e.stopPropagation());
     document.body.append(card, reopen);
+    const controls = previewDoors ? BL.bedroomSession.mount(card, () => near) : null;
     const open = room => eligible.has(room) && (!sites.has(room) || !!sites.get(room).daysAway);
     const left = site => Math.max(0, Math.ceil((site.expiresAt * 1000 - (Date.now() + offset)) / 1000));
     // Keep the original reservation controls separate. These buttons are
@@ -230,6 +314,42 @@
       button.type = "button"; actions.append(button); buttons.push(button);
     }
     actions.hidden = true; card.append(actions);
+    let editor = null, editingRoom = null, profileCurrent = null;
+    const arrange = (target, profile) => {
+      if (editor || !claim?.library || !own || own.key !== claim.library.room || login !== BL.net.state.me?.login) return;
+      editingRoom = own.room;
+      profileCurrent = profile?.current;
+      const user = login, key = own.key;
+      const closed = () => {
+        editor = editingRoom = null;
+        profileCurrent = null;
+        if (active) render();
+      };
+      card.hidden = reopen.hidden = true;
+      const mattress = hq.mattresses.find(bed => bed.room === own.room && !bed.bunk);
+      const upper = hq.mattresses.find(bed => bed.room === own.room && bed.bunk);
+      const occupied = item => own?.group?.interiors?.occupied?.(item) ||
+        item === "bed" && !!(mattress?.sleeper || upper?.sleeper);
+      const write = async data => {
+        if (!active || !editor || user !== BL.net.state.me?.login || key !== own?.key ||
+            profile && (!profile.current() || data.operation !== "select")) throw new Error("Room unavailable");
+        if (data.item && occupied(data.item)) throw new Error("Item occupied");
+        const reply = await fetch("/api/characters/repo/room", { method: "PUT", signal: AbortSignal.timeout(10000),
+          headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
+        if (!reply.ok) throw new Error("Room changed");
+        const { library } = await reply.json();
+        if (!active || user !== BL.net.state.me?.login || key !== own?.key) throw new Error("Room changed");
+        if (profile?.current()) profile.saved(library);
+        refresh();
+        return library;
+      };
+      if (target) {
+        const state = claim.library, slot = state.slots[state.active];
+        editor = BL.roomEditor.open({ room: target, rendererKind: renderer.kind, label: labelOf(target) + " · Private move preview",
+          row: { owner: user, layout: slot.base, placements: slot.placements, builtIn: state.builtIn }, closed });
+      } else editor = BL.roomEditor.open({ room: own.room, rendererKind: renderer.kind, owner: user,
+        label: labelOf(own.room), state: claim.library, start: profile?.index, write, closed, occupied });
+    };
     let review = null, selected = null, presented = null, count = 0;
     const choice = (label, run) => {
       const button = buttons[count++];
@@ -253,7 +373,8 @@
       if (mine && index < 0) index = Math.max(0, offers.findIndex(incoming));
       const item = offers[index], other = item?.other || site?.owner;
       const target = item ? labelOf(doors.get(item.outgoing ? item.target : item.source).room) : here;
-      const copy = () => choice("Copy update prompt", () => act("update"));
+      const copy = () => claim.library ? choice(claim.library.conflict ? "Review room update" : "Edit room", () => arrange()) :
+        choice("Copy update prompt", () => act("update"));
       const payload = item ? { source: item.source, room: item.target, token: item.token, other } :
         { source: own.key, room: key, other };
       const action = mine ? item && !item.outgoing ? "accept" : null : site ? "offer" : "move";
@@ -267,14 +388,20 @@
       primary.parentNode.hidden = true;
       if (review) {
         const moving = action === "move", sending = action === "offer";
+        const destination = mine ? item.source : key, library = claim.library;
+        const slot = library && !library.retained && library.slots[library.active];
+        const blocked = slot && BL.roomPlacement.conflict(slot.base, slot.placements, destination);
         const question = moving ? "Move to " + target + "? " + home + " will be open to everyone immediately." :
           (sending ? "Offer " : "Trade ") + home + " for " + other + "’s " + target + "?" + (sending ? " They have 24 hours to accept." : "");
-        message(question + " Personal decor follows you. Built-in interiors stay at their doors. " +
+        message(blocked ? BL.roomPlacement.name(blocked, slot.base) + " won’t fit at " + target + ". Adjust it at " + home + " or switch layouts first." :
+          question + (library ? " Your designs follow you. " : " Personal decor follows you. Built-in interiors stay at their doors. ") +
           (moving ? "Moving" : "Swapping") + " cancels pending offers and starts a 24-hour cooldown" + (moving ? "." : " for both owners."));
         choice(moving ? "Confirm move" : sending ? "Send offer" : "Confirm swap", () => act(action, payload));
+        if (blocked) buttons[0].disabled = true;
         choice("Cancel", cancel);
+        if (slot) choice("Preview my room here", () => arrange(doors.get(destination).room));
       } else if (wait) {
-        message("You can move or swap again in " + wait + "." + (mine ? " Update your room file to publish at " + home + "." : ""));
+        message("You can move or swap again in " + wait + "." + (mine && !claim.library ? " Update your room file to publish at " + home + "." : ""));
         if (mine) copy();
       } else if (mine && item) {
         selected = item.token;
@@ -300,6 +427,8 @@
         choice("Withdraw offer", () => act("withdraw", { ...payload, token: sent.token }));
       } else if (sent || offers.some(o => o.source === key)) {
         message("Go to " + home + " to review your pending offer.");
+      } else if (access && !access.swap) {
+        message("Swap requests are unavailable.");
       } else if (remaining(claim.offerAfter)) {
         message("Wait a minute before sending another offer.");
       } else {
@@ -309,12 +438,63 @@
       for (let i = count; i < buttons.length; i++) buttons[i].hidden = true;
       actions.hidden = !count;
     };
+    // This private read is independent of the public decor feed. Keep
+    // hallway swaps on the existing offer and confirmation path.
+    let access = null, accessRead = 0, knockButton = null, switches = null;
+    const doorActions = document.createElement("nav");
+    doorActions.hidden = true;
+    card.append(doorActions);
+    const readDoor = async () => {
+      const read = ++accessRead, account = BL.net.state.me?.id;
+      if (access) {
+        switches?.dispose(); switches = null;
+        access = knockButton = null;
+        doorActions.hidden = true;
+        doorActions.replaceChildren();
+      }
+      if (!near || !BL.net.state.bedroomAccess || !account) return;
+      const key = near.roomKey;
+      const result = await BL.bedroomAccess.request(account, "door", { key }).catch(() => null);
+      if (!active || read !== accessRead || account !== BL.net.state.me?.id || !result?.door) return;
+      const info = access = result.door;
+      const add = (label, run) => {
+        const button = document.createElement("button");
+        button.type = "button"; button.textContent = label; button.onclick = run;
+        doorActions.append(button);
+        return button;
+      };
+      if (info.mine) {
+        switches = BL.bedroomAccess.privacy(key, true);
+        doorActions.append(switches.node);
+        add("Manage Guests", () => BL.profileOpen(BL.net.ownCharacter()?.handle || info.login, { guests: true }));
+      } else {
+        if (info.knock && info.cooling) {
+          knockButton = add("Knocked", null);
+          knockButton.disabled = true;
+          knockButton.title = "Wait five minutes between knocks.";
+        } else if (info.knock) knockButton = add("Knock", async e => {
+          const b = e.currentTarget;
+          b.disabled = true;
+          try {
+            const response = await BL.bedroomAccess.request(account, "knock", { key });
+            if (read !== accessRead) return;
+            if (response.rang) b.textContent = "Knocked";
+            else { BL.hud.toast("Stand by the door. Wait five minutes between knocks."); b.disabled = false; }
+          } catch { b.disabled = false; BL.hud.toast("Couldn’t knock. Try again."); }
+        });
+        add("View Owner’s Profile", () => BL.profileOpen(info.login));
+      }
+      render();
+    };
     const render = () => {
+      if (editor) { card.hidden = reopen.hidden = true; return; }
       const site = sites.get(near), mine = site && site.owner === login, held = site?.expiresAt;
       const owner = own && own.owner === login && !own.expiresAt && !own.daysAway && claim?.home === own.key &&
         Array.isArray(claim.offers) && !held && !site?.daysAway;
-      const hidden = !near || !!site && !held && !mine && !site.daysAway && !owner ||
-        owner && !site && !vacant.includes(near.roomKey);
+      const privateDoor = access && (!site || !held && !site.daysAway && site.owner === access.login);
+      doorActions.hidden = !privateDoor || !!review;
+      const hidden = !near || !privateDoor && !doors.has(near.roomKey) || !privateDoor && !!site && !held && !mine && !site.daysAway && !owner ||
+        owner && !site && !privateDoor && !vacant.includes(near.roomKey);
       actions.hidden = !owner || hidden; count = 0;
       if (!owner || hidden || folded) review = null;
       card.hidden = hidden || folded;
@@ -328,6 +508,14 @@
       const pending = owner && mine && claim.offers.some(incoming);
       reopen.textContent = title.textContent + (pending ? " · Swap request ›" : " ›");
       fallback.hidden = true;
+      if (privateDoor && (!owner || !site)) {
+        primary.parentNode.hidden = true;
+        actions.hidden = true;
+        title.textContent = label + (access.mine ? " · Your room" : " · " + access.login);
+        reopen.textContent = title.textContent + " ›";
+        note.textContent = access.mine ? "Manage access from your profile." : "@" + access.login + "’s Room";
+        return;
+      }
       if (owner) { ownerCard(site, mine); return; }
       note.textContent = !login ? "Sign in with GitHub to claim a room." :
         !ready ? "Couldn’t check your account. Try again shortly." :
@@ -459,7 +647,19 @@
       site.group.visible = viewed(room) || holds(room, p.x, feet, p.z, 9);
       if (site.group.visible) site.animate(now, camera.position);
     };
+    const receive = key => {
+      if (sites.has(doors.get(key)?.room)) refresh();
+    };
+    const previewSaved = async (key, index, name, current, saved) => {
+      if (!active || editor || !current()) return false;
+      if (!await refresh() || !current() || own?.key !== key || claim?.library?.slots[index]?.name !== name) return false;
+      arrange(null, { index, current, saved });
+      return !!editor;
+    };
+    if (BL.roomPlacement) Object.assign(BL.roomPlacement, { receive, previewSaved });
     const remove = site => {
+      site.gates?.dispose();
+      site.group?.interiors?.dispose();
       if (site.ready) site.ready.reset();
       if (site.bed) { site.bed.dressed = null; showBed(site.bed); }
       if (site.group) removeChild(root, site.group);
@@ -499,9 +699,9 @@
         const shared = !fresh && await BL.roomFeeds?.read("rooms", 15000);
         // The room can take seconds to answer: ask the Worker only for a visitor still here.
         if (stale()) return;
-        const feed = shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
+        const feed = preview ? BL.bedroomInteriors.fixture() : shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
         // `now` is the server's clock when the list was read, which for a shared one was a while ago.
-        const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant]);
+        const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant, feed.denReserved]);
         let account = user === claimOf ? claim : null;
         const ask = user && (fresh || below && (!account || around !== beside || Date.now() >= claimAt || near && account.home === near.roomKey));
         if (ask) account = await read("/api/characters/repo/room").catch(() => null);
@@ -514,9 +714,12 @@
         for (const row of rooms) {
           const door = doors.get(row.key), room = door?.room;
           if (!room) continue;
-          const signature = JSON.stringify(row), old = sites.get(room);
+          const interiors = preview || !!(BL.net.state.interiors && row.revision && !row.expiresAt && !row.revoked);
+          const signature = JSON.stringify(row) + (interiors ? ":interactive" : ""), old = sites.get(room);
+          const interior = interiorOf(row);
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
-            group: row.layout?.palette ? dress(room, row) : null, interior: renderer.kind === "webgl2" ? interiorOf(row) : null };
+            group: row.layout?.palette ? dress(room, row, null, camera, renderer.size, interiors) : null, painted: !!interior, interior: renderer.kind === "webgl2" ? interior : null };
+          if (site.group?.interiors) site.interiorActions = site.group.interiors;
           if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
           if (row.expiresAt) timed = true;
           seen.set(room, site);
@@ -528,25 +731,86 @@
         eligible.clear();
         for (const key of keys || []) if (doors.has(key)) eligible.add(doors.get(key).room);
         sites.clear(); visible.length = 0;
+        for (const site of originals.values()) visible.push(site);
+        hearthRoom = null;
+        denRoom = feed.denReserved ? null : undefined;
         login = user; ready = !!account; custom = !!account?.custom; backup = account?.backup; own = null;
         for (const [room, site] of seen) {
+          if (site.portable && site.builtIn === "hearth") hearthRoom = room;
+          if (site.portable && site.builtIn === "den") denRoom = room;
           if (site.group && !site.group.parent) addChild(root, site.group);
           if (!site.plate.parent) addChild(root, site.plate);
           doors.get(room.roomKey).node.visible = !!(site.expiresAt || site.daysAway);
           if (site.owner === login || site.occupant && site.occupant === login) own = site;
           sites.set(room, site); visible.push(site);
         }
+        if (editor && (editingRoom !== own?.room || !claim?.library || own?.owner !== login)) editor.dispose();
+        if (changed) for (const bed of hq.mattresses) {
+          const site = sites.get(bed.room);
+          const initial = site?.portable && site.layout?.architecture?.partition && BL.roomPlacement.defaults(site.layout, site.key);
+          positionBed(bed, site?.placements?.bed || initial?.bed, hq.ladders);
+        }
         assignBeds(sites);
+        if (near && BL.net.state.bedroomAccess) readDoor();
         clearInterval(interval);
         if (timed) { interval = setInterval(tick, 1000); tick(); }
         render();
+        return true;
       } catch { /* Preserve the last good view through a failed poll. */ }
     };
-    const step = (now, p, feet) => {
+    // Walking phase already arrives with the normal body pose. Only
+    // replay a plant inside a nearby bedroom and never after a teleport.
+    const footstep = (cave, rec) => {
+      const gait = rec.visualBody ? rec.visual?.[17] : 0;
+      const phase = gait >= 1 && gait <= 629 && !rec.rest ? (gait > 315 ? 2 : 1) : 0;
+      const previous = cave.bedroomFoot;
+      cave.bedroomFoot = phase;
+      if (!phase || !previous || previous === phase) return;
+      const p = cave.root.position;
+      for (let i = 0; i < visible.length; i++) {
+        const actions = visible[i].interiorActions;
+        if (actions?.inside(p, p.y - cave.baseY)) { actions.cue(p, "foot"); break; }
+      }
+    };
+    const canvasCullAt = (eye, terrain) => {
+      // Facing the hall hides the decor before the eye leaves its tunnel.
+      for (let i = 0; i < visible.length; i++) {
+        const cull = visible[i].interiorActions?.canvasCullAt(eye, terrain);
+        if (cull) return cull;
+      }
+      return null;
+    };
+    const fireAt = focus => {
+      // A first-person target can be beyond the wall. Prefer the eye's
+      // room, keeping the target for an orbit looking in from outside.
+      const eye = camera.position;
+      let target = null;
+      for (let i = 0; i < visible.length; i++) {
+        const props = visible[i].group?.interiors;
+        if (!props) continue;
+        if (props.inside(eye, eye.y)) return props.fire;
+        if (props.inside(focus, focus.y)) target = props.fire;
+      }
+      return target;
+    };
+    const nearby = (x, feet, z, reach) => {
+      for (let i = 0; i < visible.length; i++) {
+        const action = visible[i].group?.interiors?.nearby(x, feet, z, reach);
+        if (action) return action;
+      }
+      return null;
+    };
+    const step = (now, p, feet, dt = 0, actors, pet) => {
+      // The local Worker can enforce admission even on a page opened
+      // without the debug controls.
+      if (!spaces.length && (previewDoors || BL.bedroomSession?.gates.size)) enablePrivacy();
+      if (spaces.length) checkPet(pet);
+      if (preview && !request) refresh();
       const underground = feet < -4 && BL.net.state.characterRepos;
       if (login && login !== BL.net.state.me?.login) {
+        editor?.dispose();
         login = claimOf = claim = own = backup = selected = review = null;
-        ready = custom = false; next = 0; ++request; render();
+        ready = custom = false; next = 0; ++request; readDoor(); render();
       }
       if (underground !== below) { below = underground; if (below) next = 0; }
       if ((underground || BL.net.state.characterRepos && BL.net.state.hostId && BL.net.state.hostId === BL.net.state.selfId) && now >= next && !document.hidden && !BL.net.idle && !busy) {
@@ -554,39 +818,218 @@
         refresh(false);
       }
       let closest = null;
-      if (underground) for (let i = 0; i < hq.hangingSigns.length; i++) {
-        const room = hq.hangingSigns[i].room;
-        if (eligible.has(room) && holds(room, p.x, feet, p.z, 1)) { closest = room; break; }
+      const signs = BL.net.state.bedroomAccess ? hq.roomSigns : hq.hangingSigns;
+      if (underground) for (let i = 0; i < signs.length; i++) {
+        const room = signs[i].room;
+        if (denRoom !== undefined && room === hq.denSite.source) continue;
+        if ((eligible.has(room) || BL.net.state.bedroomAccess && !doors.has(room.roomKey)) && holds(room, p.x, feet, p.z, 1)) { closest = room; break; }
       }
       if (BL.petPresence?.home) BL.petPresence.visit(root, sites.get(closest), closest && viewed(closest) && holds(closest, p.x, feet, p.z, 0));
       if (closest !== near) {
+        editor?.dispose();
         near = closest; review = selected = null;
+        controls?.render();
+        readDoor();
         const home = !!own && !own.expiresAt && own.room === near;
         folded = home && !claim?.offers?.some(incoming);
         render();
       }
+      if (profileCurrent && !profileCurrent()) editor.dispose();
+      editor?.step();
+      if (knockButton) {
+        const dx = p.x - near.entrance.x, dz = p.z - near.entrance.z;
+        const s = Math.sin(near.angle), c = Math.cos(near.angle), along = dx * s - dz * c;
+        const hide = along < -2.5 || along > .8 || Math.abs(dx * c + dz * s) >= 1.8 || Math.abs(feet - near.floor) > 1.5;
+        if (knockButton.hidden !== hide) knockButton.hidden = hide;
+      }
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];
+        if (site.original) {
+          // Only the original assignment gets a gate here. A stored or
+          // relocated Den must not leave a second entrance in B1.
+          const session = BL.bedroomSession;
+          const assigned = session.connected || session.gates.size ? session.gates.has(site.room.roomKey) : previewDoors;
+          if (!assigned || site.original.room !== site.room) {
+            site.gates?.dispose();
+            site.gates = null;
+            continue;
+          }
+          site.gates ||= BL.bedroomGates.create(root, hq, site);
+        } else if (spaces.length && !site.expiresAt && !site.daysAway && site.layout) {
+          // The hearth owns its door and its first-draw fence. HQ 33 has a painted window.
+          const hearth = renderer.kind === "webgl2" && !site.layout.palette &&
+            (site.portable ? site.builtIn === "hearth" : site.layout.room === "HQ-21");
+          if (!hearth) site.gates ||= BL.bedroomGates.create(root, hq, site);
+        }
+        site.gates?.step(dt, p, feet, camera.position, actors);
         if (site.interior) stepInterior(site, now, p, feet);
-        else if (site.group) site.group.visible = viewed(site.room);
+        else if (site.group) {
+          site.group.visible = viewed(site.room);
+          site.group.interiors?.step(dt, p, feet, site);
+        }
+      }
+    };
+    const cameraClear = (x, y, z, tx, ty, tz, radius) => {
+      for (let i = 0; i < visible.length; i++) {
+        const gate = visible[i].gates;
+        if (gate && !gate.cameraClear(x, y, z, tx, ty, tz, radius)) return false;
+      }
+      return true;
+    };
+    const transmission = (a, b) => {
+      let gain = 1;
+      for (let i = 0; i < visible.length && gain; i++) {
+        const gate = visible[i].gates;
+        if (gate) gain *= gate.transmission(a, b);
+      }
+      return gain;
+    };
+    // The socket can know a claim before the public decor feed arrives.
+    // The visual owner of a custom door also need not be a standard gate.
+    const spaces = [], petAt = { x: 0, y: 0, z: 0 }, previous = { x: 0, y: 0, z: 0 };
+    let drive = null, petWindow = null;
+    const gatesFor = room => (sites.get(room) || originals.get(room))?.gates;
+    const enablePrivacy = () => {
+      // These rooms already own their signs and beds. Share the entrance
+      // controller without putting a second assignment into the claim feed.
+      for (const original of hq.denSites) {
+        const room = original.source || original.room;
+        const site = { original, room, owner: original.spec.owner, gates: null };
+        originals.set(room, site);
+        visible.push(site);
+      }
+      for (const sign of hq.roomSigns) {
+        const room = sign.room;
+        spaces.push({ room, s: Math.sin(room.angle), c: Math.cos(room.angle),
+          door: Math.hypot(room.entrance.x, room.entrance.z) + 0.37, roof: null });
+      }
+      Object.assign(BL.mainRoom, { cameraClear, transmission, privateAt, labelsVisible, protectView, spaceAt });
+    };
+    const spaceAt = (p, pad = 0) => {
+      if (p.y > -2.75 + pad || p.y < -23.51 - pad) return null;
+      for (let i = 0; i < spaces.length; i++) {
+        const { room, s, c, door } = spaces[i];
+        if (p.y < room.floor - 0.01 - pad || p.y >= room.ceiling + pad) continue;
+        const z = p.x * s - p.z * c;
+        if (z < door - pad || z > room.radius + room.depth / 2 + pad ||
+            Math.abs(p.x * c + p.z * s) > pad + (z < room.radius - room.depth / 2 - pad ? room.corridorWidth / 2 : room.width / 2)) continue;
+        const gates = gatesFor(room);
+        if (!pad && gates?.outsideWindow(p)) continue;
+        if (BL.bedroomSession.gates.has(room.roomKey) || gates) return room;
+      }
+      return null;
+    };
+    // A plate is a screen overlay, so the depth buffer cannot hide it.
+    // Suppress marks across boundaries. Leave the actual bodies visible
+    // through glass and open doors.
+    const labelsVisible = p => {
+      const room = spaceAt(p), eye = camera.position;
+      // A pet's eye alone never makes the driver an occupant.
+      if (room !== spaceAt(eye) || room && BL.bedroomSession.gates.get(room.roomKey)?.inside === false) return false;
+      return !room || gatesFor(room)?.labelsVisible(eye, p) !== false;
+    };
+    const privateAt = p => {
+      const room = spaceAt(p);
+      return !!room && !BL.bedroomSession.gates.get(room.roomKey)?.inside;
+    };
+    // An overhead slice removes the rock ceiling. Keep a cap over both
+    // the room and its throat for every non-occupant, regardless of lock.
+    const roofOf = ({ room, door }) => {
+      const length = room.radius - room.depth / 2 - door;
+      const color = "#57473f";
+      const geometry = noShadow(merge(box({ w: room.width + 0.4, h: 0.16, d: room.depth + 0.4, color }),
+        box({ w: room.corridorWidth + 0.4, h: 0.15, d: length + 0.4, color, offset: { z: (room.depth + length) / 2 } })));
+      geometry.cutawayPreserve = true;
+      const roof = createNode({ geometry, position: { x: room.x, y: room.ceiling, z: room.z },
+        rotation: { x: 0, y: -room.angle, z: 0 }, sightHidden: true });
+      addChild(root, roof);
+      return roof;
+    };
+    const lastEye = { x: 0, y: 0, z: 0 };
+    let haveEye = false, covered = false;
+    const forbidden = (p, pad) => {
+      const room = spaceAt(p, pad), access = room && BL.bedroomSession.gates.get(room.roomKey);
+      return access && !access.inside && !access.enter ? room : null;
+    };
+    // A solo pet reaching an open window does not admit its driver.
+    // Keep the camera with the same drive only for this public crossing.
+    const checkPet = pet => {
+      const next = pet?.drive;
+      if (!next) { drive = petWindow = null; return; }
+      petAt.x = next[0]; petAt.y = next[1]; petAt.z = next[2];
+      const room = forbidden(petAt, 0), gates = room && gatesFor(room);
+      const crossed = gates && drive === next && BL.bedroomSession.gates.get(room.roomKey).pane &&
+        (petWindow === gates || gates.crossesWindow(previous, petAt));
+      // A solo pet can cross while its pilot stays on the ledge.
+      if (crossed && !petWindow) BL.net.poseNow();
+      petWindow = crossed ? gates : null;
+      if (room && !crossed) {
+        // Drop control before the pilot samples the pet's eyes.
+        pet.stopControl();
+        pet.mode = 0;
+        pet.node.visible = pet.warm = false;
+        drive = null;
+        return;
+      }
+      drive = next;
+      previous.x = petAt.x; previous.y = petAt.y; previous.z = petAt.z;
+    };
+    // Targeted looks and pet views can replace the swept orbit entirely.
+    // Recheck the last eye too, since this frame may revoke its access.
+    const protectView = (radius, overhead, heightAt, pet) => {
+      const eye = camera.position;
+      // A long muzzle can reach through a closed panel while the pet's
+      // feet are still clear. Keep its view direction on the near side.
+      if (pet?.drive && pet.node.cameraHidden &&
+          !cameraClear(pet.x, eye.y, pet.z, eye.x, eye.y, eye.z, radius)) {
+        camera.target.x += pet.x - eye.x;
+        camera.target.z += pet.z - eye.z;
+        eye.x = pet.x; eye.z = pet.z;
+      }
+      const room = forbidden(eye, radius);
+      if (room && !(petWindow && pet?.drive === drive && gatesFor(room) === petWindow)) {
+        const safe = haveEye && !forbidden(lastEye, radius);
+        eye.x = safe ? lastEye.x : room.approach.x;
+        eye.y = safe ? lastEye.y : room.floor + 1.6;
+        eye.z = safe ? lastEye.z : room.approach.z;
+      }
+      lastEye.x = eye.x; lastEye.y = eye.y; lastEye.z = eye.z;
+      haveEye = true;
+      if (!overhead && !covered) return;
+      covered = overhead;
+      for (let i = 0; i < spaces.length; i++) {
+        const space = spaces[i], r = space.room, gate = BL.bedroomSession.gates.get(r.roomKey);
+        const show = overhead && gate && !gate.inside && heightAt(r.x, r.z) >= r.floor;
+        if (show) space.roof ||= roofOf(space);
+        if (space.roof) space.roof.visible = !!show;
       }
     };
     const cut = hide => {
       for (let i = 0; i < visible.length; i++) {
         const { group, plate } = visible[i];
-        hide(plate);
+        if (plate) hide(plate);
         if (group?.visible) for (let j = 0; j < group.children.length; j++) hide(group.children[j]);
       }
     };
     const dispose = () => {
       active = false;
+      editor?.dispose();
+      switches?.dispose();
       if (displayed === sites) displayed = null;
+      controls?.dispose();
+      for (const space of spaces) if (space.roof) removeChild(root, space.roof);
+      if (BL.mainRoom.transmission === transmission) BL.mainRoom.transmission = BL.mainRoom.cameraClear = BL.mainRoom.privateAt = BL.mainRoom.labelsVisible = BL.mainRoom.protectView = BL.mainRoom.spaceAt = null;
+      if (BL.roomPlacement?.receive === receive) BL.roomPlacement.receive = BL.roomPlacement.previewSaved = null;
       document.removeEventListener("keydown", escape, true);
       clearInterval(interval); card.remove(); reopen.remove();
       for (const site of sites.values()) remove(site);
+      for (const site of originals.values()) site.gates?.dispose();
+      originals.clear();
       sites.clear(); visible.length = 0;
     };
-    return { step, cut, dispose, refresh, sites, open, get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
+    return { step, cut, dispose, refresh, sites, open, nearby, footstep, fireAt, canvasCullAt, get hearthRoom() { return hearthRoom; },
+      get denRoom() { return denRoom; },
+      get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };
-  BL.mainRoom = { create, observed };
+  BL.mainRoom = { create, observed, dress };
 })();

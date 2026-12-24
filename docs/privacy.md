@@ -36,6 +36,16 @@ For the mainland room expansion, D1 keeps a one-time update notice for each affe
 custom-room owner. The notice stores the player ID, release notice ID, delivery time
 and seen flag. It follows the [bell's deletion and one-week retention rules](review-notices.md).
 
+Bedroom lighting stores current electrical switch
+positions and an update version per numeric owner ID and saved design
+slot. These follow the owner through moves and remain while
+a design is retained, even after losing a room. Account deletion removes them.
+Nearby subscribers receive positions, circuit version, changed switch and
+their own controls. Slot names, library versions and the operator's identity
+stay off the lighting socket messages. A subscription lives in island memory
+and expires on disconnect or replacement. There is no switch history.
+The offline architecture preview keeps changes in memory for one visit.
+
 For a [main room](character-repos.md#main-room), OBL records the permanent
 room key, numeric player and repository IDs and the last accepted decoration.
 Reserving shows the login and deadline above the original sign for up to one
@@ -50,11 +60,59 @@ flag clears decor or a backup.
 A lost repository clears its ID and decor. The player keeps the claim,
 which follows their next verified link. Revoking the assignment or deleting
 the account removes the claim and its data.
+For personal bedrooms, D1 stores lock, Do Not Disturb, guest
+suspension, visits while away and window preferences against the owner's
+numeric account. They follow a move. Giving up an ordinary claim, replacement
+or account deletion clears them. The island holds automatic openings,
+a door held open, departure grace and current channel membership in memory.
+It sends each player their own passage decisions and the physical openings.
+Only the owner receives the preferences. Secured room text goes directly
+to the current occupants. The Commons keeps a separate Room draft and
+up to 40 messages in page memory until membership changes or ends.
+The Worker records no bedroom text or visitor
+history. The connection and its hibernation attachment keep the room key
+for a pending return to the hall until the player reports an outside pose
+or gives up the body. They also keep voice-link pauses. Only mutual partners receive the paused status.
+Neither the reason nor a bedroom location is included. Ordinary movement
+is still sent to draw other players.
+
+Interactive furniture keeps the latest open, drawn and
+lit settings and a change number in D1 by numeric owner and saved layout.
+They follow that owner across room moves and remain until account deletion.
+No history or identity of the person operating a furnishing is stored there.
+The room holds a player's current seat, book or bed on their socket, including
+its attachment across hibernation. Nearby players receive occupied positions
+and the corresponding island player IDs. Only the requesting player gets their
+own permission result. Leaving or disconnecting releases the position.
+Offline interaction changes last only for the local visit.
+
 Only when all claimable bedrooms are claimed does the room service compare
 existing sign-in and session activity with Oogatron's team activity. An
 available inactive room shows whole days away after 30 days. Neither the
 exact times nor the activity source appear on the public list. A hold on
 that door keeps the previous owner's ID until the hold is settled.
+
+**Bedroom guests.** The island Worker matches permanent room assignments and the three
+built-in bedrooms by numeric GitHub ID. An owner can search signed-in island accounts
+by login or display name even when they are offline. The owner alone receives the
+private roster with those names and account IDs. D1 keeps each pair of IDs until
+removal or deletion of either account. Grants follow the owner across moves and
+are deleted when the owner loses the assignment. Each new grant adds a private
+bell receipt for the guest with the account IDs, creation time and seen status.
+It shares the bell's retention and dismissal rules. Removal silently deletes
+that receipt too. A map request checks the live assignment again. Neither public profiles nor repository files
+contain this list. Granting access has no effect on voice links.
+
+**Knocking.** D1 keeps the owner's knock preference and a Do Not Disturb
+flag by account. It retains a visitor and owner ID, room key, time and random
+answer token for the five-minute cooldown. The token works for one minute.
+Turning off knocks or enabling Do Not Disturb invalidates pending tokens.
+During the cooldown the visitor can see that they have already knocked.
+Expired rows are removed on another knock or daily cleanup. Account deletion
+clears the related rows. Nearby players and occupants receive the visitor ID,
+time and door key for the sound and gesture. Only a connected owner gets the
+private request with the login and token. It is never replayed on sign-in.
+The visitor learns nothing about the owner's presence.
 
 **Bedroom moves and swaps.** D1 keeps a private offer with both account IDs,
 door keys, a random offer token and a 24-hour deadline. Only the two owners
@@ -64,6 +122,31 @@ move or offer action. D1 also keeps each player's next allowed offer and
 move times to limit repeat requests and enforce the shared 24-hour cooldown.
 Expired limits are cleared with expired offers. Account deletion removes
 that player's limits and offers. There is no public list or move history.
+
+**Saved bedrooms.** With the [bedroom editor](character-repos.md#bedroom-editor)
+enabled, D1 stores a private library by numeric account ID. It includes layout
+names, the repository design, furniture placements, unresolved updates, the
+selection and a version used to reject stale edits. Only the signed-in owner
+can read that library while they hold a permanent room. The room feed and
+appearance moderation see the active decor and placement, never the library
+or a pending preview. My Room returns saved names and the active choice only
+to the owner viewing their own profile. The room feed marks B1 6 as
+reserved while its original owner holds a standard claim. That marker is
+independent of the selected design. All furniture edits stay on the device
+until confirmed.
+After a successful save the island sends a refresh notice with the room key
+to admitted occupants. When a layout changes or moves, nearby clients with
+interiors enabled can also receive a request to refresh that room's mechanisms.
+The request identifies the door and carries no layout name, slot or account ID.
+Undo history lasts only for the editing session.
+Moving, swapping or losing a room keeps the library with its owner. Deleting
+the account deletes the library. The editor writes nothing to GitHub.
+Migration `0053` also records the account and kind of each qualifying built-in
+room. This association survives loss of the door and ends on account deletion.
+The room feed identifies the visible build by kind, without the account ID.
+The private library also tells its owner which build they can preview, even
+while a preset is active. A move preview uses only that owner's build and
+the destination shell.
 
 **Pet presence.** A signed-in owner can send their selected pet away or recall it. D1 keeps the latest signed equipment revision in `player_equipment.pet_trip` until replaced or the account is deleted. Its sign tells the game whether the pet follows. Players who can see the owner receive the same visual state, with no destination. Signed-in island clients also receive the roster handles whose followers are away, including offline owners. This list carries no wardrobe, address, account ID or room status. The public wardrobe feed is unchanged. The Room uses existing claims and accepted positions to show a resting pet only inside its owner's eligible bedroom. That message carries the owner login, character, pet choice and revisions, with no room key or travel history. Public profile and room lists carry no pet location.
 

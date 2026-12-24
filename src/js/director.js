@@ -68,6 +68,7 @@
   };
   BL.destinationMap = BL.destinationMap.create({ current: () => active, ready: () => !!active && !transition });
   const minimap = BL.minimap.create({ current: () => active, ready: () => !!active && !transition });
+  BL.bedroomAccess.bind(() => !transition && active === scenes.hub ? active : null, minimap);
   // Map opens the full minimap wherever it can draw, and its own dialog elsewhere.
   BL.destinationMap.useMerged({ open: () => minimap.open(), close: chosen => minimap.close(chosen) });
   let helpHeld = false;
