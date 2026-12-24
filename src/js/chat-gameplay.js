@@ -42,7 +42,7 @@
     const box = make("section", "hc-gameplay", screen, row);
     screen.append(note);
     box.hidden = screen.hidden = true;
-    box.setAttribute("aria-label", "Gameplay");
+    box.setAttribute("aria-label", island ? "Gameplay" : BL.chatHosts.OC_MODES.live);
     status.setAttribute("role", "status");
     Object.assign(volume, { type: "range", min: "0", max: "1", step: "0.05", value: "1" });
     volume.setAttribute("aria-label", "Soundscape volume");
@@ -66,7 +66,7 @@
       const state = !host && !live ? phase === "paused" ? "Gameplay paused" : "Gameplay reconnecting" : "";
       box.dataset.live = String(host ? live && !paused : wanted ? playing && live : live);
       status.textContent = host ? waiting || (paused || phase === "paused" ? "Paused" : live ? "On air" : "Reconnecting")
-        : wanted ? playing ? "Live" : state ? phase === "paused" ? "Paused" : "Reconnecting" : halted ? "Not playing" : attempts ? "Reconnecting" : "Connecting"
+        : wanted ? playing ? island ? "Live" : "Live video" : state ? phase === "paused" ? "Paused" : "Reconnecting" : halted ? "Not playing" : attempts ? "Reconnecting" : "Connecting"
           : blocked || state || "Gameplay is live";
       screen.hidden = host || !wanted;
       note.hidden = playing;

@@ -125,7 +125,12 @@ at any time. When a chat ends, everyone in it sees **The chat ended**, its voice
 
 ## Where each control lives
 
-**Start a chat** offers Voice Only first. Go Live in the standalone app asks for the name too, then opens the island panel in setup with that name filled in. The name travels in the address's fragment, which no server receives, and waits in the tab's sessionStorage through a sign-in. Only explicit Start on the island creates a Go Live chat. The directory admits two simultaneous Go Live chats. Both modes keep the same roster, requests, moderation, Share, Leave and End chat controls.
+**Start a chat** offers Voice Only first. The standalone app calls a gameplay broadcast **OBL Live Stream**.
+Choosing it and pressing **Open Ooga Booga Land** opens the island’s **Go Live** setup with the chat name
+filled in. The name travels in the address's fragment, which no server receives, and waits in the tab's
+sessionStorage through a sign-in. Only explicit Start on the island creates a Go Live chat. The directory
+admits two simultaneous Go Live chats. Both modes keep the same roster, requests, moderation, Share,
+Leave and End chat controls.
 
 
 **Back to chats keeps the chat.** It shows the list over the chat, which goes on playing, its voice and the visitor's
