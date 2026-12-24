@@ -1,4 +1,3 @@
-// Draft integration is limited to an explicitly enabled local island.
 // The signed-in owner reads the library. Only the selected design (without
 // slot names, conflicts or history) reaches the existing moderated room feed.
 import "../../src/js/bedroom-design.js";
@@ -7,7 +6,7 @@ import { parseMainRoom, MAIN_ROOM_BYTES } from "./main-room.js";
 import { revisionOf } from "./appearance-revisions.js";
 
 const { present, obstruction, defaults, same, conflict } = globalThis.BL.roomPlacement;
-export const editing = env => env.BEDROOM_EDITOR === "1" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.SITE_ORIGIN);
+export { editing } from "./bedroom-features.js";
 // The same permanent account as B1 6 in 0048. The Den is a design,
 // never a second claim. Only the island can author this built-in marker.
 export const DEN_OWNER = 185141343;
@@ -28,7 +27,7 @@ const initial = layout => {
   const slot = split(layout);
   return { source: slot.base, active: 0, slots: [{ name: "Home", repository: "", ...slot }] };
 };
-// Parse extensions only on a local editor island. Validate every derived
+// Parse extensions only with editing enabled. Validate every derived
 // preset with the normal room grammar. A preset never gets its own key.
 export const parseDesigns = text => {
   const invalid = () => { throw Object.assign(new Error("main-room/room.json: invalid bedroom layouts"), { refusal: true }); };

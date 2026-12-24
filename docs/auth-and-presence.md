@@ -8,8 +8,10 @@ PR ownership check are described in [Contributor onboarding](contributor-onboard
 
 ## Personal bedroom access
 
-The island advertises `bedroomAccess` on a signed-in account only with
-`BEDROOM_ACCESS=1`. The private POST to `/api/bedroom` checks origin, session
+On staging and production, `PERSONAL_BEDROOMS=1` with `CHARACTER_REPOS=1`
+enables access, admission, lighting, interiors and editing together after
+migrations 0048–0053. The island advertises `bedroomAccess` only to signed-in
+players. Local previews can still enable access alone with `BEDROOM_ACCESS=1`. The private POST to `/api/bedroom` checks origin, session
 and the account still open in the tab. The owner alone can search, list and
 change guests. A home request resolves only that account's destination.
 A grant receipt resolves a map marker only while the grant still applies.
@@ -21,7 +23,7 @@ invalidate on permission or ownership changes. Never query D1 on every pose.
 No role bypasses the roster. The door material for a knock is
 `room.doorMaterial` when fitted.
 
-With the local doors preview (`BEDROOM_PRIVACY=1` alongside access), the
+With bedroom admission enabled, the
 island Room reads `bedroom_owners` and `bedroom_guests` under its input gate.
 Roster writers await its binding-only `refreshBedrooms()` before replying.
 Claims and transfers also invalidate that snapshot. The Room applies lock,
@@ -208,7 +210,7 @@ The hammock moves the actual primary, rifle and owned jetpack model to a fixed g
 
 **Beds.** The same `r` identifies a headquarters bed by its permanent `restId`, from 1 through `BEDS_MAX`. The hub looks up the door and bunk in `headquarters.bedsById`. Retired IDs stay unused so a page reconnecting across a release cannot put a sleeper in a different bed. The upper seat of a reserved or claimed bedroom stays numbered but unavailable, and the lower bed is for the owner's sleeping roster Ooga. Its phase is lying down (1) or at rest (2), its third number the side lain on (0 left, 1 stomach, 2 back, 3 right: crew.js `SLEEP_POSES`), and the last three are 0. Other pages fit the body to that bed with `crew.poseSleeper`. While lying down the yaw gives the starting heading. The visual gait (`BED_GAIT` plus the starting side) and its mix carry progress through lying down or rolling over. A viewer arriving mid-motion sees the turn in progress. Between samples the animation continues locally, and a settled sleeper sends no extra poses. With an older sender the viewer still knows the target side and animates the change locally. Its weapons and jetpack stand at the bed, its eyes are shut, and the bed is taken on every page that shows it; when two lie down in one at once, the lower id keeps it. An older page ignores a bed's `r` and shows the body standing there, as before.
 
-**Interactive bedroom preview.** With the local Worker feature enabled, the
+**Interactive bedrooms.** With interiors enabled, the
 two private mattress IDs remain available for authorized players. The
 ordinary pose above only animates a private bed when its occupant matches
 the island Room's grant. The elected crew host announces lower beds needed
@@ -255,10 +257,10 @@ Old open pages still understand Ooga poses but interpret `gorilla:<handle>` as a
 
 ### Bedroom admission
 
-The preview runs only on the local island with `ENVIRONMENT=local`,
-`BEDROOM_PRIVACY=1` and migration 0049. With Stage 1 and `BEDROOM_ACCESS=1`
-it reads the private `bedroom_owners` and `bedroom_guests` relations. On
-its own it reads permanent mainland claims and admits no named guests.
+The hosted island reads the private `bedroom_owners` and `bedroom_guests`
+relations. A local island can test just admission with `ENVIRONMENT=local`,
+`BEDROOM_PRIVACY=1` and migration 0049. Without `BEDROOM_ACCESS=1` that
+preview reads permanent mainland claims and admits no named guests.
 Wake, reconnect, publication and preference writes refresh this snapshot.
 A guest or assignment writer must await the island binding's
 `refreshBedrooms()` before acknowledging a change. Moves and accepted swaps
@@ -271,12 +273,9 @@ later. The binding’s `bedroomRecipients(key)` returns
 current occupant IDs, `relocateBedroom(key, ids)` moves affected occupants
 out before structural changes and omitting the IDs clears the room.
 After a transfer, await `refreshBedrooms()` before sending the new layout.
-Keep this preview local pending integration.
 
-Use `?debug=1&bedrooms=1` with the local Worker for the owner controls
-in the existing room card. When My Room supplies them the card defers to it.
-The island's admission decisions apply even without the preview controls.
-Only the local Worker supplies owner settings and a secured channel.
+Players use **My Room** and the door card without a debug URL. The
+island sends the owner settings and grants secured chat membership.
 The Commons offers Room alongside Island and any Private conversation,
 without switching on entry. Room has its own log and draft. Both clear
 whenever membership changes or ends. Connection loss closes
@@ -287,7 +286,7 @@ pose is required before voice or room membership resumes, including after
 a forced return to the hall. A resumed connection receives any outstanding
 hall correction again until a pose outside the room confirms it. The
 microphone setting stays unchanged. Signing
-out clears the restrictions for solo play. The preview minimap omits
+out clears the restrictions for solo play. The minimap omits
 another bedroom’s occupants, while ordinary poses still draw nearby bodies.
 
 The island checks the coordinates before accepting a body pose, including

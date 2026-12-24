@@ -3,6 +3,7 @@ export { tessQueue };
 export { multiplayerRuntime } from "./multiplayer-runtime.js";
 import * as outlook from "./outlook.js";
 export { outlook };
+export { access as bedroomsEnabled, privacy as bedroomPrivacy } from "./bedroom-features.js";
 export * as interiors from "./bedroom-interiors.js";
 import * as pokerSuites from "./poker-suites.js";
 export {pokerSuites};
