@@ -10412,6 +10412,21 @@ const gameRulesChecks = async (pokerClub) => {
       const asked = [...src.matchAll(/COARSE \? "([A-Z][a-z]+!?)" :/g)].map((m) => m[1]), wrong = asked.filter((w) => !labels.includes(w)), listed = /\["(\w+!?)"\], "Fire/.exec(src.slice(src.indexOf("const TOUCH_GROUPS")))?.[1] ?? /\[\["(Fire)"\], /.exec(src)?.[1];
       record("block words: every button a touch hint names is a real button's label, and each label is one button's", asked.length >= 4 && !wrong.length && labels.length === 9 && new Set(labels.map((w) => w.replace("!", ""))).size === labels.length && listed === labels[0], JSON.stringify({ labels, asked, wrong, listed }));
     }
+    {
+      // The host leaves while a carrier falls past the edge: the next host, who only knows where they are now, drops the
+      // block at the edge beside them, not back by where they started. Alone, and on a teammate's shoulders.
+      const rows = [];
+      for (const map of S.MAPS) for (const pair of [false, true]) {
+        const r = S.create({ map, team: "blue", seed: 2, size: 2, prep: 0 }), a = r.actors[0], mate = r.actors.find((b) => b.team === "blue" && b !== a), f = r.flags.red, W0 = S.ARENA.W;
+        for (const b of r.actors) Object.assign(b, { bot: false, guard: 1e9, flight: 0 });
+        const down = pair ? mate : a; Object.assign(down, { x: W0 + 0.6, z: 0, y: -0.4, vy: -2, grounded: false });
+        if (pair) mate.rider = a.id + 1, Object.assign(a, { ride: mate.id + 1, x: W0 + 0.6, z: 0, y: 1, grounded: false });
+        a.carrying = "red"; f.state = "carried"; f.carrier = a.id;
+        S.settleHooks(r); for (let n = 0; n < 2 / S.CONFIG.STEP && f.state === "carried"; n++) S.tick(r, S.CONFIG.STEP, still());
+        rows.push({ map, pair, rode: !!a.ride, state: f.state, off: +Math.hypot(f.x - W0, f.z).toFixed(1) });
+      }
+      record("block handover: a carrier falling past the edge as the host leaves drops the block beside that edge, on every map, alone or on a teammate", rows.every((q) => q.state === "dropped" && q.off < 6 && q.rode === q.pair), JSON.stringify(rows));
+    }
     // A round of two pages, and the frame that carries one page's sim to the other.
     const pairUp = (tag, arena) => {
       const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena), G = session(52, arena);

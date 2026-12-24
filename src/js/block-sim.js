@@ -1893,6 +1893,8 @@
     for (const t of TEAMS) sim.flags[t].thrower = -1;
     // Nor a rider's line or how far along it they are: both are read back from where they hang.
     use(sim);
+    // Nor where anyone last stood: one in the air or falling is taken to have left the ground beside where they are.
+    for (const a of sim.actors) { a.edgeX = a.x; a.edgeZ = a.z; }
     for (const a of sim.actors) if (a.riding) {
       let near = Infinity;
       for (const t of TEAMS) {
