@@ -60,6 +60,22 @@ flag clears decor or a backup.
 A lost repository clears its ID and decor. The player keeps the claim,
 which follows their next verified link. Revoking the assignment or deleting
 the account removes the claim and its data.
+In the local bedroom preview, D1 stores lock, Do Not Disturb, guest
+suspension, visits while away and window preferences against the owner's
+numeric account. They follow a move. Giving up an ordinary claim, replacement
+or account deletion clears them. The island holds automatic openings,
+a door held open, departure grace and current channel membership in memory.
+It sends each player their own passage decisions and the physical openings.
+Only the owner receives the preferences. Secured room text goes directly
+to the current occupants. The Commons keeps a separate Room draft and
+up to 40 messages in page memory until membership changes or ends.
+The Worker records no bedroom text or visitor
+history. The connection and its hibernation attachment keep the room key
+for a pending return to the hall until the player reports an outside pose
+or gives up the body. They also keep voice-link pauses. Only mutual partners receive the paused status.
+Neither the reason nor a bedroom location is included. Ordinary movement
+is still sent to draw other players.
+
 The opt-in local multiplayer interiors preview keeps the latest open, drawn and
 lit settings and a change number in D1 by numeric owner and saved layout.
 They follow that owner across room moves and remain until account deletion.

@@ -183,7 +183,7 @@ The optional [cross-Room voice bridge](voice-coordinator.md#voice-across-island-
 
 **Held over a lost socket.** Most dropouts are a socket cut for a moment with no close frame (1006: a network blip, a Cloudflare edge restart), the page back within a second or two. The room used to forget the player at once, so everyone saw their Ooga leave and come back and their voice was rebuilt. Now a socket lost without a clean close (`wasClean` false), or closed by its own page with 4001 (`CLOSE_RECONNECT`: net.js closing a dead socket to open a new one at once, after missed pings or a network change), leaves the record held `HOLD_MS` (10 s): the Ooga stands where it was, its voice sessions stay and others keep hearing it, and nothing is broadcast. What only that connection held goes at once, as the page lets go of it at its own close: a cabinet, a hockey or Block Frenzy match, a duel, the doorway, door passes, the Studio, the chalkboard, a private conversation, its Tess queue turn (held as away) and an outdoor grant (retired as at a leave, so no public grant outlives its connection, #667). A held player neither hosts nor follows the NPCs. Every `welcome` carries a `resume` key; the page's next socket asks `/room?resume=<key>`, and the same account with that key takes the record back (`resume`): a new connection token and key, the same Ooga, place and voice sessions, its voice list sent again, and a `welcome` with `resumed: true`, followed by what arriving in its zone sends, which its page forgot at its close (`rearrive`: the locked room's PIN while it is still locked, the air hockey tables, a Block Frenzy match, a doorway crossing under way), after which voice that stayed up is kept (`voice.js` `resumed`) and anything else comes back as after any welcome. The key proves only that it is the same page; the session cookie already lets the account replace its record. Anyone else, a wrong key, or nobody within `HOLD_MS` ends the hold with the `leave` the close would have been (reason `closed`, the inspector's line saying it was held). A clean close (1000, 1001: signing out, a tab left alone, a tab closed) is still a leave at once. The same page back while its old socket still reads open (half-open, or its own close not yet arrived) ends that socket quietly with 4000 `resumed`, and its close later finds no record. The hold is one `setTimeout` per held player, which keeps the room awake those seconds and no longer; a room reset meanwhile closes every socket, so nothing is left held. The inspector logs `hold` and `resume` lines.
 
-Unreadable frames close with 4400. The usual limit is 256 characters. Chat and private messages have their own limits. A pose may append only an exact, valid camera array beyond that budget, at most 84 additional characters. Out-of-bounds poses, unknown types and unusable chat lines are ignored. A pose's fields (position, `g`, `j`, `w`, `v`, `r`) reach its socket's attachment at most once a second (`POSE_SAVE_MS`) or with any other change, and never more than a second after the last pose; the room finds each sender from a map of its sockets rather than reading the attachment. The pending save keeps the room awake up to a second after the last pose, so a room that hibernates has every pose; one reset meanwhile (a deploy included) closes its sockets with it, and every player rejoins and sends their place again. The pure rules are in `worker/src/protocol.js` with their checks in `worker/test/`.
+Unreadable frames close with 4400. The usual limit is 256 characters. Chat, private messages and Room speech have their own limits. A Room line can use the chat frame allowance for JSON escapes and still has a 160-character limit after decoding and cleaning. A pose may append only an exact, valid camera array beyond that budget, at most 84 additional characters. Out-of-bounds poses, unknown types and unusable chat lines are ignored. A pose's fields (position, `g`, `j`, `w`, `v`, `r`) reach its socket's attachment at most once a second (`POSE_SAVE_MS`) or with any other change, and never more than a second after the last pose; the room finds each sender from a map of its sockets rather than reading the attachment. The pending save keeps the room awake up to a second after the last pose, so a room that hibernates has every pose; one reset meanwhile (a deploy included) closes its sockets with it, and every player rejoins and sends their place again. The pure rules are in `worker/src/protocol.js` with their checks in `worker/test/`.
 
 **Live camera.** With `broadcast-v1`, the publishing island page adds `bc` to its normal pose. The first seven values give camera position in centimetres, yaw and pitch in centiradians, mount and length (now always a hovering drone and 0, kept so older pages still read the pose). Flying the drone adds six signed control percentages and the operator’s body yaw and head pitch in centiradians. The Room checks the publisher, scene, body, bounds and placed range. Other players in the same public scene receive these cosmetics in the welcome and subsequent `state.cameras` rows, each with player id and Room timestamp. This requires no media subscription. The ordinary avatar heading stays separate. The operator uses the last stable heading directly overhead. A socket hold clears the camera immediately and a silent sample expires after 800 ms. Camera fields stay out of saved socket attachments.
 
@@ -252,6 +252,84 @@ A changed look or action sample earns a normal pose at the existing 10 Hz limit;
 The extension adds at most 88 JSON characters for `v` at its declared bounds (the full Ooga pose remains below 256), plus the id and receipt time per snapshot row. It adds no idle timer, database write, projectile stream or NPC snapshot field. A remote allocates its small weapon/quaternion state once when its rig is built and reuses it. Build/syntax checks do not establish two-client visual fidelity: carry/primary variants, reload interruption, continuous look, first-person differences and reconnect remain maintainer play-test checks unless an explicit runtime test run is requested.
 
 Old open pages still understand Ooga poses but interpret `gorilla:<handle>` as an unknown Ooga handle. They can show a hashed Ooga alongside their still-active local gorilla, rather than the remote companion. Refresh all participating pages together for multiplayer companion play; the room does not negotiate client versions. The extension carries locomotion, not attacks, captive Oogas, throws or authoritative combat damage.
+
+### Bedroom admission
+
+The preview runs only on the local island with `ENVIRONMENT=local`,
+`BEDROOM_PRIVACY=1` and migration 0049. With Stage 1 and `BEDROOM_ACCESS=1`
+it reads the private `bedroom_owners` and `bedroom_guests` relations. On
+its own it reads permanent mainland claims and admits no named guests.
+Wake, reconnect, publication and preference writes refresh this snapshot.
+A guest or assignment writer must await the island binding's
+`refreshBedrooms()` before acknowledging a change. Moves and accepted swaps
+do this by default. An editor transfer already running inside the island
+passes `false` as the fourth argument to `changeRoom` and refreshes locally.
+Migration 0049 mirrors Do Not Disturb to the Stage 1 knock settings in
+the same transaction. Both 0048 and 0049 use `IF NOT EXISTS` for the
+shared settings table so a standalone preview can take the other migration
+later. The binding’s `bedroomRecipients(key)` returns
+current occupant IDs, `relocateBedroom(key, ids)` moves affected occupants
+out before structural changes and omitting the IDs clears the room.
+After a transfer, await `refreshBedrooms()` before sending the new layout.
+Keep this preview local pending integration.
+
+Use `?debug=1&bedrooms=1` with the local Worker for the owner controls
+in the existing room card. When My Room supplies them the card defers to it.
+The island's admission decisions apply even without the preview controls.
+Only the local Worker supplies owner settings and a secured channel.
+The Commons offers Room alongside Island and any Private conversation,
+without switching on entry. Room has its own log and draft. Both clear
+whenever membership changes or ends. Connection loss closes
+the controls and allows exit without retaining permission to enter. A
+held bedroom socket loses its Room token and both directions of voice,
+including links. The media sessions can survive the hold. A fresh accepted
+pose is required before voice or room membership resumes, including after
+a forced return to the hall. A resumed connection receives any outstanding
+hall correction again until a pose outside the room confirms it. The
+microphone setting stays unchanged. Signing
+out clears the restrictions for solo play. The preview minimap omits
+another bedroom’s occupants, while ordinary poses still draw nearby bodies.
+
+The island checks the coordinates before accepting a body pose, including
+a gorilla, and checks a separate pet position before relaying it. Driving
+a pet alone grants no room membership or occupant nameplates. If the pet
+loses access while the driver is outside, the island clears its last
+position without waiting for movement. Control returns to the Ooga and
+the pet follows again.
+
+A deliberate public opening admits a flying visitor or a separately
+controlled pet only across the window aperture. Both use the same inset
+glass plane and crossing limits. An automatic opening for another account
+never grants passage. A pet crossing lasts only while that same window is
+public and the pet stays inside. A claim refresh cannot turn old
+coordinates into a window visit. Leaving the zone or releasing a body
+clears its last bedroom position. The island also discards broadcast mounts
+with a body or camera inside a claimed bedroom. The island sends the physical
+openings separately from personal admission and returns a refused body to
+the common walk. An owner can hold the door only while inside. The previous
+lock survives. Do Not Disturb suppresses public openings and incoming swap
+offers. Guests who require an owner present have one minute to leave after
+an ordinary departure and five after a dropped socket.
+
+A private channel exists only during a secured visit. The socket must
+present its current membership token to speak. Opening a public entrance,
+unlocking, losing access or leaving invalidates the token. There is no
+replay. The voice plan filters ordinary pulls in both directions and
+rechecks active subscriptions on changes. A closing panel retains its voice
+route until the opening is covered. The listener scales its gain during
+the slide. A manual voice-link pause and
+an optional automatic pause during secured visits affect both directions
+of island and linked Ooga Chat audio. When the island wakes it restores
+these pauses before sending Ooga Chat its first partner list. Pausing leaves the link graph and
+ordinary proximity permissions intact. The Online Oogas panel withholds
+the distance and camera shortcut for someone in another bedroom.
+
+The hub checks the final eye of a targeted or pet view against the same
+socket decisions as the ordinary camera sweep. The pet camera also checks
+the distance from the pet's body to its eyes so a long muzzle cannot see
+through a closed panel. Overhead cutaways keep a
+rock ceiling over other players’ rooms and entrance passages. Glass and
+open doors still give a natural view from outside.
 
 ### Online Oogas across rooms
 

@@ -435,7 +435,7 @@ export const parseClientMessage = (text) => {
   if (extendedPose) {
     if (text.length > MESSAGE_MAX + CAMERA_MAX) return false;
   } else if (text.length > MESSAGE_MAX) {
-    if (!text.startsWith(CHAT_PREFIX) && !text.startsWith(PM_PREFIX)) return false;
+    if (!text.startsWith(CHAT_PREFIX) && !text.startsWith(PM_PREFIX) && !text.startsWith('{"t":"bedroom","op":"say",')) return false;
     if (text.length > CHAT_FRAME_MAX) return null;
   }
   let msg;
@@ -449,7 +449,8 @@ export const parseClientMessage = (text) => {
     if (msg.t !== "pose" || !broadcastWire.valid(msg.bc)) return false;
     const suffix = ',"bc":[' + msg.bc.join(",") + ']}';
     if (!text.endsWith(suffix) || text.length - suffix.length + 1 > MESSAGE_MAX) return false;
-  } else if (text.length > MESSAGE_MAX && msg.t !== "chat" && msg.t !== "pm") return false;
+  } else if (text.length > MESSAGE_MAX && msg.t !== "chat" && msg.t !== "pm" &&
+      !(msg.t === "bedroom" && msg.op === "say")) return false;
   if (msg.t === "site-roster-resync") return { t: msg.t };
   if (msg.t === "cabinet") {
     const seat = CABINETS.get(msg.id);
@@ -574,6 +575,18 @@ export const parseClientMessage = (text) => {
     if(msg.floor!==0 && msg.floor!==rollers.HEIGHT)return null;
     if(msg.check===true)return msg.floor===0?{t:"lift",floor:0,check:true}:null;
     return {t:"lift",floor:msg.floor};
+  }
+  if (msg.t === "bedroom") {
+    const { op, key, on, token } = msg;
+    if (op === "pause" || op === "auto") return typeof on === "boolean" ? { t: msg.t, op, on } : null;
+    if (op === "say") {
+      if (typeof token !== "string" || token.length !== 36 || typeof msg.text !== "string") return null;
+      const line = sanitizeChat(msg.text);
+      return line && line.length <= CHAT_MAX ? { t: msg.t, op, token, text: line } : null;
+    }
+    if (!["locked", "dnd", "suspend", "away", "held", "pane"].includes(op) ||
+        typeof key !== "string" || key.length > 48 || typeof on !== "boolean") return null;
+    return { t: msg.t, op, key, on };
   }
   if (msg.t === "suite")return pokerSuites.parse(msg);
   if (msg.t === "treasury") return Number.isInteger(msg.index) && msg.index>=0 && msg.index<TREASURY.stations.length ? {t:msg.t,index:msg.index} : null;

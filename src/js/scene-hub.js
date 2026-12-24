@@ -14,6 +14,7 @@
   const yawParam = parseFloat(params.get("yaw"));
   // Debug-only clock params: hour pins the hour, daylen is the day length in seconds.
   const DEBUG = params.has("debug");
+  const previewDoors = DEBUG && params.get("bedrooms") === "1";
   const DEBUG_POOL_BLOCK = DEBUG && params.get("poolblock") === "1";
   const DEBUG_GORILLA_MOVE = DEBUG && (params.get("gorillamove") === "1" || params.get("climbers") === "1");
   const DEBUG_GORILLA_RAGE = DEBUG && params.get("gorillarage") === "1";
@@ -2610,9 +2611,34 @@
     medium: { bedding: 15, fine: 8 },
     low: { bedding: 12, fine: 7 }
   };
+  const returnToHall = (at, player) => {
+    BL.bedroomSession.corrected();
+    // Keep possession and equipment. The server picks a free spot on the
+    // ring. Check local props too, which aren't present in the Worker.
+    const radius = Math.hypot(at.x, at.z), angle = Math.atan2(at.x, -at.z);
+    for (let i = 0; i < 13; i++) {
+      const a = angle + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 1.1 / radius;
+      const x = Math.sin(a) * radius, z = -Math.cos(a) * radius;
+      if (!navigationClearAt(x, at.y, z, 0.5, 2.1)) continue;
+      const others = remotes?.actors();
+      let free = true;
+      if (others) for (const o of others) if (Math.abs(o.y - at.y) < 2 && (o.x - x) ** 2 + (o.z - z) ** 2 < 1) { free = false; break; }
+      if (free) { at.x = x; at.z = z; break; }
+    }
+    if (clankerPlay?.player) {
+      const old = player.root.position, dx = at.x - old.x, dy = at.y - old.y, dz = at.z - old.z;
+      clankers.respawn(player, at.x, at.y, at.z);
+      clankerPlay.respawn(dx, dy, dz);
+    } else {
+      if (crew.sleeping) crew.wakePlayer();
+      pilot.navigate({ position: at, yaw: -angle, pitch: 0, dist: 3, keepView: true });
+    }
+    hud.toast("Room access changed. You’re back in the hall.");
+  };
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
-    headquarters.mainRooms.step(now, p, p.y - feet, dt);
+    if (player && BL.bedroomSession.correction) returnToHall(BL.bedroomSession.correction, player);
+    headquarters.mainRooms.step(now, p, p.y - feet, dt, remotes?.actors(), player?.pet);
     BL.bedroomPower.step(headquarters, player && p, dt);
     if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
@@ -8525,7 +8551,9 @@
     }
     return true;
   };
-  const cameraSegmentClear = (x, y, z, toX, toY, toZ) => cameraClearAt(toX, toY, toZ) && island.voxelSegmentClearAt(x, y - CAMERA_RADIUS, z, toX, toY - CAMERA_RADIUS, toZ, CAMERA_RADIUS, CAMERA_RADIUS * 2) && entranceSegmentClear(x, y, z, toX, toY, toZ) && bedSegmentClear(x, y - CAMERA_RADIUS, z, toX, toY - CAMERA_RADIUS, toZ, CAMERA_RADIUS, CAMERA_RADIUS * 2);
+  const cameraSegmentClear = (x, y, z, toX, toY, toZ) => cameraClearAt(toX, toY, toZ) && island.voxelSegmentClearAt(x, y - CAMERA_RADIUS, z, toX, toY - CAMERA_RADIUS, toZ, CAMERA_RADIUS, CAMERA_RADIUS * 2) && entranceSegmentClear(x, y, z, toX, toY, toZ)
+    && (!BL.mainRoom.cameraClear || BL.mainRoom.cameraClear(x, y, z, toX, toY, toZ, CAMERA_RADIUS))
+    && bedSegmentClear(x, y - CAMERA_RADIUS, z, toX, toY - CAMERA_RADIUS, toZ, CAMERA_RADIUS, CAMERA_RADIUS * 2);
   const sleepEyeFloorAt = (player) => player.bedroll.y + (player.bedroll.sleep?.pillowTop || 0) + CAMERA_RADIUS;
   // Start the sweep on the same side of a floor as the drawn head. On long
   // legs the unadjusted anchor can already be in the room above.
@@ -9530,6 +9558,7 @@
       RENDER_OPTS.cutawayFade = RENDER_OPTS.cutawayRockMix = RENDER_OPTS.cutawayRegionCount = 0;
       if (cloudPlaying()) cloudMask();
     }
+    BL.mainRoom.protectView?.(CAMERA_RADIUS, RENDER_OPTS.birdsEyeCutaway, cutawayHeightAt, player?.pet);
     updateAreaLabel();
     if (POSITION_DEBUG && elapsed >= positionDebugNext) {
       positionDebugNext = elapsed + 0.1;
@@ -12454,7 +12483,7 @@
     hud.renew(ctx.signal);
     hud.restoreBoards(jumbotronBoard);
     hud.setDestinations(["pile", "lab", "mirror", "underground", "hq-balcony", "basement", "b1-balcony", "disc", "mempool", "factory", "arcade", "bca", "bifrost", "timechain", "repos"]);
-    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, assignRooms, { renderer, camera, showBed });
+    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, assignRooms, { renderer, camera, showBed, previewDoors });
     input.resume(); pilot.resume(); clankerPlay.resume(); chalkboard.resume();
     islandGuide.resume();
     startIslandWorld();
@@ -12797,7 +12826,7 @@
     yield* pause(slice);
     let cloudNodeStart = root.children.length;
     headquarters = buildHeadquarters();
-    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, assignRooms, { renderer, camera, showBed });
+    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, assignRooms, { renderer, camera, showBed, previewDoors });
     cloudRememberNodes(cloudNodeStart);
     yield* pause(slice);
     const bedrolls = headquarters.mattresses;

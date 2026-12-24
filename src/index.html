@@ -628,9 +628,11 @@
           <h2><span data-sign>Online Oogas</span></h2>
           <span class="panel-chip" id="players-count" data-tone="idle">Offline</span>
         </header>
+        <button type="button" id="players-pause-links" hidden></button>
         <details class="players-settings" id="players-settings">
           <summary>Advanced settings</summary>
           <div class="players-settings-content">
+            <label class="players-speak" hidden><input type="checkbox" id="players-auto-pause"> Automatically pause voice links in locked bedrooms</label>
             <div class="players-hearing" id="players-hearing">
               <label class="players-hearing-label" for="players-hearing-range">Hearing range</label>
               <input type="range" id="players-hearing-range" min="1" max="61" step="1" value="61" aria-describedby="players-hearing-help" aria-valuetext="No limit">
@@ -664,12 +666,25 @@
           </details>
           <span class="panel-chip" id="chat-room" data-tone="idle">Offline</span>
           <button type="button" class="chat-tool" id="chat-name-toggle" aria-expanded="false" aria-controls="chat-identity" aria-label="Change your name" title="Change your name" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 2.4l3 3L5.8 13.2 2 14l.8-3.8z" /><path d="M9.2 3.8l3 3" /></svg></button>
-          <button type="button" class="chat-tool chat-full-toggle" id="chat-full" aria-pressed="false" aria-label="Chat full screen" title="Chat full screen"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="chat-full-open" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /><path class="chat-full-shut" d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" /></svg><span class="chat-full-label">Back to game</span></button>
+          <button type="button" class="chat-tool chat-full-toggle" id="chat-full" aria-pressed="false" aria-label="Chat full screen" title="Chat full screen"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="chat-full-open" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /><path class="chat-full-shut" d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" /></svg></button>
         </header>
         <div class="pm-switch" id="pm-switch" role="group" aria-label="Which conversation" hidden>
           <button type="button" class="pm-switch-button" data-pm-view="island" aria-pressed="true">Island</button>
           <button type="button" class="pm-switch-button" data-pm-view="private" aria-pressed="false"><svg class="pm-lock" viewBox="0 0 7 9" shape-rendering="crispEdges" aria-hidden="true"><path class="pm-shackle" fill="currentColor" d="M2 0h3v1H2zM1 1h1v1H1zM5 1h1v3H5z" /><path fill="currentColor" d="M0 4h7v5H0z" /><path fill="#2b1b10" d="M3 5h1v2H3z" /></svg><span id="pm-switch-name">Private</span><span class="tab-count pm-count" id="pm-count" hidden></span></button>
+          <button type="button" class="pm-switch-button" data-pm-view="room" aria-pressed="false" hidden>Room</button>
         </div>
+        <section class="pm" id="bedroom-chat" aria-labelledby="bedroom-title">
+          <p class="pm-title"><svg class="pm-lock" viewBox="0 0 7 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M2 1h3v1H2zM1 2h1v2H1zM5 2h1v2H5zM0 4h7v5H0z" /><path fill="#2b1b10" d="M3 5h1v2H3z" /></svg><span id="bedroom-title"></span></p>
+          <ol class="chat-log slab" id="bedroom-log" role="log" aria-live="polite" aria-label="Bedroom conversation" tabindex="0"></ol>
+          <p class="help pm-note">Only people in this room can read these messages. They clear when you leave or the room opens.</p>
+          <form class="chat-form" id="bedroom-form" autocomplete="off">
+            <span class="chat-field">
+              <input type="text" id="bedroom-input" data-own-escape aria-label="Message this bedroom" placeholder="Message room" maxlength="160" enterkeyhint="send" spellcheck="false" autocorrect="off" disabled>
+              <span class="chat-left" id="bedroom-left" title="Characters left">160</span>
+            </span>
+            <button type="submit" class="chat-send" disabled>Send</button>
+          </form>
+        </section>
         <section class="pm" id="pm" aria-labelledby="pm-title">
           <div class="pm-head">
             <p class="pm-title"><svg class="pm-lock" viewBox="0 0 7 9" shape-rendering="crispEdges" aria-hidden="true"><path class="pm-shackle" fill="currentColor" d="M2 0h3v1H2zM1 1h1v1H1zM5 1h1v3H5z" /><path fill="currentColor" d="M0 4h7v5H0z" /><path fill="#2b1b10" d="M3 5h1v2H3z" /></svg><span id="pm-title">Private</span></p>
@@ -3218,6 +3233,8 @@
   <script src="js/jumbotron.js"></script>
   <script src="js/outlook-chairs.js"></script>
   <script src="js/headquarters-models.js"></script>
+  <script src="js/bedroom-window.js"></script>
+  <script src="js/bedroom-session.js"></script>
   <script src="js/bedroom-use.js"></script>
   <script src="js/bedroom-fire.js"></script>
   <script src="js/bedroom-interiors.js"></script>
@@ -3227,6 +3244,7 @@
   <script src="js/headquarters-33.js" data-defer="hq-stone"></script>
   <script src="js/hq21-flame.js"></script>
   <script src="js/hq21-door.js"></script>
+  <script src="js/bedroom-gates.js"></script>
   <script src="js/hq21.js"></script>
   <script src="js/hq21-art.js"></script>
   <script src="js/hq21-terminal.js" data-defer="hq-hearth"></script>

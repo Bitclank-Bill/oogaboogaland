@@ -57,6 +57,9 @@
   const sheet = $("sheet"), panel = $("players-panel"), list = $("players-list"), status = $("players-status"), count = $("players-count");
   const hearing = $("players-hearing"), range = $("players-hearing-range"), rangeValue = $("players-hearing-value"), V = BL.voice;
   const speak = $("players-speak"), speakBox = $("players-speak-input"), synth = window.speechSynthesis || null;
+  const pause = $("players-pause-links"), auto = $("players-auto-pause");
+  pause.addEventListener("click", () => net.bedroomCommand({ op: "pause", on: !BL.bedroomSession.manual }));
+  auto.addEventListener("change", () => net.bedroomCommand({ op: "auto", on: auto.checked }));
   const muteDuels = $("players-mute-duels");
   muteDuels.addEventListener("change", () => V.setMuteDuels(muteDuels.checked));
   net.subscribeDuel(V.duel);
@@ -339,7 +342,7 @@
       if (!rec) continue;
       let aim = "route", metres = -1, distance = -1, lastKnown = false;
       if (BL.voiceBlend.sameFrame(rec.zone, mine) || Z.sharedFrame(rec.zone, mine)) {
-        if (rec.poseZone === rec.zone) {
+        if (rec.poseZone === rec.zone && !BL.mainRoom?.privateAt?.(rec)) {
           lastKnown = !rec.body;
           aim = lastKnown ? "known" : "player";
           if (placed) { distance = Z.distance(me, rec, s.localOffset); metres = Math.round(distance); }
@@ -361,7 +364,7 @@
         row.distance.title = lastKnown && metres >= 0 ? "Last known location" : "";
         row.note.hidden = !(lastKnown && metres >= 0);
       }
-      const far = radius > 0 && distance >= radius && net.voiceLink(rec.id) !== "linked";
+      const far = radius > 0 && distance >= radius && (net.voiceLink(rec.id) !== "linked" || BL.bedroomSession?.paused(rec.id));
       if (row.far !== far) { row.far = far; row.distance.dataset.far = String(far); }
       const out = !V.inEarshot(row.id);
       if (row.faded !== out) { row.faded = out; row.voice.dataset.far = String(out); faded = true; }
@@ -431,6 +434,14 @@
     if (status.textContent !== words) status.textContent = words;
     status.hidden = !words;
     list.hidden = !live;
+    const session = BL.bedroomSession;
+    pause.hidden = auto.parentNode.hidden = !live || !session?.connected || !s.linked.size;
+    if (!pause.hidden) {
+      auto.checked = session.automatic;
+      pause.disabled = session.quiet && !session.manual;
+      const action = pause.disabled ? "Voice links paused in bedroom" : session.manual ? "Resume all voice links" : "Pause all voice links";
+      pause.textContent = action + " (" + s.linked.size + ")";
+    }
     paintHearing();
     const chip = live ? `${BL.cloudPanel ? BL.cloudPanel.online(s) : s.online} online` : "Offline";
     if (count.textContent !== chip) count.textContent = chip;
@@ -555,7 +566,7 @@
     if (!rec) return;
     if (BL.voiceBlend.sameFrame(rec.zone, s.zone) || Z.sharedFrame(rec.zone, s.zone)) {
       const o = Z.offsetOf(rec.zone), shift = s.localOffset?.(rec);
-      if (rec.poseZone === rec.zone) BL.pilot.turnToward(rec.x + o.x - (shift?.x ?? 0), rec.y + BODY_Y - (shift?.y ?? 0), rec.z + o.z - (shift?.z ?? 0));
+      if (rec.poseZone === rec.zone && !BL.mainRoom?.privateAt?.(rec)) BL.pilot.turnToward(rec.x + o.x - (shift?.x ?? 0), rec.y + BODY_Y - (shift?.y ?? 0), rec.z + o.z - (shift?.z ?? 0));
       return;
     }
     const me = s.self, placed = me.zone === s.zone, step = Z.next(s.zone, rec.zone);
