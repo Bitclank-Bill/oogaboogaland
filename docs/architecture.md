@@ -119,8 +119,10 @@ The local [bedroom pilot](bedroom-laptop.md) uses the writing desk's transform.
 The screen is a versioned canvas on an ordinary depth-tested image surface.
 The host monitors the captured tab at the device rate. A separate 24 kHz
 context feeds the mono relay through a same-origin worklet with no audio output.
-Visitors play the relay in a single context. Direct sound at the desk fades
-into a low-pass filter and HRTF panner between two and three metres. Both paths
+Visitors keep the same audio context when crossing an open threshold.
+Direct sound dominates in the room, mixed with a low-pass filter and HRTF
+panner away from the desk. Outside, the panner points at the opening and
+the mix fades to silence over eight metres from that opening. Both paths
 respect bedroom gates, master volume, laptop volume and mute and stay outside
 the outgoing soundscape mix. The YouTube iframe uses its own player and audio.
 Leaving disposes the tracks, contexts, player and subscriptions.

@@ -56,12 +56,15 @@
       if (stream) for (const track of stream.getTracks()) { track.onended = null; track.stop(); }
       stream = null;
     };
-    const reset = () => {
+    const clearPicture = () => {
       if (document.fullscreenElement === canvas) document.exitFullscreen().catch(() => {});
-      tab?.dispose(); youtube?.dispose();
-      tab = youtube = media = null;
       BL.bedroomLaptop.sunset(canvas.getContext("2d"), canvas.width, canvas.height);
       surface.version++;
+    };
+    const reset = () => {
+      tab?.dispose(); youtube?.dispose();
+      tab = youtube = media = null;
+      clearPicture();
     };
     const stop = () => {
       picking++;
@@ -108,7 +111,7 @@
         link.blur();
       };
       button(controls, "Share browser tab", choose);
-      element(controls, "small", "People in this room can watch. Nearby players may hear tab audio through an open door. Share only what you intend everyone here to see.");
+      element(controls, "small", "People in this room can watch. Nearby players may hear tab audio through an open door or window. Share only what you intend everyone here to see.");
       seek = element(body, "form");
       const time = element(seek, "input");
       time.type = "number"; time.min = 0; time.max = 604800; time.required = true;
@@ -148,17 +151,22 @@
         }
       }
       summary.textContent = owner && msg.media ? msg.viewers + " watching · " + msg.listeners + " outside" : "";
-      if (at !== msg.at || level !== msg.level || !!msg.media !== !!media) {
+      // Crossing an open threshold changes picture access. Keep the same
+      // listener and its playback permission while the audio remains live.
+      if (tab && !stream && at === msg.at && msg.media?.op === "tab" && level !== msg.level) {
+        level = msg.level;
+        if (level === 1) { tab.discardPicture(); clearPicture(); }
+      } else if (at !== msg.at || level !== msg.level || !!msg.media !== !!media) {
         if (media) reset();
         at = msg.at; level = msg.level; media = msg.media;
         note("");
         if (media?.op === "tab") {
           clearTimeout(closeTimer);
           if (owner && !stream) { stop(); return; }
-          tab = BL.bedroomTab.create(surface, stream, send, stop, note);
+          tab = BL.bedroomTab.create(site, surface, stream, send, stop, note);
           tab.volume(volume.value / 100);
           if (media.audio) tab.startAudio();
-          note(media.audio ? "Audio follows the desk and door." : "No audio track. Share again with tab audio enabled.");
+          note(media.audio ? "Audio follows open doors and windows." : "No audio track. Share again with tab audio enabled.");
         } else if (media?.op === "youtube") {
           youtube = BL.bedroomYoutube.create(stage, media, at);
           note(owner ? "Use Seek everyone for shared changes. Player controls are local. If embedding fails, stop and share a tab." :
@@ -197,8 +205,9 @@
   const leave = () => { visit?.dispose(); visit = null; };
   const step = (site, camera, p, feet) => {
     if (!send) return;
+    // The longest approach is 11.63 m from the centre, plus 8 m of hall audio.
     if (!site || feet < site.room.floor - .2 || feet > site.room.ceiling ||
-        Math.hypot(p.x - site.room.x, p.z - site.room.z) > 18) { leave(); return; }
+        Math.hypot(p.x - site.room.x, p.z - site.room.z) > 20) { leave(); return; }
     if (visit?.site !== site) { leave(); visit = mount(site); }
     visit.step(camera, p, feet);
   };

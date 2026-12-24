@@ -1,23 +1,25 @@
-// The real room publication and parser with three local sockets and a moving door.
+// The real room publication and parser with local sockets on both sides of the room.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import { publishRoom } from "../src/main-room.js";
 import { BedroomLaptop, parseLaptop, VIDEO, AUDIO } from "../src/bedroom-laptop.js";
 
-test("contract: a guest cannot publish and the hall receives only open-door audio", async t => {
+test("contract: a guest cannot publish and each opening carries only nearby audio on its side", async t => {
   const DB = memoryD1(new URL("../migrations/", import.meta.url));
   DB.raw.exec(`INSERT INTO players(id,login,created_at,last_login_at) VALUES(1,'One',1,1);
     INSERT INTO character_repos(player_id,repo_id,checked_at) VALUES(1,101,1)`);
   const key = "HQ-22", angle = 23.04 * Math.PI / 180;
   await DB.batch(publishRoom(DB, 1, 101, { format: 1, room: key, palette: "cedar", lighting: "amber",
     furniture: "writing-desk", art: "none", rug: "none", shelf: ["none", "none", "none"], welcome: "Home" }));
-  const gate = { key, owner: 1, zone: "hq", floor: -7, door: 25.12, radius: 36.75,
+  const gate = { key, owner: 1, zone: "hq", floor: -7, door: 25.12, radius: 36.75, back: 41.05, window: true,
     sin: Math.sin(angle), cos: Math.cos(angle), audible: 1 };
   const player = (id, distance, bedroom) => ({ id, bedroom, zone: "hq", body: "One", login: "One", ws: id,
     x: gate.sin * distance, z: -gate.cos * distance, y: -7, inHub: true, bedroomPose: true });
   const owner = player(1, gate.radius, gate), guest = player(2, gate.radius, gate), hall = player(3, 24, null);
-  const players = new Map([[1, owner], [2, guest], [3, hall]]), sent = [];
+  const outside = distance => ({ ...player(4, gate.back + distance, null), zone: "outside", bedroomPose: false, outsidePose: true });
+  const rider = outside(3);
+  const players = new Map([[1, owner], [2, guest], [3, hall], [4, rider]]), sent = [];
   const laptop = new BedroomLaptop({ players, env: { DB, BEDROOM_EDITOR: "1", ENVIRONMENT: "local",
     SITE_ORIGIN: "http://localhost:8787", BEDROOM_LAPTOP_OWNER: "1" },
     bedrooms: { rooms: new Map([[key, gate]]) }, send: (ws, msg) => sent.push({ ws, msg }) });
@@ -41,6 +43,37 @@ test("contract: a guest cannot publish and the hall receives only open-door audi
   gate.audible = 0;
   laptop.sync();
   assert.ok(sent.some(row => row.ws === 3 && row.msg.level === 0 && !row.msg.media));
+  Object.assign(hall, player(3, gate.door + 1, gate));
+  laptop.sync();
+  assert.equal(hall.laptopLevel, 1);
+  Object.assign(hall, player(3, 24, null));
+  gate.audible = 2;
+  laptop.sync();
+  assert.equal(hall.laptopLevel, 0);
+  assert.ok(sent.some(row => row.ws === 4 && row.msg.level === 1));
+  sent.length = 0;
+  laptop.nextSound = laptop.nextPicture = 0;
+  laptop.frame(owner, picture, VIDEO);
+  assert.deepEqual(sent.map(row => row.ws), [2]);
+  sent.length = 0;
+  laptop.frame(owner, sound, AUDIO);
+  assert.deepEqual(sent.map(row => row.ws), [2, 4]);
+  // Packet checks must revoke the route even before the subscription tick.
+  for (const change of [{ outsidePose: false }, { y: -12.5 }, outside(8.1), { bedroom: {} }]) {
+    Object.assign(rider, outside(3), change);
+    sent.length = 0;
+    laptop.nextSound = 0;
+    laptop.frame(owner, sound, AUDIO);
+    assert.deepEqual(sent.map(row => row.ws), [2]);
+  }
+  Object.assign(rider, outside(3));
+  gate.audible = 0;
+  sent.length = 0;
+  laptop.nextSound = 0;
+  laptop.frame(owner, sound, AUDIO);
+  assert.deepEqual(sent.map(row => row.ws), [2]);
+  laptop.sync();
+  assert.ok(sent.some(row => row.ws === 4 && row.msg.level === 0 && !row.msg.media));
   owner.bedroom = null;
   laptop.sync();
   assert.equal(laptop.source, null);

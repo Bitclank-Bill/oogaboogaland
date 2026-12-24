@@ -16,7 +16,11 @@
     throw Error("Choose a browser tab. Window and desktop sharing are off.");
   };
 
-  const create = (surface, stream, send, stop, status) => {
+  const create = (site, surface, stream, send, stop, status) => {
+    const room = site.room, s = Math.sin(room.angle), c = Math.cos(room.angle);
+    // The sliding panel sits 37 cm behind the entrance, as in hq21-door.
+    const door = Math.hypot(room.entrance.x, room.entrance.z) + .37;
+    const back = Math.hypot(room.back.x, room.back.z);
     const canvas = surface.canvas, g = canvas.getContext("2d");
     let active = true, video, frame, encoding = false, decoding = false, next = 0;
     let ctx, transport, pcm, direct, gain, speaker, filter, source, sender, volume = 1;
@@ -64,7 +68,7 @@
       if (!ctx) return;
       if (stream) await Promise.all([ctx.resume(), transport.resume()]);
       else await ctx.resume();
-      if (active && gain) status(stream && !signal ? "Audio ready. Waiting for sound from the tab." : "Audio follows the desk and door.");
+      if (active && gain) status(stream && !signal ? "Audio ready. Waiting for sound from the tab." : "Audio follows open doors and windows.");
     };
     const startAudio = async () => {
       try {
@@ -89,7 +93,7 @@
               for (let i = 0; i < samples.length; i++) {
                 if (Math.abs(samples[i]) < 32) continue;
                 signal = true;
-                status(ctx.state === "running" ? "Receiving tab audio. Sound follows the desk and door." : "Use Enable audio to listen.");
+                status(ctx.state === "running" ? "Receiving tab audio. Sound follows open doors and windows." : "Use Enable audio to listen.");
                 break;
               }
             }
@@ -123,22 +127,36 @@
       if (!gain || ctx.state !== "running") return;
       point.x = screen[12]; point.y = screen[13]; point.z = screen[14];
       ear.x = listener.x; ear.y = feet + 1.45; ear.z = listener.z;
-      const through = BL.mainRoom.transmission?.(point, ear) ?? 0;
-      const dx = point.x - ear.x, dz = point.z - ear.z;
+      const through = site.gates ? BL.mainRoom.transmission?.(point, ear) ?? 0 : 0;
+      let dx = point.x - ear.x, dz = point.z - ear.z;
+      let distance = Math.hypot(dx, dz);
+      const beyond = Math.min(10, Math.max(0, distance - 2));
+      // In the hall or beyond the glass the opening is the apparent source.
+      // Measure the eight-metre listening radius from that same opening.
+      let outside = 0;
+      if (through && !site.gates.contains(ear)) {
+        const opening = ear.x * s - ear.z * c >= back ? back : door;
+        dx = opening * s - ear.x;
+        dz = -opening * c - ear.z;
+        distance = Math.hypot(dx, dz);
+        outside = Math.min(1, distance / 8);
+      }
       const fx = camera.target.x - camera.position.x, fz = camera.target.z - camera.position.z;
-      const distance = Math.hypot(dx, dz), norm = Math.max(.001, distance * Math.hypot(fx, fz));
+      const norm = Math.max(.001, distance * Math.hypot(fx, fz));
       const t = ctx.currentTime;
       speaker.positionX.setTargetAtTime((dz * fx - dx * fz) / norm, t, .035);
       speaker.positionZ.setTargetAtTime(-(dx * fx + dz * fz) / norm, t, .035);
       filter.frequency.setTargetAtTime(800 + 10500 * through, t, .035);
       const local = BL.sound.muted ? 0 : BL.sound.master * volume;
-      // Full source level at the desk. Fade into positional sound from
-      // two to three metres, with the door and volume applied to both paths.
-      const beyond = Math.max(0, distance - 2), spatial = Math.min(1, beyond);
-      const level = local * through / (1 + .32 * beyond);
+      // Keep most of the original stereo mix across the room. Bring out
+      // direction outside and ease to silence before the relay cuts off.
+      const spatial = .012 * beyond + .75 * outside;
+      const fade = 1 - outside * outside * (3 - 2 * outside);
+      const level = local * through * (1 - .01 * beyond) * fade;
       direct.gain.setTargetAtTime(level * (1 - spatial), t, .035);
       gain.gain.setTargetAtTime(level * spatial, t, .035);
     };
+    let pictures = 0;
     const packet = async (data, magic) => {
       if (stream) return;
       if (magic === 0x31414c42) {
@@ -146,10 +164,11 @@
         return;
       }
       if (decoding) return;
+      const generation = pictures;
       decoding = true;
       try {
         const image = await createImageBitmap(new Blob([new Uint8Array(data, 4)], { type: "image/jpeg" }));
-        if (active && image.width === 640 && image.height === 360) paint(image, 640, 360);
+        if (active && generation === pictures && image.width === 640 && image.height === 360) paint(image, 640, 360);
         image.close();
       } catch { /* The next frame is independently decodable. */ }
       finally { decoding = false; }
@@ -165,7 +184,7 @@
       pcm?.disconnect();
       ctx?.close();
     };
-    return { update, packet, dispose, startAudio, listen, volume: value => { volume = value; } };
+    return { update, packet, dispose, startAudio, listen, discardPicture: () => { pictures++; }, volume: value => { volume = value; } };
   };
   BL.bedroomTab = { select, create };
 })();

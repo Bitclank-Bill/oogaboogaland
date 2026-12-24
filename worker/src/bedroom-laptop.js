@@ -32,20 +32,30 @@ const published = async (db, id, key) => {
   return !check.revoked && check.revision;
 };
 
-const live = (room, p) => !p.held && p.inHub && p.bedroomPose && !!p.body &&
+const present = (room, p) => !p.held && p.inHub && !!p.body &&
   !p.cabinet && !p.bedroomPending && room.players.get(p.id) === p;
+const live = (room, p) => present(room, p) && p.bedroomPose;
 const owns = (room, p, r) => r && r.owner === p.id && p.bedroom === r && live(room, p) &&
   insideBedroom(r.key, p) && pilot(room.env, p.id);
 
-// A closed outer door disallows hall packets even when a window is open.
-// The inner panel must also pass sound from the desk side of a partition.
+// Each opening carries audio only on its own side. Outside the glass a
+// jetpack rider can leave the HQ zone. Require a fresh accepted outdoor pose.
 const audience = (room, p, r, audio) => {
-  if (!live(room, p) || p.zone !== r.zone) return 0;
-  if (p.bedroom === r && insideBedroom(r.key, p)) return 2;
-  if (!audio || p.bedroom && p.bedroom !== r || p.y < r.floor || p.y >= r.floor + 4.25 ||
-      !(r.audible & 1) || r.inner && !(r.audible & 4)) return 0;
-  const along = p.x * r.sin - p.z * r.cos;
-  return along <= r.radius - 4.5 && Math.hypot(r.door - along, p.x * r.cos + p.z * r.sin) < 8 ? 1 : 0;
+  if (!present(room, p) || p.bedroom && p.bedroom !== r) return 0;
+  const here = p.zone === r.zone && p.bedroomPose;
+  if (here && p.bedroom === r && insideBedroom(r.key, p)) return 2;
+  if (!audio || p.y < r.floor || p.y >= r.floor + 4.25) return 0;
+  const along = p.x * r.sin - p.z * r.cos, across = p.x * r.cos + p.z * r.sin;
+  if (along >= r.back) {
+    const outdoor = p.outsidePose && (p.zone === "outside" || p.zone === "between");
+    return !p.bedroom && (here || outdoor) && r.window && (r.audible & 2) &&
+      Math.hypot(along - r.back, across) < 8 ? 1 : 0;
+  }
+  if (!here || r.inner && !(r.audible & 4)) return 0;
+  // An admitted listener in the entrance passage is still inside the outer door.
+  if (p.bedroom === r) return along >= r.door && along <= r.radius - 4.5 ? 1 : 0;
+  if (along > r.door || !(r.audible & 1)) return 0;
+  return Math.hypot(r.door - along, across) < 8 ? 1 : 0;
 };
 
 export class BedroomLaptop {

@@ -111,7 +111,8 @@ that player's limits and offers. There is no public list or move history.
 a video ID and start time or the browser-selected tab and its optional audio
 to the local island. Switching pages in the captured tab changes what others
 see. Admitted viewers in the room receive the picture. Nearby visitors may
-receive tab audio through an open entrance. The owner sees counts for both
+receive tab audio within eight metres of an open door or window on the
+same floor. The entrance passage carries audio only. The owner sees counts for both
 audiences. No microphone access, recording, saved media links or playback
 history. The island holds the current source, time and recipients in memory.
 The embedded YouTube player contacts [external services](external-sources.md)
