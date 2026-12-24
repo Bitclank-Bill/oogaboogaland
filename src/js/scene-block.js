@@ -419,6 +419,8 @@
 
   // P, or Escape once the mouse is free and the view is back on the chase camera, holds the round: nothing moves until
   // P or a click on the view. Escape while held gives the round up for the board, as Escape in play always did.
+  // A live round runs on for everyone: only the visitor's own Ooga stops.
+  const pauseLine = () => (liveRound() ? "The match is still running" : "PAUSED") + (COARSE ? " · Main menu for the board" : " · P or click to play on · Escape for the board");
   const setPaused = (on) => {
     if (phase !== "play" || paused === on) return;
     paused = on;
@@ -429,8 +431,7 @@
     controls.reset();
     if (on) {
       if (locked()) document.exitPointerLock();
-      // A live round runs on for everyone: only the visitor's own Ooga stops.
-      center((liveRound() ? "The match is still running" : "PAUSED") + (COARSE ? " · Main menu for the board" : " · P or click to play on · Escape for the board"), 0);
+      center(pauseLine(), 0);
     } else el.center.hidden = true;
   };
   const TIPS = ["Hold Space in the air to jetpack back to the island.", "Every block you mine wins a pair of Golden AKs, for you or a teammate.", "Hook the block on its stand from across the field.", "Grabbed by a gorilla? Mash Space to fill the meter before it drains.", "A netted carrier's block can be taken by a touch.", "Paint knocks a carrier flat and drops the block."];
@@ -967,6 +968,8 @@
 
   let centerTimer = 0, noticeTimer = 0;
   const center = (text, ms) => {
+    // While paused the reason stays up: a live round's countdown and hits would write over it.
+    if (paused && phase === "play") { text = pauseLine(); ms = 0; }
     el.center.textContent = text;
     el.center.hidden = false;
     window.clearTimeout(centerTimer);
