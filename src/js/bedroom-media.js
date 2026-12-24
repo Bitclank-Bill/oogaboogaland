@@ -23,9 +23,10 @@
     const panel = document.createElement("nav"), live = document.createElement("div");
     panel.className = "bedroom-media slab";
     panel.setAttribute("aria-label", "Room media");
-    live.className = "bedroom-live";
+    live.className = "bedroom-live slab";
     const menu = { panel, live, room: site.room };
     const summary = element(live, "small"), heading = element(panel, "strong", "Laptop");
+    heading.className = "sound-mixer-here";
     const body = element(panel, "div");
     body.className = "bedroom-playback";
     const status = element(body, "p");
@@ -33,38 +34,37 @@
     const note = text => { status.textContent = text; };
     let controls, end, project, seek, stream, tab, youtube, media, at, level, owner = false;
     let picking = 0, disposed = false, closeTimer, responseAt = Date.now();
-    const sound = element(body, "section"), row = element(sound, "div");
-    sound.className = "bedroom-volume";
-    const levelText = element(row, "span");
-    button(row, "Enable audio", () => tab?.listen().catch(() => note("Could not resume shared audio.")));
-    const volume = element(sound, "input");
-    volume.type = "range"; volume.min = 0; volume.max = 100; volume.value = 70;
-    volume.setAttribute("aria-label", "Laptop volume");
-    volume.oninput = () => {
-      levelText.textContent = "Volume " + volume.value + "%";
-      tab?.volume(volume.valueAsNumber / 100);
+    const slider = (parent, title, min, max, initial, change) => {
+      const row = element(parent, "div");
+      row.className = "sound-mixer-row sound-mixer-everything";
+      const label = element(row, "label", title), value = element(row, "output"), input = element(row, "input");
+      label.htmlFor = input.id = "bedroom-" + title.toLowerCase();
+      input.type = "range"; input.min = min; input.max = max; input.value = initial;
+      const paint = () => {
+        value.textContent = input.value + "%";
+        input.style.setProperty("--fill", (input.valueAsNumber - min) * 100 / (max - min) + "%");
+      };
+      input.oninput = () => { paint(); change(input.valueAsNumber); };
+      paint();
+      return { row, input, paint };
     };
-    volume.oninput();
+    const sound = element(body, "section");
+    button(sound, "Enable audio", () => tab?.listen().catch(() => note("Could not resume shared audio.")));
+    const volume = slider(sound, "Volume", 0, 100, 70, value => tab?.volume(value / 100));
     // The owner frames the picture sent to both room displays and guests.
     // Fullscreen fit below is a local choice and never changes that picture.
     const framing = element(body, "section");
-    const framingRow = element(framing, "div");
     let fill = true;
-    const sizing = button(framingRow, "Fit entire picture", () => {
+    const sizing = button(framing, "Fit entire picture", () => {
       fill = !fill;
       sizePicture();
     });
-    const zoomText = element(framingRow, "span");
-    const zoom = element(framing, "input");
-    zoom.type = "range"; zoom.min = 100; zoom.max = 200; zoom.value = 100;
-    zoom.setAttribute("aria-label", "Extra zoom on room screens");
     const sizePicture = () => {
       sizing.textContent = fill ? "Fit entire picture" : "Fill video";
-      zoom.hidden = zoomText.hidden = !fill;
-      zoomText.textContent = "Zoom " + zoom.value + "%";
-      tab.crop.set(fill, fill ? zoom.valueAsNumber / 100 : 1);
+      zoom.row.hidden = !fill;
+      tab.crop.set(fill, fill ? zoom.input.valueAsNumber / 100 : 1);
     };
-    zoom.oninput = sizePicture;
+    const zoom = slider(framing, "Zoom", 100, 200, 100, sizePicture);
     // The host can show the source directly, without baking the desk's
     // 16:9 padding into fullscreen. The video stays muted in both views.
     const viewer = element(stage, "div");
@@ -78,7 +78,8 @@
     const exit = () => {
       if (document.fullscreenElement === viewer) document.exitFullscreen().catch(() => {});
     };
-    button(bar, "Exit fullscreen", exit);
+    fit.className = "menu-button";
+    button(bar, "Exit fullscreen", exit).className = "menu-button";
     const full = button(body, "Fullscreen", () => {
       const fitted = !tab.crop || !fill;
       viewer.classList.toggle("fitted", fitted);
@@ -166,6 +167,7 @@
         if (youtube) write("youtube", { id: media.id, start: time.valueAsNumber });
       };
       end = button(live, "Stop", stop);
+      end.className = "menu-button";
     };
     const render = () => {
       live.hidden = !owner || !media && !stream;
@@ -181,7 +183,7 @@
       framing.hidden = !owner || !tab?.crop;
       full.hidden = !tab || level !== 2 || !viewer.requestFullscreen;
       sound.hidden = !tab || !media.audio;
-      volume.hidden = levelText.hidden = !tab?.monitor;
+      volume.row.hidden = !tab?.monitor;
       rejoin.hidden = !youtube;
       showMedia(owner || media ? menu : null);
     };
@@ -215,10 +217,11 @@
           tab = BL.bedroomTab.create(site, surface, stream, send, stop, note);
           if (tab.crop) {
             fill = tab.browser;
-            zoom.value = 100;
+            zoom.input.value = 100;
+            zoom.paint();
             sizePicture();
           }
-          tab.volume(volume.value / 100);
+          tab.volume(volume.input.valueAsNumber / 100);
           if (media.audio) tab.startAudio();
           else note(owner ? "Sharing video only. To include sound, share again and enable audio if offered." : "The host is sharing video only.");
         } else if (media?.op === "youtube") {

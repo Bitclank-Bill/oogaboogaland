@@ -318,7 +318,7 @@
     let below = false, claim = null, claimOf = null, beside = "", claimAt = 0;
     let login = null, custom = false, backup = null, busy = false, folded = false, ready = false;
     const card = document.createElement("aside");
-    card.className = "hq-claim"; card.hidden = true;
+    card.className = "hq-claim menu-panel banner-panel"; card.hidden = true;
     card.setAttribute("role", "dialog");
     card.setAttribute("aria-label", "Room controls");
     card.innerHTML = '<header class="sound-mixer-head"><h2></h2><time></time>' +
@@ -328,9 +328,9 @@
       '<button type="button" data-action="release">Give up reservation</button></nav>';
     const [title, timer, close, note, fallback, primary, check, release] = card.querySelectorAll("h2,time,button,p,textarea");
     const bar = document.createElement("div"), reopen = document.createElement("button");
-    bar.className = "hq-room-bar"; bar.hidden = true;
+    bar.className = "hq-room-bar banner-action"; bar.hidden = true;
     card.id = "hq-room-controls";
-    reopen.className = "hq-reopen"; reopen.type = "button";
+    reopen.className = "hq-reopen menu-button"; reopen.type = "button";
     reopen.setAttribute("aria-controls", card.id);
     reopen.setAttribute("aria-haspopup", "dialog");
     bar.append(reopen);
@@ -520,7 +520,7 @@
       }
       render();
     };
-    // One room card for the door, the whole interior and nearby tab audio.
+    // One room card for the door, the whole interior and nearby shared audio.
     // Keep Stop and the audience visible even with the card folded.
     let interior = null, media = null;
     const showMedia = next => {

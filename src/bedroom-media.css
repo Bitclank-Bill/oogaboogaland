@@ -1,23 +1,11 @@
 /* Use the existing HQ card, nav buttons and theme tokens. Keep a live
    share reachable above the native video when the card is closed. */
-.hq-room-bar, .bedroom-live, .bedroom-media form, .bedroom-playback > section > div {
-  display: flex; align-items: center; gap: 8px;
-}
-.hq-room-bar { max-width: calc(100% - 16px); width: max-content; justify-content: center; flex-wrap: wrap; }
+.hq-room-bar, .bedroom-live, .bedroom-media form { display: flex; align-items: center; gap: 8px; }
+.hq-room-bar { justify-content: center; flex-wrap: wrap; }
 .hq-claim:has(.bedroom-media), .hq-room-bar:has(.bedroom-live) { z-index: 45; }
 .hq-claim .bedroom-switches:has(button:nth-child(3):not([hidden])) button:nth-child(4) { grid-column: auto; }
-.hq-room-bar .bedroom-live {
-  padding: 4px 4px 4px 12px; border-radius: var(--ui-r, var(--radius)); background: var(--planks);
-  border: 1px solid var(--wood-edge); color: var(--paper);
-}
+.bedroom-live { padding: 4px 4px 4px 12px; }
 .bedroom-live small { margin-right: auto; font-variant-numeric: tabular-nums; }
-.hq-room-bar .bedroom-live button, .bedroom-screen button {
-  padding: 8px 12px; min-height: 40px; cursor: pointer; border: 1px solid var(--wood-edge);
-  border-radius: var(--ui-r-btn, 6px); background: var(--stone); color: var(--paper); font: inherit; font-weight: 600;
-}
-.hq-room-bar .bedroom-live button:is(:hover, :focus-visible), .bedroom-screen button:is(:hover, :focus-visible) {
-  border-color: var(--ui-highlight, var(--accent-text));
-}
 .hq-claim:has(.bedroom-media) > * { flex-shrink: 0; }
 .hq-claim .bedroom-media, .bedroom-playback, .hq-claim .bedroom-media section {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; min-width: 0; padding: 0;
@@ -25,23 +13,9 @@
 .hq-claim .bedroom-media { padding: 12px; }
 .hq-claim .bedroom-media [hidden], .bedroom-media p:empty, .bedroom-live small:empty { display: none; }
 .hq-claim .bedroom-media section { overflow: visible; }
-.bedroom-media small { color: var(--ui-muted, var(--paper)); font-size: 13px; line-height: 1.4; }
-.bedroom-playback > section > div { justify-content: space-between; font-variant-numeric: tabular-nums; }
-.bedroom-media form input {
-  flex: 1 1 0; min-width: 0; padding: 9px; border: 1px solid var(--ui-face-edge, var(--wood-edge));
-  border-radius: var(--ui-r-in, 6px); background: var(--ui-face, var(--tablet)); color: inherit; font: inherit;
-}
-.bedroom-media input::placeholder { color: var(--ui-muted, var(--ink-muted)); }
-.bedroom-media input[type="range"] {
-  width: 100%; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer; touch-action: pan-y;
-  accent-color: var(--ui-on, var(--accent)); min-height: 28px;
-}
-body[data-ui="next"][data-active-scene="hub"] .hq-claim nav button[aria-pressed="true"] {
-  background: var(--ui-on-face); border-color: var(--ui-on); color: var(--ui-on-text);
-}
+.bedroom-media form input { flex: 1 1 0; min-width: 0; align-self: stretch; }
 @media (pointer: coarse) {
-  .hq-room-bar .bedroom-live button, .bedroom-media form input { min-height: 44px; }
-  .bedroom-media form input { font-size: 16px; }
+  .bedroom-media form input { min-height: 44px; font-size: 16px; }
 }
 .bedroom-screen:not(:fullscreen) { display: none; }
 .bedroom-screen:fullscreen { background: black; width: 100vw; height: 100vh; padding: 0; overflow: hidden; }
