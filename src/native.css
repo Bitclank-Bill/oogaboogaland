@@ -63,6 +63,8 @@
    every panel and dialog built from them follows without a rule of its own. */
 body[data-ui="next"] {
   --ui-r: 12px; --ui-r-btn: 10px; --ui-r-in: 7px; --ui-r-pill: 99px;
+  /* Transparent padding makes the touch target larger while the painted face keeps its inner radius. */
+  --ui-close-pad: 8px; --ui-r-close: calc(var(--ui-r-in) + var(--ui-close-pad));
   /* A window's resize lines: an edge's line, and a corner's, drawn just outside the window's own corner. */
   --ui-r-line: 2px; --ui-r-glow: calc(var(--ui-r) + 1px);
   /* The one margin between the screen's edges and the buttons at its top: over the rail and the equipment row, beside

@@ -19636,7 +19636,7 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
   body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close, .duel-close,
     .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
     #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button) {
-    width: 44px; height: 44px; padding: 8px; border: 0; border-radius: calc(var(--ui-r-in) + 8px);
+    width: 44px; height: 44px; padding: var(--ui-close-pad); border: 0; border-radius: var(--ui-r-close);
     background-clip: content-box; font-size: 16px;
   }
 }
