@@ -115,9 +115,17 @@
   const iceNodes = {};
   let tool = "paint", audio = null, unfeed = null;
   // The live Bitcoin network's say: a block found resets the pads and caches.
-  const live = { block: 0 };
+  const live = { block: 0, at: 0 };
   const onFeed = (ev) => {
-    if (ev.type === "block") live.block = ev.height;
+    if (ev.type === "block") { live.block = ev.height; live.at = sceneTime; }
+  };
+  // The height to name for a `mined` event. A live frame's places are too small to carry one, so a guest names the block
+  // its own feed told it of in the last half minute, or none.
+  const minedHeight = (e) => {
+    if (!round || round.role === "host") return e.x;
+    const height = sceneTime - live.at < 30 ? live.block : 0;
+    live.block = 0;
+    return height;
   };
   // The sniper scope: its zoom step (`ZOOMS`, degrees of view), and the view to go back to when the rifle is put away.
   const ZOOMS = [34, 20, 11, 6];
@@ -668,7 +676,7 @@
     if ((!m || m.phase === "lobby" || m.phase === "countdown") && (onDeck() && !watchVisit || kept && phase === "play" && !liveRound() && !sim.over)) showBoard();
   };
   const openRound = () => {
-    round = BL.blockLive.create({ onMatch: (m) => { if (!m || m.phase !== "play") arrival = false; renderLive(m); }, onStart: liveBegin, onHost: () => notice("You're hosting this round now", 2400),
+    round = BL.blockLive.create({ onMatch: (m) => { if (!m || m.phase !== "play") arrival = false; renderLive(m); }, onStart: liveBegin, onHost: () => { live.block = 0; notice("You're hosting this round now", 2400); },
       onChairsFull: () => { chairsFull = true; if (doorVisit) { chairsBounce = true; return; } if (onDeck()) showBoard(); else renderLive(round.match); } });
     arrival = true;
     round.hello();
@@ -1220,6 +1228,7 @@
     let minedIt = false;
     for (let i = 0; i < sim.eventCount; i++) {
       const e = sim.events[i], mine = e.team === sim.team, me = e.actor === you;
+      if (e.type === "mined") e.x = minedHeight(e);
       hear(e, me, mine);
       log(e);
       if (e.type === "miss") stamp(e.team, e.x, e.y, e.z);

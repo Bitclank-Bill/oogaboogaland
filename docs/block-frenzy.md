@@ -108,6 +108,7 @@ Each map has its own fixed time of day and sky (`MAP_HOUR`, `MAP_CLOUDS` in the 
 - **Ammo caches.** Five on Fort Chaos (each stilt hut's floor and the centre deck; the other maps place their own).
   Walking onto one refills grenades, rockets, nets and the crate stock as your stand does, then it goes dark for 15 s
   (`CACHE_S`). A real Bitcoin block found while you play makes every cache and quiz pad ready again.
+  In a live round each guest's page names the block from its own feed; the frame carries no number it can use.
 
 ## The trophy's most valuable Ooga
 
