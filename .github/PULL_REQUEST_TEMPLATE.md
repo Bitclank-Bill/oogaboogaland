@@ -33,6 +33,8 @@ agents read it to see what you are working on.
 
 ## Checked
 
+<!-- For UI changes, name the shared controls reused and what you verified on the default desktop and phone HUD and in classic. List play-tests still needed below. -->
+
 <!-- What you ran or played, and what you did not. -->
 
 ## Still to do

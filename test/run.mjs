@@ -34655,6 +34655,53 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     Object.values(ok).every(Boolean), JSON.stringify({ ok, list, dialog, hosting, opened, queue, menu, preview: preview.preview, joined, requested, invited, speaking, openSpeaking, left, cohosted, cohostMenu, madeSpeaker, full, withdrawn, offer, cohosting, offerAgain, rejoined }));
 } });
 const TESS_TOURED = `try { localStorage.setItem("ooga-tess-tour", "1"); } catch {}`;
+const roomBanner = phone => ({ name: "room banner", why: "regression: the folded room action left an empty row and overlapped other controls on narrow screens", run: async b => {
+  const result = await b.evaluate(`(async () => {
+    const H = __ooga.headquarters, rooms = H.mainRooms, room = H.hangingSigns[0].room;
+    const net = BL.net.state, enabled = net.characterRepos, saved = window.fetch;
+    const card = document.querySelector(".hq-claim"), reopen = document.querySelector(".hq-reopen");
+    const box = node => node.getBoundingClientRect().toJSON(), note = document.getElementById("mic-note");
+    const rail = box(document.getElementById("rail"));
+    const clear = r => r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= rail.top && r.bottom <= innerHeight &&
+      [...document.querySelectorAll("#rail, .weapon-equipment-row > *, .presets[data-scene=hub]")].every(node => {
+        const other = box(node);
+        return !other.width || r.right <= other.left || r.left >= other.right || r.top >= other.bottom || r.bottom <= other.top;
+      });
+    try {
+      net.characterRepos = true;
+      window.fetch = async (path, options) => path === "/api/characters/published?rooms=1"
+        ? { ok: true, json: async () => ({ rooms: [], keys: [room.roomKey] }) } : saved(path, options);
+      await rooms.refresh();
+      rooms.step(-1, room.entrance, room.floor);
+      card.querySelector(".modal-close").click();
+      BL.hud.showMic({}, false, false);
+      BL.hud.placeMic();
+      const alone = box(reopen);
+      BL.hud.showMic({ micWanted: true, held: true }, false, true);
+      const held = box(note), stacked = box(reopen);
+      BL.hud.showMic({}, false, true);
+      const join = box(note), returned = box(reopen);
+      reopen.click();
+      BL.hud.placeMic();
+      const open = box(card);
+      return { alone, held, stacked, join, returned, open, rail,
+        fits: [alone, held, stacked, returned, open].every(clear),
+        shared: card.matches(".menu-panel") && document.getElementById("sound-mixer").matches(".menu-panel") &&
+          card.querySelector("nav button").offsetHeight > 0 && !reopen.offsetHeight };
+    } finally {
+      window.fetch = saved;
+      net.characterRepos = enabled;
+      rooms.step(-1, room, 0);
+      BL.hud.showMic({}, false, false);
+      BL.hud.placeMic();
+    }
+  })()`);
+  const { alone, held, stacked, join, returned, open, rail } = result;
+  record("room banner: the first visible action takes the free row, hidden voice notes leave no gap and the card clears the controls",
+    result.fits && result.shared && held.height > 0 && stacked.top >= held.bottom && open.top >= returned.top &&
+    (phone ? !join.width && returned.top === alone.top : alone.top === rail.top && join.top === rail.top && returned.top >= join.bottom),
+    JSON.stringify(result));
+} });
 // Exercise the menu handoff with a local identity. Count calls at the network boundary without leaving the page.
 const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest people window owns the only session controls, including after a move, tie and close", run: async b => {
   const folder = join(root, "untracked", "footer");
@@ -34880,7 +34927,7 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
     JSON.stringify({ out, rows, commons, bananas, cloud, expanded, escaped, actions }));
 } });
 for (const phone of [false, true]) scene("hub", { label: "shared footer", query: "ui=next&chats=fixture&character=w-s-bitcoin&pos=0&tessnews=2099-01-01",
-  opts: { ...(phone ? PHONE_SIZE : { w: 1440, h: 960 }), initScript: TESS_TOURED }, steps: [sharedFooter(phone)] });
+  opts: { ...(phone ? PHONE_SIZE : { w: 1440, h: 960 }), initScript: TESS_TOURED }, steps: [roomBanner(phone), sharedFooter(phone)] });
 scene("hub", { label: "hosted chats", query: "chats=fixture&character=w-s-bitcoin&pos=0", opts: { initScript: TESS_TOURED }, steps: [hostedChatsIsland(false)] });
 scene("hub", { label: "hosted chats phone", query: "chats=fixture&character=w-s-bitcoin&pos=0", opts: { ...PHONE_SIZE, initScript: TESS_TOURED }, steps: [hostedChatsIsland(true)] });
 scene("hub", { label: "outdoor travel", query: "islandworld=0", opts: { initScript: `window.BL={};let outdoorCrew;Object.defineProperty(BL,"crew",{configurable:true,get:()=>outdoorCrew,set:value=>{outdoorCrew=value;const create=value.create;value.create=ctx=>{window.__outdoorTravelContext=ctx;return create(ctx);};}});` }, steps: [hubOutdoorTravel] });

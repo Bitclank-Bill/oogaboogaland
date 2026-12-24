@@ -1,7 +1,7 @@
 # The new HUD layout
 
 The new layout replaces the banner, on every page. A page opened with `?ui=classic` runs the old banner instead, as the
-suite (`test/run.mjs` adds it to every page it opens) and the character studio do. The flag is not remembered: the
+character studio and most suite pages do. The runner respects explicit `ui=next` coverage. The flag is not remembered: the
 `ooga-ui` choice the early version kept in localStorage is cleared on load.
 
 ## What goes where
@@ -19,6 +19,10 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   touch screen's target, which switches between carry and combat, show only where the player can switch: not in a game with no Ooga to walk (Drop, Orbit, Mine, the hall's
   machines and cabinets), while a game keeps the Ooga in combat (the ghost hunt), or at a card table; Cloud Hopper keeps
   it. In either layout.
+- **Top centre** starts level with the rail, inside the safe area. Music, the microphone note, pet control,
+  the folded room action and duel controls take only the rows they show. Each line centres where it fits
+  between equipment and rail or drops under the controls. The folded action leaves room for the drawer
+  and the expanded room panel scrolls below the controls. Classic keeps its title above the room action.
 - **Temporary messages** share a stack at the bottom centre. The newest message pushes older ones up. The stack
   fits ten lines of text or half the visible screen height, whichever is smaller. Wrapped lines count separately.
   Timed hints and dropout notices share this space with gameplay and Commons messages. If a new entry
@@ -130,6 +134,25 @@ with the switches below the map.
 Someone else's Ooga or gorilla, tapped, simply stays put: the refusal that it is not the visitor's own goes unsaid
 (`net.unsaid`, checked where `pilot.js`, `clanker-play.js` and the hub would toast it). Every other refusal is still said.
 
+## Menu reference
+
+Use the live menus from the top-right menu button. They exercise the same markup that players use.
+[Building a menu](adding-things.md#a-pop-up-or-menu) covers the shared classes.
+
+| Open | Compare |
+| --- | --- |
+| Sound | Panel, close button, labelled sliders, changing values and reset |
+| Controls | Selected mode, keyboard focus and touch targets |
+| Map | Selected tools, long labels and the narrow layout |
+| HQ room card | Fold and reopen, with a voice notice and without it |
+
+For an authorized play-test use the built page at 1280px wide, 390×844 and in short landscape.
+Start with the default HUD. Try an isolated action, a second action appearing and disappearing,
+wrapped equipment, the drawer, long labels and a keyboard or touch dismissal. Check that only visible
+actions take space and that focus and the last control stay reachable. Repeat in `?ui=classic`.
+Record any unplayed cases in the PR. The hub's desktop and phone sessions explicitly select
+`ui=next` for the room banner and shared footer. The HQ office sessions exercise the classic room card.
+
 ## Files
 
 - `src/js/game-menu.js`: `choose(params)` (the director's, before any HUD is made) and `create()` (the rail and the
@@ -144,7 +167,5 @@ Someone else's Ooga or gorilla, tapped, simply stays put: the refusal that it is
 
 ## Not yet done
 
-- The suite runs every page under `ui=classic`, so no check measures the new layout yet, and the phone-layout checks
-  still measure the classic banner.
 - The games' own HUDs, title cards and dialogs keep their wood. Only what reads the shared tokens has turned to glass.
 - Escape does not open the menu.

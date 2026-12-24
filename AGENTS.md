@@ -35,6 +35,7 @@ The page is static with four live feeds: the mempool.space socket (`mempool.js`)
 - Vanilla JavaScript only: no frameworks, TypeScript, bundler, npm dependencies, external scripts or fonts. `package.json` holds only the build and test scripts.
 - Keep the content policy strict. `src/index.html` allows `self` scripts and styles and `connect-src 'self' https: wss:` (an owner decision so the page can poll its feeds; `'self'` lets local `wrangler dev` reach the Worker over http); the build pins inline blocks by hash, and the Worker's pages (`--page-assets`) load the main script and stylesheet as same-origin files instead. Never add `unsafe-inline`, `unsafe-eval`, or a non-`self` script or style origin.
 - Smallest change that works. No refactors, reformatting or renames the task does not need. Match the surrounding style.
+- For a HUD or menu change, read [the HUD layout](docs/hud-layout.md) and [A pop-up or menu](docs/adding-things.md#a-pop-up-or-menu). Reuse Sound, Controls and Map components and theme tokens. Keep feature CSS to layout. Record default desktop and phone coverage in the PR and list unplayed cases for the maintainer.
 - No console noise. The suite fails a check if the console is not clean.
 - Testing follows the Testing section. Never weaken or skip a check.
 
