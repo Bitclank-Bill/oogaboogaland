@@ -21,7 +21,6 @@ const fixture = () => {
   const directory = mkdtempSync(join(tmpdir(), "equipment-retention-"));
   const write = (path, value) => writeFileSync(join(directory, path), typeof value === "string" ? value : JSON.stringify(value));
   mkdirSync(join(directory, "scripts")); mkdirSync(join(directory, "src/equipment/hats"), { recursive: true });
-  write(".catalog-wrangler.json", { vars: { EQUIPMENT_ENABLED: "1" } });
   write("wrangler.staging.jsonc", { name: "oogaboogaland-staging", vars: { EQUIPMENT_ENABLED: "1", ENVIRONMENT: "staging",
     SITE_ORIGIN: "https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev" } });
   write("scripts/equipment-retention.mjs", "throw new Error('target source must never execute');\n");
@@ -50,11 +49,26 @@ const sharedFixture = () => {
   return { ...f, content, text, hash, first, second, firstVersion, secondVersion, install };
 };
 
+test("rule: both equipment checks read the target Wrangler config and refuse a different environment", async () => {
+  const f = fixture();
+  try {
+    const source = readFileSync(new URL("wrangler.production.jsonc", root), "utf8");
+    f.write("wrangler.production.jsonc", source.replace("{", '{"url":"https://example/a,}", /* comment */ "rows":[1, // note\n ],'));
+    const check = () => preflightEquipmentRetention({ releaseDir: f.directory, environment: "production",
+      fetcher: async () => new Response(null, { status: 404 }) });
+    assert.equal((await check()).enabled, true);
+    assert.equal(validateEquipmentRetention(f.directory, "production", result([])).enabled, true);
+    f.write("wrangler.production.jsonc", readFileSync(join(f.directory, "wrangler.staging.jsonc"), "utf8"));
+    await assert.rejects(check(), /target environment differs/);
+    assert.throws(() => validateEquipmentRetention(f.directory, "production", result([])), /target environment differs/);
+  } finally { f.close(); }
+});
+
 test("forward release retains an older worn version and an empty first deployment is valid", () => {
   const f = fixture();
   try {
-    assert.deepEqual(validateEquipmentRetention(f.directory, result([{ item: item.id, version: item.current }, { item: item.id, version }])), { enabled: true, retained: 2 });
-    assert.deepEqual(validateEquipmentRetention(f.directory, result([])), { enabled: true, retained: 0 });
+    assert.deepEqual(validateEquipmentRetention(f.directory, "staging", result([{ item: item.id, version: item.current }, { item: item.id, version }])), { enabled: true, retained: 2 });
+    assert.deepEqual(validateEquipmentRetention(f.directory, "staging", result([])), { enabled: true, retained: 0 });
   } finally { f.close(); }
 });
 
@@ -63,7 +77,7 @@ test("enabled rollback cannot lose a saved version even when other archives rema
   try {
     f.catalog.items[0].current = item.current; f.catalog.items[0].versions = [item.current];
     f.write("src/equipment/hats/catalog.json", f.catalog);
-    assert.throws(() => validateEquipmentRetention(f.directory, saved), /omits a retained hat version/);
+    assert.throws(() => validateEquipmentRetention(f.directory, "staging", saved), /omits a retained hat version/);
   } finally { f.close(); }
 });
 
@@ -72,12 +86,12 @@ test("shared full geometry retains both item-bound revisions and legacy saves", 
     { item: item.id, version: f.firstVersion }, { item: f.second.item, version: f.secondVersion }];
   try {
     assert.notEqual(f.firstVersion, f.secondVersion, "a shared mesh does not erase item ownership or parent history");
-    assert.deepEqual(validateEquipmentRetention(f.directory, result(rows)), { enabled: true, retained: 3 });
+    assert.deepEqual(validateEquipmentRetention(f.directory, "staging", result(rows)), { enabled: true, retained: 3 });
     assert.deepEqual(await preflightEquipmentRetention({ releaseDir: f.directory, environment: "staging",
       fetcher: hats(async () => Response.json({ format: 1, items: f.catalog.items.map(({ id, versions }) => ({ id, versions })) })) }),
     { enabled: true, retained: 4, wardrobe: 0 });
     f.catalog.items.pop(); f.write("src/equipment/hats/catalog.json", f.catalog);
-    assert.throws(() => validateEquipmentRetention(f.directory, result(rows)), /omits a retained hat version/,
+    assert.throws(() => validateEquipmentRetention(f.directory, "staging", result(rows)), /omits a retained hat version/,
       "retaining the shared blob and another item cannot replace the saved variant identity");
   } finally { f.close(); }
 });
@@ -96,7 +110,7 @@ test("retained revision manifests require complete canonical content with the pi
         f.catalog.items[0].current = revision; f.catalog.items[0].versions.push(revision);
         f.write("src/equipment/hats/catalog.json", f.catalog);
       }
-      assert.throws(() => validateEquipmentRetention(f.directory, result([{ item: item.id, version: f.catalog.items[0].current }])));
+      assert.throws(() => validateEquipmentRetention(f.directory, "staging", result([{ item: item.id, version: f.catalog.items[0].current }])));
     } finally { f.close(); }
   }
 });
@@ -109,7 +123,7 @@ test("a retained revision pins its item, profile and parent even when its shared
         ? equipmentHats.legacyProfile(equipmentHats.items[1].id) : null };
       assert.notDeepEqual(changed, f.second);
       f.write(`src/equipment/hats/${f.secondVersion}.json`, equipmentHats.encode(changed));
-      assert.throws(() => validateEquipmentRetention(f.directory, result([{ item: f.second.item, version: f.secondVersion }])), /archive digest differs/);
+      assert.throws(() => validateEquipmentRetention(f.directory, "staging", result([{ item: f.second.item, version: f.secondVersion }])), /archive digest differs/);
     } finally { f.close(); }
   }
 });
@@ -124,7 +138,7 @@ test("preflight preserves all published versions, including one nobody has selec
   try {
     assert.deepEqual(await preflightEquipmentRetention({ releaseDir: f.directory, environment: "staging", fetcher: hats(fetcher) }), { enabled: true, retained: 2, wardrobe: 0 });
     f.catalog.items[0].versions = [item.current]; f.catalog.items[0].current = item.current; f.write("src/equipment/hats/catalog.json", f.catalog);
-    assert.deepEqual(validateEquipmentRetention(f.directory, result([])), { enabled: true, retained: 0 });
+    assert.deepEqual(validateEquipmentRetention(f.directory, "staging", result([])), { enabled: true, retained: 0 });
     await assert.rejects(preflightEquipmentRetention({ releaseDir: f.directory, environment: "staging", fetcher: hats(fetcher) }), /omits a retained hat version/);
   } finally { f.close(); }
 });
@@ -170,7 +184,7 @@ test("selected archives must exist with their immutable digest and canonical val
         f.catalog.items[0].versions.push(savedVersion); f.write("src/equipment/hats/catalog.json", f.catalog);
         f.write(`src/equipment/hats/${savedVersion}.json`, text);
       }
-      assert.throws(() => validateEquipmentRetention(f.directory, result([{ item: item.id, version: savedVersion }])));
+      assert.throws(() => validateEquipmentRetention(f.directory, "staging", result([{ item: item.id, version: savedVersion }])));
     } finally { f.close(); }
   }
 });
@@ -180,7 +194,7 @@ test("malformed, failed and truncated query results refuse without printing play
   try {
     const inputs = ["{private-account-id", JSON.stringify([{ success: false, results: [] }]), result(Array(257).fill({ item: item.id, version })),
       result([{ item: item.id, version, player_id: "private-account-id" }]), "x".repeat(128 * 1024 + 1)];
-    for (const input of inputs) assert.throws(() => validateEquipmentRetention(f.directory, input), error => !error.message.includes("private-account-id"));
+    for (const input of inputs) assert.throws(() => validateEquipmentRetention(f.directory, "staging", input), error => !error.message.includes("private-account-id"));
   } finally { f.close(); }
 });
 
@@ -188,11 +202,14 @@ test("an explicit feature-off release skips the D1 census while unsupported enab
   const f = fixture();
   try {
     rmSync(join(f.directory, "scripts/equipment-retention.mjs"));
-    assert.throws(() => validateEquipmentRetention(f.directory, result([])), /required target file/);
-    f.write(".catalog-wrangler.json", { vars: { EQUIPMENT_ENABLED: "0" } });
-    assert.deepEqual(validateEquipmentRetention(f.directory), { enabled: false, retained: 0 });
-    f.write(".catalog-wrangler.json", { vars: {} });
-    assert.deepEqual(validateEquipmentRetention(f.directory), { enabled: false, retained: 0 });
+    assert.throws(() => validateEquipmentRetention(f.directory, "staging", result([])), /required target file/);
+    const config = JSON.parse(readFileSync(join(f.directory, "wrangler.staging.jsonc"), "utf8"));
+    config.vars.EQUIPMENT_ENABLED = "0";
+    f.write("wrangler.staging.jsonc", config);
+    assert.deepEqual(validateEquipmentRetention(f.directory, "staging"), { enabled: false, retained: 0 });
+    delete config.vars.EQUIPMENT_ENABLED;
+    f.write("wrangler.staging.jsonc", config);
+    assert.deepEqual(validateEquipmentRetention(f.directory, "staging"), { enabled: false, retained: 0 });
   } finally { f.close(); }
 });
 
