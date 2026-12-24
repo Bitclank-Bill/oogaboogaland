@@ -201,12 +201,15 @@ const existingFile = (dir, path) => {
   return !!file;
 };
 
-const migrationFiles = (row, builder, archived, portrait) => {
-  const files = new Map([["portrait.png", png(portrait)]]);
-  for (const [name, bytes] of legacyFiles(row.handle, builder, archived)) files.set("legacy/" + name, bytes);
+const expectedFiles = (row, files) => {
   if (files.size !== row.migration_files.length || row.migration_files.some(path => !files.has(path)))
     throw new Error("Archive requirements changed. Rebuild Worker data and the game first.");
   return files;
+};
+const migrationFiles = (row, builder, archived, portrait) => {
+  const files = new Map([["portrait.png", png(portrait)]]);
+  for (const [name, bytes] of legacyFiles(row.handle, builder, archived)) files.set("legacy/" + name, bytes);
+  return expectedFiles(row, files);
 };
 
 // Existing bodies are never staged. Their own rendered portrait is the candidate.
@@ -262,8 +265,8 @@ export const verifyBody = async (login, repo, list) => published(ownerCast(login
 export const verifyFiles = (login, repo, row, archived, portrait) => {
   const dir = join(repo, checkedParent(login, repo, row, true));
   const pin = fallbackPins.characters[row.handle], fallback = castSource(row.handle);
-  const expected = pin ? new Map([["portrait.png", pin.portrait], ["legacy/voxel.js", pin.voxel],
-    ["legacy/fit.json", pin.crown], ["legacy/shell.json", pin.shell]])
+  const expected = pin ? expectedFiles(row, new Map([["portrait.png", pin.portrait], ["legacy/voxel.js", pin.voxel],
+    ["legacy/fit.json", pin.crown], ["legacy/shell.json", pin.shell]]))
     : migrationFiles(row, builderFor(fallback), archived, portrait);
   const source = "src/" + row.named + ".js", checks = [];
   for (const path of [source, ...expected.keys()]) {

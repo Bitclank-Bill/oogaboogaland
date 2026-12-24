@@ -236,6 +236,31 @@ the migration on the default branch. For a first body you can instead
 remove that handle from the manifest, keeping the file and other settings.
 Confirm the earlier digest or withdrawal after sync.
 
+### Check a published migration
+
+For one read-only check of the published body and optional backups, build
+the game and Worker data first. Use a fresh public list as above and the
+same Chrome setup as for the migration preview.
+
+```sh
+node scripts/personal-ooga.mjs verify-migration your-login /path/to/ooga untracked/published.json
+```
+
+The body must match the list before the tool checks local files. It follows
+the declared folder, including a former name. It resolves shared OBL helper
+references and compares the editable source with the bake's source stamp
+without running it. A matching stamp alone cannot prove what a builder makes.
+The portrait is compared byte for byte with a fresh rendering of the owner's
+body. The legacy files use the original cast. For a reviewed offline copy
+the portrait and archive use the island's existing file pins instead.
+
+Each file shows `match`, `missing` or `review`. Missing or differing files
+give a nonzero result. A custom portrait, a different PNG encoding or a
+builder saved elsewhere may be intentional. Preserve these and check with
+the owner. Only use [complete](#finish-a-partial-migration) for missing files.
+The check does not publish, verify ownership, change permissions or replace
+the [offline importer](#reviewed-offline-copies).
+
 ### Audit the whole custom cast
 
 After both builds, run this in the same clean OBL checkout.

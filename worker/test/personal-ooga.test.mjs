@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { auditRows, checkLegacy, completion, exportCast, ownerCast, stageRoom, verifyBody } from "../../scripts/personal-ooga.mjs";
+import { auditRows, checkLegacy, completion, exportCast, ownerCast, stageRoom, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
 import { digestOf } from "../src/character-repos.js";
 import { sourceOf } from "../../scripts/character-bake.mjs";
 import { expandHelpers, personalSource, sharedHelpers } from "../../scripts/character-helpers.mjs";
@@ -50,6 +50,9 @@ test("contract: a personal export requires a matching owner, source and empty de
   assert.deepEqual(JSON.parse(text(join(out, "ooga.json"))), { standard: 2, characters: [handle] });
   assert.equal(text(join(out, "character", handle, "character.json")), text(file));
   assert.equal(text(join(out, "character", handle, "src", handle + ".js")), source);
+  const pins = verifyFiles(handle, out, ownerCast(handle, out));
+  assert.deepEqual(pins.filter(c => c.status === "match").map(c => c.path), ["src/w-s-bitcoin.js", "portrait.png"]);
+  assert.deepEqual(pins.filter(c => c.status === "missing").map(c => c.path), ["legacy/voxel.js", "legacy/fit.json", "legacy/shell.json"]);
   assert.throws(() => exportCast(handle, handle, file, out, null, compared), { code: "EEXIST" });
 
   const overlay = join(root, "overlay"), path = join(out, "ooga.json");
@@ -135,13 +138,18 @@ test("contract: a renamed owner's checked-out body must match the current handle
   mkdirSync(join(dir, "src"));
   writeFileSync(join(dir, "src", former + ".js"), "throw new Error('never load');");
   assert.deepEqual(fill().additions, []);
+  const inspect = () => Object.fromEntries(verifyFiles(handle, root, row, archived, ownerArt).map(c => [c.path, c.status]));
+  assert.deepEqual(inspect(), { "src/Bitcoin-Bill.js": "review", "portrait.png": "review", "legacy/voxel.js": "match",
+    "legacy/fit.json": "match", "legacy/portrait.png": "match" });
   rmSync(join(installed, "fit.json"));
+  assert.equal(inspect()["legacy/fit.json"], "missing");
   assert.deepEqual(fill().additions, [[join("characters", former, "legacy/fit.json"), text(join(folder, "fit.json"))]]);
   assert.equal(text(join(dir, "portrait.png")), "my drawing");
   assert.equal(text(body), original);
   cpSync(join(folder, "fit.json"), join(installed, "fit.json"));
   assert.throws(() => legacy(join(out, "duplicate")), /existing legacy/);
   writeFileSync(join(installed, "fit.json"), JSON.stringify({ ...fit, reviewedBody: true }));
+  assert.equal(inspect()["legacy/fit.json"], "review");
   assert.throws(() => legacy(), /fit.json/);
   cpSync(join(folder, "fit.json"), join(installed, "fit.json"));
   writeFileSync(join(installed, "voxel.js"), "throw new Error('never load');");
@@ -152,6 +160,7 @@ test("contract: a renamed owner's checked-out body must match the current handle
   symlinkSync(folder, installed, "dir");
   assert.throws(() => legacy(), /legacy directory/);
   assert.throws(fill, /directory for legacy/);
+  assert.throws(inspect, /directory for legacy/);
   const digest = await digestOf(row.personal);
   const snapshot = (...characters) => writeFileSync(list, JSON.stringify({ standard: 1, characters }));
   snapshot({ handle, digest });
