@@ -1759,7 +1759,8 @@
   const HELP_SCROLL = { ArrowUp: -0.15, ArrowDown: 0.15, PageUp: -0.8, PageDown: 0.8, Home: -Infinity, End: Infinity };
   const onHelpKey = (e) => {
     const box = el.helpBox, by = HELP_SCROLL[e.key];
-    if (box.hidden || (!by && e.key !== "Escape") || panelLive() || e.metaKey || e.ctrlKey || e.altKey) return;
+    // The menu, a dialog or a text field over Help keeps its own keys.
+    if (box.hidden || (!by && e.key !== "Escape") || panelLive() || e.metaKey || e.ctrlKey || e.altKey || BL.controls.uiKey(e)) return;
     if (!by) box.hidden = true;
     else box.scrollTop = Math.abs(by) < 1 ? box.scrollTop + by * box.clientHeight : by > 0 ? box.scrollHeight : 0;
     e.preventDefault();

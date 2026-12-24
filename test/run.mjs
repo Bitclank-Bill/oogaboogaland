@@ -25630,6 +25630,18 @@ const blockTidy = { name: "block tidy start", why: "regression: a round's leftov
     key("?"); const r = h.getBoundingClientRect(), k = h.querySelector("button").getBoundingClientRect(), out = { open: !h.hidden, fits: r.bottom <= innerHeight, close: k.bottom <= innerHeight && k.bottom <= r.bottom }; key("ArrowDown"); out.down = h.scrollTop > 0; key("End"); out.end = h.scrollTop + h.clientHeight >= h.scrollHeight - 2; key("Home"); out.home = h.scrollTop === 0;
     key("Escape"); out.shut = h.hidden && !D.paused; return out; })()`);
   record("block tidy start: Help fits the window with Close in reach, its keys scroll it, and Escape closes it without pausing", Object.values(keys).every(Boolean), JSON.stringify(keys));
+  // OBL's menu over Help keeps its own keys: Escape closes the menu first, and Home moves in a text field there.
+  const at = () => b.evaluate(`({ menu: !document.getElementById("game-menu").hidden, help: !document.getElementById("block-help-box").hidden, paused: __ooga.block.paused, phase: __ooga.block.phase })`);
+  await b.evaluate(`document.getElementById("block-help-btn").click(); document.getElementById("rail-menu").click(); 0`);
+  const over = [await at()];
+  for (let i = 0; i < 2; i++) { await b.key("Escape"); over.push(await at()); }
+  record("block tidy start: with the menu open over Help, Escape closes the menu first and Help second", over[0].menu && over[0].help && !over[1].menu && over[1].help && !over[2].help && over.every((o) => !o.paused && o.phase === "play"), JSON.stringify(over));
+  const field = await b.evaluate(`(() => { document.getElementById("block-help-btn").click(); document.getElementById("rail-menu").click();
+    const f = window.__field = document.createElement("input"); f.type = "text"; f.value = "ooga"; document.getElementById("game-menu").append(f); f.focus(); f.setSelectionRange(4, 4);
+    return { focused: document.activeElement === f, help: !document.getElementById("block-help-box").hidden }; })()`);
+  for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "Home", code: "Home", windowsVirtualKeyCode: 36 });
+  const caret = await b.evaluate(`(() => { const at = window.__field.selectionStart; window.__field.remove(); delete window.__field; document.getElementById("game-menu-close").click(); document.getElementById("block-help-box").hidden = true; return at; })()`);
+  record("block tidy start: with Help open, Home moves to the start of a text field in the menu", field.focused && field.help && caret === 0, JSON.stringify({ field, caret }));
 } };
 const blockWalk = { name: "block walk", why: "rule: W A S D move the visitor's Ooga their way on screen, and Q and E turn it and the camera their way", run: async (b) => {
   await b.key("Enter");
