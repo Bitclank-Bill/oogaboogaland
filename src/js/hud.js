@@ -1107,6 +1107,7 @@
       };
       // A swipe: the picture gives a little under the finger, and past SWIPE_PX across it turns the page on letting go.
       const SWIPE_PX = 40;
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
       let swipePointer = -1, swipeX = 0, swipeY = 0;
       const endSwipe = () => {
         if (swipePointer < 0) return;
