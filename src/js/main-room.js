@@ -172,17 +172,21 @@
       }), -side + 0.064, 2.59, 1.5, Math.PI / 2, 0, pieces?.artWall);
     }
     if (l.rug !== "none") {
-      const node = picture(panel(2.96, 3.36, 300, 340, (g, w, h) => {
+      const size = BL.roomPlacement.dimensions("rug", simple);
+      const node = picture(panel(2 * size.w, 2 * size.d, 300, simple ? 480 : 340, (g, w, h) => {
         g.fillStyle = dark; g.fillRect(0, 0, w, h);
         g.fillStyle = cloth; g.fillRect(15, 15, w - 30, h - 30);
         g.lineWidth = 5; g.strokeStyle = trim; g.strokeRect(9, 9, w - 18, h - 18);
         g.translate(w / 2, h / 2);
         if (l.rug === "diamond") {
-          g.rotate(Math.PI / 4);
-          for (let d = 24; d < 175; d += 35) g.strokeRect(-d / 2, -d / 2, d, d);
+          for (let i = simple ? -1 : 0; i <= (simple ? 1 : 0); i++) {
+            g.save(); g.translate(0, i * 144); g.rotate(Math.PI / 4);
+            for (let d = 24; d < (simple ? 120 : 175); d += 35) g.strokeRect(-d / 2, -d / 2, d, d);
+            g.restore();
+          }
         } else {
           if (row.portable) g.fillStyle = trim;
-          for (let y = -120; y <= 120; y += 30) g.fillRect(-115, y, 230, 7);
+          for (let y = simple ? -240 : -120; y <= (simple ? 240 : 120); y += 30) g.fillRect(-115, y, 230, 7);
         }
       }), 0, 0.016, -1.38, 0, -Math.PI / 2);
       if (row.placements?.rug || initial) BL.roomPlacement.place(node, row.placements?.rug || initial.rug);
@@ -885,6 +889,7 @@
     };
     return { step, cut, dispose, refresh, sites, open, nearby, footstep, fireAt, canvasCullAt, get hearthRoom() { return hearthRoom; },
       beanbagFor: id => laptop?.group.interiors.beanbagFor(id),
+      petRug: cave => laptop?.group.interiors?.petRug(cave),
       get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };
   BL.mainRoom = { create, observed, dress };

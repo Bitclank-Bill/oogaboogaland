@@ -195,10 +195,10 @@
       node(seatBag(), 0, 0, 0, couch);
       // The lower rest ID still owns the rust mesh. Seat 18 shares its frame.
       const bag = (i, frame, label) => {
-        const item = seat(i, frame, 0, .55, .05, label, 0, 1.16);
-        item.seat.y = room.floor + .40;
+        const item = seat(i, frame, 0, .55, .14, label, 0, 1.16);
+        item.seat.y = room.floor + .44;
         item.seat.seatFront = .32;
-        item.seat.recline = -.19;
+        item.seat.recline = -.48;
         item.seat.beanbag = true;
         // Each bag has its own stretch of wall, clear of the other sitter.
         const rust = i === 18, rack = at(side, rust ? 2.69 : -1.48);
@@ -305,6 +305,21 @@
         Math.abs(c * dx - s * dz) <= room.width / 2 && Math.abs(s * dx + c * dz) <= room.depth / 2;
     };
     const inside = (p, feet) => holds(p.x, feet, p.z);
+    // Leave the bag side of the rug clear for feet. A crocodile reaches
+    // 3.23 m behind its hips and 2.25 m ahead, so centre its whole length.
+    const rug = simple && layout.rug !== "none" && (row.placements?.rug || defaults.rug);
+    const petSpot = (across, along) => {
+      const a = rug.yaw * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
+      const p = at(rug.x + across * cos + along * sin, rug.z - across * sin + along * cos);
+      return { x: p.x, y: room.floor, z: p.z, yaw: group.rotation.y + a, walk: true, sit: true };
+    };
+    const companion = rug && petSpot(-.42, 0), croc = rug && petSpot(-1.05, .49);
+    const owner = rug && (BL.characters.ownedBy(row.owner)?.handle || row.owner);
+    const petRug = cave => {
+      const p = cave.root.position;
+      if (!rug || cave.traits.name !== owner || !inside(p, p.y)) return null;
+      return cave.pet.reptile && cave.pet.node.petSize === "large" ? croc : companion;
+    };
     // Canvas otherwise shades the entire island behind the stone before
     // painting the wall over it. Keep the room shell and both sight lines
     // even when the door or curtain is currently drawn.
@@ -601,7 +616,7 @@
     // A pick on any drawer or the chair selects the whole desk in the cutaway.
     const worktopNodes = furnitureNodes?.worktop || null;
     const interior = { homeBed: null, sleeping, nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
-      bunk: !simple, sleepingBag: simple, sleep, canSleep, occupies, beanbagFor, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
+      bunk: !simple, sleepingBag: simple, sleep, canSleep, occupies, beanbagFor, petRug, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
     return interior;
   };
   BL.bedroomInteriors = { preview, fixture, create, sleeper };

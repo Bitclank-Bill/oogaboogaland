@@ -832,7 +832,8 @@
         tx = pet.berthX; tz = pet.berthZ;
       }
       pet.berthed = aboard;
-      const hold = pet.hold, rehold = hold !== pet.held && !(hold || pet.held).walk;
+      const rug = !pet.hold && ctx.petRug?.(cave);
+      const hold = pet.hold || rug || null, rehold = hold !== pet.held && !(hold || pet.held).walk;
       let face = hold ? hold.yaw : aboard ? pet.berthYaw : pet.reptile || cave.jet ? h : r.rotation.y;
       pet.held = hold;
       if (hold) { tx = hold.x; tz = hold.z; }
@@ -848,7 +849,7 @@
       const feet = r.position.y - cave.baseY;
       // The floor it turns up on: its Ooga's, or a held spot's own, where that is the only place it may.
       const apart = !!hold && hold.y !== undefined, level = apart ? hold.y : feet, spots = apart ? 1 : 10;
-      const equipped = !!cave.jet, powered = equipped && !cave.jetRecovering && cave.jetFuel > 0 && (cave.jet.thrust || cave.jet.power > 0);
+      const equipped = !rug && !!cave.jet, powered = equipped && !cave.jetRecovering && cave.jetFuel > 0 && (cave.jet.thrust || cave.jet.power > 0);
       const ownerFloor = groundAt(r.position.x, r.position.z, feet, feet, cave);
       // A tap can end thrust well below 1.2 m. Keep the crocodile flying through the rest of the climb.
       const coasting = longBody && pet.mode === 1 && cave.hopV > 0;
@@ -856,7 +857,7 @@
       // A pet riding the hat never wears its own little jetpack.
       pet.pack.visible = equipped && !pet.ride && !pet.python;
       if (pet.ride) {
-        if (rideHat(cave, dt, equipped, tx, tz, resting)) {
+        if (rideHat(cave, dt, equipped, tx, tz, !rug && resting)) {
           const ride = pet.ride;
           if (pet.reptile) {
             const hoppingDown = pet.mode === 5;
@@ -4594,6 +4595,8 @@
       rest.rack = null;
       if (cave.remoteSeated !== undefined) removeChild(root, rest);
       if (!p.shinR) poseSeatedLegs(p, "stand");
+      p.legL.poseTip = p.legR.poseTip = 0;
+      p.legL.poseYaw = p.legR.poseYaw = 0;
       p.head.poseTip = p.torso.poseTip = p.armL.poseTip = p.armR.poseTip = 0;
       p.torso.poseYaw = p.armL.poseYaw = p.armR.poseYaw = 0;
       cave.restEquipment = null;
@@ -4609,7 +4612,11 @@
         rest.rack = seat.rack;
         putBedWeapons(cave, seat.rack);
       }
-      if (!p.shinR) poseSeatedLegs(p, "seated");
+      // Short legs stretch out on the raised lip. Extended legs keep the
+      // seated knee bend, lifting the heels just clear of the floor.
+      if (!p.shinR) poseSeatedLegs(p, "ground");
+      p.legR.poseTip = p.legL.poseTip = p.legR.long ? -.105 : -.22;
+      p.legL.poseYaw = .13; p.legR.poseYaw = -.13;
       rest.visible = cave.root.visible;
       rest.matrixLiving = !!cave.root.matrixLiving;
       p.club.visible = cave.weapon.primaryOwned;
@@ -6697,6 +6704,7 @@
         standPose(cave);
         if (cave.legForm) parts.legR.seatHeight = Math.max(0, cave.root.position.y - (c.seat.footFloor ?? c.seat.floor));
         if (c.seat.poseLegs) c.seat.poseLegs(parts, true);
+        else if (c.seat.beanbag) poseSeatedLegs(parts, cave.legForm ? "seated" : "ground");
         else if (c.seat.ground) {
           poseSeatedLegs(parts, "ground");
           blinkAtFire(cave);
@@ -10061,8 +10069,8 @@
       const p = cave.parts;
       p.head.poseTip = p.torso.poseTip = p.armL.poseTip = p.armR.poseTip = seat.recline;
       p.torso.poseYaw = p.armL.poseYaw = p.armR.poseYaw = p.head.rotation.y * .64;
-      setVec(p.armL.rotation, -.32, -.24, .38);
-      setVec(p.armR.rotation, -.32, .24, -.38);
+      setVec(p.armL.rotation, -.14, -.24, .44);
+      setVec(p.armR.rotation, -.14, .24, -.44);
       if (cave.modelled) p.forearmL.rotation.x = p.forearmR.rotation.x = -.65;
     };
     const lookPlayer = (heading, pitch, mix, viewRotation = null) => {
@@ -10073,7 +10081,7 @@
       if (seat?.beanbag) {
         const turn = heading - root.rotation.y;
         head.rotation.y = clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), -1.45, 1.45) * mix;
-        head.rotation.x = pitch * mix - seat.recline;
+        head.rotation.x = pitch * mix - seat.recline * .72;
         lounge(player, seat);
         return;
       }
