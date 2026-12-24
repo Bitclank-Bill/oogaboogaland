@@ -368,8 +368,10 @@
         layouts.add(new Option(entry.name + (!state.retained && i === state.active ? " · Active" : ""), i));
       layouts.selectedIndex = index;
       name.value = slot.name;
+      const simple = BL.roomPlacement.simpleStudy(row.layout, row.laptop);
       furniture.replaceChildren();
       for (const key in home) if (BL.roomPlacement.present(row.layout, key) &&
+          (!simple || key !== "cabinet" && key !== "rocker") &&
           (BL.bedroomInteriors || key !== "sofa" && key !== "rocker" && key !== "fireplace"))
         furniture.add(new Option(BL.roomPlacement.name(key, row.layout), key));
       id = reviewing ? design.item : furniture.value;

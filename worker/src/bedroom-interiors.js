@@ -1,6 +1,7 @@
 // The island serializes occupancy at the point of assignment. Only mechanism
 // positions outlive a connection. Neither a pose nor a door key grants access.
 import { bedroomFrame, insideBedroom, roomKeys } from "./main-room.js";
+import { pilot } from "./bedroom-laptop.js";
 import { revisionOf } from "./appearance-revisions.js";
 
 export const enabled = env => env?.BEDROOM_INTERIORS === "1" && env.BEDROOM_ACCESS === "1" &&
@@ -36,7 +37,10 @@ const anchors = {
 };
 const placement = (layout, key, id) => layout.placements?.[id] ||
   globalThis.BL?.roomPlacement?.defaults?.(layout, key)?.[id] || anchors[id];
-const reachable = (p, key, layout, i) => {
+const reachable = (p, key, layout, i, laptop) => {
+  // Keep the permanent IDs. Only the fire, desk chair, sofa and lower bed remain.
+  if (globalThis.BL.roomPlacement.simpleStudy(layout, laptop) &&
+      (i < 10 || i >= 13 && i <= 15 || i === 19 || i === 21)) return false;
   if (!present(p) || !insideBedroom(key, p)) return false;
   const f = bedroomFrame(key), y = p.y - f.floor;
   let x = -p.x * f.cos - p.z * f.sin, z = p.x * f.sin - p.z * f.cos - f.radius;
@@ -226,7 +230,7 @@ export const command = async (room, p, m) => {
     const i = m.i;
     const layout = i >= 0 && JSON.parse(row.layout);
     const granted = i >= 0 && !room.interiorEdits?.has(m.key) && admitted(room, p, m.key) && !p.interior && row.slot === m.slot && (row.operate || chair(i)) &&
-      reachable(p, m.key, layout, i);
+      reachable(p, m.key, layout, i, pilot(room.env, row.owner));
     let ok = false;
     if (granted && i < 13) {
       const result = await write(room.env, p, m, row);

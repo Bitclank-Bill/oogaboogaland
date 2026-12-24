@@ -138,5 +138,9 @@
   };
   const conflict = (layout, placements, key) => Object.keys(placements).find(id =>
     !present(layout, id) || obstruction(id, placements[id], layout, placements, key));
-  BL.roomPlacement = { conflict, home, defaults, bounds, name, present, place, position, same, obstruction, footprint, covers };
+  // Only the local laptop pilot uses the pared-down writing desk preset.
+  // Explicit books, ornaments or window covers keep the full furnishing set.
+  const simpleStudy = (layout, laptop) => !!laptop && layout?.furniture === "writing-desk" &&
+    !layout.architecture?.window?.cover && layout.shelf.every(item => item === "none");
+  BL.roomPlacement = { simpleStudy, conflict, home, defaults, bounds, name, present, place, position, same, obstruction, footprint, covers };
 })();

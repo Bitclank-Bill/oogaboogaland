@@ -56,23 +56,26 @@
       addChild(parent, node);
       return node;
     };
-    // Two lanterns frame the view, above the headboard and the work surface.
-    for (const s of [-1, 1]) {
-      slab(s * 1.6, 2.91, back, 0.38, 0.75, 0.12, dark);
-      accent(s * 1.6, 2.91, back - 0.13, 0.23, 0.49, 0.2);
-      for (const y of [2.62, 3.2]) slab(s * 1.6, y, back - 0.13, 0.34, 0.09, 0.31, trim);
+    const simple = BL.roomPlacement.simpleStudy(l, row.laptop);
+    if (!simple) {
+      // Two lanterns frame the view, above the headboard and the work surface.
+      for (const s of [-1, 1]) {
+        slab(s * 1.6, 2.91, back, 0.38, 0.75, 0.12, dark);
+        accent(s * 1.6, 2.91, back - 0.13, 0.23, 0.49, 0.2);
+        for (const y of [2.62, 3.2]) slab(s * 1.6, y, back - 0.13, 0.34, 0.09, 0.31, trim);
+      }
+      slab(0, 3.28, back, 2.62, 0.77, 0.14, wood);
+      picture(panel(2.54, 0.69, 768, 208, (g, w, h) => {
+        g.fillStyle = dark; g.fillRect(0, 0, w, h);
+        g.strokeStyle = trim; g.lineWidth = 5; g.strokeRect(9, 9, w - 18, h - 18);
+        g.textAlign = "center"; g.fillStyle = trim; g.font = "bold 42px monospace";
+        g.fillText(row.occupant || row.owner, w / 2, 78, w - 60);
+        g.font = "bold 56px sans-serif"; g.fillStyle = "#fff4cc";
+        g.fillText(l.welcome, w / 2, 155, w - 62);
+      }), 0, 3.28, back - 0.075, Math.PI, 0, pieces?.backWall);
+      // Only the detached preview cuts away the window wall from behind.
+      if (pieces?.backWall) picture(noShadow(merge(...parts.splice(0))), 0, 0, 0, 0, 0, pieces.backWall);
     }
-    slab(0, 3.28, back, 2.62, 0.77, 0.14, wood);
-    picture(panel(2.54, 0.69, 768, 208, (g, w, h) => {
-      g.fillStyle = dark; g.fillRect(0, 0, w, h);
-      g.strokeStyle = trim; g.lineWidth = 5; g.strokeRect(9, 9, w - 18, h - 18);
-      g.textAlign = "center"; g.fillStyle = trim; g.font = "bold 42px monospace";
-      g.fillText(row.occupant || row.owner, w / 2, 78, w - 60);
-      g.font = "bold 56px sans-serif"; g.fillStyle = "#fff4cc";
-      g.fillText(l.welcome, w / 2, 155, w - 62);
-    }), 0, 3.28, back - 0.075, Math.PI, 0, pieces?.backWall);
-    // Only the detached preview cuts away the window wall from behind.
-    if (pieces?.backWall) picture(noShadow(merge(...parts.splice(0))), 0, 0, 0, 0, 0, pieces.backWall);
     // The right wall leaves a straight route to the window, the opposite
     // ladder and the standing spot between the two bunks.
     if (l.furniture !== "none") {
@@ -83,7 +86,7 @@
       slab(x + 0.4, 0.86, z, 0.018, 0.05, 2.48, trim);
       for (const end of [-1, 1]) {
         slab(x, 0.4, z + end * 1.08, 0.66, 0.8, 0.13, dark);
-        if (interactive || desk && end < 0) continue;
+        if (simple || interactive || desk && end < 0) continue;
         for (let j = 0; j < 3; j++) {
           const y = 0.21 + j * 0.23;
           slab(x, y, z + end * 0.73, 0.66, 0.215, 0.54, cloth);
@@ -108,42 +111,44 @@
         if (pieces) pieces.worktop = node;
       }
     }
-    const movable = pieces || initial || row.placements?.cabinet, shelfStart = parts.length;
-    const shelf = movable ? 0 : -1.55, edge = movable ? 0 : -side;
-    slab(edge, 1.74, shelf, 0.1, 1.82, 2.55, dark);
-    for (const y of [0.86, 1.2, 2.61]) slab(edge + 0.18, y, shelf, 0.46, 0.085, 2.65, wood);
-    if (!movable) accent(edge + 0.08, 2.53, shelf, 0.12, 0.05, 2.39);
-    if (accents !== parts) {
-      group.accents = createNode({ geometry: noShadow(merge(...accents)), sightHidden: true });
-      addChild(group, group.accents);
-    }
-    for (let i = 0; i < 3; i++) {
-      const x = edge + 0.22, z = shelf + (i - 1) * 0.8, piece = l.shelf[i];
-      if (piece === "plant") {
-        slab(x, 1.4, z, 0.28, 0.32, 0.31, "#c55e36");
-        slab(x, 1.56, z, 0.32, 0.08, 0.36, trim);
-        for (let j = -2; j <= 2; j++) slab(x, 1.72, z + j * 0.09, 0.21, 0.71 - Math.abs(j) * 0.21, 0.1, j % 2 ? "#3c9267" : "#72b55a");
-      } else if (piece === "books") {
-        for (let j = 0; j < 5; j++) {
-          if (interactive && j === 2) continue;
-          const h = 0.46 + (j % 3) * 0.085;
-          slab(x, 1.24 + h / 2, z + (j - 2) * 0.116, 0.27, h, 0.11, [cloth, wood, "#a03537", trim, cloth][j]);
-          slab(x + 0.14, 1.35, z + (j - 2) * 0.116, 0.015, 0.035, 0.09, "#ffda95");
-        }
-      } else if (piece === "apple") {
-        slab(x, 1.28, z, 0.31, 0.08, 0.47, trim);
-        slab(x, 1.49, z, 0.29, 0.34, 0.31, "#d83232");
-        slab(x, 1.51, z, 0.27, 0.22, 0.4, "#d83232");
-        slab(x, 1.71, z, 0.05, 0.12, 0.04, wood);
-        slab(x, 1.75, z + 0.1, 0.09, 0.08, 0.18, "#7fc352");
+    if (!simple) {
+      const movable = pieces || initial || row.placements?.cabinet, shelfStart = parts.length;
+      const shelf = movable ? 0 : -1.55, edge = movable ? 0 : -side;
+      slab(edge, 1.74, shelf, 0.1, 1.82, 2.55, dark);
+      for (const y of [0.86, 1.2, 2.61]) slab(edge + 0.18, y, shelf, 0.46, 0.085, 2.65, wood);
+      if (!movable) accent(edge + 0.08, 2.53, shelf, 0.12, 0.05, 2.39);
+      if (accents !== parts) {
+        group.accents = createNode({ geometry: noShadow(merge(...accents)), sightHidden: true });
+        addChild(group, group.accents);
       }
-    }
-    if (movable) {
-      const node = picture(noShadow(merge(...parts.splice(shelfStart))), 0, 0, 0, 0);
-      BL.roomPlacement.place(node, row.placements?.cabinet || (initial || BL.roomPlacement.home).cabinet);
-      group.shelfAccent = picture(noShadow(box({ w: 0.12, h: 0.05, d: 2.39, color: light, emissive: glow })),
-        0.08, 2.53, 0, 0, 0, node);
-      if (pieces) pieces.cabinet = node;
+      for (let i = 0; i < 3; i++) {
+        const x = edge + 0.22, z = shelf + (i - 1) * 0.8, piece = l.shelf[i];
+        if (piece === "plant") {
+          slab(x, 1.4, z, 0.28, 0.32, 0.31, "#c55e36");
+          slab(x, 1.56, z, 0.32, 0.08, 0.36, trim);
+          for (let j = -2; j <= 2; j++) slab(x, 1.72, z + j * 0.09, 0.21, 0.71 - Math.abs(j) * 0.21, 0.1, j % 2 ? "#3c9267" : "#72b55a");
+        } else if (piece === "books") {
+          for (let j = 0; j < 5; j++) {
+            if (interactive && j === 2) continue;
+            const h = 0.46 + (j % 3) * 0.085;
+            slab(x, 1.24 + h / 2, z + (j - 2) * 0.116, 0.27, h, 0.11, [cloth, wood, "#a03537", trim, cloth][j]);
+            slab(x + 0.14, 1.35, z + (j - 2) * 0.116, 0.015, 0.035, 0.09, "#ffda95");
+          }
+        } else if (piece === "apple") {
+          slab(x, 1.28, z, 0.31, 0.08, 0.47, trim);
+          slab(x, 1.49, z, 0.29, 0.34, 0.31, "#d83232");
+          slab(x, 1.51, z, 0.27, 0.22, 0.4, "#d83232");
+          slab(x, 1.71, z, 0.05, 0.12, 0.04, wood);
+          slab(x, 1.75, z + 0.1, 0.09, 0.08, 0.18, "#7fc352");
+        }
+      }
+      if (movable) {
+        const node = picture(noShadow(merge(...parts.splice(shelfStart))), 0, 0, 0, 0);
+        BL.roomPlacement.place(node, row.placements?.cabinet || (initial || BL.roomPlacement.home).cabinet);
+        group.shelfAccent = picture(noShadow(box({ w: 0.12, h: 0.05, d: 2.39, color: light, emissive: glow })),
+          0.08, 2.53, 0, 0, 0, node);
+        if (pieces) pieces.cabinet = node;
+      }
     }
     if (l.art !== "none") {
       slab(-side, 2.59, 1.5, 0.12, 1.44, 2.36, wood);
@@ -180,7 +185,7 @@
       if (row.placements?.rug || initial) BL.roomPlacement.place(node, row.placements?.rug || initial.rug);
       if (pieces) pieces.rug = node;
     }
-    picture(noShadow(merge(...parts)), 0, 0, 0, 0);
+    if (parts.length) picture(noShadow(merge(...parts)), 0, 0, 0, 0);
     if (interactive) {
       group.interiors = BL.bedroomInteriors.create(room, group, row, palettes[l.palette], panel, camera, size);
       if (pieces) pieces.interiors = group.interiors;

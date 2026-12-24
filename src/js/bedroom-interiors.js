@@ -21,7 +21,7 @@
   };
 
   const create = (room, group, row, palette, panel, camera, size) => {
-    const layout = row.layout;
+    const layout = row.layout, simple = BL.roomPlacement.simpleStudy(layout, row.laptop);
     const [dark, wood, cloth, trim] = palette, items = [];
     const c = Math.cos(group.rotation.y), s = Math.sin(group.rotation.y);
     const at = (x, z) => ({ x: room.x + x * c + z * s, z: room.z - x * s + z * c });
@@ -48,9 +48,9 @@
       return furniture[id] = { root, move, world };
     };
     const desk = assembly("worktop", -side + .38, 1.5);
-    const cabinet = assembly("cabinet", -side, -1.55);
+    const cabinet = !simple && assembly("cabinet", -side, -1.55);
     const couch = assembly("sofa", -2.42, -3.75);
-    const chairFrame = assembly("rocker", 1.89, -3.57, .36 * 180 / Math.PI);
+    const chairFrame = !simple && assembly("rocker", 1.89, -3.57, .36 * 180 / Math.PI);
     const mantel = assembly("fireplace", side - .38, -1.05);
     const node = (geometry, x, y, z, frame) => {
       const part = BL.scene.createNode({ geometry, position: { x, y, z }, sightHidden: true });
@@ -81,7 +81,7 @@
       return item;
     };
     if (layout.furniture !== "none") {
-      for (const end of [-1, 1]) {
+      if (!simple) for (const end of [-1, 1]) {
         if (end < 0 && layout.furniture === "writing-desk") continue;
         const z = end * .73;
         const drawer = noShadow(merge(
@@ -174,38 +174,41 @@
     }
     node(noShadow(merge(...sofa)), 0, 0, 0, couch);
 
-    const rails = [slab(0, .43, 0, .93, .12, .84, wood), slab(0, .53, 0, .92, .1, .82, cloth),
-      slab(0, 1.32, -.39, 1.06, .12, .16, wood)];
-    for (let j = -2; j <= 2; j++) rails.push(slab(j * .19, .92, -.39, .09, .84, .1, wood));
-    for (const sign of [-1, 1]) {
-      rails.push(slab(sign * .46, .76, 0, .1, .1, .94, trim));
-      for (const end of [-1, 1]) rails.push(slab(sign * .43, .43, end * .29, .09, .71, .1, wood));
-      for (let j = -3; j <= 3; j++) rails.push(slab(sign * .43, .061 + .014 * j * j, j * .17, .11, .12, .18, wood));
-    }
-    const rocker = node(noShadow(merge(...rails)), 0, 0, 0, chairFrame);
-    const rock = seat(19, chairFrame, 0, .78, 0, "in rocking chair", -.074, 1.017);
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let phase = 0;
-    const sway = dt => {
-      if ((rock.seat.sitter || session?.taken[19]) && !reduced.matches) {
-        phase += dt * 2.55;
-        if (phase >= Math.PI * 2) { phase -= Math.PI * 2; fire.cue(rock); }
-      } else phase = 0;
-      rocker.rotation.x = rock.seat.recline = .068 * Math.sin(phase);
-    };
+    let sway;
+    if (!simple) {
+      const rails = [slab(0, .43, 0, .93, .12, .84, wood), slab(0, .53, 0, .92, .1, .82, cloth),
+        slab(0, 1.32, -.39, 1.06, .12, .16, wood)];
+      for (let j = -2; j <= 2; j++) rails.push(slab(j * .19, .92, -.39, .09, .84, .1, wood));
+      for (const sign of [-1, 1]) {
+        rails.push(slab(sign * .46, .76, 0, .1, .1, .94, trim));
+        for (const end of [-1, 1]) rails.push(slab(sign * .43, .43, end * .29, .09, .71, .1, wood));
+        for (let j = -3; j <= 3; j++) rails.push(slab(sign * .43, .061 + .014 * j * j, j * .17, .11, .12, .18, wood));
+      }
+      const rocker = node(noShadow(merge(...rails)), 0, 0, 0, chairFrame);
+      const rock = seat(19, chairFrame, 0, .78, 0, "in rocking chair", -.074, 1.017);
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+      let phase = 0;
+      sway = dt => {
+        if ((rock.seat.sitter || session?.taken[19]) && !reduced.matches) {
+          phase += dt * 2.55;
+          if (phase >= Math.PI * 2) { phase -= Math.PI * 2; fire.cue(rock); }
+        } else phase = 0;
+        rocker.rotation.x = rock.seat.recline = .068 * Math.sin(phase);
+      };
 
-    // The lower cabinet doors swing about their outer stiles.
-    const front = .48;
-    node(noShadow(merge(slab(0, .43, 0, .08, .85, 1.78, dark),
-      slab(.2, .07, 0, .45, .12, 1.78, wood), slab(.2, .42, 0, .45, .06, 1.78, wood),
-      slab(.2, .54, 0, .28, .18, .48, trim))), 0, 0, 0, cabinet);
-    for (const sign of [-1, 1]) {
-      const door = node(noShadow(merge(slab(0, 0, -.43 * sign, .08, .66, .85, wood),
-        slab(.05, 0, -.43 * sign, .04, .52, .70, cloth), slab(.09, 0, -.71 * sign, .08, .07, .08, trim))),
-        front, .46, .87 * sign, cabinet);
-      register(sign < 0 ? 6 : 7, front, .46, .37 * sign, "cabinet", "Open", "Close", k => {
-        door.rotation.y = -sign * k * 1.55;
-      }, cabinet);
+      // The lower cabinet doors swing about their outer stiles.
+      const front = .48;
+      node(noShadow(merge(slab(0, .43, 0, .08, .85, 1.78, dark),
+        slab(.2, .07, 0, .45, .12, 1.78, wood), slab(.2, .42, 0, .45, .06, 1.78, wood),
+        slab(.2, .54, 0, .28, .18, .48, trim))), 0, 0, 0, cabinet);
+      for (const sign of [-1, 1]) {
+        const door = node(noShadow(merge(slab(0, 0, -.43 * sign, .08, .66, .85, wood),
+          slab(.05, 0, -.43 * sign, .04, .52, .70, cloth), slab(.09, 0, -.71 * sign, .08, .07, .08, trim))),
+          front, .46, .87 * sign, cabinet);
+        register(sign < 0 ? 6 : 7, front, .46, .37 * sign, "cabinet", "Open", "Close", k => {
+          door.rotation.y = -sign * k * 1.55;
+        }, cabinet);
+      }
     }
 
     // An architectural window owns its own fabric or shutters. The
@@ -218,7 +221,7 @@
         cover = register(blind ? 9 : 8, blind ? .65 : -1.52, blind ? 2.16 : 1.75, back,
           windowDesign.cover, "Close", "Open", k => architecture?.cover(k));
       }
-    } else {
+    } else if (!simple) {
       const halves = [], slats = [];
       const pleats = [];
       for (let j = 0; j < 12; j++) pleats.push(slab((j - 5.5) / 12, 0, (j % 2) * .04,
@@ -522,7 +525,7 @@
         if (cover) cover.pose(cover.t * cover.t * (3 - 2 * cover.t));
       }
       architecture?.firelight(fire.level());
-      sway(dt);
+      if (sway) sway(dt);
       for (let i = 0; i < items.length; i++) {
         const item = items[i], goal = item.on ? 1 : 0;
         if (!item.pose || item.t === goal) continue;
@@ -538,7 +541,7 @@
     // A pick on any drawer or the chair selects the whole desk in the cutaway.
     const worktopNodes = furnitureNodes?.worktop || null;
     return { nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
-      bunk: true, sleep, canSleep, occupies, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
+      bunk: !simple, sleep, canSleep, occupies, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
   };
   BL.bedroomInteriors = { preview, fixture, create };
 })();

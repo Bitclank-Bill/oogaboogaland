@@ -4450,7 +4450,8 @@
         // Keep the two stock anchors private even when the ladder is
         // unfolded. Only the lower one is ever in the NPC home map.
         bed.interior = site?.group?.interiors;
-        const personalBunk = !!bed.interior?.bunk;
+        // A single still owns its lower rest ID and walk-up interaction.
+        const personalBunk = !!bed.interior && (!bed.bunk || bed.interior.bunk);
         if (!!bed.privateRoom !== !!site || !!bed.personalBunk !== personalBunk) {
           bed.personalBunk = personalBunk;
           bed.privateRoom = !!site;

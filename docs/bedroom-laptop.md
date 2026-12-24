@@ -11,6 +11,12 @@ Use the integrated Personal Bedrooms build (#1778, #1781, #1780, #1779 and #1783
 3. Publish the ordinary `writing-desk` preset in the owner's verified room. The [HQ 2 example](https://github.com/w-s-bitcoin/ooga/blob/46317a1/main-room/room.json) uses cedar and amber. No custom script, link or account identifier belongs in the layout.
 4. Sign in and approach the desk. Open **Laptop** to paste a YouTube URL or select a browser tab. Stop the current source before switching. The editor shows the idle laptop and moves it with the worktop.
 
+### HQ 2 furnishings
+
+The configured pilot owner’s writing desk with three empty shelf slots and no explicit window cover selects the simple study. The desk chair, sofa, fireplace and single lower bed remain usable. The window has no shades, sign or lanterns. There are no drawers, cabinet, rocking chair or upper bunk. The editor keeps the standard spacing rules so the saved layout also works when the pilot is off.
+
+Keep the required welcome text in the repository preset for the standard room. The pilot leaves it off the wall. Other owners keep their usual furnishings.
+
 ## What each person controls
 
 Only the owner can start, seek for everyone or stop. The island verifies the socket, claimed bedroom, numeric owner and current admission. It checks the published writing desk on start and every five seconds during playback. A missing publication, departure, lost connection or expired watch ends the session. The owner sees subscriber counts, which include browsers waiting for playback permission.
