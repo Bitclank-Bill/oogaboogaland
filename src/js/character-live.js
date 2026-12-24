@@ -11,7 +11,8 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  const LIST = "/api/characters/published", DIGEST = /^[a-f0-9]{64}$/;
+  let LIST = "/api/characters/published";
+  const DIGEST = /^[a-f0-9]{64}$/;
   const original = new Map(), wanted = new Map(), bases = new WeakMap(), refused = new WeakMap();
   // Keep motion independent of geometry. A loop belongs only to the exact
   // body that passed validation with it, including every copy of that body.
@@ -246,7 +247,12 @@
       if (current.baked || current.filtered) show(current.handle, codeOf(own) || own);
       return;
     }
-    if (current.digest === digest) return bindExtras(key, current);
+    if (current.digest === digest) {
+      const before = displayed.get(current);
+      bindExtras(key, current);
+      if (before !== displayed.get(current)) for (const fn of listeners) fn(current.handle);
+      return;
+    }
     // Every path, including restoration and the shared stamp timer,
     // remembers the desired digest but leaves a parked body for view().
     if (!changed && loads.isParked?.(current.handle)) return;
@@ -388,7 +394,7 @@
     }
     if (met.size <= MET_KEEP) return;
     const here = new Set([key]);
-    for (const rec of BL.net.remotes.values()) if (rec.bodyName) here.add(rec.bodyName.toLowerCase());
+    if (BL.net) for (const rec of BL.net.remotes.values()) if (rec.bodyName) here.add(rec.bodyName.toLowerCase());
     for (const gone of met) if (!here.has(gone)) {
       const name = BL.characters.get(gone).handle;
       loads.forget(name); failed.delete(name);
@@ -496,7 +502,24 @@
     } catch { /* Without reliable history keep the saved choice. Try again on refresh or reconnect. */ }
   };
 
+  // Chat has no island socket or local player. Only fetch a named public
+  // appearance after a portrait or profile asks for it, through its own edge.
+  const portraits = new Set();
+  const portrait = handle => {
+    const key = handle.toLowerCase();
+    if (!/^[a-z0-9-]{1,39}$/.test(key)) return;
+    if (!started) {
+      LIST = "/api/chat/public/appearance";
+      started = true;
+      watch(10000);
+    }
+    if (!BL.characters.get(key)) return meet(handle);
+    if (met.has(key) || portraits.has(key)) return;
+    portraits.add(key);
+    ask(key);
+  };
   const recheck = () => {
+    for (const key of portraits) if (!wanted.has(key)) ask(key);
     for (const key of wanted.keys()) ask(key);
     // Include a first encounter whose initial request did not finish.
     for (const key of met) if (!wanted.has(key)) ask(key);
@@ -506,7 +529,7 @@
   // expiry checked and disconnected pages may have missed any notice.
   const poll = async () => {
     if (window.document?.hidden) return;
-    if (!connected) return recheck();
+    if (BL.net && !connected) return recheck();
     let current;
     try {
       current = await BL.roomFeeds?.read("decisions", 27000) ||
@@ -514,9 +537,11 @@
     } catch { return recheck(); }
     if (!current?.stamp || current.stamp !== stamp) {
       stamp = current?.stamp || null;
+      // The first publication for a cast member has no entry in wanted.
+      if (BL.net) read();
       return recheck();
     }
-    for (const key of met) if (!told.has(key)) ask(key);
+    if (BL.net) for (const key of met) if (!told.has(key)) ask(key);
     for (const key of wanted.keys()) if (visibility?.held(key) && !requested.has(key)) ask(key);
     for (const [key, row] of requested) {
       if (pending.has(key) || asking.has(key)) continue;
@@ -524,12 +549,17 @@
       else if (row.digest && BL.characters.get(key)?.filtered && !visibility?.hidden(key)) want(key, row.digest);
     }
   };
+  const watch = ms => {
+    window.setInterval?.(poll, ms);
+    window.document?.addEventListener?.("visibilitychange", poll);
+    window.addEventListener?.("online", poll);
+  };
   const start = () => {
     if (started) return;
     started = true;
     read();
     // Recover missed notices even if the socket stays connected.
-    window.setInterval?.(poll, RECHECK_MS);
+    watch(RECHECK_MS);
     const own = BL.net.ownCharacter();
     if (own && own.temporary) ask(own.handle);
     for (const key of wanted.keys()) if (visibility?.held(key)) ask(key);
@@ -580,5 +610,5 @@
     if (!wanted.has(key)) return read();
   };
   if (visibility) for (const c of BL.characters.all()) if (visibility.blocked(c.handle)) stock(c.handle.toLowerCase());
-  BL.characterLive = { setHidden, observedRevision, start, meet, hosted, retire, revisit, owner, failMesh, failBuild, pet: baked => pets.get(baked)?.choice, movements: baked => motions.get(baked), refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
+  BL.characterLive = { portrait, setHidden, observedRevision, start, meet, hosted, retire, revisit, owner, failMesh, failBuild, pet: baked => pets.get(baked)?.choice, movements: baked => motions.get(baked), refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
 })();

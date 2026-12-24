@@ -117,6 +117,22 @@ export const handlePublic = async (request, env, url, deps) => {
     return request.method === "HEAD" ? new Response(null, { status: 404, headers: { "cache-control": "no-store" } })
       : json({ error: "catalog_disabled" }, 404);
   }
+  const base = "/api/chat/public/appearance";
+  if (url.pathname === base || url.pathname.startsWith(base + "/")) {
+    if (request.method !== "GET") return refusal("method_not_allowed", 405);
+    const file = /^\/(pack|json)\/([a-f0-9]{64})$/.exec(url.pathname.slice(base.length));
+    const handles = url.searchParams.get("handles");
+    const payload = file ? { format: file[1], digest: file[2] } : url.pathname !== base ? null :
+      url.searchParams.get("decisions") === "1" ? { decisions: true } :
+      handles && handles.length <= 1600 ? { handles } : null;
+    if (!payload) return refusal("not_found", 404);
+    if (!(await allowed(env.CHAT_PUBLIC_LIMITER, clientIp(request)))) return refusal("rate_limited", 429, { retryable: true, retryAfter: 60 });
+    const reply = await bridgeCall(env, "appearance", payload);
+    const result = reply.ok && reply.result;
+    if (!(result?.bytes instanceof ArrayBuffer)) return refusal("unavailable", 503);
+    return new Response(result.bytes, { status: result.status, headers: { "cache-control": "no-store",
+      "x-content-type-options": "nosniff", "content-type": result.packed ? "application/octet-stream" : "application/json" } });
+  }
   if (url.pathname !== "/api/chat/public/contributors") return refusal("not_found", 404);
   if (request.method !== "GET" && request.method !== "HEAD") return refusal("method_not_allowed", 405);
   if (!(await allowed(env.CHAT_PUBLIC_LIMITER, clientIp(request)))) return refusal("rate_limited", 429, { retryable: true, retryAfter: 60 });

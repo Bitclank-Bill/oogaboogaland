@@ -773,7 +773,22 @@ test("contract: movements follow the verified body through live edits, invalid l
     return (await (await handleCharacterRepos(new Request(url), env, url)).json()).characters;
   };
   const read = async () => (await list("?handles=w-s-bitcoin&movements=1"))[0];
+  const { handlePublic } = await import("../chat/src/public.js");
+  const { handleEnvelope, OPS } = await import("../src/chat-bridge.js");
+  Object.assign(env, { ENVIRONMENT: "local", OOGA_CHAT_FEATURES: "bridge" });
+  const edge = { ENVIRONMENT: "local", OBL: { call: envelope => handleEnvelope(env, envelope, OPS) } };
+  const chat = async suffix => {
+    const url = new URL("https://chat.test/api/chat/public/appearance" + suffix);
+    return handlePublic(new Request(url), edge, url);
+  };
+  const stamp = async () => (await (await chat("?decisions=1")).json()).stamp;
+  const empty = await stamp();
   assert.equal((await sync()).error, null);
+  const first = await stamp();
+  assert.ok(first && empty && first !== empty);
+  assert.equal((await chat("?rooms=1")).status, 404);
+  assert.equal((await chat("?handles=bad!")).status, 400);
+  assert.equal(await (await chat("/json/" + DIGEST)).text(), CANONICAL);
   assert.deepEqual(JSON.parse((await list("?movements=1"))[0].movements), moves);
   assert.equal((await list(""))[0].movements, undefined);
   assert.ok(gh.calls.some(path => path.endsWith("/" + gh.head + "/movements/w-s-bitcoin.json")));
@@ -785,6 +800,11 @@ test("contract: movements follow the verified body through live edits, invalid l
   gh.moves = JSON.stringify(body);
   assert.deepEqual((await sync()).changes, [{ handle: me.login, digest: DIGEST }]);
   assert.deepEqual(snapshot(), initial);
+  assert.notEqual(await stamp(), first);
+  const live = (await (await chat("?handles=w-s-bitcoin")).json()).characters[0];
+  assert.equal(live.digest, DIGEST);
+  assert.match(live.revision, /^[0-9a-f]{64}$/);
+  assert.deepEqual(JSON.parse(live.movements), body);
   assert.deepEqual(JSON.parse((await read()).movements), body);
   assert.equal(DB.raw.prepare("SELECT publish_count FROM character_repos").get().publish_count, 2);
   assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_update_notices").get().n, 1);
