@@ -434,7 +434,9 @@
       center(pauseLine(), 0);
     } else el.center.hidden = true;
   };
-  const TIPS = ["Hold Space in the air to jetpack back to the island.", "Every block you mine wins a pair of Golden AKs, for you or a teammate.", "Hook the block on its stand from across the field.", "Grabbed by a gorilla? Mash Space to fill the meter before it drains.", "A netted carrier's block can be taken by a touch.", "Paint knocks a carrier flat and drops the block."];
+  const TIPS = [`Hold ${COARSE ? "Jump" : "Space"} in the air to jetpack back to the island.`, "Every block you mine wins a pair of Golden AKs, for you or a teammate.", "Hook the block on its stand from across the field.", `Grabbed by a gorilla? ${COARSE ? "Tap Jump fast" : "Mash Space"} to fill the meter before it drains.`, "A netted carrier's block can be taken by a touch.", "Paint knocks a carrier flat and drops the block."];
+  // A key after its action, for a page with a keyboard.
+  const keyed = (k) => COARSE ? "" : ` (${k})`;
   let tipK = 0;
   // The struggle meter, shown while a gorilla holds the visitor's Ooga. It repaints only when the bar moves a step or
   // the count of presses left changes.
@@ -1271,12 +1273,12 @@
         notice(e.team === sim.team ? "Our block dropped at the edge · it goes home in a moment" : "Their block dropped at the edge · grab it before it goes home", 2500);
       } else if (e.type === "hookget") {
         fx.burst(e.x, e.y + 1, e.z, 14, ORANGE_BITS, 2);
-        if (me) { center("GRAPPLING HOOK!", 1100); notice(COARSE ? "Hook · pick it on the tool bar, tap Throw at a rock or a carrier" : "Hook · R fires at the crosshair: pull yourself up, or yank a block off a carrier", 3200); updateTools(); }
+        if (me) { center("GRAPPLING HOOK!", 1100); notice(COARSE ? "Hook · pick it on the tool bar, tap Fire at a rock or a carrier" : "Hook · R fires at the crosshair: pull yourself up, or yank a block off a carrier", 3200); updateTools(); }
       } else if (e.type === "hooksteal" || e.type === "goldhook") {
         // The two special weapons take each other out of a rival's hands: Golden AK fire takes a hook, a hook the AKs.
         const gold = e.type === "goldhook";
         fx.burst(e.x, e.y, e.z, 18, ORANGE_BITS, 2.6);
-        if (me) { center(gold ? "HOOKED THE AKs!" : "SHOT THE HOOK AWAY!", 1000); notice(gold ? "Your hook took their Golden Dual AKs! They're yours (6)" : "Golden AK fire took their grappling hook! It's yours (8)", 3000); audio.cues.rescue(); if (gold) chooseTool("gold"); }
+        if (me) { center(gold ? "HOOKED THE AKs!" : "SHOT THE HOOK AWAY!", 1000); notice(gold ? `Your hook took their Golden Dual AKs! They're yours${keyed(6)}` : `Golden AK fire took their grappling hook! It's yours${keyed(8)}`, 3000); audio.cues.rescue(); if (gold) chooseTool("gold"); }
         else if (e.by === you) {
           center(gold ? "AKs HOOKED!" : "HOOK SHOT AWAY!", 1000);
           notice(gold ? "A hook took your Golden Dual AKs" : "Golden AK fire took your grappling hook", 2600);
@@ -1320,7 +1322,7 @@
         if (me && !trampSeen) { trampSeen = true; notice("BOING! Jump again at the top to go even higher", 2400); }
       } else if (e.type === "cache") { fx.burst(e.x, e.y + 0.5, e.z, 10, ORANGE_BITS, 1.6); if (me) { notice("Ammo cache! Grenades, rockets, nets and crates refilled", 1800); updateTools(); } }
       else if (e.type === "climbed") { if (me) updateTools(); }
-      else if (e.type === "zip") { if (me) { center("ZIP!", 700); notice("Space lets go early", 1600); } }
+      else if (e.type === "zip") { if (me) { center("ZIP!", 700); notice(`${COARSE ? "Jump" : "Space"} lets go early`, 1600); } }
       else if (e.type === "unzip") { if (me) updateTools(); }
       else if (e.type === "waiting") {
         if (me) { center("NOT YET!", 1200); notice(e.y ? "Your own block isn't home, so that throw can't score. Theirs lies where it landed" : "Your own block isn't home, so you can't score. Hold on here while your team brings it back, or go get it", 4000); }
@@ -1356,11 +1358,11 @@
       } else if (e.type === "enemycat") {
         for (const c of catapults) if (c.team === e.team) c.at = sceneTime;
         audio.cues.boing(1);
-        if (me) { center("WRONG CATAPULT!", 1100); notice("Jetpack back (Space), hook the rim, or fall and respawn at home", 2600); }
+        if (me) { center("WRONG CATAPULT!", 1100); notice(`Jetpack back${keyed("Space")}, hook the rim, or fall and respawn at home`, 2600); }
       } else if (e.type === "ziptrap") {
         fx.burst(e.x, e.y + 0.4, e.z, 14, WOOD_BITS, 2.4);
         audio.cues.boing(1);
-        if (me) { center("TRAP DOOR!", 1100); notice("Their zipline only carries you while your own block is home · jetpack back (Space), hook the rim, or fall", 3200); }
+        if (me) { center("TRAP DOOR!", 1100); notice(`Their zipline only carries you while your own block is home · jetpack back${keyed("Space")}, hook the rim, or fall`, 3200); }
       } else if (e.type === "launch") {
         for (const c of catapults) if (c.team === e.team) c.at = sceneTime;
         fx.burst(e.x, 1, e.z, 14, WOOD_BITS, 2.4);
@@ -1368,20 +1370,20 @@
         if (me) { center("LAUNCH!", 900); }
       } else if (e.type === "chute") {
         audio.cues.zipOn();
-        if (me) notice("Parachute open · steer with W A S D · shoot on the way down", 2600);
+        if (me) notice(`Parachute open · steer with ${COARSE ? "the stick" : "W A S D"} · shoot on the way down`, 2600);
       } else if (e.type === "touchdown") { if (me && (e.team === "blue" ? e.z : -e.z) < 0) notice("Touchdown on their side!", 1400); }
       else if (e.type === "gold") {
         fx.burst(e.x, e.y + 1.4, e.z, 24, ORANGE_BITS, 3);
         audio.cues.power();
         if (me) {
           if (!minedIt) center("GOLDEN DUAL AKs!", 1200);
-          notice(e.by >= 0 && e.by !== e.actor ? `${nameOf(e.by)} mined a block: the Golden Dual AKs are yours (6) · a hook can take them while they're out` : `${minedIt ? "Golden Dual AKs! " : ""}One in each hand, full auto! Hold ${COARSE ? "Fire" : "click (6)"} · a hook can take them while they're out`, 4000);
+          notice(e.by >= 0 && e.by !== e.actor ? `${nameOf(e.by)} mined a block: the Golden Dual AKs are yours${keyed(6)} · a hook can take them while they're out` : `${minedIt ? "Golden Dual AKs! " : ""}One in each hand, full auto! Hold ${COARSE ? "Fire" : "click (6)"} · a hook can take them while they're out`, 4000);
           chooseTool("gold");
         } else notice(mine ? `${nameOf(e.actor)} has the Golden Dual AKs!` : "They won the Golden Dual AKs · hook them away, or mine a block", 2600);
         updateTools();
       } else if (e.type === "goldsteal") {
         fx.burst(e.x, e.y, e.z, 18, ORANGE_BITS, 2.6);
-        if (me) { if (!minedIt) center("STOLEN!", 1000); notice("A mined block took their Golden Dual AKs! They're yours (6)", 3000); audio.cues.rescue(); chooseTool("gold"); }
+        if (me) { if (!minedIt) center("STOLEN!", 1000); notice(`A mined block took their Golden Dual AKs! They're yours${keyed(6)}`, 3000); audio.cues.rescue(); chooseTool("gold"); }
         else if (e.by === you) { center("AKs STOLEN!", 1000); notice("They mined a block and took your Golden Dual AKs", 2600); if (tool === "gold") chooseTool("paint"); }
         else if (mine) notice(`${nameOf(e.actor)} has the Golden Dual AKs!`, 2200);
         updateTools();
@@ -1394,7 +1396,7 @@
         if (me) { center("SLIP!", 900); notice("Banana peel! Spinning…", 1500); }
       } else if (e.type === "hopon") {
         audio.cues.jump(); audio.cues.pass(0.4);
-        if (me) { center("PIGGYBACK!", 800); notice(`On ${nameOf(e.by)}'s back · aim and shoot · Space (or H) hops off`, 2600); }
+        if (me) { center("PIGGYBACK!", 800); notice(`On ${nameOf(e.by)}'s back · aim and shoot · ${COARSE ? "Jump" : "Space (or H)"} hops off`, 2600); }
         else if (e.by === you) { center("PIGGYBACK!", 800); notice(`${nameOf(e.actor)} is on your back, shooting for you · they stay on even if you're splatted`, 2600); }
         else say(e.actor, ["Giddy up!", "Onward!", "Hup!"], 1.2);
       } else if (e.type === "hopoff") { if (me) notice("Back on your feet", 900); }
@@ -1434,7 +1436,7 @@
         fx.burst(e.x, 0.4, e.z, 14, ORANGE_BITS, 2.4);
         if (me) {
           center("HOT FEET!", 1000);
-          notice(burnSeen ? "Hot feet! Jump 3 times to cool them" : "OUCH! You stepped in the fire · jump 3 times (Space) to cool your feet before you can run or throw", 3600);
+          notice(burnSeen ? "Hot feet! Jump 3 times to cool them" : `OUCH! You stepped in the fire · jump 3 times${keyed("Space")} to cool your feet before you can run or throw`, 3600);
           burnSeen = true;
         }
       } else if (e.type === "jump" && me && sim.actors[0].burnt > 0) notice(`Hop! ${sim.actors[0].burnt} more to cool off`, 900);
@@ -1617,7 +1619,7 @@
     }
     const a = sim.actors[0];
     const ownHalf = (a.team === "blue" ? a.z : -a.z) >= 2;
-    notice(a.crates <= 0 ? "No crates left · your stand or an ammo cache gives you 3 more" : !a.grounded ? "Land first, then place a crate" : !ownHalf ? "Crates only go down on your own half" : "No room there · face open ground and try again", 1600);
+    notice(a.crates <= 0 ? "No crates left · your stand or an ammo cache gives you 3 more" : !a.grounded ? "Land first, then place a crate" : !ownHalf ? "Crates only go down on your own half" : a.y > C.CRATE_H * 2 + 0.05 ? "Too high up here · place crates from near the ground" : "No room there · face open ground and try again", 1600);
     return false;
   };
   let hookBusy = false;
@@ -1796,7 +1798,7 @@
     if ((!guest || SIM.nearCatapult(sim, a) || SIM.nearEnemyCatapult(sim, a)) && acts("launch", 0)) return true;
     if (acts("zip", 0, cam.face)) return true;
     if (cam.island) return false;
-    notice(sim.prep > 0 ? "The zipline opens when the round starts" : a.holding ? "Put the crate down first (F)" : "Climb a tower's ladder and stand by the cable to ride", 1600);
+    notice(sim.prep > 0 ? "The zipline opens when the round starts" : a.holding ? COARSE ? "Put the crate down first · tap Lift" : "Put the crate down first (F)" : "Climb a tower's ladder and stand by the cable to ride", 1600);
     return false;
   };
   // Piggyback: H climbs on the nearest teammate's back (H again, or Space, gets down); J calls a bot teammate to

@@ -91,7 +91,7 @@ Each map has its own fixed time of day and sky (`MAP_HOUR`, `MAP_CLOUDS` in the 
   parapet, and a ladder up its inward side (a climb zone, not a block). A good perch for the sniper rifle, which no
   longer needs one; the rack on the platform is dressing.
 - **Ziplines.** Each tower's cable leaves from the platform's ladder side and runs down into the other end. `Space` (or the
-  Zip button) by the cable rides it at 15 m/s, hands on the cable; at its end, or on a jump, you let go and fall. From
+  Ride button) by the cable rides it at 15 m/s, hands on the cable; at its end, or on a jump, you let go and fall. From
   your own tower it is a raid into their fort; with their block in hand, their tower's line takes you home. Closed
   while fortifying and while holding a crate. Reaching the cable says which way it rides. The bar fits the modelled
   Ooga's shoulder width and its hanging pose uses its actual arm reach, restoring its hip when it lets go; the shared

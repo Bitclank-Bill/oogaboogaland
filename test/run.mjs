@@ -10414,6 +10414,14 @@ const gameRulesChecks = async (pokerClub) => {
       const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), html = readFileSync(new URL("../src/index.html", import.meta.url), "utf8"), bar = html.slice(html.indexOf('id="block-paint"'), html.indexOf('<section', html.indexOf('id="block-tools"')));
       const labels = [/id="block-paint"[^>]*>([^<]+)</.exec(html)[1], ...[...bar.matchAll(/data-tool="(?:crate|grab|pass|zip)"[^>]*>(?:<kbd>[^<]*<\/kbd>)?\s*([A-Za-z]+)/g)].map((m) => m[1]), "Jump", "Drop", "View", "Main menu"];
       const asked = [...src.matchAll(/COARSE \? "([A-Z][a-z]+!?)" :/g)].map((m) => m[1]), wrong = asked.filter((w) => !labels.includes(w)), listed = /\["(\w+!?)"\], "Fire/.exec(src.slice(src.indexOf("const TOUCH_GROUPS")))?.[1] ?? /\[\["(Fire)"\], /.exec(src)?.[1];
+      // A button named inside a sentence too ("tap Fire at", "Lift sets it down"), in the hints and on the title card.
+      // Throw only throws what is carried, so no hint says to tap it at something.
+      const card = html.slice(html.indexOf('id="block-intro"'), html.indexOf('id="block-results"')), lit = "(?:\"[^\"\\n]*\"|`[^`\\n]*`)", told = [...src.matchAll(new RegExp(`COARSE \\? (${lit})`, "g"))].map((m) => m[1]).concat([...card.matchAll(/data-coarse="([^"]*)"/g)].map((m) => m[1]));
+      for (const t of told) for (const m of t.matchAll(/\b(?:[Tt]ap|[Hh]old|[Pp]ress) ([A-Z]\w+)|(?:^["`]?|[·!.] )([A-Z]\w+) (?:throws|passes|fires|shoots|places|picks|drops|puts|sets|lets|hops|rides|twice)\b/g)) { asked.push(m[1] || m[2]); if (!labels.includes(m[1] || m[2]) || m[1] === "Throw") wrong.push(t); }
+      // And no phone is told to use a key: a hint that names one has its own words for touch.
+      const keys = /\bSpace\b|\bSPACE\b|\bTab\b|\bClick\b|\bEnter\b|W A S D|\b[Pp]ress [A-Z]\b|\((?:\d|[A-Z])\)/, hints = src.split("\n").filter((l) => /\bnotice\(|\bcenter\(|const TIPS|const say = /.test(l) && !/^\s*\/\//.test(l));
+      for (const l of hints) { const touch = l.replace(new RegExp(`COARSE \\? (${lit}) : ${lit}`, "g"), "$1").replace(/\$\{keyed\([^)]*\)\}/g, ""); if (keys.test(touch)) wrong.push(touch.trim().slice(0, 160)); }
+      for (const m of card.matchAll(/<small>([^<]*)</g)) if (keys.test(m[1])) wrong.push(m[1]);
       record("block words: every button a touch hint names is a real button's label, and each label is one button's", asked.length >= 4 && !wrong.length && labels.length === 9 && new Set(labels.map((w) => w.replace("!", ""))).size === labels.length && listed === labels[0], JSON.stringify({ labels, asked, wrong, listed }));
     }
     {
@@ -25625,7 +25633,6 @@ const blockTidy = { name: "block tidy start", why: "regression: a round's leftov
   const help = await b.evaluate(`(() => { const D = __ooga.block, box = document.getElementById("block-help-box"), open = () => { box.hidden = true; document.getElementById("block-help-btn").click(); return !box.hidden; };
     const seen = {}; D.start(13); seen.inRound = open(); D.showBoard(); seen.board = box.hidden; seen.onBoard = open(); D.start(14); seen.round = box.hidden; box.hidden = true; return seen; })()`);
   record("block tidy start: Help opens in a round and on the board, and closes as either gives way to the other", Object.values(help).every(Boolean), JSON.stringify(help));
-  // BLOCK TIDY
 } };
 const blockWalk = { name: "block walk", why: "rule: W A S D move the visitor's Ooga their way on screen, and Q and E turn it and the camera their way", run: async (b) => {
   await b.key("Enter");
