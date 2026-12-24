@@ -50,8 +50,12 @@
       x = y = count = 0;
       refresh();
     };
+    // Share a sampling deadline between the page timer and hidden clock.
+    let sampled = -Infinity;
     const measure = () => {
-      if (!fill || video.readyState < 2 || document.hidden) return;
+      const now = performance.now();
+      if (!fill || video.readyState < 2 || now - sampled < 440) return;
+      sampled = now;
       g.drawImage(video, 0, 0, w, h);
       const pixels = g.getImageData(0, 0, w, h).data;
       cols.fill(0); rows.fill(0);
@@ -78,6 +82,7 @@
     document.addEventListener("fullscreenchange", fullscreen);
     window.addEventListener("resize", fullscreen);
     return {
+      measure,
       scale: (width, height) => fill ? scale(width, height) : null,
       set(on, factor) { fill = on; zoom = factor; refresh(); },
       dispose() {
@@ -100,7 +105,7 @@
     }
     return { x: p[0], y: p[1], z: p[2] };
   };
-  const create = (site, surface, stream, send, stop, status, watch) => {
+  const create = (site, surface, stream, send, stop, status, watch, ear) => {
     const room = site.room, s = Math.sin(room.angle), c = Math.cos(room.angle);
     // The sliding panel sits 37 cm behind the entrance, as in hq21-door.
     const door = Math.hypot(room.entrance.x, room.entrance.z) + .37;
@@ -195,8 +200,10 @@
             clock.onmessage = () => {
               if (!active || !document.hidden) return;
               watch();
+              if (!active) return;
+              crop.measure();
               const now = performance.now();
-              if (active && now >= next && video.readyState >= 2) draw(now);
+              if (now >= next && video.readyState >= 2) draw(now);
             };
             clock.onerror = event => {
               event.preventDefault();
@@ -279,12 +286,15 @@
         };
         left = route(0);
         right = route(1);
+        // Schedule the initial mix even if the hub is hidden or the
+        // context is waiting to resume. The next frame tracks movement.
+        update(true);
         audioStatus();
       } catch {
         if (active) status("Shared audio unavailable. Check the local site build and audio settings.");
       }
     };
-    const laptop = origin(site.group.laptop, site.group), ear = { x: 0, y: 0, z: 0 };
+    const laptop = origin(site.group.laptop, site.group);
     const speakerL = projector && origin(projector.left, site.group);
     const speakerR = projector && origin(projector.right, site.group);
     const mix = (output, pan, gain, t, ease, width = 0) => {
@@ -296,12 +306,12 @@
       output.speaker.pan.setTargetAtTime(pan, t, .05);
       output.gain.gain.setTargetAtTime(gain, t, ease);
     };
-    const place = (point, camera, t, wall) => {
+    const place = (point, t, wall) => {
       const through = site.gates ? BL.mainRoom.transmission?.(point, ear) ?? 0 : 0;
       const dx = point.x - ear.x, dz = point.z - ear.z;
       const distance = Math.hypot(dx, dz);
       const beyond = Math.min(10, Math.max(0, distance - 2));
-      const fx = camera.target.x - camera.position.x, fz = camera.target.z - camera.position.z;
+      const fx = ear.fx, fz = ear.fz;
       const facing = Math.hypot(fx, fz);
       const pan = (dz * fx - dx * fz) / Math.max(.001, distance * facing);
       // The widely spaced wall speakers follow their physical bearings.
@@ -332,14 +342,13 @@
       mix(left, -1, gain * (1 - Math.max(0, balance)), t, ease, width);
       mix(right, 1, gain * (1 + Math.min(0, balance)), t, ease, width);
     };
-    const update = (camera, listener, feet) => {
-      if (!right || ctx.state !== "running") return;
+    const update = (initial = false) => {
+      if (!right || !initial && ctx.state !== "running") return;
       const t = ctx.currentTime;
-      ear.x = listener.x; ear.y = feet + 1.45; ear.z = listener.z;
       if (projector?.on) {
-        place(speakerL, camera, t, left);
-        place(speakerR, camera, t, right);
-      } else place(laptop, camera, t, null);
+        place(speakerL, t, left);
+        place(speakerR, t, right);
+      } else place(laptop, t, null);
     };
     let pictures = 0;
     const packet = async (data, magic) => {

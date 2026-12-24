@@ -32,6 +32,9 @@
     const status = element(body, "p");
     status.setAttribute("role", "status");
     const note = text => { status.textContent = text; };
+    // Capture can be acknowledged after the picker has hidden the island.
+    // Keep the last listener pose even before a share exists.
+    const ear = { x: 0, y: 0, z: 0, fx: 0, fz: 0 };
     let controls, end, project, seek, stream, tab, youtube, media, at, level, owner = false;
     let picking = 0, disposed = false, closeTimer, responseAt = Date.now();
     const slider = (parent, title, min, max, initial, change) => {
@@ -215,7 +218,7 @@
         if (media?.op === "tab") {
           clearTimeout(closeTimer);
           if (owner && !stream) { stop(); return; }
-          tab = BL.bedroomTab.create(site, surface, stream, send, stop, note, watch);
+          tab = BL.bedroomTab.create(site, surface, stream, send, stop, note, watch, ear);
           if (tab.crop) {
             fill = tab.browser;
             zoom.input.value = 100;
@@ -235,7 +238,10 @@
       render();
     };
     const step = (camera, p, feet) => {
-      if (tab) tab.update(camera, p, feet);
+      ear.x = p.x; ear.y = feet + 1.45; ear.z = p.z;
+      ear.fx = camera.target.x - camera.position.x;
+      ear.fz = camera.target.z - camera.position.z;
+      if (tab) tab.update();
       if (youtube) youtube.update(camera, projector?.image.visible ? projector.image.world : screen.world);
     };
     const dispose = () => {

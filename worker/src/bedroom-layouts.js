@@ -261,9 +261,10 @@ export const editLayout = async (db, id, body, laptop = false) => {
     // Publication and relocation conflicts name ordinary furnishings,
     // including items hidden by the study. Match the editor's repair view.
     const simple = !resolving && globalThis.BL.roomPlacement.simpleStudy(target.base, laptop);
-    if (!present(target.base, item, simple) || obstruction(item, position, target.base, target.placements, row.room_key, simple)) return null;
-    const { x, z, yaw } = position;
-    if (same(defaults(target.base, row.room_key, simple)[item], position)) delete target.placements[item];
+    const stored = simple && body.stored;
+    if (!present(target.base, item, simple) || obstruction(item, position, target.base, target.placements, row.room_key, simple, stored)) return null;
+    const { x, z, yaw } = stored || position;
+    if (!stored && same(defaults(target.base, row.room_key, simple)[item], position)) delete target.placements[item];
     else target.placements[item] = { x, z, yaw };
     // For relocations target.placements is the private slot itself. Keep
     // the current public design and any pending repository update intact.

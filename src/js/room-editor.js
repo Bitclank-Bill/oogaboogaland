@@ -333,11 +333,15 @@
       return pieces.picker.ray(pieces.hit, ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, camera.far) ? pieces.hit.owner.key : "";
     };
     const active = () => !state.retained && index === state.active;
+    // Preview the displayed position, but preserve an ordinary override
+    // that the study had to hide. Redo repeats the original study edit.
+    const restoring = () => simple && history === past ? past.at(-1).stored : undefined;
+    const blocked = () => obstruction(id, draft, row.layout, row.placements, room.roomKey, simple, restoring());
     const refresh = (message = "", typing = false) => {
       const locked = busy || !!drag, editing = (active() || reviewing) && !managing && !!id;
       const dirty = editing && !same(draft, saved(id));
       taken = editing && !!occupied(id);
-      const reason = editing && (obstruction(id, draft, row.layout, row.placements, room.roomKey, simple) || (taken ? "This item is occupied" : ""));
+      const reason = editing && (blocked() || (taken ? "This item is occupied" : ""));
       items.hidden = !editing;
       details.hidden = !managing || !!state.retained;
       close.disabled = busy;
@@ -411,11 +415,11 @@
     const submit = async operation => {
       if (busy || drag) return;
       const place = operation === "place" || operation === "resolve";
-      if (place && (occupied(id) || obstruction(id, draft, row.layout, row.placements, room.roomKey, simple))) { refresh(); return; }
+      if (place && (occupied(id) || blocked())) { refresh(); return; }
       busy = true; refresh();
-      const step = place && { id, before: saved(id), after: draft };
+      const step = place && { id, before: saved(id), stored: row.placements[id], after: draft };
       try {
-        state = await write({ operation, index, ...(place ? { item: id, position: draft } : { name: name.value.trim() }),
+        state = await write({ operation, index, ...(place ? { item: id, position: draft, stored: restoring() } : { name: name.value.trim() }),
           version: state.version, room: state.room, action: "layout" });
       } catch {
         if (!disposed) {
@@ -435,7 +439,6 @@
         history = null;
         row.placements = state.slots[index].placements;
         positions();
-        if (simple) release();
         draft = saved(id);
         refresh("Saved · " + past.length + " of " + HISTORY + " undo steps");
       } else {

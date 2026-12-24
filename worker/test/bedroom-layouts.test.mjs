@@ -108,24 +108,36 @@ test("regression: converting to a study can repair a hidden cabinet without losi
   const room = "HQ-22", base = { format: 1, room, palette: "cedar", lighting: "amber", furniture: "writing-desk",
     art: "none", rug: "diamond", shelf: ["books", "none", "none"], welcome: "Home" };
   await DB.batch(publishRoom(DB, 1, 101, base));
-  const edit = (state, action, item, position) => editLayout(DB, 1, { room, version: state.version, index: 0, action, item, position }, true);
-  const rug = { x: 0, z: 2, yaw: 0 };
+  const edit = (state, action, item, position, stored) => editLayout(DB, 1,
+    { room, version: state.version, index: 0, action, item, position, stored }, true);
+  const rug = { x: 0, z: 2, yaw: 0 }, bed = { x: 2, z: 2.5, yaw: 0 };
   const moved = await edit(await ownerLayouts(DB, 1), "place", "rug", rug);
-  assert.ok(await edit(moved, "place", "cabinet", { x: -3.5, z: -1.25, yaw: 0 }));
+  const furnished = await edit(moved, "place", "bed", bed);
+  assert.ok(await edit(furnished, "place", "cabinet", { x: -3.5, z: -1.25, yaw: 0 }));
   const study = { ...base, shelf: ["none", "none", "none"], architecture: { master: "near",
     lights: [{ kind: "ceiling", at: "centre", switch: "window", color: "#ffdd88", brightness: 1 }] } };
   await DB.batch(await publication(DB, 1, 101, room, study, null));
   const waiting = await ownerLayouts(DB, 1);
   assert.equal(waiting.conflict.item, "cabinet");
-  const { home, studyPlacements } = globalThis.BL.roomPlacement;
+  const { defaults, home, obstruction, studyPlacements } = globalThis.BL.roomPlacement;
   const repaired = await edit(waiting, "resolve", "cabinet", home.cabinet);
   assert.ok(!repaired.conflict);
   const slot = repaired.slots[0];
   assert.deepEqual(studyPlacements(slot.base, slot.placements, room), {});
-  assert.deepEqual(slot.placements, { rug });
+  assert.deepEqual(slot.placements, { rug, bed });
+  // Moving just the table would silently reinstate the saved bed under a sitter.
+  assert.match(obstruction("worktop", home.worktop, slot.base, slot.placements, room, true), /beanbag/);
+  assert.equal(await edit(repaired, "place", "worktop", home.worktop), null);
   const fit = { x: -2, z: 0, yaw: 0 };
   const updated = await edit(repaired, "place", "rug", fit);
   assert.deepEqual(studyPlacements(slot.base, updated.slots[0].placements, room), { rug: fit });
+  // Undo previews the study fallback and restores the ordinary coordinates.
+  const fallback = defaults(slot.base, room, true).rug;
+  assert.equal(await edit(updated, "place", "rug", fallback, { ...rug, z: 9 }), null);
+  assert.equal(await edit(updated, "place", "rug", fallback, fit), null);
+  const undone = await edit(updated, "place", "rug", fallback, rug);
+  assert.deepEqual(undone.slots[0].placements, { rug, bed });
+  assert.deepEqual(studyPlacements(slot.base, undone.slots[0].placements, room), {});
 });
 
 test("rule: standard and partitioned rooms let the owner reset every furnishing without blocking its neighbours", async () => {

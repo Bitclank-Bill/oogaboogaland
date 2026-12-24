@@ -163,21 +163,35 @@
     let changed;
     do {
       changed = false;
-      for (const id in placed) if (!present(layout, id, true) || blocked(id, placed[id], layout, placed, key, true)) {
+      // Use a stable order even when Undo puts an override back last.
+      for (const id in home) if (placed[id] && (!present(layout, id, true) || blocked(id, placed[id], layout, placed, key, true))) {
         delete placed[id];
         changed = true;
       }
     } while (changed);
     return placed;
   };
-  const obstruction = (id, p, layout, placements = {}, key, simple) => {
-    if (simple) {
-      const reason = blocked(id, p, layout, studyPlacements(layout, placements, key), key, true);
-      if (reason) return reason;
-      // Reset stores no override. The ordinary room uses its own default.
-      if (same(p, defaults(layout, key, true)[id])) p = defaults(layout, key)[id];
-    }
-    return blocked(id, p, layout, placements, key, false);
+  const obstruction = (id, p, layout, placements = {}, key, simple, stored) => {
+    if (!simple) return blocked(id, p, layout, placements, key, false);
+    const before = studyPlacements(layout, placements, key);
+    const reason = blocked(id, p, layout, before, key, true);
+    if (reason) return reason;
+    // Undo can restore an ordinary position behind the study default.
+    // Check both the actual saved position and its displayed result.
+    const initial = defaults(layout, key, true);
+    const reset = !stored && same(p, initial[id]);
+    const ordinary = reset ? defaults(layout, key)[id] : stored || p;
+    const conflict = blocked(id, ordinary, layout, placements, key, false);
+    if (conflict) return conflict;
+    const next = { ...placements };
+    if (reset) delete next[id];
+    else next[id] = ordinary;
+    const after = studyPlacements(layout, next, key);
+    if (!same(p, after[id] || initial[id])) return "Position does not fit the study";
+    // The occupancy check and relocation cover only the selected piece.
+    for (const other in home) if (other !== id && !same(before[other] || initial[other], after[other] || initial[other]))
+      return "This would move the " + name(other, layout, true).toLowerCase();
+    return "";
   };
   const conflict = (layout, placements, key) => Object.keys(placements).find(id =>
     !present(layout, id) || obstruction(id, placements[id], layout, placements, key));
