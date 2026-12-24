@@ -10334,6 +10334,30 @@ const gameRulesChecks = async (pokerClub) => {
     B.tell({ ...handed, phase: "lobby", reg: [20], ready: [0], seats: [] }); D.tell({ ...handed, phase: "lobby", reg: [20], ready: [0], seats: [] });
     record("block live: the round's end returns everyone to the lobby role", B.live.role === "none" && D.live.role === "none");
     A.live.dispose(); B.live.dispose(); D.live.dispose();
+    // A round of two pages, and the frame that carries one page's sim to the other.
+    const pairUp = (tag, arena) => {
+      const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena), G = session(52, arena);
+      H.tell(m); G.tell(m);
+      let q = 0;
+      const send = () => { const v = new DataView(new ArrayBuffer(W.FRAME_MAX)), n = L.encode(H.seen.sim, H.live.map, m.tag, m.epoch, ++q, v); G.frame(v.buffer.slice(0, n)); };
+      return { m, H, G, send, hs: H.seen.sim, gs: G.seen.sim, end() { H.live.dispose(); G.live.dispose(); } };
+    };
+    {
+      // Halfway along either line as the host leaves: the next host carries on from there, on the same line, to its end.
+      const rows = [];
+      for (const arena of S.MAPS) for (const line of ["blue", "red"]) for (const part of [0.1, 0.5, 0.9]) {
+        const p = pairUp(91, arena), z = p.hs.actors[1], seat = p.H.live.map.toSeat[1];
+        for (const x of p.hs.actors) x.bot = false;
+        Object.assign(z, { riding: true, zipLine: line, zipT: part, grounded: false }); S.tick(p.hs, S.CONFIG.STEP, still());
+        p.send();
+        const rider = p.gs.actors[p.G.live.map.toLocal[seat]];
+        p.G.tell({ ...p.m, seats: [0, 0, 52, 0], host: 52, epoch: 2 }); rider.bot = false;
+        const from = [rider.x, rider.y, rider.z]; S.tick(p.gs, S.CONFIG.STEP, still());
+        const jump = Math.hypot(rider.x - from[0], rider.y - from[1], rider.z - from[2]);
+        rows.push({ arena, line, part, on: rider.riding, same: rider.zipLine === line, jump: +jump.toFixed(2) }); p.end();
+      }
+      record("block live: a page that takes over keeps a zipline rider where they are, on their own line, on every map", rows.every((r) => r.on && r.same && r.jump < 0.3), JSON.stringify(rows.filter((r) => !(r.on && r.same && r.jump < 0.3)).slice(0, 6)));
+    }
     {
       // Review regressions: handover with a hook in flight, every event reaching the wire, the last frame for viewers, hostile frames, demotion, the server clock.
       context.clock = 5000;

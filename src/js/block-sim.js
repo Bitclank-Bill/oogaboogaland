@@ -1881,6 +1881,17 @@
     for (const a of sim.actors) if (a.hk === H_YANK || a.hk === H_REEL) { a.hk = H_BACK; a.hookTarget = -1; }
     // Nor who threw a block: one in the air at the handover lands without scoring, whatever this page last remembered.
     for (const t of TEAMS) sim.flags[t].thrower = -1;
+    // Nor a rider's line or how far along it they are: both are read back from where they hang.
+    use(sim);
+    for (const a of sim.actors) if (a.riding) {
+      let near = Infinity;
+      for (const t of TEAMS) {
+        const z = ARENA.zips[t], dx = z.bx - z.ax, dy = z.by - z.ay, dz = z.bz - z.az, y = a.y + CONFIG.ZIP_HANG;
+        const along = Math.max(0, Math.min(1, ((a.x - z.ax) * dx + (y - z.ay) * dy + (a.z - z.az) * dz) / (z.len * z.len)));
+        const off = Math.hypot(a.x - z.ax - dx * along, y - z.ay - dy * along, a.z - z.az - dz * along);
+        if (off < near) { near = off; a.zipLine = t; a.zipT = along; }
+      }
+    }
   };
   const hookBack = (sim, a, why) => {
     // Let go of a block still on the rope, and it lands where it is.
