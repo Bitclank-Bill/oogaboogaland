@@ -446,6 +446,8 @@
     }
     for (const k of [...Object.keys(RIG), "gunBananas"]) if (P[k] === undefined) return k;
     for (const k of TURNED) if (N[P[k]].quaternion === undefined) return k;
+    // The page turns gills by their rotation, which a node with a quaternion does not draw.
+    if (P.gills?.some((id) => N[id].quaternion !== undefined)) return "gills has a node with a quaternion: give it a rotation instead";
     // What one part, or a trait read beside it, needs of another.
     if ((P.jetpack === undefined) !== (P.jetFlame === undefined) || look.footRockets && P.jetpack === undefined) return "jetFlame";
     if (look.nunchaku && P.chuk === undefined || (P.chuk === undefined) !== (P.chukTrail === undefined) || P.chukTrail && !(P.chukTrail.length && P.chukTrail.every((id) => N[id].parent === P.armR))) return "chukTrail";
