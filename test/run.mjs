@@ -28959,9 +28959,9 @@ const hubMirror = { name: "hub mirror", why: "rule: rifle shots and melee ripple
     // A stationary right click on a visible screen reaches the scene's face-view hook.
     const canvas = document.getElementById("scene"), rect = canvas.getBoundingClientRect();
     BL.scene.updateWorld(room.group, room.group.parent.world);
-    const screenPoint = () => room.panels.map(p => B.project(p.node.world[12], p.node.world[13], p.node.world[14], {}))
-      .find(p => p && p.x > rect.width * 0.2 && p.x < rect.width * 0.8 && p.y > rect.height * 0.25 && p.y < rect.height * 0.65);
-    const screen = screenPoint();
+    const screenPoint = p => B.project(p.node.world[12], p.node.world[13], p.node.world[14], {});
+    const inView = p => p && p.x > rect.width * 0.2 && p.x < rect.width * 0.8 && p.y > rect.height * 0.25 && p.y < rect.height * 0.65;
+    const screen = room.panels.map(screenPoint).find(inView);
     const pointer = { bubbles: true, pointerId: 1, pointerType: "mouse", isPrimary: true, button: 2,
       clientX: screen.x, clientY: screen.y };
     canvas.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, buttons: 2 }));
@@ -29017,9 +29017,10 @@ const hubMirror = { name: "hub mirror", why: "rule: rifle shots and melee ripple
     B.renderer.render(BL.scenes.hub.root, B.camera, B.renderOpts);
     room.update(0.01); room.update(BL.architectCave.FACE_SWEEP + 0.01); room.update(120);
     const heldFace = room.broadcast === "face";
-    const backPanel = room.panels.find(p => p.col === 24 && p.row === 6);
+    // Look across the chair from the side. From behind, the backrest can intercept a projected TV centre.
+    const backPanel = room.panels.find(p => p.col === 12 && p.row === 6);
     B.pilot.turnToward(backPanel.node.world[12], backPanel.node.world[13], backPanel.node.world[14]); B.advance(0.8, 1 / 60);
-    const backScreen = screenPoint(), toggledBack = room.toggleView(backScreen.x, backScreen.y);
+    const backScreen = screenPoint(backPanel), toggledBack = inView(backScreen) && room.toggleView(backScreen.x, backScreen.y);
     room.update(0);
     // Feeds may have rotated while the face was held. Let the renderer supply
     // their replacement images before advancing the return sweep.
