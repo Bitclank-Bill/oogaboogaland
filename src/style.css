@@ -18594,7 +18594,7 @@ dialog.poker-chips > p:empty { display:none; }
 
 @media (pointer: coarse) and (orientation: portrait) {
   .minimap {
-    top: calc(96px + var(--safe-top, 0px));
+    top: max(calc(96px + var(--safe-top, 0px)), var(--middle-bottom, 0px));
     left: calc(12px + var(--safe-left, 0px));
     right: auto;
   }
@@ -18879,22 +18879,38 @@ body[data-ui="next"] .minimap-card .actions :is(.minimap-card-go, .minimap-card-
 body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
 @media (pointer: coarse) {
   body[data-ui="next"] .minimap {
-    top: var(--banner-controls-bottom, calc(64px + var(--safe-top)));
-    right: calc(var(--safe-right) + 56px + 2 * var(--ui-gap));
+    --tools-width: calc(var(--rail-size) + var(--ui-gap));
+    top: max(var(--banner-controls-bottom, calc(64px + var(--safe-top))), var(--middle-bottom, 0px));
+    right: calc(var(--safe-right) + var(--ui-gap) + var(--tools-width));
     left: auto;
     bottom: auto;
   }
-  body[data-ui="next"] .minimap-zoom { right: -56px; gap: 3px; }
-  body[data-ui="next"] :is(.minimap-zoom, .minimap-full-tools, .minimap-card .actions, .controls-help-buttons) button {
+  body[data-ui="next"] .minimap-zoom {
+    right: calc(-1 * var(--tools-width));
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    pointer-events: none;
+  }
+  body[data-ui="next"] .minimap .minimap-zoom button {
+    width: var(--rail-size);
+    height: var(--rail-size);
+    border-color: var(--ui-edge);
+    border-radius: var(--ui-r);
+    background: var(--ui-glass);
+    box-shadow: 0 6px 18px #0006;
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    pointer-events: auto;
+  }
+  body[data-ui="next"] .minimap-zoom button:enabled:hover { background: #1a1f1d; border-color: var(--ui-highlight, #ffffff4d); }
+  body[data-ui="next"] :is(.minimap-full-tools, .minimap-card .actions, .controls-help-buttons) button {
     min-width: 44px;
     min-height: 44px;
     padding-inline: 4px;
   }
   body[data-ui="next"] .minimap-card { bottom: calc(36px + var(--safe-bottom)); }
-}
-/* On short screens the jump and attack buttons need the entire right edge. */
-@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
-  body[data-ui="next"] .minimap { right: calc(var(--safe-right) + var(--stick-size) + 88px); }
 }
 
 /* Clear the corner for a smaller, inert radar while a narrow Controls dialog is up. */
@@ -19317,8 +19333,8 @@ body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top)
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: var(--rail-size);
+  height: var(--rail-size);
   margin: 0;
   padding: 0;
   border: 1px solid var(--ui-edge);

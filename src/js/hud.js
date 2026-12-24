@@ -756,6 +756,7 @@
       on(window, "resize", scheduleBanner);
       listeners.push(() => {
         micRow = null;
+        $("minimap").style.removeProperty("--middle-bottom");
         bannerResize.disconnect();
         bannerEquipment.disconnect();
         window.cancelAnimationFrame(bannerFrame);
@@ -2613,6 +2614,11 @@
     if (node.style.getPropertyValue("--mic-x") !== x) node.style.setProperty("--mic-x", x);
     if (node.style.getPropertyValue("--mic-top") !== y) node.style.setProperty("--mic-top", y);
   };
+  // A phone can keep its corner map on. Its canvas and zoom buttons sit just below the banner.
+  const clearMinimap = bottom => {
+    const style = $("minimap").style, limit = Math.ceil(bottom) + "px";
+    if (style.getPropertyValue("--middle-bottom") !== limit) style.setProperty("--middle-bottom", limit);
+  };
   const placeMic = () => {
     if (!micRow) return;
     const note = $("mic-note"), pet = $("pet-note"), duel = $("duel-stack");
@@ -2624,6 +2630,7 @@
       if (note.offsetHeight) top = Math.max(top, note.getBoundingClientRect().bottom + 6);
       if (pet.offsetHeight) top = Math.max(top, pet.getBoundingClientRect().bottom + 6);
       if (duel.offsetHeight) top = Math.max(top, duel.getBoundingClientRect().bottom + 6);
+      clearMinimap(action && action.offsetHeight ? top + action.offsetHeight + 6 : top);
       if (action) positionLine(action, "50%", top + "px", "below");
       if (panel) positionLine(panel, "50%", top + "px", "below");
       return;
@@ -2653,6 +2660,7 @@
       }
       line.node = null;
     }
+    clearMinimap(y);
     // An open panel scrolls in the space left below both the actions and the side controls.
     if (panel) positionLine(panel, "50%", Math.max(y, below) + "px", "below");
     const limit = Math.ceil(foot) + "px";

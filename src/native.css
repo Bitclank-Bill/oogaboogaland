@@ -68,6 +68,7 @@ body[data-ui="next"] {
   /* The one margin between the screen's edges and the buttons at its top: over the rail and the equipment row, beside
      them at both sides, and (hud.js `fitNext`) under them, as far as a panel may come up. */
   --ui-gap: 6px;
+  --rail-size: 44px;
   /* The poker player rail's glass (#poker's own), which every pop-up panel shares. */
   --ui-glass: #0f1211e0; --ui-edge: #ffffff1f; --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
   --ui-text: #ece9e2; --ui-muted: #a9a59c; --ui-face: #ffffff0f; --ui-face-edge: #ffffff26; --ui-face-hover: #ffffff1a;

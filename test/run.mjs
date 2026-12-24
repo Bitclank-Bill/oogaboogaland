@@ -34661,7 +34661,7 @@ const roomBanner = phone => ({ name: "room banner", why: "regression: the folded
     const net = BL.net.state, enabled = net.characterRepos, saved = window.fetch;
     const card = document.querySelector(".hq-claim"), reopen = document.querySelector(".hq-reopen");
     const box = node => node.getBoundingClientRect().toJSON(), note = document.getElementById("mic-note");
-    const rail = box(document.getElementById("rail"));
+    const rail = box(document.getElementById("rail")), radar = document.getElementById("minimap");
     const clear = r => r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= rail.top && r.bottom <= innerHeight &&
       [...document.querySelectorAll("#rail, .weapon-equipment-row > *, .presets[data-scene=hub]")].every(node => {
         const other = box(node);
@@ -34676,15 +34676,15 @@ const roomBanner = phone => ({ name: "room banner", why: "regression: the folded
       card.querySelector(".modal-close").click();
       BL.hud.showMic({}, false, false);
       BL.hud.placeMic();
-      const alone = box(reopen);
+      const alone = box(reopen), mapAlone = box(radar);
       BL.hud.showMic({ micWanted: true, held: true }, false, true);
-      const held = box(note), stacked = box(reopen);
+      const held = box(note), stacked = box(reopen), mapStacked = box(radar);
       BL.hud.showMic({}, false, true);
-      const join = box(note), returned = box(reopen);
+      const join = box(note), returned = box(reopen), mapReturned = box(radar);
       reopen.click();
       BL.hud.placeMic();
       const open = box(card);
-      return { alone, held, stacked, join, returned, open, rail,
+      return { alone, held, stacked, join, returned, open, rail, mapAlone, mapStacked, mapReturned,
         fits: [alone, held, stacked, returned, open].every(clear),
         shared: card.matches(".menu-panel") && document.getElementById("sound-mixer").matches(".menu-panel") &&
           card.querySelector("nav button").offsetHeight > 0 && !reopen.offsetHeight };
@@ -34697,9 +34697,31 @@ const roomBanner = phone => ({ name: "room banner", why: "regression: the folded
     }
   })()`);
   const { alone, held, stacked, join, returned, open, rail } = result;
-  record("room banner: the first visible action takes the free row, hidden voice notes leave no gap and the card clears the controls",
+  if (phone) {
+    const tools = `(() => {
+      const box = node => node.getBoundingClientRect(), menu = box(document.getElementById("rail-menu"));
+      const map = box(document.getElementById("minimap")), buttons = [...document.querySelectorAll(".minimap-zoom button")].map(box);
+      return buttons.length === 3 && buttons.every((r, i) => r.right === menu.right && r.width === menu.width &&
+        r.height === menu.height && r.left >= map.right && r.top >= (i ? buttons[i - 1] : menu).bottom);
+    })()`;
+    result.portrait = await b.evaluate(tools);
+    const turn = async (width, height) => {
+      await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
+      await b.sleep(300);
+    };
+    try {
+      await turn(PHONE_SIZE.h, PHONE_SIZE.w);
+      result.landscape = await b.evaluate(tools);
+      await turn(568, 320);
+      result.short = await b.evaluate(tools);
+    } finally { await turn(PHONE_SIZE.w, PHONE_SIZE.h); }
+  }
+  record("room banner: visible actions take the first free row, the card clears the controls and the touch map buttons stay aligned with Menu",
     result.fits && result.shared && held.height > 0 && stacked.top >= held.bottom && open.top >= returned.top &&
-    (phone ? !join.width && returned.top === alone.top : alone.top === rail.top && join.top === rail.top && returned.top >= join.bottom),
+    (phone ? !join.width && returned.top === alone.top && result.mapAlone.width > 0 && result.mapAlone.top >= alone.bottom &&
+      result.mapStacked.top >= stacked.bottom && result.mapReturned.top === result.mapAlone.top &&
+      result.portrait && result.landscape && result.short
+      : alone.top === rail.top && join.top === rail.top && returned.top >= join.bottom),
     JSON.stringify(result));
 } });
 // Exercise the menu handoff with a local identity. Count calls at the network boundary without leaving the page.
@@ -34927,7 +34949,8 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
     JSON.stringify({ out, rows, commons, bananas, cloud, expanded, escaped, actions }));
 } });
 for (const phone of [false, true]) scene("hub", { label: "shared footer", query: "ui=next&chats=fixture&character=w-s-bitcoin&pos=0&tessnews=2099-01-01",
-  opts: { ...(phone ? PHONE_SIZE : { w: 1440, h: 960 }), initScript: TESS_TOURED }, steps: [roomBanner(phone), sharedFooter(phone)] });
+  opts: { ...(phone ? PHONE_SIZE : { w: 1440, h: 960 }), initScript: TESS_TOURED + 'localStorage.setItem("ooga-minimap", "1");' },
+  steps: [roomBanner(phone), sharedFooter(phone)] });
 scene("hub", { label: "hosted chats", query: "chats=fixture&character=w-s-bitcoin&pos=0", opts: { initScript: TESS_TOURED }, steps: [hostedChatsIsland(false)] });
 scene("hub", { label: "hosted chats phone", query: "chats=fixture&character=w-s-bitcoin&pos=0", opts: { ...PHONE_SIZE, initScript: TESS_TOURED }, steps: [hostedChatsIsland(true)] });
 scene("hub", { label: "outdoor travel", query: "islandworld=0", opts: { initScript: `window.BL={};let outdoorCrew;Object.defineProperty(BL,"crew",{configurable:true,get:()=>outdoorCrew,set:value=>{outdoorCrew=value;const create=value.create;value.create=ctx=>{window.__outdoorTravelContext=ctx;return create(ctx);};}});` }, steps: [hubOutdoorTravel] });

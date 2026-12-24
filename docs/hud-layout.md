@@ -21,7 +21,8 @@ character studio and most suite pages do. The runner respects explicit `ui=next`
   it. In either layout.
 - **Top centre** starts level with the rail, inside the safe area. Music, the microphone note, pet control,
   the folded room action and duel controls take only the rows they show. Each line centres where it fits
-  between equipment and rail or drops under the controls. The folded action leaves room for the drawer
+  between equipment and rail or drops under the controls. On touch screens the optional corner map
+  stays below the visible actions. The folded action leaves room for the drawer
   and the expanded room panel scrolls below the controls. Classic keeps its title above the room action.
 - **Temporary messages** share a stack at the bottom centre. The newest message pushes older ones up. The stack
   fits ten lines of text or half the visible screen height, whichever is smaller. Wrapped lines count separately.
@@ -37,6 +38,8 @@ character studio and most suite pages do. The runner respects explicit `ui=next`
   - the bell, with every notification (`docs/review-notices.md`); signed out it shows too, and its list says what signing
     in brings, with Sign in where the page can
   - the menu, which holds Map, so the rail has no Map of its own and no place shows the classic Map tile
+- **Touch minimap** controls line up below Menu as separate buttons of the same size. They stay on the
+  right even in short landscape views. Jump and Attack take taps in front of the map where they overlap.
 - **New notifications**, on a desktop (wider than 720px, with a mouse), pop up under the rail as cards in its glass,
   newest on top, at most three: whatever the bell would list (someone signing in or out, a run of new lines in The
   Commons, a review of the visitor's pull request). Each goes after six seconds, or stays while the pointer rests on
