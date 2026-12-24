@@ -58558,14 +58558,30 @@ const frameV2Checks = BL => {
   BL.models.forgetBaked(name);
 };
 
-// Rule: an axolotl's gills (`parts.gills`) are all that sways on another player's copy: two copies, one with its gills
-// listed and one without, stand the same to the last number otherwise.
+// Rule: an axolotl's gills (`parts.gills`) are all that sways on it. The same Ooga with and without them, taken through
+// walking, a hop, sleep and waking, stands the same to the last number, heads and hat included; so is its copy elsewhere.
 const gillChecks = (BL) => {
-  const S = BL.scene, noop = () => {}, oldNet = BL.net, dt = 1 / 60;
+  const S = BL.scene, noop = () => {}, oldNet = BL.net, dt = 1 / 60, random = Math.random;
   const fx = { say: noop, zzzAt: noop, burst: noop, puff: noop, spawnParticle: noop, damageNumber: noop, hush: noop };
   const grow = (cave, listed = true) => { const list = [-0.2, 0.2].map((x) => S.createNode({ position: { x, y: 0.06, z: -0.06 }, geometry: cave.parts.fingersL.geometry })); S.addChild(cave.parts.head, ...list); if (listed) cave.parts.gills = list; return list; };
+  const seeded = (work) => { let seed = 1; Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647; try { return work(); } finally { Math.random = random; } };
   // Every node but the gills: its place, its turn, whether it shows and which mesh it wears.
   const stand = (cave, gills) => { const rows = []; const walk = (n) => { if (gills.includes(n)) return; S.updateLocal(n); rows.push(Array.from(n.local).join(), n.visible, n.geometry?.verts?.length ?? n.geometry?.characterPart ?? ""); n.children.forEach(walk); }; walk(cave.root); return rows.join("|"); };
+  const act = (flagged) => seeded(() => {
+    const C = BL.crew.create({ root: S.createNode(), world: { level: 0 }, playerName: BILL, input: { add: noop, remove: noop }, hud: { setRosterRow: noop }, game: { state: { assignments: {}, inventory: [] } }, viewYaw: 0, groundAt: () => 0, walkable: () => true, fx });
+    const A = C.cavemen.get(BILL), gills = grow(A, flagged), seen = [], turns = [];
+    let t = 0; const run = (n) => { for (let i = 0; i < n; i++) { t += dt; C.update(dt, t); if (flagged) turns.push(gills[1].rotation.y); if (!(i % 20)) seen.push(stand(A, gills)); } };
+    C.control(A); Object.assign(A.root.position, { x: 0, y: A.baseY, z: 0 }); run(120);
+    C.steer(0, 1, 0, 1, 0, 1); run(120); C.steer(0, 0, 0, 0, 0, 1); C.jumpPlayer(); run(120);
+    const bed = mattressFixture(BL), open = A.parts.head.geometry; C.relocatePlayer(bed.walkAt, 0.7); C.sleepPlayer(bed); run(480); const slept = A.parts.head.geometry === A.headClosed && A.headClosed !== open; C.wakePlayer(); run(240);
+    const awake = A.parts.head.geometry === open; C.dispose();
+    return { seen, turns, slept, awake };
+  });
+  const bare = act(false), grown = act(true), sway = Math.max(...grown.turns) - Math.min(...grown.turns);
+  record("gills: they sway and nothing else on the body changes, through walking, a hop, sleep and waking",
+    bare.seen.length === grown.seen.length && bare.seen.every((s, i) => s === grown.seen[i]) && sway > 0.1 && Math.min(...grown.turns) >= 0 && bare.slept && grown.slept && bare.awake && grown.awake,
+    JSON.stringify({ frames: grown.turns.length, differs: bare.seen.findIndex((s, i) => s !== grown.seen[i]), sway, slept: grown.slept, awake: grown.awake }));
+  // Another page's copies: one with its gills listed beside one without.
   const records = new Map();
   BL.net = { serverNow: () => 0, sendSwing: () => true, remotes: records, subscribeChat: () => noop, subscribeShots: () => noop, subscribeSwings: () => noop };
   try {

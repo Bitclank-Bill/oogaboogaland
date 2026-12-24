@@ -52,6 +52,19 @@ test("rule: reduced motion holds them still where they were built, also when it 
   assert.ok(run(3, 20).every((s) => s.back === 0 && s.lift === 0));
 });
 
+test("rule: the sway dies away as the body lies down, is still in bed and comes back on waking", () => {
+  const { cave, gills, run } = load(), bed = cave.bedTravel = { mode: "walk", phase: 7 };
+  const most = (seen) => Math.max(...seen.map((s) => s.back));
+  assert.ok(most(run(0, 20)) > 0.1, "still walking to it");
+  Object.assign(bed, { mode: "lie", phase: 0.9 });
+  assert.ok(most(run(20, 20)) < 0.04);
+  bed.mode = "rest";
+  assert.ok(run(40, 20).every((s) => s.back === 0 && s.lift === 0));
+  bed.mode = "";
+  assert.ok(most(run(60, 20)) > 0.1);
+  assert.ok(gills.every((g) => g.rotation.y));
+});
+
 test("rule: a character without the list is not touched, and gills alone keep no record", () => {
   const { BL, cave, run } = load(), head = BL.scene.createNode(), plain = { traits: { height: 1 }, root: BL.scene.createNode(), parts: { head }, hop: 0 }, was = JSON.stringify(head);
   for (let t = 0; t < 20; t += FRAME) BL.characterAura.update(plain, null, FRAME, t, true);

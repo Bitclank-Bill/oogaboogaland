@@ -10,7 +10,7 @@
 //   `parts.sigilVeil`        the curtains of light standing on it (a list of nodes, each with `smokeOpacity` and its
 //                            foot at its own origin) rise from short to their full height and sink again, by turns.
 //   `parts.gills`            an axolotl's gills, a node for each side of the head with its root at its own origin, sway
-//                            slowly back from where they were built and softly flick now and then, never further forward.
+//                            slowly back from where they were built and softly flick now and then, never further forward, and are still in bed.
 // The orbs and sparks are the scene's pooled particles (fx.js), so a full pool drops them; under reduced motion nothing rises and
 // the flames and gills hold still. Nothing is sent: every page moves its own copy. Allocates one small record a body, once.
 (() => {
@@ -47,15 +47,22 @@
     return false;
   };
   const ease = (x) => x * x * (3 - 2 * x);
-  const swayGills = (gills, elapsed) => {
+  // As they were built. A bed is fitted to every mesh on the head (crew.js `fitSleepPose`), so it asks for this first.
+  const restGills = (cave) => {
+    const gills = cave.parts.gills;
+    if (gills) for (let i = 0; i < gills.length; i++) gills[i].rotation.y = gills[i].rotation.z = 0;
+  };
+  const swayGills = (cave, elapsed) => {
+    // In bed they are still: the sway dies away as the body lies down.
+    const gills = cave.parts.gills, bed = cave.bedTravel, amount = CALM.matches || bed?.mode === "rest" ? 0 : bed?.mode === "lie" ? 1 - bed.phase : 1;
+    if (!amount) return restGills(cave);
     for (let i = 0; i < gills.length; i++) {
       const turn = gills[i].rotation;
-      if (CALM.matches) { if (turn.y || turn.z) turn.y = turn.z = 0; continue; }
       // The flick's moment differs from one spell of `every` seconds to the next, and it is always over within its own.
       const t = elapsed - i * GILLS.after, spell = Math.floor(t / GILLS.every), odd = Math.sin(spell * 12.9898) * 43758.5453;
       const since = t - spell * GILLS.every - (odd - Math.floor(odd)) * (GILLS.every - GILLS.out - GILLS.home);
       const flick = since <= 0 || since >= GILLS.out + GILLS.home ? 0 : since < GILLS.out ? ease(since / GILLS.out) : 1 - ease((since - GILLS.out) / GILLS.home);
-      const beat = Math.sin(t * GILLS.slow - i * 0.5), side = gills[i].position.x < 0 ? -1 : 1;
+      const beat = Math.sin(t * GILLS.slow - i * 0.5), side = gills[i].position.x < 0 ? -amount : amount;
       turn.y = side * (GILLS.back * (0.5 + 0.36 * beat + 0.14 * Math.sin(t * GILLS.slow * 0.37)) + GILLS.flick * flick);
       turn.z = side * GILLS.lift * Math.sin(t * GILLS.slow * 0.61 + 1);
     }
@@ -63,7 +70,7 @@
   // `aloft` says the body is off the ground (flying or in a jump); left out, a crew body's own `hop` answers.
   const update = (cave, fx, dt, elapsed, lively, aloft) => {
     const torch = cave.parts.torch, dusty = cave.traits.pixieDust === true, sigil = cave.parts.sigil;
-    if (cave.parts.gills) swayGills(cave.parts.gills, elapsed);
+    if (cave.parts.gills) swayGills(cave, elapsed);
     if (!torch && !dusty && !sigil) return;
     const state = cave.aura || (cave.aura = { dust: 0, spark: 0, laid: 1 }), shown = lively && cave.root.visible !== false && !CALM.matches && dt > 0;
     if (torch && !CALM.matches) for (let i = 0; i < torch.length; i++) {
@@ -106,5 +113,5 @@
       fx.spawnParticle(pick(DUST_BITS), AT[0], AT[1], AT[2], (Math.random() - 0.5) * DUST.drift, hip * between(DUST.reach) / life, (Math.random() - 0.5) * DUST.drift, life, 0, 0, -1e3);
     }
   };
-  BL.characterAura = { update, DUST, SPARK, SIGIL, GILLS };
+  BL.characterAura = { update, restGills, DUST, SPARK, SIGIL, GILLS };
 })();
