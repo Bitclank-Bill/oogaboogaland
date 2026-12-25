@@ -10453,12 +10453,12 @@ const gameRulesChecks = async (pokerClub) => {
         reads = 0;
         const a = r.actors[0], g = r.gorillas[0], at = { ...R.restSpot(3, 9, 0) };
         for (const b of r.actors) b.bot = false;
-        Object.assign(g, { state: 3, holding: 0 }); a.grabbed = 1; R.tick(r, S.CONFIG.STEP, still());
+        Object.assign(g, { state: 2, holding: 0, held: 0, x: a.x, z: a.z }); a.grabbed = 1; R.tick(r, S.CONFIG.STEP, still());
         S.reset(S.create({ map })); const straight = S.restSpot(3, 9, 0);
-        warmed.push({ map, calls, worst, first: reads, same: at.x === straight.x && at.z === straight.z && a.grabbed === 1 });
+        warmed.push({ map, calls, worst, first: reads, same: at.x === straight.x && at.z === straight.z, held: a.grabbed === 1 && g.state === 2 && g.holding === 0 && Math.hypot(g.vx, g.vz) > 0 });
       }
       const sceneSrc = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");
-      record("block first drop and first grab: the tables they need are worked out beforehand, a little a frame, so neither stops the round", warmed.every((r) => r.calls > 100 && r.worst < 20000 && r.first < 20000 && r.same) && /if \(SIM\.warm\(sim\)\) warmed = sim\.map;/.test(sceneSrc), JSON.stringify(warmed));
+      record("block first drop and first grab: the tables they need are worked out beforehand, a little a frame, so neither stops the round", warmed.every((r) => r.calls > 100 && r.worst < 20000 && r.first < 20000 && r.same && r.held) && /if \(SIM\.warm\(sim\)\) warmed = sim\.map;/.test(sceneSrc), JSON.stringify(warmed));
       // A hidden hook under a roof: an NPC up on that roof goes on its way instead of standing over the hook for good.
       const over = [];
       for (const map of W.MAPS.slice(W.FIRST_MAP)) for (const side of [1, -1]) for (const spot of (S.reset(S.create({ map })), S.ARENA.hookSpots)) {
