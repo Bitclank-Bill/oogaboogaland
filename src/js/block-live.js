@@ -199,14 +199,17 @@
   const HOLD_S = 0.1, HOLD_MS = 250;
   // What a guest's own Ooga keeps of its own movement when a frame arrives (`predict`), and where it has been: a sample a
   // frame, [time, x, y, z], enough for the longest lag allowed for (`MAX_LAG`).
-  const OWN = ["vx", "vz", "vy", "grounded", "jumps", "crouch", "sprinting", "jetting", "climbing", "moving"], TRACK = 96, MAX_LAG = 0.6;
+  const OWN = ["vx", "vz", "vy", "grounded", "jumps", "crouch", "sprinting", "jetting", "climbing", "moving"], TRACK = 160, MAX_LAG = 0.9;
+  // Further from its host's place than this for `FAR_FRAMES` frames, with a wall between: easing can't get there (`besideWall`),
+  // so it is put there, drawn sliding over in `SLIDE_S`.
+  const FAR_M = 0.6, FAR_FRAMES = 2, SLIDE_S = 0.15, WALL_R = 0.3, WALL_UP = 0.3;
   const create = ({ net = BL.net, onMatch, onStart, onHost, onChairsFull = () => {}, now = () => performance.now(), resolveBody = (a, r) => SIM.resolve(a, r) }) => {
     let match = null, sim = null, map = null, role = "none", seat = -1, startedTag = -1, epochSeen = 0, lastQ = -1, q = 0, inputQ = 0, sendWait = 0, beatWait = 0, goSent = false, lastAt = 0, jump = 0, frameAge = 0, frameGap = 1 / W.HZ, haveFrame = false;
     const buffer = new DataView(new ArrayBuffer(W.FRAME_MAX)), bytes = new Uint8Array(buffer.buffer), actions = [], remote = [], sendViews = [];
     // The events of every simulated frame since the last send, so none is lost to the 10 Hz cadence.
     const pending = Array.from({ length: MAX_EVENTS }, () => ({ type: "", team: null, actor: -1, by: -1, x: 0, y: 0, z: 0 }));
     let pendingCount = 0;
-    const own = { on: false, known: false, t: 0, acc: 0, cool: 0, lag: 0.15, led: 0, jump: 0, n: 0, x: 0, y: 0, z: 0, heard: SIM.AHEAD_EVENTS.map(() => 0), track: new Float32Array(TRACK * 4), was: {} }, AT = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
+    const own = { on: false, known: false, t: 0, acc: 0, cool: 0, lag: 0.15, led: 0, jump: 0, n: 0, far: 0, slide: 0, sx: 0, sz: 0, x: 0, y: 0, z: 0, heard: SIM.AHEAD_EVENTS.map(() => 0), track: new Float32Array(TRACK * 4), was: {} }, AT = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
     const RUN = { x: 0, z: 0, sprint: 0, jump: 0, jet: 0, crouch: 0, face: 0 };
     let prev = new Float32Array(0), next = new Float32Array(0), inputs = [];
     const self = () => net.state.selfId;
@@ -220,7 +223,7 @@
     // The scene has built the round's sim: size the buffers and mark who is an NPC.
     const bind = (s) => {
       sim = s;
-      own.on = own.known = false; own.cool = own.led = own.jump = 0; own.lag = 0.15; own.heard.fill(0);
+      own.on = own.known = false; own.cool = own.led = own.jump = own.slide = 0; own.lag = 0.15; own.heard.fill(0);
       const n = s.actors.length;
       prev = new Float32Array(n * 4); next = new Float32Array(n * 4);
       inputs = Array.from({ length: n }, () => null);
@@ -249,7 +252,7 @@
           markBots();
           if (hostChanged && role === "guest" && m.host === self()) { role = "host"; if (sim) { sim.inputs = inputs; for (let i = own.on ? 1 : 0; i < sim.actors.length; i++) settle(i); own.on = false; sim.acc = 0; SIM.settleHooks(sim); for (const a of sim.actors) if (a.bot) SIM.takeSeat(sim, a.id); } lastQ = -1; q = 0; pendingCount = 0; epochSeen = m.epoch; onHost(); }
           else if (hostChanged && role === "host" && m.host !== self()) { role = "guest"; if (sim) { sim.inputs = null; for (let i = 0; i < sim.actors.length; i++) hold(i); } epochSeen = m.epoch; lastQ = -1; haveFrame = false; sendWait = 0; }
-          else if (hostChanged) { epochSeen = m.epoch; lastQ = -1; haveFrame = false; }
+          else if (hostChanged) { own.known = false; epochSeen = m.epoch; lastQ = -1; haveFrame = false; }
           if (m.host === self() && role === "host") epochSeen = m.epoch;
           if (role !== "watch" && role !== "none" && W.seatOf(m, self()) < 0) endRound();
         }
@@ -305,13 +308,13 @@
       if (!own.n) return;
       // How long ago the host's place was ours, by the running speed then, on a straight run only: a corner would mislead
       // it. Quick to believe a shorter answer and slow to believe a longer one, so running into something the host saw
-      // first shows as straying, not as a slower line.
+      // first shows as straying, not as a slower line; nor is a host's place off to the side believed.
       const then = own.t - own.lag;
       trackAt(then - 0.1); const wx = AT.vx, wz = AT.vz;
       trackAt(then + 0.1); const ux = AT.vx, uz = AT.vz;
       trackAt(then);
-      const v2 = AT.vx * AT.vx + AT.vz * AT.vz;
-      if (v2 > 4 && Math.hypot(wx - AT.vx, wz - AT.vz) + Math.hypot(ux - AT.vx, uz - AT.vz) < 0.5) {
+      const v2 = AT.vx * AT.vx + AT.vz * AT.vz, aside = Math.abs((next[0] - AT.x) * AT.vz - (next[1] - AT.z) * AT.vx);
+      if (v2 > 4 && aside < 0.15 * Math.sqrt(v2) && Math.hypot(wx - AT.vx, wz - AT.vz) + Math.hypot(ux - AT.vx, uz - AT.vz) < 0.5) {
         const seen = clamp(own.lag - ((next[0] - AT.x) * AT.vx + (next[1] - AT.z) * AT.vz) / v2, 0, MAX_LAG);
         own.lag += (seen - own.lag) * (!own.known ? 1 : seen < own.lag ? 0.15 : 0.05);
         own.known = true;
@@ -319,8 +322,25 @@
       }
       own.x = next[0] - AT.x; own.z = next[1] - AT.z; own.y = next[2] - AT.y;
       // Somewhere else altogether, or thrown up or dropped by something only the host knew of: its word for a moment.
-      if (Math.abs(own.x) > 3 || Math.abs(own.z) > 3 || Math.abs(own.y) > (own.known ? 0.9 : 2.6) + Math.abs(AT.vy) * 0.08) { a.vx = vx; a.vz = vz; a.vy = vy; own.on = false; own.led = 0.25; }
+      if (Math.hypot(own.x, own.z) > (own.known ? 3 : 6) || Math.abs(own.y) > (own.known ? 0.9 : 2.6) + Math.abs(AT.vy) * 0.08) { a.vx = vx; a.vz = vz; a.vy = vy; own.on = false; own.led = 0.25; }
+      else besideWall(a);
     };
+    // The host's Ooga went one side of a wall and this page's the other. It is put where the host's word says it is by now,
+    // as far that way as no wall stops the host's.
+    const besideWall = (a) => {
+      const ax = a.x + (own.slide > 0 ? own.sx : 0), az = a.z + (own.slide > 0 ? own.sz : 0);
+      if (Math.hypot(own.x, own.z) < FAR_M || SIM.clearLine(ax, az, ax + own.x, az + own.z, WALL_R, WALL_UP, a.y)) { own.far = 0; return; }
+      if (++own.far < FAR_FRAMES) return;
+      const hx = next[0], hz = next[1], dx = ax + own.x - hx, dz = az + own.z - hz, T = own.track;
+      let k = 1;
+      while (k > 0 && !SIM.clearLine(hx, hz, hx + dx * k, hz + dz * k, WALL_R, WALL_UP, a.y)) k -= 0.25;
+      const x = hx + dx * k, z = hz + dz * k;
+      for (let i = 0; i < T.length; i += 4) { T[i + 1] += x - ax; T[i + 3] += z - az; }
+      own.x = own.z = own.far = 0;
+      slideTo(a, x, z);
+    };
+    // Its place is there from now on; it is drawn getting there over `SLIDE_S`, through whatever is between.
+    const slideTo = (a, x, z) => { own.sx = x - a.x; own.sz = z - a.z; own.slide = SLIDE_S; };
     // Where the guest's own Ooga was at time t, and how fast it was going, into AT.
     const trackAt = (t) => {
       const T = own.track, last = Math.max(0, own.n - TRACK);
@@ -426,7 +446,12 @@
         a.y += (next[2] - a.y) * Math.min(1, dt * 14);
         return;
       }
-      if (!own.on) { own.on = true; own.acc = own.n = 0; own.x = own.y = own.z = 0; }
+      if (!own.on) {
+        own.on = true; own.acc = own.n = own.far = own.slide = 0; own.x = own.y = own.z = 0;
+        // Following the host it can be held up by a wall as well.
+        if (haveFrame && Math.hypot(next[0] - a.x, next[1] - a.z) > FAR_M) slideTo(a, next[0], next[1]);
+      }
+      if (own.slide > 0) { a.x += own.sx; a.z += own.sz; }
       RUN.x = clamp(move.x, -1, 1); RUN.z = clamp(move.z, -1, 1); RUN.sprint = move.sprint; RUN.jet = move.jet; RUN.crouch = move.crouch; RUN.face = move.face || 0;
       const from = sim.eventCount;
       for (own.acc = Math.min(own.acc + dt, C.STEP * 6); own.acc >= C.STEP; own.acc -= C.STEP) { RUN.jump = own.jump; own.jump = 0; SIM.ahead(sim, a, C.STEP, RUN); }
@@ -438,6 +463,10 @@
       for (let i = 0; i < T.length; i += 4) { T[i + 1] += mx; T[i + 2] += my; T[i + 3] += mz; }
       const p = (own.n++ % TRACK) * 4;
       T[p] = own.t; T[p + 1] = a.x; T[p + 2] = a.y; T[p + 3] = a.z;
+      if (own.slide > 0) {
+        const left = Math.max(0, 1 - dt / own.slide);
+        own.slide -= dt; own.sx *= left; own.sz *= left; a.x -= own.sx; a.z -= own.sz;
+      }
     };
     const countHome = (dt) => {
       for (const t of SIM.TEAMS) { const f = sim.flags[t]; if (f.homeT > 0) f.homeT = f.state === "dropped" ? Math.max(0.01, f.homeT - dt) : 0; }

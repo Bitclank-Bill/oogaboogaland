@@ -10442,6 +10442,15 @@ const gameRulesChecks = async (pokerClub) => {
       near.reset(near.create({ map: "town" })); M.forEach((box, i) => { M[i] = new Proxy(box, { get: (t, k) => { read.add(i); return t[k]; } }); });
       near.resolve({ x: 0, y: 0, z: 10 }, 0.45); near.groundAt(0, 10, 9); near.ceilingAt(0, 10, 0); near.solidAt(0, 1, 10); near.clearLine(-2, 10, 2, 10, 0.4);
       record("block walls: a check reads only the walls nearby, and seeded rounds on every map, normal and expert, are exactly the ones a look at every wall gives", src.includes("NEAR_CELL = 3,") && rows.every((r) => r.same === 10) && read.size < all / 4, JSON.stringify({ rows: rows.filter((r) => r.same !== 10), read: read.size, all }));
+      // Pushed out of one square into the next, a body is held by that one's walls too: any spot on any map, pushed out
+      // of the walls near it, ends where a look at every wall puts it.
+      const pushed = W.MAPS.slice(W.FIRST_MAP).map((map) => {
+        const boxes = near.ARENAS[map].BLOCKS; let unlike = 0;
+        near.reset(near.create({ map })); whole.reset(whole.create({ map }));
+        boxes.forEach((b, i) => { for (let n = 0; n < 60; n++) { const u = (i * 7 + n * 0.618034) % 1, v = (i * 3 + n * 0.414214) % 1, q = { x: b[0] - 0.5 + u * (b[1] - b[0] + 1), y: Math.max(0, b[5]), z: b[2] - 0.5 + v * (b[3] - b[2] + 1) }, w = { ...q }; near.resolve(q, 0.45); whole.resolve(w, 0.45); if (q.x !== w.x || q.z !== w.z) unlike++; } });
+        return { map, unlike };
+      });
+      record("block walls: a body pushed from one square into the next is held by the walls there too", pushed.every((r) => r.unlike === 0), JSON.stringify(pushed));
       // The first dropped block and the first gorilla's grab need tables of the whole map: `warm` works them out a little a
       // frame, and with them ready the first of each reads only the walls round it. The answers are those worked out at once.
       const warmed = [];
@@ -10580,6 +10589,30 @@ const gameRulesChecks = async (pokerClub) => {
       const hit = lineUp({ secs: 4, at: [0, 20.5], guest: (t, m, live, g, h) => { m.x = t < 3 ? -0.4 : 0; if (t > 1 && !h.hitOnce) { h.hitOnce = true; h.splat = 1; } } });
       const moved = lineUp({ secs: 3, at: [0, 20.5], guest: (t, m, live, g, h) => { if (t > 1 && !h.hitOnce) { h.hitOnce = true; h.x = 6; } } });
       record("block live: a guest's own Ooga follows its host's word when the host stops it or puts it elsewhere", hit.off < 0.4 && Math.max(...hit.pace(1.5, 1.9)) < 1 && moved.off < 0.3 && Math.abs(moved.log.at(-1).x - 6) < 0.3, JSON.stringify({ hit: hit.off, moved: moved.off }));
+    }
+    {
+      // The host's Ooga ends up on the other side of a thin wall, near enough that no jump there is called for: this
+      // page's own can't walk through, so it is put there soon, and drawn sliding over. Thrown up, it goes up with it.
+      const rows = [];
+      for (const arena of W.MAPS.slice(W.FIRST_MAP)) for (const trip of [20, 100]) {
+        S.reset(S.create({ map: arena }));
+        const free = (x, z) => { const q = { x, y: 0, z }; S.resolve(q, S.CONFIG.BODY_R); return Math.hypot(q.x - x, q.z - z) < 1e-6 && S.groundAt(x, z, 1) < 0.05; };
+        const b = S.ARENA.BLOCKS.find((b) => b[5] < 0.1 && b[4] > 1.5 && b[1] - b[0] < 1.4 && b[3] - b[2] > 2 && [-1.25, 1.25].every((k) => free((b[0] + b[1]) / 2 + k, (b[2] + b[3]) / 2)));
+        if (!b) continue;
+        const x = (b[0] + b[1]) / 2, z = (b[2] + b[3]) / 2, run = lineUp({ trip, secs: 3, arena, at: [x - 1.25, z], guest: (t, m, live, g, h) => { if (t > 1 && !h.hitOnce) { h.hitOnce = true; h.x = x + 1.25; } } });
+        const there = run.log.find((q) => q.t > 1 && q.x > x + 0.3), step = Math.max(...run.log.map((q, i, l) => i ? Math.abs(q.x - l[i - 1].x) : 0));
+        rows.push({ arena, trip, took: there ? +(there.t - 1).toFixed(2) : null, step: +step.toFixed(2), off: +run.off.toFixed(2) });
+      }
+      const up = lineUp({ secs: 3, at: [0, 20.5], guest: (t, m, live, g, h) => { if (t > 1 && !h.hitOnce) { h.hitOnce = true; h.vy = 11; h.grounded = false; } } }), top = (k) => +Math.max(...up.log.map((q) => q[k])).toFixed(2);
+      record("block live: a guest's own Ooga on the wrong side of a wall is on its host's side in half a second, sliding, not hopping, and one thrown up goes up", rows.length >= 4 && rows.every((r) => r.took !== null && r.took < 0.5 && r.step < 0.6 && r.off < 0.3) && top("hy") > 2 && top("y") > top("hy") * 0.7, JSON.stringify({ rows, up: [top("y"), top("hy")] }));
+      // A guest who takes over stays where its page has it, not where the last frame did; and off a hook in the air it
+      // keeps its speed as the rules say.
+      const p = pairUp(93, "town"), a = p.gs.actors[0], h = p.hs.actors[p.H.live.map.toLocal[2]];
+      Object.assign(h, { x: 0, z: 20.5, y: 0 }); p.send(); for (let n = 0; n < 40; n++) p.G.live.after(1 / 60, still());
+      for (let n = 0; n < 20; n++) p.G.live.after(1 / 60, { ...still(), x: -1 });
+      const at = a.x; p.G.tell({ ...p.m, seats: [0, 0, 52, 0], host: 52, epoch: 2 }); const kept = Math.abs(a.x - at) < 0.01 && Math.abs(at) > 1; p.end();
+      const f = pairUp(94, "town"), hook = f.hs.actors[f.H.live.map.toLocal[2]], g = f.gs.actors[0]; hook.hk = S.H_BIT; f.send(); f.G.live.after(1 / 60, still()); const held = g.flingT || 0; hook.hk = 0; f.send(); const flung = g.flingT; f.end();
+      record("block live: a guest who takes over keeps the place its page has it at, and one let go of a hook keeps its speed a while", kept && held === 0 && flung === S.CONFIG.HOOK_FLING_S, JSON.stringify({ at, now: a.x, held, flung }));
     }
     {
       // Hot feet on a guest's page: it sees the hop the fire gives, and counts its own jumps down as the host does.
