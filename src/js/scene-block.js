@@ -634,9 +634,16 @@
     el.boardHelp.textContent = helpLine(inMatch ? "Sides are dealt when the round starts." : "Pick a side.", rule, target);
   };
   const whoName = (id) => { const rec = BL.net.remotes.get(id); return rec ? (rec.display || rec.login || "an Ooga") : BL.net.state.selfId === id ? "You" : "an Ooga"; };
-  // The visitor's seat went to an NPC while they were away: "new" until the page is back on show and has said so.
-  const SEAT_LOST = "You were away too long, so an NPC took your place.";
-  let seatLost = "", liveTag = -1;
+  // The visitor's seat went to an NPC, and why: said once, when the page is back on show and in touch with the room, in
+  // that round or after it.
+  const SEAT_AWAY = "You were away too long, so an NPC took your place.", SEAT_DROPPED = "Your connection dropped, so an NPC took your place.";
+  let seatLost = "", seatSaid = false, liveTag = -1;
+  const seatRound = (m) => !!m && m.phase === "play" && m.tag === liveTag;
+  const saySeat = (m) => {
+    if (!m || !seatLost || seatSaid) return;
+    seatSaid = true;
+    hud.toast(`${seatLost} ${seatRound(m) ? "Watch the round, or join the next one." : "That round is over. You can join the next one."}`);
+  };
   const renderLive = (m) => {
     // A round's last frame lands just before the lobby message: hear its winning capture before anything resets.
     if (onDeck() && (!m || m.phase !== "play")) hearCaptures();
@@ -645,10 +652,7 @@
     if (!round) return;
     // The seat gone from under a round being played (the page was hidden until the room gave the seat to an NPC): back to
     // the board, which says so, never on alone in a copy of the round.
-    // If the connection went too, the round is known again once it is back.
-    if (kept && phase === "play" && !liveRound() && !sim.over && (!m || m.phase === "play")) { seatLost = m ? "new" : "dropped"; showBoard(); }
-    else if (m && seatLost === "dropped" && m.phase === "play" && m.tag === liveTag && WIRE.seatOf(m, BL.net.state.selfId) < 0) seatLost = "new";
-    else if (m && m.phase !== "play") seatLost = "";
+    if (kept && phase === "play" && !liveRound() && !sim.over && (!m || m.phase === "play")) { seatLost = m ? SEAT_AWAY : SEAT_DROPPED; seatSaid = false; showBoard(); }
     const self = BL.net.state.selfId, play = !!m && m.phase === "play", count = m ? m.reg.length : 0, me = !!m && m.reg.includes(self), mine = !!m && m.reg[0] === self;
     const seated = play && WIRE.seatOf(m, self) >= 0;
     if (!play) chairsFull = false;
@@ -658,7 +662,7 @@
       : !m || !count && !play ? "Play with whoever's here. The first to join picks the map, size and scoring. NPCs fill any empty seats."
       : waiting ? `You're first in · waiting for someone to join · ${matchLine(m)}. You can still change the size here and the map below.`
       : solo ? `You're first in, so you pick · ${matchLine(m)}. Pick the size here and the map below, then start now or wait for players.`
-      : play ? (seated ? "You're in this round." : `${seatLost && seatLost !== "dropped" ? `${SEAT_LOST} ` : ""}${m.seats.filter(Boolean).length} playing. Join now for the next round.`)
+      : play ? (seated ? "You're in this round." : `${seatLost && seatRound(m) ? `${seatLost} ` : ""}${m.seats.filter(Boolean).length} playing. Join now for the next round.`)
       : m.phase === "countdown" ? `Starting in a moment · ${matchLine(m)}.`
       : !me ? `${count} waiting · ${matchLine(m)} · ${whoName(m.reg[0])} was first in and picks. Join them.`
       : `${count} of ${sizeOf(m) * 2} seats filled, NPCs take the rest · ${matchLine(m)}. ${mine ? "You were first in: pick the size here and the map below." : `${whoName(m.reg[0])} was first in and picks the size and map.`} The round starts when everyone is Ready.`;
@@ -2465,7 +2469,7 @@
     RENDER_OPTS.time = elapsed;
     if (round === null && BL.net.state.blockLive) openRound();
     if (round) round.lobbyTick(dt);
-    if (seatLost === "new") { seatLost = "said"; hud.toast(`${SEAT_LOST} Watch the round, or join the next one.`); }
+    if (seatLost && round) saySeat(round.match);
     // The map's own tables, worked out a little a frame from the board on, so no moment of play waits for them.
     for (const until = performance.now() + WARM_MS; warmed !== sim.map && performance.now() < until;) if (SIM.warm(sim)) warmed = sim.map;
     if (phase === "play" && paused && !liveRound()) controls.read();

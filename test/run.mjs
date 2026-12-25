@@ -10536,22 +10536,23 @@ const gameRulesChecks = async (pokerClub) => {
       record("block live: a guest out of grenades or crates, or on the rivals' half, hears so and sends nothing", seen.thrown && seen.placed && seen.left === 0 && !seen.none && !seen.empty && !seen.theirHalf, JSON.stringify(seen));
     }
     {
-      // The room gives a hidden guest's seat to an NPC: the page goes back to the board, which says so and offers the
-      // round to watch, and says it once more when it is looked at. It never plays on alone in a copy.
+      // The room gives a hidden guest's seat to an NPC, and at once when its connection drops: the page goes back to the
+      // board, says which it was once it is looked at and in touch again, and offers the round to watch if it still goes
+      // on. It never plays on alone in a copy.
       const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), nodes = {}, node = () => ({ hidden: false, textContent: "", classList: { toggle() {} }, append() {}, setAttribute() {}, querySelectorAll: () => [] });
       const el = new Proxy(nodes, { get: (t, k) => t[k] ??= node() });
       const page = new Function("el", "BL", "WIRE", `let phase = "play", kept = {}, chairsFull = false, watchVisit = false, deckLive = false, boards = 0, live = true; const sim = { over: false }, round = {}, toasts = [], hud = { toast: (t) => toasts.push(t) }, onDeck = () => false, liveRound = () => live, isReady = () => false, sizeOf = () => 2, matchLine = () => "", whoName = () => "", followMatchMap = () => {}, boardFollowsMatch = () => {}, showBoard = () => { boards++; phase = "board"; kept = null; };
-        ${(src.match(/const SEAT_LOST = [\s\S]*?let seatLost[^;]*;/) || ["let seatLost;"])[0]} ${src.match(/const renderLive = [\s\S]*?\n  \};/)[0]}
-        const shown = () => { ${(src.match(/if \(seatLost === "new"\) .*/) || [""])[0]} };
-        return { renderLive, shown, lose() { live = false; }, drop() { live = false; phase = "play"; kept = {}; seatLost = ""; liveTag = 5; renderLive(null); }, get at() { return { phase, boards, toasts: toasts.length }; } };`)(el, { net: { state: { selfId: 7 } } }, W);
-      const m = { phase: "play", reg: [], seats: [5, 7, 0, 0], ready: [] }, seated = (page.renderLive(m), page.at);
-      page.lose(); page.renderLive({ ...m, seats: [5, 0, 0, 0] }); page.shown(); page.renderLive({ ...m, seats: [5, 0, 0, 0] }); page.shown();
-      const seen = { seated, away: page.at, says: /NPC took your place/.test(el.liveStatus.textContent), watch: el.liveWatch.hidden === false };
-      page.renderLive({ ...m, phase: "lobby", seats: [] }); seen.next = !/took your place/.test(el.liveStatus.textContent);
-      // The connection went as well: said when it is back and the same round goes on without them, not of another round.
-      page.drop(); page.renderLive({ ...m, tag: 6, seats: [5, 0, 0, 0] }); const other = /took your place/.test(el.liveStatus.textContent); page.renderLive({ ...m, tag: 5, seats: [5, 0, 0, 0] }); page.shown();
-      seen.dropped = !other && /took your place/.test(el.liveStatus.textContent) && page.at.toasts === 2;
-      record("block live: a guest whose seat went to an NPC while they were away is back on the board, told so once, and can watch", seated.phase === "play" && seated.boards === 0 && seen.away.phase === "board" && seen.away.boards === 1 && seen.away.toasts === 1 && seen.says && seen.watch && seen.next && seen.dropped, JSON.stringify(seen));
+        ${(src.match(/const SEAT_AWAY = [\s\S]*?\n(?=  const renderLive = )/) || ["let seatLost, liveTag; const saySeat = () => {};"])[0]} ${src.match(/const renderLive = [\s\S]*?\n  \};/)[0]}
+        return { renderLive, say: (m) => { ${(src.match(/if \(seatLost && round\) saySeat\(round\.match\);/) || [""])[0].replace("round.match", "m")} }, sit() { live = true; phase = "play"; kept = {}; seatLost = ""; liveTag = 5; }, lose() { live = false; }, get at() { return { phase, boards, toasts: toasts.splice(0) }; } };`)(el, { net: { state: { selfId: 7 } } }, W);
+      const m = { phase: "play", tag: 5, reg: [], seats: [5, 7, 0, 0], ready: [] }, gone = { ...m, seats: [5, 0, 0, 0] }, lobby = { ...m, phase: "lobby", seats: [] }, away = /^You were away too long, so an NPC took your place\./, cut = /^Your connection dropped, so an NPC took your place\./, over = /round is over/, watch = /Watch the round/;
+      // What the room says while the page is hidden, and what the visitor reads once it is back.
+      const back = (...said) => { page.sit(); page.renderLive(m); const seated = page.at; page.lose(); for (const k of said) page.renderLive(k); for (let n = 0; n < 3; n++) page.say(said.at(-1)); const r = { ...page.at, status: el.liveStatus.textContent, watch: el.liveWatch.hidden === false }; return { ...r, ok: seated.phase === "play" && !seated.toasts.length && r.phase === "board" && r.toasts.length === 1 }; };
+      const seen = { away: back(gone), dropped: back(null, gone), awayOver: back(gone, lobby), droppedOver: back(null, lobby), droppedNext: back(null, { ...gone, tag: 6 }), stillOut: back(null) };
+      const first = (r, why, then) => r.ok && why.test(r.toasts[0]) && then.test(r.toasts[0]);
+      record("block live: a guest whose seat went to an NPC is back on the board, told once and truly why, also when the round ended first, and can watch one still going",
+        first(seen.away, away, watch) && away.test(seen.away.status) && seen.away.watch && first(seen.dropped, cut, watch) && cut.test(seen.dropped.status) && seen.dropped.watch
+        && first(seen.awayOver, away, over) && first(seen.droppedOver, cut, over) && first(seen.droppedNext, cut, over) && [seen.awayOver, seen.droppedOver, seen.droppedNext].every((r) => !/took your place/.test(r.status))
+        && seen.stillOut.phase === "board" && !seen.stillOut.toasts.length, JSON.stringify(seen));
     }
     {
       const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");
