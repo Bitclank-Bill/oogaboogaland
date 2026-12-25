@@ -743,11 +743,20 @@
     }
     return false;
   };
-  const restFor = () => {
+  // Worked out a part at a time (`restWork`, `n` cells a call) so `warm` can spread it over frames; `restFor` finishes
+  // whatever is left.
+  const restWork = (n) => {
     let G = restCache[ARENA.id];
-    if (G) return G;
-    const nx = Math.round(2 * ARENA.W / REST_CELL) + 1, nz = Math.round(2 * ARENA.L / REST_CELL) + 1, walk = new Uint8Array(nx * nz), roof = new Float32Array(nx * nz), keep = CRATES;
+    if (G && !G.stack) return G;
+    const nx = Math.round(2 * ARENA.W / REST_CELL) + 1, nz = Math.round(2 * ARENA.L / REST_CELL) + 1, keep = CRATES;
     CRATES = [];
+    if (!G) {
+      const si = Math.round((0.25 + ARENA.W) / REST_CELL), sj = Math.round((ARENA.spawnZ + 0.25 + ARENA.L) / REST_CELL);
+      G = restCache[ARENA.id] = { walk: new Uint8Array(nx * nz), roof: new Float32Array(nx * nz), nx, nz, stack: [si * nz + sj] };
+      G.walk[si * nz + sj] = 1;
+      G.roof[si * nz + sj] = ceilingAt(si * REST_CELL - ARENA.W, sj * REST_CELL - ARENA.L, 0, REST_CELL * 0.5);
+    }
+    const { walk, roof, stack } = G;
     const clear = (i, j) => {
       const x = i * REST_CELL - ARENA.W, z = j * REST_CELL - ARENA.L;
       if (!isleIn(x, z, 1) || nearGrave(x, z)) return false;
@@ -755,10 +764,7 @@
       resolve(REST_BODY, CONFIG.BODY_R * 0.95, 0.05);
       return REST_BODY.x === x && REST_BODY.z === z;
     };
-    const si = Math.round((0.25 + ARENA.W) / REST_CELL), sj = Math.round((ARENA.spawnZ + 0.25 + ARENA.L) / REST_CELL), stack = [si * nz + sj];
-    walk[si * nz + sj] = 1;
-    roof[si * nz + sj] = ceilingAt(si * REST_CELL - ARENA.W, sj * REST_CELL - ARENA.L, 0, REST_CELL * 0.5);
-    while (stack.length) {
+    for (; stack.length && n > 0; n--) {
       const k = stack.pop(), i = Math.floor(k / nz), j = k % nz;
       for (let d = 0; d < 4; d++) {
         const ni = i + (d === 0 ? 1 : d === 1 ? -1 : 0), nj = j + (d === 2 ? 1 : d === 3 ? -1 : 0);
@@ -769,9 +775,10 @@
       }
     }
     CRATES = keep;
-    G = restCache[ARENA.id] = { walk, roof, nx, nz };
+    if (!stack.length) G.stack = null;
     return G;
   };
+  const restFor = () => restWork(Infinity);
   const restSpot = (x, z, y = 0) => {
     const G = restFor(), { walk, roof, nx, nz } = G;
     const i0 = Math.max(0, Math.min(nx - 1, Math.round((x + ARENA.W) / REST_CELL))), j0 = Math.max(0, Math.min(nz - 1, Math.round((z + ARENA.L) / REST_CELL)));
@@ -841,15 +848,15 @@
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const b of A.BLOCKS) { x0 = Math.min(x0, b[0]); x1 = Math.max(x1, b[1]); z0 = Math.min(z0, b[2]); z1 = Math.max(z1, b[3]); }
     x0 -= NEAR_M; z0 -= NEAR_M;
-    const nx = Math.floor((x1 + NEAR_M - x0) / NEAR_CELL) + 1, nz = Math.floor((z1 + NEAR_M - z0) / NEAR_CELL) + 1, first = new Uint32Array(nx * nz + 2), list = [];
-    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
-      const cx = x0 + i * NEAR_CELL, cz = z0 + j * NEAR_CELL;
-      A.BLOCKS.forEach((b, n) => { if (b[1] >= cx - NEAR_M && b[0] <= cx + NEAR_CELL + NEAR_M && b[3] >= cz - NEAR_M && b[2] <= cz + NEAR_CELL + NEAR_M) list.push(n); });
-      first[i * nz + j + 1] = list.length;
-    }
-    // The last square is empty, for anywhere off the map.
-    first[nx * nz + 1] = list.length;
-    return A.near = { x0, z0, nx, nz, first, list: Uint16Array.from(list), none: nx * nz };
+    const nx = Math.floor((x1 + NEAR_M - x0) / NEAR_CELL) + 1, nz = Math.floor((z1 + NEAR_M - z0) / NEAR_CELL) + 1;
+    // One more square, empty, for anywhere off the map.
+    const cells = Array.from({ length: nx * nz + 1 }, () => []), at = (v, v0, n) => Math.max(0, Math.min(n - 1, Math.floor((v - v0) / NEAR_CELL)));
+    A.BLOCKS.forEach((b, n) => {
+      for (let i = at(b[0] - NEAR_M, x0, nx), i1 = at(b[1] + NEAR_M, x0, nx); i <= i1; i++) for (let j = at(b[2] - NEAR_M, z0, nz), j1 = at(b[3] + NEAR_M, z0, nz); j <= j1; j++) cells[i * nz + j].push(n);
+    });
+    const first = new Uint32Array(nx * nz + 2);
+    cells.forEach((c, k) => { first[k + 1] = first[k] + c.length; });
+    return A.near = { x0, z0, nx, nz, first, list: Uint16Array.from(cells.flat()), none: nx * nz };
   };
   let NEAR = nearFor(ARENA);
   // The square (x, z) is in.
@@ -1711,14 +1718,18 @@
   // nearest stance (a cell by the edge with a clear throw out over it), so a route round the mounds, caves and walls is
   // simply downhill. `stance` is how far in a stance may stand.
   const dragCache = {}, DRAG_STANCE = [0.9, 1.5], DRAG_N = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
-  const dragFor = () => {
+  // A part at a time, as `restWork`: `n` rows of cells a call, then as many cells of the walk back from the stances.
+  const dragWork = (n) => {
     let D = dragCache[ARENA.id];
-    if (D) return D;
-    const nx = Math.round(2 * ARENA.W / REST_CELL) + 1, nz = Math.round(2 * ARENA.L / REST_CELL) + 1, dist = new Int32Array(nx * nz).fill(-1), queue = new Int32Array(nx * nz), keep = CRATES;
+    if (D && !D.queue) return D;
+    if (!D) {
+      const nx = Math.round(2 * ARENA.W / REST_CELL) + 1, nz = Math.round(2 * ARENA.L / REST_CELL) + 1;
+      D = dragCache[ARENA.id] = { dist: new Int32Array(nx * nz).fill(-1), nx, nz, queue: new Int32Array(nx * nz), open: new Uint8Array(nx * nz), row: 0, head: 0, tail: 0 };
+    }
+    const { dist, nx, nz, queue, open } = D, keep = CRATES;
     CRATES = [];
-    const open = new Uint8Array(nx * nz);
-    let tail = 0;
-    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+    let tail = D.tail;
+    for (; D.row < nx && n > 0; D.row++, n--) for (let i = D.row, j = 0; j < nz; j++) {
       const x = i * REST_CELL - ARENA.W, z = j * REST_CELL - ARENA.L, e = edgeDist(x, z);
       if (e < 0.8) continue;
       REST_BODY.x = x; REST_BODY.y = 0; REST_BODY.z = z;
@@ -1731,10 +1742,11 @@
       dist[i * nz + j] = 0;
       queue[tail++] = i * nz + j;
     }
-    for (let head = 0; head < tail; head++) {
-      const k = queue[head], i = Math.floor(k / nz), j = k % nz;
-      for (let n = 0; n < DRAG_N.length; n++) {
-        const ni = i + DRAG_N[n][0], nj = j + DRAG_N[n][1];
+    CRATES = keep;
+    for (n *= nz; D.row === nx && D.head < tail && n > 0; D.head++, n--) {
+      const k = queue[D.head], i = Math.floor(k / nz), j = k % nz;
+      for (let d = 0; d < DRAG_N.length; d++) {
+        const ni = i + DRAG_N[d][0], nj = j + DRAG_N[d][1];
         if (ni < 0 || nj < 0 || ni >= nx || nj >= nz) continue;
         const m = ni * nz + nj;
         if (dist[m] >= 0 || !open[m]) continue;
@@ -1742,10 +1754,11 @@
         queue[tail++] = m;
       }
     }
-    CRATES = keep;
-    D = dragCache[ARENA.id] = { dist, nx, nz };
+    D.tail = tail;
+    if (D.row === nx && D.head === tail) D.queue = D.open = null;
     return D;
   };
+  const dragFor = () => dragWork(Infinity);
   // The cell a gorilla at (x, z) is on: its own, or the nearest on the route (it can be pressed against a wall).
   const dragCell = (D, x, z) => {
     const i0 = Math.max(0, Math.min(D.nx - 1, Math.round((x + ARENA.W) / REST_CELL))), j0 = Math.max(0, Math.min(D.nz - 1, Math.round((z + ARENA.L) / REST_CELL)));
@@ -2405,18 +2418,32 @@
   // ---- Finding the way (maps with a `nav`: Haunted Hollow's houses) ----
   // The nodes of both halves, and which pairs see each other past the fixed blocks, worked out once a map.
   const navCache = {}, STAIRS_S = 2;
-  const navFor = () => {
+  // A part at a time, as `restWork`: what `rows` more of the nodes see.
+  const navWork = (rows) => {
     let N = navCache[ARENA.id];
-    if (N) return N;
-    const pts = [...ARENA.nav.blue, ...ARENA.nav.red], n = pts.length, keep = CRATES;
+    if (N && N.ready) return N;
+    if (!N) {
+      const pts = [...ARENA.nav.blue, ...ARENA.nav.red], n = pts.length;
+      N = navCache[ARENA.id] = { pts, see: [], linked: new Set(), dist: new Float64Array(n + 1), prev: new Int16Array(n + 1), done: new Uint8Array(n + 1), seeEnd: new Uint8Array(n), ready: false };
+    }
+    const { pts, see, linked } = N, keep = CRATES, lvl = (p) => p[2] || 0;
     CRATES = [];
-    const lvl = (p) => p[2] || 0;
-    const see = Array.from({ length: n }, (_, i) => pts.map((q, j) => i !== j && lvl(pts[i]) === lvl(q) && clearLine(pts[i][0], pts[i][1], q[0], q[1], CONFIG.BODY_R * 0.8, lvl(q) ? 0.05 : 0, lvl(q))));
-    const linked = new Set();
-    for (const [i, j] of ARENA.nav.links || []) { see[i][j] = see[j][i] = true; linked.add(i).add(j); }
+    for (; see.length < pts.length && rows > 0; rows--) {
+      const i = see.length;
+      see.push(pts.map((q, j) => i !== j && lvl(pts[i]) === lvl(q) && clearLine(pts[i][0], pts[i][1], q[0], q[1], CONFIG.BODY_R * 0.8, lvl(q) ? 0.05 : 0, lvl(q))));
+    }
     CRATES = keep;
-    N = navCache[ARENA.id] = { pts, see, linked, dist: new Float64Array(n + 1), prev: new Int16Array(n + 1), done: new Uint8Array(n + 1), seeEnd: new Uint8Array(n) };
+    if (see.length < pts.length) return N;
+    for (const [i, j] of ARENA.nav.links || []) { see[i][j] = see[j][i] = true; linked.add(i).add(j); }
+    N.ready = true;
     return N;
+  };
+  const navFor = () => navWork(Infinity);
+  // A slice of the work a round on `sim`'s map would otherwise stop for in the middle of play: the ground a loose block
+  // can lie on, the gorillas' way to the edge and the bots' way round. Call it a frame at a time until it returns true.
+  const warm = (sim) => {
+    use(sim);
+    return !restWork(100).stack && !dragWork(1).queue && (!ARENA.nav || navWork(4).ready);
   };
   // When the bot can't run straight at its goal (or is up on a house's floor), the next node on the shortest way there through
   // the nodes on its own floor (seen past only that floor's boxes), every half second.
@@ -3401,7 +3428,7 @@
   // The middle of the screen's word for a block mined (the `capture` event `e`), as this page sees it: its own Ooga
   // (actor 0), a teammate by `name`, or the rivals.
   const minedWord = (sim, e, name) => e.team !== sim.team ? "THEY MINED ONE" : e.actor === 0 ? "YOU MINED IT!" : `${name} MINED IT`;
-  BL.blockSim = { WIELD, wield, heldOf, worth, mvp, tallyOf, TALLY, tallyView, tallyChanged, minedWord, ARSENAL, slotState, slotCount, splat, aimRise, flatPitch, settleHooks, takeSeat, parachuteIn, LEAF_TOP, stripView, stripChanged, hopOn, callRide, CONFIG, TOOLS, KINDS, SKILLS, POWERS, ARENAS, MAPS, TEAMS, other, create, reset, step, tick, newBlock, launch, nearCatapult, nearEnemyCatapult, zipSprings, fire, drop, pass, build, grab, zip, nearZip, onTower, escape, clearLine, solidAt, resolve, groundAt, ceilingAt, onIsland, isleDepth, grapple, restSpot, restOn, edgeDist, cutChute, inGrave, inGraveOf, GRAVE_Y, MINER_H, firewallState, firewallIn, inFirewall, inMirage };
+  BL.blockSim = { WIELD, wield, heldOf, worth, mvp, tallyOf, TALLY, tallyView, tallyChanged, minedWord, ARSENAL, slotState, slotCount, splat, aimRise, flatPitch, settleHooks, takeSeat, parachuteIn, LEAF_TOP, stripView, stripChanged, hopOn, callRide, CONFIG, TOOLS, KINDS, SKILLS, POWERS, ARENAS, MAPS, TEAMS, other, create, reset, step, tick, warm, newBlock, launch, nearCatapult, nearEnemyCatapult, zipSprings, fire, drop, pass, build, grab, zip, nearZip, onTower, escape, clearLine, solidAt, resolve, groundAt, ceilingAt, onIsland, isleDepth, grapple, restSpot, restOn, edgeDist, cutChute, inGrave, inGraveOf, GRAVE_Y, MINER_H, firewallState, firewallIn, inFirewall, inMirage };
   // The map last stepped (or reset), for the scene's and models' reads.
   Object.defineProperty(BL.blockSim, "ARENA", { get: () => ARENA, enumerable: true });
 })();

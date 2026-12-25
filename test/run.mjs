@@ -10442,6 +10442,23 @@ const gameRulesChecks = async (pokerClub) => {
       near.reset(near.create({ map: "town" })); M.forEach((box, i) => { M[i] = new Proxy(box, { get: (t, k) => { read.add(i); return t[k]; } }); });
       near.resolve({ x: 0, y: 0, z: 10 }, 0.45); near.groundAt(0, 10, 9); near.ceilingAt(0, 10, 0); near.solidAt(0, 1, 10); near.clearLine(-2, 10, 2, 10, 0.4);
       record("block walls: a check reads only the walls nearby, and seeded rounds on every map, normal and expert, are exactly the ones a look at every wall gives", src.includes("NEAR_CELL = 3,") && rows.every((r) => r.same === 10) && read.size < all / 4, JSON.stringify({ rows: rows.filter((r) => r.same !== 10), read: read.size, all }));
+      // The first dropped block and the first gorilla's grab need tables of the whole map: `warm` works them out a little a
+      // frame, and with them ready the first of each reads only the walls round it. The answers are those worked out at once.
+      const warmed = [];
+      for (const map of W.MAPS.slice(W.FIRST_MAP)) {
+        const R = copy(src), r = R.create({ map, seed: 5, size: 2, prep: 0 }), boxes = R.ARENAS[map].BLOCKS;
+        let reads = 0, worst = 0, calls = 0, done = false;
+        boxes.forEach((box, i) => { boxes[i] = new Proxy(box, { get: (t, k) => { reads++; return t[k]; } }); });
+        while (!done && calls++ < 5000) { reads = 0; done = R.warm ? R.warm(r) : true; worst = Math.max(worst, reads); }
+        reads = 0;
+        const a = r.actors[0], g = r.gorillas[0], at = { ...R.restSpot(3, 9, 0) };
+        for (const b of r.actors) b.bot = false;
+        Object.assign(g, { state: 3, holding: 0 }); a.grabbed = 1; R.tick(r, S.CONFIG.STEP, still());
+        S.reset(S.create({ map })); const straight = S.restSpot(3, 9, 0);
+        warmed.push({ map, calls, worst, first: reads, same: at.x === straight.x && at.z === straight.z && a.grabbed === 1 });
+      }
+      const sceneSrc = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");
+      record("block first drop and first grab: the tables they need are worked out beforehand, a little a frame, so neither stops the round", warmed.every((r) => r.calls > 100 && r.worst < 20000 && r.first < 20000 && r.same) && /if \(SIM\.warm\(sim\)\) warmed = sim\.map;/.test(sceneSrc), JSON.stringify(warmed));
     }
     // A round of two pages, and the frame that carries one page's sim to the other.
     const pairUp = (tag, arena) => {

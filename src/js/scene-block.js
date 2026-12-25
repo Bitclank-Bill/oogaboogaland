@@ -1621,6 +1621,9 @@
     return false;
   };
   let hookBusy = false;
+  // How long a frame may spend on `blockSim.warm`, and the map it has finished.
+  const WARM_MS = 2;
+  let warmed = "";
   // The weapons bar: bottom right unless moved, minimized or not, remembered for this visitor. Touch keeps its safe
   // default spot (no dragging) so the bar never sits under the sticks.
   const BAR_KEY = "ooga-block-bar", bar = { x: null, y: null, min: false };
@@ -2453,6 +2456,8 @@
     RENDER_OPTS.time = elapsed;
     if (round === null && BL.net.state.blockLive) openRound();
     if (round) round.lobbyTick(dt);
+    // The map's own tables, worked out a little a frame from the board on, so no moment of play waits for them.
+    for (const until = performance.now() + WARM_MS; warmed !== sim.map && performance.now() < until;) if (SIM.warm(sim)) warmed = sim.map;
     if (phase === "play" && paused && !liveRound()) controls.read();
     else if (phase === "play") {
       if (panelLive() || paused) { controls.read(); move.x = move.z = move.sprint = move.jump = move.jet = move.crouch = 0; }
