@@ -135,7 +135,10 @@
     for (let i = 0; i < eventCount && count < MAX_EVENTS && at < W.FRAME_MAX - 12; i++) {
       const e = events[i], type = EVENT_INDEX.get(e.type);
       if (type === undefined) continue;
-      u8(type); u8(TEAM_CODE(e.team)); seatRef(e.actor, map); seatRef(e.by, map); i16(e.x * 64); i16(e.y * 64); i16(e.z * 64);
+      u8(type); u8(TEAM_CODE(e.team)); seatRef(e.actor, map); seatRef(e.by, map);
+      // A mined block has no place, so its height rides there whole, in the last two numbers. The first stays 0: a page
+      // from before this reads it as "no number".
+      if (e.type === "mined") { i16(0); i16(e.x >> 15); i16(e.x & 32767); } else pos(e);
       count++;
     }
     dv.setUint8(countAt, count);
@@ -177,7 +180,9 @@
     for (let i = 0, n = r8(); i < n; i++) {
       if (sim.eventCount >= sim.events.length) { at += 10; continue; }
       const e = sim.events[sim.eventCount++];
-      e.type = EVENT_TYPES[r8()]; e.team = TEAM_NAME[r8()]; e.actor = localRef(map); e.by = localRef(map); e.x = r16() / 64; e.y = r16() / 64; e.z = r16() / 64;
+      e.type = EVENT_TYPES[r8()]; e.team = TEAM_NAME[r8()]; e.actor = localRef(map); e.by = localRef(map); readPos(e);
+      // 0 from a host whose page is older.
+      if (e.type === "mined") { e.x = e.y * 64 * 32768 + e.z * 64; e.y = e.z = 0; }
     }
     dv = null;
   };
