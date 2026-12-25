@@ -9893,6 +9893,23 @@ const gameRulesChecks = async (pokerClub) => {
     record("block scoring rule: classic needs your own block home, says so once and scores the moment it returns; doesn't-need-to-be-home scores at once; bots the same; a reset keeps the round's rule and a new sim is classic; the duel rule is gone",
       rules.any.first === 1 && !rules.any.waited && rules.any.kept === true && rules.classic.first === 0 && rules.classic.waited && rules.classic.later === 1 && rules.classic.kept === false
       && rules.anyBot.first === 1 && rules.classicBot.first === 0 && rules.classicBot.later === 1 && rules.fresh === false && !rules.duel, JSON.stringify(rules));
+    // Both blocks carried at once under "doesn't need to be home": the first in scores, by hand or by throw, and the
+    // block that goes home leaves the rival's hands, so it stays there and scores nothing.
+    const bothOut = (thrown) => {
+      const s = S.create({ team: "blue", seed: 3, size: 2, map: "fort", prep: 0 }), a = s.actors[0], r = s.actors[2], home = S.ARENA.stands.blue, theirs = S.ARENA.stands.red;
+      s.anyTime = true;
+      for (const b of s.actors) Object.assign(b, { bot: false, x: 18, z: b.id * 3, y: 0 });
+      Object.assign(s.flags.red, { state: "carried", carrier: 0 }); a.carrying = "red";
+      Object.assign(s.flags.blue, { state: "carried", carrier: 2 }); r.carrying = "blue";
+      if (thrown) { a.carrying = null; Object.assign(s.flags.red, { state: "flying", carrier: null, thrower: 0, x: home.x + 1, z: home.z, y: 0.05, vx: 0, vy: -1, vz: 0 }); } else Object.assign(a, { x: home.x, z: home.z });
+      for (let n = 0; n < 30 && !s.score.blue; n++) S.tick(s, S.CONFIG.STEP, still());
+      const scored = s.score.blue, empty = r.carrying === null;
+      Object.assign(a, { x: 18, z: 0 }); Object.assign(r, { x: theirs.x, z: theirs.z });
+      S.tick(s, S.CONFIG.STEP, still());
+      return { scored, empty, rivals: s.score.red, home: s.flags.blue.state === "home" && s.flags.blue.x === home.x && s.flags.blue.z === home.z };
+    };
+    const doubled = [bothOut(false), bothOut(true)];
+    record("block scoring rule: with both blocks out under doesn't-need-to-be-home, a score takes the scorer's own block out of the rival's hands and home, and the rival can't score with it", doubled.every((r) => r.scored === 1 && r.empty && r.rivals === 0 && r.home), JSON.stringify(doubled));
     record("block scoring rule on the wire: opt may carry the rule, 0 or 1, and nothing else; left out, no pick; unpicked, two people play doesn't-need-to-be-home and any other count classic; a pick always stands; an older page's message is refused",
       ruleWire.rules === "home,any" && ruleWire.none === "0100" && ruleWire.picked === "01" && ruleWire.plain === JSON.stringify({ t: "bf", k: "opt", n: 2, m: W.FIRST_MAP }) && ruleWire.home === 0 && ruleWire.any === 1 && ruleWire.bad && ruleWire.old === null && W.WIRE >= 3, JSON.stringify(ruleWire));
 
@@ -10147,6 +10164,22 @@ const gameRulesChecks = async (pokerClub) => {
         grid: /\.block-keys \{\s*display: grid;\s*grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, 230px\), 1fr\)\);/.test(cssSrc) && !/column-count: 3/.test(cssSrc.slice(cssSrc.indexOf("Block Frenzy's controls list"))), summary: /paintSummary\(el\.help\)/.test(src) && !/wallets/.test(src.match(/const TOUCH_GROUPS = [^\n]*/)[0]) };
       record("block controls: five whole groups (Move, Weapons, Hook, Block and crates, View and game) laid out as a grid, no key twice in a group, short actions, every key named is one the scene handles and every key it handles is named (the sniper scope, the hook's R, K, U among them)",
         ctl.names === "Move,Weapons,Hook,Block and crates,View and game" && !unknown.length && !missing.length && !dupes.length && longest <= 34 && ctl.sniper && ctl.hook && ctl.drop && ctl.bar && ctl.grid && ctl.summary, JSON.stringify(ctl));
+    }
+    // Z has one job here, the tally. The scene's own key handler and listener phase beside the real shared controls, in
+    // which Z also rises: held, it opens the tally and lifts nothing; Space still rises.
+    {
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), listeners = [], quiet = { actions: { held: 0, pressed: 0, released: 0 }, lx: 0, ly: 0, rx: 0, ry: 0, frame: 0 };
+      const page = { window: { BL: { gamepad: { ACTION: {}, state: quiet, feel: { look: 1 } } }, addEventListener: (type, fn, capture) => listeners.push([type, fn, !!capture]), removeEventListener() {} }, performance };
+      for (const name of ["math", "controls"]) runGame(readFileSync(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), page);
+      const controls = page.window.BL.controls.create({ pressActions: true, canDescend: () => false }), shown = [];
+      const onTallyKey = new Function("setTally", `const tallyPinned = false, quiz = { open: false }, inRound = () => true, panelLive = () => false; ${src.match(/const onTallyKey = [\s\S]*?\n  \};/)[0]} return onTallyKey;`)((open) => shown.push(open));
+      for (const m of src.matchAll(/window\.addEventListener\("(key\w+)", onTallyKey(, true)?\);/g)) page.window.addEventListener(m[1], onTallyKey, !!m[2]);
+      const press = (type, key, code) => { let stopped = false; const e = { type, key, code, target: null, preventDefault() {}, stopImmediatePropagation() { stopped = true; } }; for (const phase of [true, false]) for (const [t, fn, capture] of listeners) if (t === type && capture === phase && !stopped) fn(e); return controls.read().up; };
+      const z = press("keydown", "z", "KeyZ"), zUp = press("keyup", "z", "KeyZ"), space = press("keydown", " ", "Space");
+      // Typed into a text field, z is left to the field.
+      let stopped = 0;
+      onTallyKey({ type: "keydown", key: "z", target: { closest: () => ({}) }, stopImmediatePropagation: () => stopped++ });
+      record("block controls: Z held shows the tally and never lifts the Ooga, and types into a text field; Space still jumps and jets", z === 0 && zUp === 0 && space === 1 && stopped === 0 && shown.join() === "true,false", JSON.stringify({ z, zUp, space, stopped, shown }));
     }
     // The weapons bar: what a slot shows is the rules' word (not yours yet, yours and out, ready, and the count beside
     // it), and the page's eight slots stand in key order, each named, the sniper rifle always among them.
@@ -11047,6 +11080,24 @@ const gameRulesChecks = async (pokerClub) => {
       const clear = Math.hypot(me.x - cx, me.z - cz) >= R - 1e-6;
       record("block frenzy piggyback: a rider beside a wall or post sits clear of it, not inside it",
         on && me.ride === 2 && clear, JSON.stringify({ on, ride: me.ride, rider: [me.x, me.z], gap: Math.hypot(me.x - cx, me.z - cz) }));
+    }
+    {
+      // Off the open edge as a pair: the rider's block drops where the carrier last stood, on every map, whoever is on top.
+      const rows = [];
+      for (const map of S.MAPS) for (const bot of [false, true]) {
+        const r = S.create({ map, team: "blue", seed: 2, prep: 0, size: 2 }), [me, b1] = r.actors, C = S.CONFIG;
+        for (const b of r.actors) Object.assign(b, { bot: false, x: 0, z: -20, guard: 1e9 });
+        // From the last ground inside the side edge, the carrier walks straight out.
+        let x = 0; while (S.edgeDist(x + 0.1, 0) > 0.6) x += 0.1;
+        Object.assign(b1, { x, z: 0, y: S.groundAt(x, 0, 20) }); Object.assign(me, { x: x - 0.5, z: 0, y: b1.y });
+        const on = S.hopOn(r, 0, 1);
+        Object.assign(r.flags.red, { state: "carried", carrier: 0 }); me.carrying = "red"; me.bot = bot;
+        r.inputs = r.actors.map((q) => ({ ...still, x: q === b1 ? 1 : 0 }));
+        let edge = false, fell = false;
+        for (let n = 0; n < 8 / C.STEP && !fell; n++) { r.eventCount = 0; S.tick(r, C.STEP, still); for (let i = 0; i < r.eventCount; i++) { const e = r.events[i]; if (e.type === "edgedrop") edge = e.actor === 0 && S.onIsland(e.x, e.z) && Math.hypot(e.x - x, e.z) < 6; if (e.type === "respawn") fell = true; } }
+        rows.push({ map, bot, on, edge, fell, kept: me.carrying, state: r.flags.red.state });
+      }
+      record("block frenzy piggyback: a pair that goes off the open edge leaves the rider's block at the edge, never carries it to their own fort, on every map", rows.every((q) => q.on && q.fell && q.edge && !q.kept && q.state !== "carried"), JSON.stringify(rows.filter((q) => !(q.on && q.fell && q.edge && !q.kept))));
     }
     const round = (seed) => { const r = S.create({ map: "fort", team: "red", seed }); r.actors[0].bot = "auto"; for (let t = 0; t < 900 && !r.over; t += 1 / 30) S.step(r, 1 / 30, still), r.eventCount = 0; return JSON.stringify({ over: r.over, winner: r.winner, score: r.score, time: Math.round(r.time) }); };
     const a = round(3), b = round(3);
@@ -49864,6 +49915,35 @@ const touchRelease = { name: "touch release", why: "regression: on iPhone Safari
 scene("studio", { query: `pos=0&character=${STUDIO_OOGA}`, opts: !ONLY || onlyMatches(touchRelease.name) ? { ...PHONE_SIZE, initScript: `(${touchEndEater.toString()})()` } : PHONE_SIZE, steps: [phone("studio", { required: ["#joy-move", "#act"] }), touchRelease] });
 scene("race", { query: "pos=0&rain=0&draw=0", opts: PHONE_SIZE, steps: [phone("race", { card: '[data-intro="race"]', play: "window.__ooga.race.startRace()", required: ["#joy-move", "#act", "#item-btn", "#race-garage-btn", PHONE_LEAVE] })] });
 scene("drop", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("drop", { card: '[data-intro="drop"]', play: "window.__ooga.drop.start()", required: ["#joy-move", "#joy-look", "#act", PHONE_LEAVE] })] });
+// The new layout's phone screen (the one visitors get) with a block held, upright, sideways and narrow: Drop, the scores and
+// gauges, and the clock stand clear of each other, the weapons and the thumb buttons, and the thumb buttons of the map.
+scene("block", { label: "block phone held", query: "ui=next", opts: PHONE_SIZE, steps: [{ name: "block phone held block", why: "regression: the score strip covered Drop, the clock covered Sprint and Jet, and sideways the weapons covered the clock and the map stood under Jump and Throw", run: async b => {
+  if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
+  const rows = [];
+  // Each size with the panels at their shortest and their longest: the block alone, a rival away with yours where you can
+  // still score, and that with a power-up running.
+  for (const [width, height] of [[375,812],[430,932],[320,568],[812,375],[740,360],[667,375],[640,360]]) for (const state of width === 320 ? ["held"] : ["held", "still", "power"]) {
+    await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+    rows.push({ width, height, state, bad: await b.evaluate(`(async () => {
+      const D=__ooga.block;D.start(604);D.sim.prep=0;const a=D.sim.actors[0];Object.assign(a,{flight:0,grounded:true,x:-7,z:4,y:0,vy:0,guard:60,carrying:"red"});Object.assign(D.sim.flags.red,{state:"carried",carrier:0});
+      if("${state}"!=="held"){const s=D.sim,t=s.actors.find(o=>o.team==="red");for(const o of s.actors)if(o.id)Object.assign(o,{bot:false,x:18,z:o.id*2,y:0,flight:0});s.anyTime=true;t.carrying="blue";Object.assign(s.flags.blue,{state:"carried",carrier:t.id});if("${state}"==="power")a.monkeys=20}
+      __ooga.advance(.05,1/60);const words=document.getElementById("block-own").textContent+" "+document.getElementById("block-power-word").textContent,want={held:/^home/,still:/still score/,power:/still score.*Monkeys/}["${state}"];
+      const note=document.getElementById("block-notice");note.hidden=false;note.textContent="Your side holds both blocks. Bring one home";document.querySelectorAll("#block-feed li").forEach(l=>{l.textContent="CLANKERBILL splatted PORTLANDHODL"});
+      const box=q=>document.querySelector(q).getBoundingClientRect(),apart=(p,q)=>{const m=box(p),n=box(q);return m.width>0&&n.width>0&&(m.right<=n.left+1||n.right<=m.left+1||m.bottom<=n.top+1||n.bottom<=m.top+1)};
+      const strip=["#block-drop","#block-strip .race-hud-left","#block-strip .race-hud-right"],rest=["#block-tools .block-slots","#block-tools .block-actions","#act","#block-paint"];let bad;
+      // The button row takes a few frames to settle after a turn of the screen (hud.js \`scheduleBanner\`).
+      for(let n=0;n<30&&(!bad||bad.length);n++){await new Promise(requestAnimationFrame);bad=[];
+        strip.forEach((p,i)=>{for(const q of [...strip.slice(i+1),...rest])if(!apart(p,q))bad.push(p+" under "+q)});
+        for(const e of document.querySelectorAll("#block-strip .race-hud,#block-strip .race-hud *")){const p=e.closest(".race-hud").getBoundingClientRect(),q=e.getBoundingClientRect();if(q.width&&(q.right>p.right+1||q.bottom>p.bottom+1||e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=="inline"))bad.push("words out of their panel: "+(e.id||e.className))}
+        if(!want.test(words))bad.push("words "+words);
+        for(const q of ["#act","#block-paint"])if(!apart("#block-map",q))bad.push("#block-map under "+q);
+        for(const p of strip.slice(1))for(const q of ["#block-map","#block-feed","#block-tally","#block-notice"])if(!apart(p,q))bad.push(p+" under "+q);
+        if(innerWidth>innerHeight)for(const q of ["#block-map","#block-feed","#block-tally","#block-notice"])for(const r of rest)if(!apart(q,r))bad.push(q+" under "+r);
+        for(const q of [...strip,...rest]){const r=box(q);if(r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight)bad.push(q+" off the screen")}}
+      return bad; })()`) });
+  }
+  record("block phone: with a block held, upright, sideways and narrow, Drop, the gauges, the clock, the weapons, the map and the thumb buttons stand clear of each other", rows.every(r => !r.bad.length), JSON.stringify(rows));
+} }] });
 scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", { card: '[data-intro="block"]', play: "__ooga.block.start()", required: ["#joy-move", "#act", "#block-paint", "#block-tools [data-tool=paint]"] }), {
   name: "block phone actions and results", why: "regression: Throw overlapped Jump and the sticks, and small results cards clipped names and action labels", run: async b => {
     if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
