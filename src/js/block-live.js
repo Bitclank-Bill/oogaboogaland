@@ -194,12 +194,20 @@
   };
   const blankInput = () => ({ x: 0, z: 0, sprint: 0, jump: 0, jet: 0, crouch: 0, face: 0 });
   const STALE_MS = 500;
+  // A guest's shots reach its host in twos and threes, as messages do: one that comes while the gun is within `HOLD_S` of
+  // ready waits for it (at most `HOLD_MS`) instead of being lost. The host's rules still say when each may go.
+  const HOLD_S = 0.1, HOLD_MS = 250;
+  // What a guest's own Ooga keeps of its own movement when a frame arrives (`predict`), and where it has been: a sample a
+  // frame, [time, x, y, z], enough for the longest lag allowed for (`MAX_LAG`).
+  const OWN = ["vx", "vz", "vy", "grounded", "jumps", "crouch", "sprinting", "jetting", "climbing", "moving"], TRACK = 96, MAX_LAG = 0.6;
   const create = ({ net = BL.net, onMatch, onStart, onHost, onChairsFull = () => {}, now = () => performance.now(), resolveBody = (a, r) => SIM.resolve(a, r) }) => {
     let match = null, sim = null, map = null, role = "none", seat = -1, startedTag = -1, epochSeen = 0, lastQ = -1, q = 0, inputQ = 0, sendWait = 0, beatWait = 0, goSent = false, lastAt = 0, jump = 0, frameAge = 0, frameGap = 1 / W.HZ, haveFrame = false;
     const buffer = new DataView(new ArrayBuffer(W.FRAME_MAX)), bytes = new Uint8Array(buffer.buffer), actions = [], remote = [], sendViews = [];
     // The events of every simulated frame since the last send, so none is lost to the 10 Hz cadence.
     const pending = Array.from({ length: MAX_EVENTS }, () => ({ type: "", team: null, actor: -1, by: -1, x: 0, y: 0, z: 0 }));
     let pendingCount = 0;
+    const own = { on: false, known: false, t: 0, acc: 0, cool: 0, lag: 0.15, led: 0, jump: 0, n: 0, x: 0, y: 0, z: 0, heard: SIM.AHEAD_EVENTS.map(() => 0), track: new Float32Array(TRACK * 4), was: {} }, AT = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
+    const RUN = { x: 0, z: 0, sprint: 0, jump: 0, jet: 0, crouch: 0, face: 0 };
     let prev = new Float32Array(0), next = new Float32Array(0), inputs = [];
     const self = () => net.state.selfId;
     const beginRound = () => {
@@ -212,6 +220,7 @@
     // The scene has built the round's sim: size the buffers and mark who is an NPC.
     const bind = (s) => {
       sim = s;
+      own.on = own.known = false; own.cool = own.led = own.jump = 0; own.lag = 0.15; own.heard.fill(0);
       const n = s.actors.length;
       prev = new Float32Array(n * 4); next = new Float32Array(n * 4);
       inputs = Array.from({ length: n }, () => null);
@@ -238,7 +247,7 @@
         if (startedTag !== m.tag) beginRound();
         else {
           markBots();
-          if (hostChanged && role === "guest" && m.host === self()) { role = "host"; if (sim) { sim.inputs = inputs; for (let i = 0; i < sim.actors.length; i++) settle(i); sim.acc = 0; SIM.settleHooks(sim); for (const a of sim.actors) if (a.bot) SIM.takeSeat(sim, a.id); } lastQ = -1; q = 0; pendingCount = 0; epochSeen = m.epoch; onHost(); }
+          if (hostChanged && role === "guest" && m.host === self()) { role = "host"; if (sim) { sim.inputs = inputs; for (let i = own.on ? 1 : 0; i < sim.actors.length; i++) settle(i); own.on = false; sim.acc = 0; SIM.settleHooks(sim); for (const a of sim.actors) if (a.bot) SIM.takeSeat(sim, a.id); } lastQ = -1; q = 0; pendingCount = 0; epochSeen = m.epoch; onHost(); }
           else if (hostChanged && role === "host" && m.host !== self()) { role = "guest"; if (sim) { sim.inputs = null; for (let i = 0; i < sim.actors.length; i++) hold(i); } epochSeen = m.epoch; lastQ = -1; haveFrame = false; sendWait = 0; }
           else if (hostChanged) { epochSeen = m.epoch; lastQ = -1; haveFrame = false; }
           if (m.host === self() && role === "host") epochSeen = m.epoch;
@@ -261,12 +270,60 @@
       if (haveFrame) { const gap = (t - lastAt) / 1000; frameGap = clamp(gap, 0.05, 0.3); }
       lastAt = t; frameAge = 0;
       for (let i = 0; i < prev.length; i++) prev[i] = next[i];
-      const heardFrom = sim.eventCount;
+      const a = sim.actors[0], heardFrom = sim.eventCount, wasBit = a.hk === SIM.H_BIT;
+      if (role === "guest") for (let i = 0; i < OWN.length; i++) own.was[OWN[i]] = a[OWN[i]];
       decode(view, sim, map, next);
       // A block dropped at the edge goes home by itself. The frame says when it dropped, not how long is left, so each page
       // counts too, for the round to go on right if it is the next host.
       for (let i = heardFrom; i < sim.eventCount; i++) if (sim.events[i].type === "edgedrop" && sim.events[i].team) sim.flags[sim.events[i].team].homeT = SIM.CONFIG.EDGE_HOME_S;
+      if (role === "guest") heardOwn(heardFrom, wasBit);
       if (!haveFrame) { for (let i = 0; i < prev.length; i++) prev[i] = next[i]; haveFrame = true; }
+    };
+    // The guest's own Ooga, as the frame just read has it: its jumps already heard are dropped, and, while it runs ahead,
+    // it keeps its own movement and learns how far it has strayed.
+    const heardOwn = (from, wasBit) => {
+      const a = sim.actors[0];
+      let kept = from;
+      for (let i = from; i < sim.eventCount; i++) {
+        const e = sim.events[i], k = e.actor === 0 ? SIM.AHEAD_EVENTS.indexOf(e.type) : -1;
+        if (k >= 0 && own.heard[k] > own.t) { own.heard[k] = 0; continue; }
+        sim.events[i] = sim.events[kept]; sim.events[kept++] = e;
+      }
+      sim.eventCount = kept;
+      a.cooldown = own.cool;
+      // Let go of a hook in the air it keeps its speed a while, as the rules have it.
+      if (wasBit && a.hk !== SIM.H_BIT) a.flingT = SIM.CONFIG.HOOK_FLING_S;
+      if (!own.on) return;
+      if (!SIM.mayRun(a)) { own.on = false; return; }
+      const vx = a.vx, vz = a.vz, vy = a.vy;
+      for (let i = 0; i < OWN.length; i++) a[OWN[i]] = own.was[OWN[i]];
+      if (!own.n) return;
+      // How long ago the host's place was ours, by the running speed then, on a straight run only: a corner would mislead
+      // it. Quick to believe a shorter answer and slow to believe a longer one, so running into something the host saw
+      // first shows as straying, not as a slower line.
+      const then = own.t - own.lag;
+      trackAt(then - 0.1); const wx = AT.vx, wz = AT.vz;
+      trackAt(then + 0.1); const ux = AT.vx, uz = AT.vz;
+      trackAt(then);
+      const v2 = AT.vx * AT.vx + AT.vz * AT.vz;
+      if (v2 > 4 && Math.hypot(wx - AT.vx, wz - AT.vz) + Math.hypot(ux - AT.vx, uz - AT.vz) < 0.5) {
+        const seen = clamp(own.lag - ((next[0] - AT.x) * AT.vx + (next[1] - AT.z) * AT.vz) / v2, 0, MAX_LAG);
+        own.lag += (seen - own.lag) * (!own.known ? 1 : seen < own.lag ? 0.15 : 0.05);
+        own.known = true;
+        trackAt(own.t - own.lag);
+      }
+      own.x = next[0] - AT.x; own.z = next[1] - AT.z; own.y = next[2] - AT.y;
+      // Somewhere else altogether, or thrown up or dropped by something only the host knew of: its word for a moment.
+      if (Math.abs(own.x) > 3 || Math.abs(own.z) > 3 || Math.abs(own.y) > (own.known ? 0.9 : 2.6) + Math.abs(AT.vy) * 0.08) { a.vx = vx; a.vz = vz; a.vy = vy; own.on = false; own.led = 0.25; }
+    };
+    // Where the guest's own Ooga was at time t, and how fast it was going, into AT.
+    const trackAt = (t) => {
+      const T = own.track, last = Math.max(0, own.n - TRACK);
+      let i = own.n - 1;
+      while (i > last && T[(i % TRACK) * 4] > t) i--;
+      const p = (i % TRACK) * 4, q = (Math.min(own.n - 1, i + 1) % TRACK) * 4, gap = T[q] - T[p], k = gap > 0 ? clamp((t - T[p]) / gap, 0, 1) : 0;
+      AT.x = T[p + 1] + (T[q + 1] - T[p + 1]) * k; AT.y = T[p + 2] + (T[q + 2] - T[p + 2]) * k; AT.z = T[p + 3] + (T[q + 3] - T[p + 3]) * k;
+      AT.vx = gap > 0 ? (T[q + 1] - T[p + 1]) / gap : 0; AT.vy = gap > 0 ? (T[q + 2] - T[p + 2]) / gap : 0; AT.vz = gap > 0 ? (T[q + 3] - T[p + 3]) / gap : 0;
     };
     const receiveInput = (m) => {
       if (role !== "host" || !sim || !match || m.s !== match.s || !integerSeat(m.from)) return;
@@ -276,7 +333,7 @@
       r.input.x = m.x / 1000; r.input.z = m.z / 1000; r.input.face = m.f / 1000;
       r.input.crouch = m.b >> 1 & 1; r.input.sprint = m.b >> 2 & 1; r.input.jet = m.b >> 3 & 1;
       if (m.b & 1) r.input.jump = 1;
-      if (m.a) for (let i = 0; i < m.a.length; i += 4) if (r.queue.length < 16) r.queue.push(m.a[i], m.a[i + 1] / 1000, m.a[i + 2] / 1000, m.a[i + 3]);
+      if (m.a) for (let i = 0; i < m.a.length; i += 4) if (r.queue.length < 20) r.queue.push(m.a[i], m.a[i + 1] / 1000, m.a[i + 2] / 1000, m.a[i + 3], r.at);
     };
     const integerSeat = v => Number.isInteger(v) && v >= 0 && map && v < map.toLocal.length;
     const offs = [net.subscribeBf(m => m.k === "match" ? receiveMatch(m) : m.k === "input" ? receiveInput(m) : m.k === "chairs-full" ? onChairsFull() : m.k === "lost" ? (match = null, role !== "none" && endRound(), onMatch(null)) : undefined), net.subscribeBfFrame(receiveFrame)];
@@ -291,21 +348,27 @@
       const k = name === "wield" ? Math.round(a) : c === undefined ? 0 : Math.max(0, W.KINDS.indexOf(c));
       if (role !== "guest") return ACTION_CALLS[name](sim, id, a, b, k);
       const me = sim.actors[0];
-      if (name === "fire") { if (!SIM.mayFire(sim, me, W.KINDS[k])) return false; }
+      if (name === "fire") { const kind = W.KINDS[k]; if (!SIM.mayFire(sim, me, kind)) return false; me.cooldown = own.cool = SIM.TOOLS[kind].cool; }
       else if (name === "build") { if (!SIM.mayBuild(sim, me, a)) return false; me.crates--; }
       if (actions.length < 16) actions.push(W.ACTIONS.indexOf(name), name === "wield" ? 0 : Math.round(a * 1000), Math.round(b * 1000), k);
       return true;
     };
     const INPUT_MSG = { t: "bf", v: W.WIRE, k: "input", s: "", q: 0, x: 0, z: 0, f: 0, b: 0, a: undefined };
-    // Before the host's step: each guest's queued actions, and a silent guest stands still.
+    // Before the host's step: each guest's queued actions, in order, and a silent guest stands still.
     const hostStep = () => {
       const t = now();
       for (let i = 1; i < remote.length; i++) {
         const r = remote[i];
         if (!inputs[i]) continue;
         if (t - r.at > STALE_MS) { r.input.x = r.input.z = r.input.sprint = r.input.crouch = r.input.jet = r.input.jump = 0; }
-        for (let k = 0; k < r.queue.length; k += 4) ACTION_CALLS[W.ACTIONS[r.queue[k]]](sim, i, r.queue[k + 1], r.queue[k + 2], r.queue[k + 3]);
-        r.queue.length = 0;
+        const Q = r.queue, cool = sim.actors[i];
+        let k = 0;
+        for (; k < Q.length; k += 5) {
+          const name = W.ACTIONS[Q[k]];
+          if (name === "fire" && cool.cooldown > 0 && cool.cooldown <= HOLD_S && t - Q[k + 4] < HOLD_MS) break;
+          ACTION_CALLS[name](sim, i, Q[k + 1], Q[k + 2], Q[k + 3]);
+        }
+        Q.copyWithin(0, k); Q.length -= k;
       }
     };
     // The next message is `every` after this one was due, not after it went, so frames that don't divide evenly still make
@@ -337,15 +400,37 @@
       }
       for (let i = 0; i < sim.shots.length; i++) { const s = sim.shots[i]; if (s.live) { s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; } }
     };
-    // The guest's own Ooga runs ahead on its own input and is eased back to what the host last said.
-    const predict = (dt, move) => {
+    // The guest's own Ooga runs ahead on its own stick by the rules' own steps (`blockSim.ahead`), so it moves and jumps the
+    // moment it is told to, while the host's word on it is about where it was one trip ago (`lag`). It is eased by how far
+    // the two differ there and then, gently, never toward where it was. Whatever the host decides for it (a splat, a ride,
+    // a throw) it follows instead.
+    const predict = (dt, move, press) => {
       const a = sim.actors[0], C = SIM.CONFIG;
-      const free = a.splat <= 0 && a.trapped <= 0 && !a.grabbed && !a.ride && !a.riding && !a.flight && a.slip <= 0 && a.knock <= 0;
-      if (free) { const speed = C.SPEED * (move.sprint && !a.tired ? C.SPRINT : 1) * (a.netted > 0 ? C.NET_SLOW : 1); a.x += move.x * speed * dt; a.z += move.z * speed * dt; a.heading = move.face; }
-      resolveBody(a, C.BODY_R);
-      const dx = next[0] - a.x, dz = next[1] - a.z, far = Math.abs(dx) > 3 || Math.abs(dz) > 3, k = far ? 1 : Math.min(1, dt * 8);
-      a.x += dx * k; a.z += dz * k;
-      a.y += (next[2] - a.y) * Math.min(1, dt * 14);
+      own.t += dt; own.led -= dt;
+      a.cooldown = own.cool = Math.max(0, own.cool - dt);
+      if (a.flingT > 0) a.flingT = a.grounded ? 0 : a.flingT - dt;
+      if (press) own.jump = 1;
+      if (own.led > 0 || !SIM.mayRun(a)) {
+        own.on = false; own.jump = 0;
+        if (SIM.mayRun(a)) a.heading = move.face;
+        resolveBody(a, C.BODY_R);
+        const dx = next[0] - a.x, dz = next[1] - a.z, far = Math.abs(dx) > 3 || Math.abs(dz) > 3, k = far ? 1 : Math.min(1, dt * 8);
+        a.x += dx * k; a.z += dz * k;
+        a.y += (next[2] - a.y) * Math.min(1, dt * 14);
+        return;
+      }
+      if (!own.on) { own.on = true; own.acc = own.n = 0; own.x = own.y = own.z = 0; }
+      RUN.x = clamp(move.x, -1, 1); RUN.z = clamp(move.z, -1, 1); RUN.sprint = move.sprint; RUN.jet = move.jet; RUN.crouch = move.crouch; RUN.face = move.face || 0;
+      const from = sim.eventCount;
+      for (own.acc = Math.min(own.acc + dt, C.STEP * 6); own.acc >= C.STEP; own.acc -= C.STEP) { RUN.jump = own.jump; own.jump = 0; SIM.ahead(sim, a, C.STEP, RUN); }
+      // Heard here, so not again from the host if it says so within a second.
+      for (let i = from; i < sim.eventCount; i++) own.heard[SIM.AHEAD_EVENTS.indexOf(sim.events[i].type)] = own.t + 1;
+      const off = Math.hypot(own.x, own.z), k = Math.min(1, dt * (1.5 + 6 * Math.max(0, off - 0.6))), ky = a.grounded || Math.abs(own.y) < 0.45 ? 0 : Math.min(1, dt * 3), T = own.track;
+      const mx = own.x * k, my = own.y * ky, mz = own.z * k;
+      a.x += mx; a.y += my; a.z += mz; own.x -= mx; own.y -= my; own.z -= mz;
+      for (let i = 0; i < T.length; i += 4) { T[i + 1] += mx; T[i + 2] += my; T[i + 3] += mz; }
+      const p = (own.n++ % TRACK) * 4;
+      T[p] = own.t; T[p + 1] = a.x; T[p + 2] = a.y; T[p + 3] = a.z;
     };
     const countHome = (dt) => {
       for (const t of SIM.TEAMS) { const f = sim.flags[t]; if (f.homeT > 0) f.homeT = f.state === "dropped" ? Math.max(0.01, f.homeT - dt) : 0; }
@@ -373,7 +458,7 @@
       // A frame's work on a live round, after the host stepped it (or in place of stepping, on a guest or the deck).
       after(dt, move) {
         if (role === "host") hostSend(dt);
-        else if (sim && role === "guest") { guestSend(dt, move); predict(dt, move); interpolate(dt); countHome(dt); }
+        else if (sim && role === "guest") { const press = move.jump; guestSend(dt, move); predict(dt, move, press); interpolate(dt); countHome(dt); }
         else if (sim && role === "watch") interpolate(dt);
       },
       watchNow() { if (match && match.phase === "play") { startedTag = -1; beginRound(); } },

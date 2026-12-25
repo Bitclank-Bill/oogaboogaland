@@ -10557,6 +10557,27 @@ const gameRulesChecks = async (pokerClub) => {
       record("block notice: no empty box is left on the screen when a notice's time is up", gone.up && !gone.box, JSON.stringify(gone));
     }
     {
+      // A guest's own Ooga runs steadily, jumps on the frame it is told to and as high as on its host, and ends where the
+      // host has it; its gun fires as fast as a host's own would, and an altered page that asks more gets no more.
+      const C = S.CONFIG, rows = [];
+      for (const [trip, fps] of [[20, 60], [60, 60], [60, 30], [150, 60]]) {
+        const run = lineUp({ trip, fps, secs: 3.5, at: [0, 20.5], guest: (t, m) => { m.x = t > 0.5 && t < 2.5 ? -1 : 0; } }), v = run.pace(1.1, 2.4);
+        let press = 0;
+        const jump = lineUp({ trip, fps, secs: 2.5, guest: (t, m) => { if (!press && t > 1) { m.jump = 1; press = t; } } }), up = jump.log.find((q) => q.y > 0.05), top = (k) => Math.max(...jump.log.map((q) => q[k]));
+        const fire = (kind) => lineUp({ trip, fps, secs: 3, guest: (t, m, live, g) => { if (t > 0.5 && g.cooldown <= 0) live.act("fire", 0, 0, 0, kind); } }).shots;
+        const own = (kind) => { const r = S.create({ map: "town", seed: 4, size: 2, prep: 0 }), a = r.actors[0]; for (const b of r.actors) Object.assign(b, { bot: false, x: 15 + b.id, z: -14 }); a.gold = true; let n = 0; for (let k = 0; k < 2.5 * fps; k++) { if (a.cooldown <= 0 && S.fire(r, 0, 0, 0, kind)) n++; r.eventCount = 0; S.step(r, 1 / fps, still()); } return n; };
+        rows.push({ trip, fps, slow: +Math.min(...v).toFixed(2), fast: +Math.max(...v).toFixed(2), off: +run.off.toFixed(2), wait: Math.round((up.t - press) * fps), top: +top("y").toFixed(2), hostTop: +top("hy").toFixed(2), jumps: jump.log.flatMap((q) => q.heard).filter((e) => e === "jump").length,
+          ak: [fire("ak"), own("ak")], gold: [fire("gold"), own("gold")] });
+      }
+      const flood = lineUp({ secs: 3, guest: (t, m, live, g) => { g.cooldown = 0; if (t > 0.5) for (let k = 0; k < 4; k++) { g.cooldown = 0; live.act("fire", 0, 0, 0, "gold"); } } }).shots;
+      record("block live: a guest's own Ooga keeps its pace, jumps at once and is heard once, ends where its host has it, and its guns fire as fast as a host's and no faster, whatever a page asks",
+        rows.every((r) => r.slow > C.SPEED - 0.5 && r.fast < C.SPEED + 0.5 && r.off < 0.4 && r.wait <= 1 && Math.abs(r.top - r.hostTop) < 0.15 && r.jumps === 1 && [r.ak, r.gold].every(([n, own]) => n <= own + 1 && n >= own * 0.85)) && flood <= 2.5 / S.TOOLS.gold.cool + 1, JSON.stringify({ rows, flood }));
+      // What the host alone decides still rules a guest: splatted there, it stops here; moved there, it follows.
+      const hit = lineUp({ secs: 4, at: [0, 20.5], guest: (t, m, live, g, h) => { m.x = t < 3 ? -0.4 : 0; if (t > 1 && !h.hitOnce) { h.hitOnce = true; h.splat = 1; } } });
+      const moved = lineUp({ secs: 3, at: [0, 20.5], guest: (t, m, live, g, h) => { if (t > 1 && !h.hitOnce) { h.hitOnce = true; h.x = 6; } } });
+      record("block live: a guest's own Ooga follows its host's word when the host stops it or puts it elsewhere", hit.off < 0.4 && Math.max(...hit.pace(1.5, 1.9)) < 1 && moved.off < 0.3 && Math.abs(moved.log.at(-1).x - 6) < 0.3, JSON.stringify({ hit: hit.off, moved: moved.off }));
+    }
+    {
       // A guest names a mined block only when its own feed has the height the host announced; it never reuses an earlier one.
       // Every other page runs its own rules and has the number, a solo player beside a live round (role `watch`) included.
       const p = pairUp(92, "fort"), src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");

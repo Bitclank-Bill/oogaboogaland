@@ -3055,6 +3055,115 @@
     a.falls++;
     emit(sim, "respawn", a.team, a.id, a.x, 0, a.z);
   };
+  // The three parts of an Ooga's own movement, which a step gives every player and a live guest's page runs ahead of its
+  // host (`ahead`), so both move by one set of rules. `stride` is the stick: crouch, sprint and the speed it runs up to.
+  const stride = (sim, a, dt, input) => {
+    a.crouch = !!input.crouch && a.grounded;
+    // Sprint: Shift held, moving, not crouched or netted, while there's stamina. It runs out after `SPRINT_S`, then
+    // refills after a short rest; run it dry and it must refill to `SPRINT_MIN` before it works again.
+    const wants = !!input.sprint && !a.crouch && a.netted <= 0 && (input.x !== 0 || input.z !== 0);
+    a.sprinting = wants && !a.tired && a.stamina > 0;
+    if (a.sprinting) {
+      a.stamina = Math.max(0, a.stamina - dt);
+      a.rest = CONFIG.SPRINT_REST;
+      if (a.stamina === 0) { a.tired = true; emit(sim, "winded", a.team, a.id, a.x, a.y, a.z); }
+    } else if (a.rest > 0) a.rest -= dt;
+    else {
+      a.stamina = Math.min(CONFIG.SPRINT_S, a.stamina + dt * CONFIG.SPRINT_S / CONFIG.SPRINT_REFILL);
+      if (a.tired && a.stamina >= CONFIG.SPRINT_S * CONFIG.SPRINT_MIN) a.tired = false;
+    }
+    const speed = CONFIG.SPEED * (a.rider ? CONFIG.MOUNT_SLOW : 1) * (a.crouch ? CONFIG.CROUCH_SPEED : 1) * (a.sprinting ? CONFIG.SPRINT : 1) * (a.netted > 0 ? CONFIG.NET_SLOW : 1) * (a.boots > 0 ? CONFIG.BOOTS : 1) * (a.burnt > 0 ? CONFIG.BURN_SLOW : 1) * (a.flight === 2 ? CONFIG.CHUTE_SPEED / CONFIG.SPEED : 1);
+    // On a rope the Ooga swings: the air gives it only a nudge.
+    const tx = input.x * speed, tz = input.z * speed, k = Math.min(1, CONFIG.ACCEL * dt) * (!a.grounded && (a.hk === H_BIT || a.flingT > 0) ? (input.x || input.z ? CONFIG.HOOK_AIR : 0) : 1);
+    a.vx += (tx - a.vx) * k;
+    a.vz += (tz - a.vz) * k;
+  };
+  // A jump from the ground, and one more in the air, carrying or not; a net stops both.
+  const hop = (sim, a) => {
+    if (a.netted > 0 || a.flight) return;
+    const k = a.carrying ? CONFIG.CARRY_JUMP : 1;
+    if (a.grounded) {
+      a.vy = CONFIG.JUMP * k; a.grounded = false; a.jumps = 1;
+      emit(sim, "jump", a.team, a.id, a.x, a.y, a.z);
+      // Each hop cools burnt feet a little; enough of them and the Ooga can run again.
+      if (a.burnt > 0 && --a.burnt === 0) emit(sim, "cooled", a.team, a.id, a.x, a.y, a.z);
+    } else if (a.jumps > 0) { a.vy = CONFIG.JUMP2 * k; a.jumps = 0; emit(sim, "jump2", a.team, a.id, a.x, a.y, a.z); }
+  };
+  // Along, out of whatever is in the way, and up or down: walls, crates (shoved unless `push` is false), stairs, the
+  // jetpack, ladders, floors and ceilings.
+  const travel = (sim, a, dt, input, free, push = true) => {
+    a.x += a.vx * dt;
+    a.z += a.vz * dt;
+    // Fortifying keeps each side to its own half.
+    if (sim.prep > 0) {
+      if (a.team === "blue" && a.z < 1) a.z = 1;
+      else if (a.team === "red" && a.z > -1) a.z = -1;
+    }
+    a.pushing = false;
+    if (push) pushCrates(sim, a);
+    // On foot, a stair (a box no higher than `STEP_UP`) is walked up rather than walked into.
+    const stepUp = a.grounded ? CONFIG.STEP_UP : 0.05;
+    resolve(a, CONFIG.BODY_R, stepUp);
+    // The jetpack, every Ooga's as on the island: Space held in the air, once the jump has lost its lift, thrusts up on
+    // the fuel and keeps thrusting to the top speed, never braking a throw or a bounce already rising faster; standing,
+    // the tank refills.
+    if (a.jetT > 0) a.jetT -= dt;
+    a.jetting = free && (a.bot ? a.jetT > 0 : !!input.jet) && !a.grounded && !a.flight && !a.riding && a.netted <= 0 && a.burnt <= 0 && a.slip <= 0
+      && a.fuel > 0 && a.vy <= (a.jetting ? CONFIG.JET_RISE : 1.5) && a.y < CONFIG.JET_CEILING;
+    if (a.jetting) a.fuel = Math.max(0, a.fuel - dt);
+    else if (a.grounded && a.fuel < CONFIG.JET_FUEL) a.fuel = Math.min(CONFIG.JET_FUEL, a.fuel + dt * CONFIG.JET_FUEL / CONFIG.JET_REFILL);
+    // A ladder: pushing into a tower's ladder climbs it, and at the top steps onto the platform.
+    const ladder = (!a.bot || a.botClimb) && free && a.netted <= 0 && !a.holding && !a.grabbed ? ladderAt(a) : null;
+    a.climbing = !!ladder && (a.bot ? a.botClimb : input.x * ladder.dx + input.z * ladder.dz > 0.3);
+    // Height: fall onto whatever is underneath, and stop at a floor overhead.
+    const ground = groundAt(a.x, a.z, a.y + (stepUp > 0.05 ? stepUp : 0));
+    if (a.climbing) {
+      // Held to the climb's line across, free along it.
+      if (ladder.dx) a.x = (ladder.zone[0] + ladder.zone[1]) / 2; else a.z = (ladder.zone[2] + ladder.zone[3]) / 2;
+      a.vx = a.vz = a.vy = 0;
+      a.y = Math.min(ladder.top, a.y + CONFIG.CLIMB * dt);
+      a.grounded = false;
+      a.jumps = 0;
+      if (a.y >= ladder.top) {
+        a.x += ladder.dx * 0.9; a.z += ladder.dz * 0.9;
+        a.grounded = true; a.climbing = false; a.flight = 0;
+        emit(sim, "climbed", a.team, a.id, a.x, a.y, a.z);
+      }
+    } else if (a.vy !== 0 || a.y > ground) {
+      // Under a parachute the fall is a steady drift.
+      if (a.flight === 2) a.vy = -CONFIG.CHUTE_FALL; else a.vy -= CONFIG.FALL * dt;
+      if (a.jetting) a.vy = Math.min(CONFIG.JET_RISE, (CONFIG.JET_CEILING - a.y) * CONFIG.JET_EASE, a.vy + CONFIG.JET_ACCEL * dt);
+      a.y += a.vy * dt;
+      const ceiling = ceilingAt(a.x, a.z, a.y - a.vy * dt);
+      if (a.vy > 0 && a.y + heightOf(a) > ceiling) { a.y = ceiling - heightOf(a); a.vy = 0; }
+      if (a.y <= ground) {
+        if (!a.grounded && a.vy < -1) emit(sim, "land", a.team, a.id, a.x, ground, a.z);
+        if (a.flight) { a.flight = 0; emit(sim, "touchdown", a.team, a.id, a.x, ground, a.z); }
+        a.y = ground; a.vy = 0; a.grounded = true; a.jumps = 0;
+      } else a.grounded = false;
+    } else { a.y = ground; a.grounded = true; }
+  };
+  // A live guest's own Ooga between its host's frames: one step on this page's own stick. Only what the visitor moves by
+  // themselves is run ahead, never what the host decides, so breath, fuel, burnt feet, the parachute and the crates stay as
+  // it last said.
+  // The caller asks only while the Ooga is free to move (`mayRun`).
+  const AHEAD_EVENTS = ["jump", "jump2", "land"];
+  const mayRun = (a) => a.splat <= 0 && a.trapped <= 0 && !a.grabbed && !a.ride && !a.riding && a.flight !== 1 && a.slip <= 0 && a.knock <= 0 && a.spooked <= 0 && a.hk !== H_BIT;
+  const ahead = (sim, a, dt, input) => {
+    use(sim);
+    const { stamina, rest, tired, fuel, burnt, flight } = a, events = sim.eventCount;
+    stride(sim, a, dt, input);
+    if (input.jump) hop(sim, a);
+    travel(sim, a, dt, input, true, false);
+    if (a.grounded && a.y < 0.05 && a.netted <= 0 && trampAt(a)) { a.vy = CONFIG.BOUNCE; a.grounded = false; a.jumps = 1; }
+    a.stamina = stamina; a.rest = rest; a.tired = tired; a.fuel = fuel; a.burnt = burnt; a.flight = flight;
+    a.moving = Math.hypot(a.vx, a.vz);
+    if (input.face !== undefined) a.heading = input.face;
+    // Its jumps and landings are heard at once (`AHEAD_EVENTS`); everything else waits for the host's word.
+    let kept = events;
+    for (let i = events; i < sim.eventCount; i++) if (AHEAD_EVENTS.includes(sim.events[i].type)) { const e = sim.events[i]; sim.events[i] = sim.events[kept]; sim.events[kept++] = e; }
+    sim.eventCount = kept;
+  };
   // One fixed step. `input` is the player's: `x`, `z` a world-space move direction of length up to 1, `sprint`,
   // `jump` (a press), `crouch` (held), and optionally `face`, the yaw the player looks along. The scene throws, drops and builds through `fire`, `drop` and `build`.
   // `given` is the visitor's input. A live round's host sets `sim.inputs[id]` for each other live Ooga.
@@ -3151,25 +3260,7 @@
         jump = a.botJump;
         a.botJump = false;
       } else if (free) {
-        a.crouch = !!input.crouch && a.grounded;
-        // Sprint: Shift held, moving, not crouched or netted, while there's stamina. It runs out after `SPRINT_S`, then
-        // refills after a short rest; run it dry and it must refill to `SPRINT_MIN` before it works again.
-        const wants = !!input.sprint && !a.crouch && a.netted <= 0 && (input.x !== 0 || input.z !== 0);
-        a.sprinting = wants && !a.tired && a.stamina > 0;
-        if (a.sprinting) {
-          a.stamina = Math.max(0, a.stamina - dt);
-          a.rest = CONFIG.SPRINT_REST;
-          if (a.stamina === 0) { a.tired = true; emit(sim, "winded", a.team, a.id, a.x, a.y, a.z); }
-        } else if (a.rest > 0) a.rest -= dt;
-        else {
-          a.stamina = Math.min(CONFIG.SPRINT_S, a.stamina + dt * CONFIG.SPRINT_S / CONFIG.SPRINT_REFILL);
-          if (a.tired && a.stamina >= CONFIG.SPRINT_S * CONFIG.SPRINT_MIN) a.tired = false;
-        }
-        const speed = CONFIG.SPEED * (a.rider ? CONFIG.MOUNT_SLOW : 1) * (a.crouch ? CONFIG.CROUCH_SPEED : 1) * (a.sprinting ? CONFIG.SPRINT : 1) * (a.netted > 0 ? CONFIG.NET_SLOW : 1) * (a.boots > 0 ? CONFIG.BOOTS : 1) * (a.burnt > 0 ? CONFIG.BURN_SLOW : 1) * (a.flight === 2 ? CONFIG.CHUTE_SPEED / CONFIG.SPEED : 1);
-        // On a rope the Ooga swings: the air gives it only a nudge.
-        const tx = input.x * speed, tz = input.z * speed, k = Math.min(1, CONFIG.ACCEL * dt) * (!a.grounded && (a.hk === H_BIT || a.flingT > 0) ? (input.x || input.z ? CONFIG.HOOK_AIR : 0) : 1);
-        a.vx += (tx - a.vx) * k;
-        a.vz += (tz - a.vz) * k;
+        stride(sim, a, dt, input);
         // A press is used once: the first substep that sees it takes it, so one press is one jump, and the second
         // press in the air is the double jump.
         jump = !!input.jump;
@@ -3199,67 +3290,8 @@
       // A jump in the air drops the parachute.
       if (jump && a.flight === 2) { cutChute(sim, a.id); jump = false; }
       if (jump && a.hk === H_BIT) { hookBack(sim, a, "hookrelease"); a.vy = Math.max(a.vy, CONFIG.HOOK_HOP); jump = false; }
-      // A jump from the ground, and one more in the air, carrying or not; a net stops both.
-      if (jump && free && a.netted <= 0 && !a.flight) {
-        const k = a.carrying ? CONFIG.CARRY_JUMP : 1;
-        if (a.grounded) {
-          a.vy = CONFIG.JUMP * k; a.grounded = false; a.jumps = 1;
-          emit(sim, "jump", a.team, a.id, a.x, a.y, a.z);
-          // Each hop cools burnt feet a little; enough of them and the Ooga can run again.
-          if (a.burnt > 0 && --a.burnt === 0) emit(sim, "cooled", a.team, a.id, a.x, a.y, a.z);
-        }
-        else if (a.jumps > 0) { a.vy = CONFIG.JUMP2 * k; a.jumps = 0; emit(sim, "jump2", a.team, a.id, a.x, a.y, a.z); }
-      }
-      a.x += a.vx * dt;
-      a.z += a.vz * dt;
-      // Fortifying keeps each side to its own half.
-      if (sim.prep > 0) {
-        if (a.team === "blue" && a.z < 1) a.z = 1;
-        else if (a.team === "red" && a.z > -1) a.z = -1;
-      }
-      a.pushing = false;
-      pushCrates(sim, a);
-      // On foot, a stair (a box no higher than `STEP_UP`) is walked up rather than walked into.
-      const stepUp = a.grounded ? CONFIG.STEP_UP : 0.05;
-      resolve(a, CONFIG.BODY_R, stepUp);
-      // The jetpack, every Ooga's as on the island: Space held in the air, once the jump has lost its lift, thrusts up on
-      // the fuel and keeps thrusting to the top speed, never braking a throw or a bounce already rising faster; standing,
-      // the tank refills.
-      if (a.jetT > 0) a.jetT -= dt;
-      a.jetting = free && (a.bot ? a.jetT > 0 : !!input.jet) && !a.grounded && !a.flight && !a.riding && a.netted <= 0 && a.burnt <= 0 && a.slip <= 0
-        && a.fuel > 0 && a.vy <= (a.jetting ? CONFIG.JET_RISE : 1.5) && a.y < CONFIG.JET_CEILING;
-      if (a.jetting) a.fuel = Math.max(0, a.fuel - dt);
-      else if (a.grounded && a.fuel < CONFIG.JET_FUEL) a.fuel = Math.min(CONFIG.JET_FUEL, a.fuel + dt * CONFIG.JET_FUEL / CONFIG.JET_REFILL);
-      // A ladder: pushing into a tower's ladder climbs it, and at the top steps onto the platform.
-      const ladder = (!a.bot || a.botClimb) && free && a.netted <= 0 && !a.holding && !a.grabbed ? ladderAt(a) : null;
-      a.climbing = !!ladder && (a.bot ? a.botClimb : input.x * ladder.dx + input.z * ladder.dz > 0.3);
-      // Height: fall onto whatever is underneath, and stop at a floor overhead.
-      const ground = groundAt(a.x, a.z, a.y + (stepUp > 0.05 ? stepUp : 0));
-      if (a.climbing) {
-        // Held to the climb's line across, free along it.
-        if (ladder.dx) a.x = (ladder.zone[0] + ladder.zone[1]) / 2; else a.z = (ladder.zone[2] + ladder.zone[3]) / 2;
-        a.vx = a.vz = a.vy = 0;
-        a.y = Math.min(ladder.top, a.y + CONFIG.CLIMB * dt);
-        a.grounded = false;
-        a.jumps = 0;
-        if (a.y >= ladder.top) {
-          a.x += ladder.dx * 0.9; a.z += ladder.dz * 0.9;
-          a.grounded = true; a.climbing = false; a.flight = 0;
-          emit(sim, "climbed", a.team, a.id, a.x, a.y, a.z);
-        }
-      } else if (a.vy !== 0 || a.y > ground) {
-        // Under a parachute the fall is a steady drift.
-        if (a.flight === 2) a.vy = -CONFIG.CHUTE_FALL; else a.vy -= CONFIG.FALL * dt;
-        if (a.jetting) a.vy = Math.min(CONFIG.JET_RISE, (CONFIG.JET_CEILING - a.y) * CONFIG.JET_EASE, a.vy + CONFIG.JET_ACCEL * dt);
-        a.y += a.vy * dt;
-        const ceiling = ceilingAt(a.x, a.z, a.y - a.vy * dt);
-        if (a.vy > 0 && a.y + heightOf(a) > ceiling) { a.y = ceiling - heightOf(a); a.vy = 0; }
-        if (a.y <= ground) {
-          if (!a.grounded && a.vy < -1) emit(sim, "land", a.team, a.id, a.x, ground, a.z);
-          if (a.flight) { a.flight = 0; emit(sim, "touchdown", a.team, a.id, a.x, ground, a.z); }
-          a.y = ground; a.vy = 0; a.grounded = true; a.jumps = 0;
-        } else a.grounded = false;
-      } else { a.y = ground; a.grounded = true; }
+      if (jump && free) hop(sim, a);
+      travel(sim, a, dt, input, free);
       // A bitten hook holds the Ooga to the rope; never through the floor.
       if (a.hk === H_BIT && BL.grapple.tether(a, CONFIG.SHOT_Y, a.hookTip.x, a.hookTip.y, a.hookTip.z, a.hookLen)) {
         const below = groundAt(a.x, a.z, a.y + 0.1);
@@ -3442,7 +3474,7 @@
   // The middle of the screen's word for a block mined (the `capture` event `e`), as this page sees it: its own Ooga
   // (actor 0), a teammate by `name`, or the rivals.
   const minedWord = (sim, e, name) => e.team !== sim.team ? "THEY MINED ONE" : e.actor === 0 ? "YOU MINED IT!" : `${name} MINED IT`;
-  BL.blockSim = { WIELD, wield, heldOf, worth, mvp, tallyOf, TALLY, tallyView, tallyChanged, minedWord, ARSENAL, slotState, slotCount, splat, aimRise, flatPitch, settleHooks, takeSeat, parachuteIn, LEAF_TOP, stripView, stripChanged, hopOn, callRide, CONFIG, TOOLS, KINDS, SKILLS, POWERS, ARENAS, MAPS, TEAMS, other, create, reset, step, tick, warm, mayFire, mayBuild, newBlock, launch, nearCatapult, nearEnemyCatapult, zipSprings, fire, drop, pass, build, grab, zip, nearZip, onTower, escape, clearLine, solidAt, resolve, groundAt, ceilingAt, onIsland, isleDepth, grapple, restSpot, restOn, edgeDist, cutChute, inGrave, inGraveOf, GRAVE_Y, MINER_H, firewallState, firewallIn, inFirewall, inMirage };
+  BL.blockSim = { WIELD, wield, heldOf, worth, mvp, tallyOf, TALLY, tallyView, tallyChanged, minedWord, ARSENAL, slotState, slotCount, splat, aimRise, flatPitch, settleHooks, takeSeat, parachuteIn, LEAF_TOP, stripView, stripChanged, hopOn, callRide, CONFIG, TOOLS, KINDS, SKILLS, POWERS, ARENAS, MAPS, TEAMS, other, create, reset, step, tick, warm, ahead, mayRun, AHEAD_EVENTS, H_BIT, mayFire, mayBuild, newBlock, launch, nearCatapult, nearEnemyCatapult, zipSprings, fire, drop, pass, build, grab, zip, nearZip, onTower, escape, clearLine, solidAt, resolve, groundAt, ceilingAt, onIsland, isleDepth, grapple, restSpot, restOn, edgeDist, cutChute, inGrave, inGraveOf, GRAVE_Y, MINER_H, firewallState, firewallIn, inFirewall, inMirage };
   // The map last stepped (or reset), for the scene's and models' reads.
   Object.defineProperty(BL.blockSim, "ARENA", { get: () => ARENA, enumerable: true });
 })();
