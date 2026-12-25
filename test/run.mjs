@@ -10498,7 +10498,7 @@ const gameRulesChecks = async (pokerClub) => {
         p.H.live.after(1 / fps, still()); p.hs.eventCount = 0; h.guard = 1e9;
         for (const b of p.H.bins.splice(0)) { sentH++; away.push({ due: context.clock + trip, go: () => p.G.frame(b) }); }
         for (const m of p.G.sent.splice(0)) if (m.k === "input") { sentG++; away.push({ due: context.clock + trip, go: () => p.H.input({ ...m, from: 2 }) }); }
-        log.push({ t: n / fps, x: g.x, y: g.y, z: g.z, hx: h.x, hy: h.y, hz: h.z, heard });
+        log.push({ t: n / fps, x: g.x, y: g.y, z: g.z, hx: h.x, hy: h.y, hz: h.z, burnt: g.burnt, heard });
       }
       p.end();
       const pace = (a, b) => log.filter((q, i) => i && q.t > a && q.t < b).map((q, i, l) => i ? Math.hypot(q.x - l[i - 1].x, q.z - l[i - 1].z) * fps : null).slice(1);
@@ -10580,6 +10580,19 @@ const gameRulesChecks = async (pokerClub) => {
       const hit = lineUp({ secs: 4, at: [0, 20.5], guest: (t, m, live, g, h) => { m.x = t < 3 ? -0.4 : 0; if (t > 1 && !h.hitOnce) { h.hitOnce = true; h.splat = 1; } } });
       const moved = lineUp({ secs: 3, at: [0, 20.5], guest: (t, m, live, g, h) => { if (t > 1 && !h.hitOnce) { h.hitOnce = true; h.x = 6; } } });
       record("block live: a guest's own Ooga follows its host's word when the host stops it or puts it elsewhere", hit.off < 0.4 && Math.max(...hit.pace(1.5, 1.9)) < 1 && moved.off < 0.3 && Math.abs(moved.log.at(-1).x - 6) < 0.3, JSON.stringify({ hit: hit.off, moved: moved.off }));
+    }
+    {
+      // Hot feet on a guest's page: it sees the hop the fire gives, and counts its own jumps down as the host does.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), hop = src.match(/\(e\.type === "jump" && me && [\s\S]*?(?=\n      else if \(e\.type === "cooled"\))/)[0];
+      const say = new Function("e", "me", "sim", "round", "notice", `if ${hop}`);
+      const rows = [20, 100].map((trip) => {
+        let fire = false, wait = 0;
+        const said = [], run = lineUp({ trip, secs: 7, at: [S.ARENAS.town.fire[0], S.ARENAS.town.fire[1]], guest: (t, m, live, g) => { if (g.burnt > 0) fire = true; if (fire && g.grounded && t > wait && t > 1 && g.burnt > 0) { m.jump = 1; wait = t + 0.6; } m.x = t > 1 ? 0.8 : 0; } });
+        for (const q of run.log) for (const type of q.heard) { if (type === "cooled") said.push("cooled"); say({ type }, true, { actors: [{ burnt: q.burnt }] }, { role: "guest" }, (s) => said.push(Number(s.match(/\d+/)[0]))); }
+        const lit = run.log.findIndex((q) => q.heard.includes("burn"));
+        return { trip, said: said.join(), up: +Math.max(...run.log.slice(lit, lit + 40).map((q) => q.y)).toFixed(2), host: +Math.max(...run.log.slice(0, lit + 40).map((q) => q.hy)).toFixed(2) };
+      });
+      record("block live: a guest with hot feet hops from the fire and is told the hops left as the host counts them", rows.every((r) => r.said === "2,1,cooled" && r.up > r.host * 0.6), JSON.stringify(rows));
     }
     {
       // A guest names a mined block only when its own feed has the height the host announced; it never reuses an earlier one.

@@ -1450,7 +1450,11 @@
           notice(burnSeen ? "Hot feet! Jump 3 times to cool them" : `OUCH! You stepped in the fire · jump 3 times${keyed("Space")} to cool your feet before you can run or throw`, 3600);
           burnSeen = true;
         }
-      } else if (e.type === "jump" && me && sim.actors[0].burnt > 0) notice(`Hop! ${sim.actors[0].burnt} more to cool off`, 900);
+      } else if (e.type === "jump" && me && sim.actors[0].burnt > 0) {
+        // A guest's own jump is heard before the host has counted it.
+        const left = sim.actors[0].burnt - (round && round.role === "guest" ? 1 : 0);
+        if (left > 0) notice(`Hop! ${left} more to cool off`, 900);
+      }
       else if (e.type === "cooled") { if (me) notice("Feet cooled · back in the game!", 1400); }
       else if (e.type === "mined") {
         center(e.x ? `BLOCK ${e.x}!` : "BLOCK FOUND!", 1500);

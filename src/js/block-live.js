@@ -285,10 +285,11 @@
     // it keeps its own movement and learns how far it has strayed.
     const heardOwn = (from, wasBit) => {
       const a = sim.actors[0];
-      let kept = from;
+      let kept = from, burnt = false;
       for (let i = from; i < sim.eventCount; i++) {
         const e = sim.events[i], k = e.actor === 0 ? SIM.AHEAD_EVENTS.indexOf(e.type) : -1;
         if (k >= 0 && own.heard[k] > own.t) { own.heard[k] = 0; continue; }
+        if (e.type === "burn" && e.actor === 0) burnt = true;
         sim.events[i] = sim.events[kept]; sim.events[kept++] = e;
       }
       sim.eventCount = kept;
@@ -299,6 +300,8 @@
       if (!SIM.mayRun(a)) { own.on = false; return; }
       const vx = a.vx, vz = a.vz, vy = a.vy;
       for (let i = 0; i < OWN.length; i++) a[OWN[i]] = own.was[OWN[i]];
+      // The hop a fire underfoot gives.
+      if (burnt) { a.vy = vy; a.grounded = false; a.jumps = 0; }
       if (!own.n) return;
       // How long ago the host's place was ours, by the running speed then, on a straight run only: a corner would mislead
       // it. Quick to believe a shorter answer and slow to believe a longer one, so running into something the host saw
