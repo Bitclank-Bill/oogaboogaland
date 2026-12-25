@@ -10435,11 +10435,12 @@ const gameRulesChecks = async (pokerClub) => {
     };
     {
       // A block's number doesn't fit the wire (it arrived as 511.98): a guest names it from its own news, once, or not at all.
+      // Every other page runs its own rules and has the number, a solo player beside a live round (role `watch`) included.
       const p = pairUp(92, "fort"), src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");
       const page = new Function("round", "sceneTime", `const live = { block: 0, at: 0 }; ${(src.match(/const minedHeight = [\s\S]*?\n  \};/) || ["const minedHeight = (e) => e.x;"])[0]} return { live, minedHeight };`);
       const arrive = (role, block, age = 0) => { const g = page({ role }, 100); g.live.block = block; g.live.at = 100 - age; S.newBlock(p.hs, 929123); p.gs.eventCount = 0; p.send(); p.hs.eventCount = 0; const e = p.gs.events[0]; return [e.type, g.minedHeight(e), g.live.block].join(); };
-      const seen = { news: arrive("guest", 929123), none: arrive("guest", 0), deck: arrive("watch", 0), old: arrive("guest", 929122, 600), host: page({ role: "host" }, 100).minedHeight({ x: 929123 }), solo: page(null, 100).minedHeight({ x: 929123 }), alone: page({ role: "none" }, 100).minedHeight({ x: 929123 }), used: /if \(e\.type === "mined"\) e\.x = minedHeight\(e\);\s+hear\(/.test(src) };
-      record("block live: a mined block's number on a guest's page is its own news, never the wire's, and old news is not told again", seen.news === "mined,929123,0" && seen.none === "mined,0,0" && seen.deck === "mined,0,0" && seen.old === "mined,0,0" && seen.host === 929123 && seen.solo === 929123 && seen.alone === 929123 && seen.used, JSON.stringify(seen));
+      const seen = { news: arrive("guest", 929123), none: arrive("guest", 0), old: arrive("guest", 929122, 600), host: page({ role: "host" }, 100).minedHeight({ x: 929123 }), solo: page(null, 100).minedHeight({ x: 929123 }), alone: page({ role: "none" }, 100).minedHeight({ x: 929123 }), aside: page({ role: "watch" }, 100).minedHeight({ x: 929123 }), used: /if \(e\.type === "mined"\) e\.x = minedHeight\(e\);\s+hear\(/.test(src) };
+      record("block live: a mined block's number on a guest's page is its own news, never the wire's, and old news is not told again", seen.news === "mined,929123,0" && seen.none === "mined,0,0" && seen.old === "mined,0,0" && seen.host === 929123 && seen.solo === 929123 && seen.alone === 929123 && seen.aside === 929123 && seen.used, JSON.stringify(seen));
       p.end();
     }
     {
