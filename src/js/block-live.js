@@ -300,11 +300,14 @@
         r.queue.length = 0;
       }
     };
+    // The next message is `every` after this one was due, not after it went, so frames that don't divide evenly still make
+    // the full number a second; after a longer stop it starts afresh, never two at once.
+    const sendAgain = (every) => { sendWait += every; if (sendWait <= 0) sendWait = every; };
     const hostSend = (dt) => {
       for (let i = 0; i < sim.eventCount && pendingCount < MAX_EVENTS; i++) Object.assign(pending[pendingCount++], sim.events[i]);
       sendWait -= dt;
       if (sendWait > 0 && !sim.over) return;
-      sendWait = 1 / W.HZ;
+      sendAgain(1 / W.HZ);
       // Viewers take even frames: the last frame of a round is always one of them.
       if (sim.over && q % 2 === 0) q++;
       const n = encode(sim, map, match.tag, match.epoch, ++q, buffer, pending, pendingCount);
@@ -340,7 +343,7 @@
       if (move.jump) { jump = 1; move.jump = 0; }
       sendWait -= dt;
       if (sendWait > 0) return;
-      sendWait = 1 / W.INPUT_HZ;
+      sendAgain(1 / W.INPUT_HZ);
       INPUT_MSG.s = match.s; INPUT_MSG.q = inputQ++; INPUT_MSG.x = Math.round(clamp(move.x, -1, 1) * 1000); INPUT_MSG.z = Math.round(clamp(move.z, -1, 1) * 1000);
       INPUT_MSG.f = clamp(Math.round((move.face || 0) * 1000), -7000, 7000);
       INPUT_MSG.b = jump | (move.crouch ? 2 : 0) | (move.sprint ? 4 : 0) | (move.jet ? 8 : 0);

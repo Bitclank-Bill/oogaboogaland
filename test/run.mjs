@@ -10481,6 +10481,34 @@ const gameRulesChecks = async (pokerClub) => {
       const send = () => { const v = new DataView(new ArrayBuffer(W.FRAME_MAX)), n = L.encode(H.seen.sim, H.live.map, m.tag, m.epoch, ++q, v); G.frame(v.buffer.slice(0, n)); };
       return { m, H, G, send, hs: H.seen.sim, gs: G.seen.sim, end() { H.live.dispose(); G.live.dispose(); } };
     };
+    // Two pages of one round, `trip` ms apart each way, at `fps`: `guest` plays the guest's stick each frame, and each
+    // frame's places, the guest's shots as its host let them go and the messages sent come back.
+    const lineUp = ({ trip = 60, fps = 60, secs = 3, at = [-14, 3], arena = "town", guest }) => {
+      context.clock = 0;
+      const p = pairUp(97, arena), away = [], h = p.hs.actors[p.H.live.map.toLocal[2]], g = p.gs.actors[0], move = { ...still() }, log = [];
+      for (const b of p.hs.actors) if (b.bot) Object.assign(b, { bot: false, x: 15 + b.id, z: -14, guard: 1e9 });
+      for (const b of [h, g]) Object.assign(b, { x: at[0], z: at[1], y: 0, gold: true, guard: 1e9 });
+      let shots = 0, sentH = 0, sentG = 0;
+      for (let n = 1; n <= secs * fps; n++) {
+        context.clock = n * 1000 / fps;
+        while (away.length && away[0].due <= context.clock) away.shift().go();
+        guest(n / fps, move, p.G.live, g, h); p.G.live.after(1 / fps, move);
+        const heard = p.gs.events.slice(0, p.gs.eventCount).filter((e) => e.actor === 0).map((e) => e.type); p.gs.eventCount = 0;
+        p.H.live.hostStep(); S.step(p.hs, 1 / fps, still()); shots += p.hs.events.slice(0, p.hs.eventCount).filter((e) => e.type === "gunfire" && e.actor === h.id).length;
+        p.H.live.after(1 / fps, still()); p.hs.eventCount = 0; h.guard = 1e9;
+        for (const b of p.H.bins.splice(0)) { sentH++; away.push({ due: context.clock + trip, go: () => p.G.frame(b) }); }
+        for (const m of p.G.sent.splice(0)) if (m.k === "input") { sentG++; away.push({ due: context.clock + trip, go: () => p.H.input({ ...m, from: 2 }) }); }
+        log.push({ t: n / fps, x: g.x, y: g.y, z: g.z, hx: h.x, hy: h.y, hz: h.z, heard });
+      }
+      p.end();
+      const pace = (a, b) => log.filter((q, i) => i && q.t > a && q.t < b).map((q, i, l) => i ? Math.hypot(q.x - l[i - 1].x, q.z - l[i - 1].z) * fps : null).slice(1);
+      return { log, shots, sentH, sentG, pace, off: Math.hypot(g.x - h.x, g.z - h.z) };
+    };
+    {
+      const rows = [60, 30, 50, 144].map((fps) => { const r = lineUp({ fps, secs: 6, guest: () => {} }); return { fps, host: +(r.sentH / 6).toFixed(1), guest: +(r.sentG / 6).toFixed(1) }; });
+      record("block live: the host's frames and a guest's messages go out as often as the round means them to, whatever the frame rate, and never over the room's allowance",
+        rows.every((r) => r.host >= W.HZ - 0.4 && r.host <= W.HZ + 0.4 && r.guest >= W.INPUT_HZ - 0.4 && r.guest <= W.INPUT_HZ + 0.4 && r.host < W.FRAME_HZ), JSON.stringify(rows));
+    }
     {
       // A guest names a mined block only when its own feed has the height the host announced; it never reuses an earlier one.
       // Every other page runs its own rules and has the number, a solo player beside a live round (role `watch`) included.
