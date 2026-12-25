@@ -259,7 +259,9 @@
     };
     const endRound = () => { role = "none"; seat = -1; map = null; startedTag = -1; if (sim) { sim.inputs = null; for (const a of sim.actors) a.bot = a.id > 0; } sim = null; };
     const hold = (i) => { const a = sim.actors[i], o = i * 4; next[o] = prev[o] = a.x; next[o + 1] = prev[o + 1] = a.z; next[o + 2] = prev[o + 2] = a.y; next[o + 3] = prev[o + 3] = a.heading; };
-    const settle = (i) => { const a = sim.actors[i]; a.x = next[i * 4]; a.z = next[i * 4 + 1]; a.y = next[i * 4 + 2]; a.heading = next[i * 4 + 3]; };
+    // This page's own Ooga, on a zipline, keeps the place it is drawn at, and `SIM.settleHooks` finds the line from it: at the
+    // cable's speed the last frame's place is a visible hop away.
+    const settle = (i) => { const a = sim.actors[i]; if (i === 0 && a.riding) { a.heading = next[i * 4 + 3]; return; } a.x = next[i * 4]; a.z = next[i * 4 + 1]; a.y = next[i * 4 + 2]; a.heading = next[i * 4 + 3]; };
     const receiveFrame = (data) => {
       if (!sim || !map || role === "host" || !match) return;
       const view = new DataView(data), tag = view.getUint32(4, true), epoch = view.getUint32(8, true), frameQ = view.getUint32(12, true);
@@ -413,6 +415,8 @@
       if (own.led > 0 || !SIM.mayRun(a)) {
         own.on = false; own.jump = 0;
         if (SIM.mayRun(a)) a.heading = move.face;
+        // The cable carries a rider on, or easing alone would hang them metres behind the host's.
+        else if (a.riding) { a.x += a.vx * dt; a.z += a.vz * dt; }
         resolveBody(a, C.BODY_R);
         const dx = next[0] - a.x, dz = next[1] - a.z, far = Math.abs(dx) > 3 || Math.abs(dz) > 3, k = far ? 1 : Math.min(1, dt * 8);
         a.x += dx * k; a.z += dz * k;

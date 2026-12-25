@@ -10660,6 +10660,30 @@ const gameRulesChecks = async (pokerClub) => {
         rows.push({ arena, line, part, on: rider.riding, same: rider.zipLine === line, jump: +jump.toFixed(2) }); p.end();
       }
       record("block live: a page that takes over keeps a zipline rider where they are, on their own line, on every map", rows.every((r) => r.on && r.same && r.jump < 0.3), JSON.stringify(rows.filter((r) => !(r.on && r.same && r.jump < 0.3)).slice(0, 6)));
+      // The same for the new host's own Ooga as its page draws it, frame by frame: the host leaves at each point between two
+      // frames, or falls silent first, and the rider goes on by one frame's ride (0.25 m), no hop, then to the line's end.
+      const own = [];
+      for (const arena of S.MAPS) for (const line of ["blue", "red"]) for (const [wait, silent] of [[0, 0], [2, 0], [5, 0], [0, 30]]) {
+        const p = pairUp(95, arena), dt = 1 / 60, z = S.ARENAS[arena].zips[line], rider = p.hs.actors[p.H.live.map.toLocal[2]], me = p.gs.actors[0];
+        const along = () => ((me.x - z.ax) * (z.bx - z.ax) + (me.z - z.az) * (z.bz - z.az)) / z.len;
+        for (const x of p.hs.actors) x.bot = false;
+        Object.assign(rider, { riding: true, zipLine: line, zipT: 0.1, grounded: false });
+        for (let i = 0; i <= 42 + wait + silent; i++) {
+          context.clock += dt * 1000;
+          if (i <= 42 + wait) { S.step(p.hs, dt, still()); if (i % 6 === 0) p.send(); }
+          p.G.live.after(dt, still());
+        }
+        const from = along(), y = me.y;
+        p.G.tell({ ...p.m, seats: [0, 0, 52, 0], host: 52, epoch: 2 });
+        // Nobody shoots the rider off.
+        for (const x of p.gs.actors) x.bot = false;
+        S.step(p.gs, dt, still());
+        const step = along() - from, drop = Math.abs(me.y - y), on = me.riding && me.zipLine === line;
+        for (let i = 0; i < 600 && me.riding; i++) S.step(p.gs, dt, still());
+        const left = z.len - along();
+        own.push({ arena, line, wait, silent, on, step: +step.toFixed(2), drop: +drop.toFixed(2), left: +left.toFixed(2), ok: on && step > 0.15 && step < 0.35 && drop < 0.25 && !me.riding && Math.abs(left) < 1 }); p.end();
+      }
+      record("block live: a guest who takes over halfway down a zipline slides on from where their page draws them, with no hop, to the line's end", own.every((r) => r.ok), JSON.stringify(own.filter((r) => !r.ok).slice(0, 6)));
     }
     {
       // Review regressions: handover with a hook in flight, every event reaching the wire, the last frame for viewers, hostile frames, demotion, the server clock.
