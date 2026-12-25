@@ -10426,6 +10426,23 @@ const gameRulesChecks = async (pokerClub) => {
       }
       record("block handover: a carrier falling past the edge as the host leaves drops the block beside that edge, on every map, alone or on a teammate", rows.every((q) => q.state === "dropped" && q.off < 6 && q.rode === q.pair), JSON.stringify(rows));
     }
+    {
+      // The rules read only the walls nearby. A copy whose squares each cover the whole map reads every wall, in order, as
+      // the rules once did: seeded rounds on every map, against normal and expert NPCs, play out exactly alike on both, and
+      // a check at one spot reads a small part of the map.
+      const src = readFileSync(new URL("../src/js/block-sim.js", import.meta.url), "utf8"), copy = (code) => { const c = { window: {} }; for (const name of ["math", "grapple"]) runGame(readFileSync(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), c); runGame(code, c); return c.window.BL.blockSim; };
+      const near = copy(src), whole = copy(src.replace("NEAR_CELL = 3,", "NEAR_CELL = 1e6,")), rows = [], state = (r) => JSON.stringify([r.actors, r.flags, r.crates, r.shots.filter((q) => q.live), r.gorillas, r.ghosts, r.hooks, r.score]);
+      for (const map of W.MAPS.slice(W.FIRST_MAP)) for (const skill of ["normal", "expert"]) {
+        const [a, b] = [near, whole].map((R) => { const r = R.create({ map, skill, seed: 77, size: 3, prep: 1 }); r.actors[0].bot = true; return r; });
+        let same = 0;
+        for (let n = 1; n <= 600; n++) { near.tick(a, S.CONFIG.STEP, still()); whole.tick(b, S.CONFIG.STEP, still()); a.eventCount = b.eventCount = 0; if (n % 60 === 0 && state(a) === state(b)) same++; }
+        rows.push({ map, skill, same });
+      }
+      const read = new Set(), M = near.ARENAS.town.BLOCKS, all = M.length;
+      near.reset(near.create({ map: "town" })); M.forEach((box, i) => { M[i] = new Proxy(box, { get: (t, k) => { read.add(i); return t[k]; } }); });
+      near.resolve({ x: 0, y: 0, z: 10 }, 0.45); near.groundAt(0, 10, 9); near.ceilingAt(0, 10, 0); near.solidAt(0, 1, 10); near.clearLine(-2, 10, 2, 10, 0.4);
+      record("block walls: a check reads only the walls nearby, and seeded rounds on every map, normal and expert, are exactly the ones a look at every wall gives", src.includes("NEAR_CELL = 3,") && rows.every((r) => r.same === 10) && read.size < all / 4, JSON.stringify({ rows: rows.filter((r) => r.same !== 10), read: read.size, all }));
+    }
     // A round of two pages, and the frame that carries one page's sim to the other.
     const pairUp = (tag, arena) => {
       const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena), G = session(52, arena);

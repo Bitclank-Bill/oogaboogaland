@@ -696,7 +696,7 @@
   // Point the world queries at sim's map and crates.
   const use = (sim) => {
     CRATES = sim.crates;
-    if (ARENA.id !== sim.map) { ARENA = ARENAS[sim.map]; BLOCKS = ARENA.BLOCKS; LEDGES = ARENA.ledges || []; }
+    if (ARENA.id !== sim.map) { ARENA = ARENAS[sim.map]; BLOCKS = ARENA.BLOCKS; LEDGES = ARENA.ledges || []; NEAR = nearFor(ARENA); }
   };
   // The island is an oval, `W` by `L` its half sizes. `edgeDist` is how far (x, z) is inside its rim, about, and writes
   // the unit way out into EDGE; `isleDepth` is the rock under a spot, deepening toward the middle.
@@ -831,17 +831,52 @@
     return REST;
   };
   const crateBox = (c) => { CB[0] = c.x - CONFIG.CRATE_HALF; CB[1] = c.x + CONFIG.CRATE_HALF; CB[2] = c.z - CONFIG.CRATE_HALF; CB[3] = c.z + CONFIG.CRATE_HALF; CB[4] = c.y + CONFIG.CRATE_H; CB[5] = c.y; return CB; };
-  const boxCount = () => BLOCKS.length + CRATES.length;
-  // The i-th box: a fixed block, then the live crates (a dead crate is an empty box nothing touches).
-  const boxAt = (i) => {
-    if (i < BLOCKS.length) return BLOCKS[i];
-    const c = CRATES[i - BLOCKS.length];
-    if (!c.live) { CB[0] = CB[1] = CB[2] = CB[3] = 1e9; CB[4] = CB[5] = 0; return CB; }
-    return crateBox(c);
+  // The fixed blocks by where they stand, so a check reads only those nearby: the map cut into squares `NEAR_CELL` on a
+  // side, each listing (in the blocks' own order) every block within `NEAR_M` of it. A reach under `NEAR_M` round any
+  // spot in a square therefore finds every block it could touch in that square's list, and the answer is the one a walk
+  // through the whole map gives. Laid once a map.
+  const NEAR_CELL = 3, NEAR_M = 1.25;
+  const nearFor = (A) => {
+    if (A.near) return A.near;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const b of A.BLOCKS) { x0 = Math.min(x0, b[0]); x1 = Math.max(x1, b[1]); z0 = Math.min(z0, b[2]); z1 = Math.max(z1, b[3]); }
+    x0 -= NEAR_M; z0 -= NEAR_M;
+    const nx = Math.floor((x1 + NEAR_M - x0) / NEAR_CELL) + 1, nz = Math.floor((z1 + NEAR_M - z0) / NEAR_CELL) + 1, first = new Uint32Array(nx * nz + 2), list = [];
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      const cx = x0 + i * NEAR_CELL, cz = z0 + j * NEAR_CELL;
+      A.BLOCKS.forEach((b, n) => { if (b[1] >= cx - NEAR_M && b[0] <= cx + NEAR_CELL + NEAR_M && b[3] >= cz - NEAR_M && b[2] <= cz + NEAR_CELL + NEAR_M) list.push(n); });
+      first[i * nz + j + 1] = list.length;
+    }
+    // The last square is empty, for anywhere off the map.
+    first[nx * nz + 1] = list.length;
+    return A.near = { x0, z0, nx, nz, first, list: Uint16Array.from(list), none: nx * nz };
+  };
+  let NEAR = nearFor(ARENA);
+  // The square (x, z) is in.
+  const nearCell = (x, z) => {
+    const i = Math.floor((x - NEAR.x0) / NEAR_CELL), j = Math.floor((z - NEAR.z0) / NEAR_CELL);
+    return i >= 0 && j >= 0 && i < NEAR.nx && j < NEAR.nz ? i * NEAR.nz + j : NEAR.none;
   };
   // A crouching Ooga is shorter: low cover hides it and a ball thrown at chest height sails over.
   const heightOf = (a) => a.crouch ? CONFIG.CROUCH_H : CONFIG.HEIGHT;
-  // Push a body of radius r out of every box it overlaps in height, and the arena's edge, sliding along what it hits.
+  // One box's part of `resolve`: true when it moved the body.
+  const pushOut = (p, r, step, feet, head, b) => {
+    if (feet >= b[4] - step || head <= b[5]) return false;
+    const cx = p.x < b[0] ? b[0] : p.x > b[1] ? b[1] : p.x, cz = p.z < b[2] ? b[2] : p.z > b[3] ? b[3] : p.z;
+    const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
+    if (d2 >= r * r) return false;
+    if (d2 > 1e-9) {
+      const d = Math.sqrt(d2), k = (r - d) / d;
+      p.x += dx * k;
+      p.z += dz * k;
+    } else {
+      // Inside the box: out by the nearest face.
+      const l = p.x - b[0], rt = b[1] - p.x, nn = p.z - b[2], f = b[3] - p.z, m = Math.min(l, rt, nn, f);
+      if (m === l) p.x = b[0] - r; else if (m === rt) p.x = b[1] + r; else if (m === nn) p.z = b[2] - r; else p.z = b[3] + r;
+    }
+    return true;
+  };
+  // Push a body of radius r (under `NEAR_M`) out of every box it overlaps in height, and the arena's edge, sliding along what it hits.
   // A body standing on a box's top, or passing under a floating one, is clear of it.
   // `step` is how far below its top a body's feet may be and still walk onto a box (a stair).
   const resolve = (p, r, step = 0.05) => {
@@ -852,22 +887,20 @@
       if (p.x < g[0] - 0.5 || p.x > g[1] + 0.5 || p.z < g[2] - 0.5 || p.z > g[3] + 0.5) continue;
       p.x = Math.max(g[0] + 0.05, Math.min(g[1] - 0.05, p.x)); p.z = Math.max(g[2] + 0.05, Math.min(g[3] - 0.05, p.z));
     }
-    for (let i = 0, n = boxCount(); i < n; i++) {
-      const b = boxAt(i);
-      if (feet >= b[4] - step || head <= b[5]) continue;
-      const cx = p.x < b[0] ? b[0] : p.x > b[1] ? b[1] : p.x, cz = p.z < b[2] ? b[2] : p.z > b[3] ? b[3] : p.z;
-      const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
-      if (d2 >= r * r) continue;
-      if (d2 > 1e-9) {
-        const d = Math.sqrt(d2), k = (r - d) / d;
-        p.x += dx * k;
-        p.z += dz * k;
-      } else {
-        // Inside the box: out by the nearest face.
-        const l = p.x - b[0], rt = b[1] - p.x, nn = p.z - b[2], f = b[3] - p.z, m = Math.min(l, rt, nn, f);
-        if (m === l) p.x = b[0] - r; else if (m === rt) p.x = b[1] + r; else if (m === nn) p.z = b[2] - r; else p.z = b[3] + r;
-      }
+    // The blocks in their own order, each against where the last push left the body: pushed into another square, it goes
+    // on through that one's list from the same place in the order.
+    const { first, list } = NEAR;
+    let cell = nearCell(p.x, p.z);
+    for (let k = first[cell], end = first[cell + 1]; k < end; k++) {
+      const at = list[k];
+      if (!pushOut(p, r, step, feet, head, BLOCKS[at])) continue;
+      const now = nearCell(p.x, p.z);
+      if (now === cell) continue;
+      cell = now; k = first[cell]; end = first[cell + 1];
+      while (k < end && list[k] <= at) k++;
+      k--;
     }
+    for (let i = 0; i < CRATES.length; i++) if (CRATES[i].live) pushOut(p, r, step, feet, head, crateBox(CRATES[i]));
     // The island's edge is open; a body that has gone over it and is down under the top is kept out of the rock, out
     // past the nearest edge, until it climbs back over.
     if (feet < -CONFIG.RIM && head > -isleDepth(p.x, p.z) && onIsland(p.x, p.z) && !inGrave(p.x, p.z)) {
@@ -879,8 +912,15 @@
   // Over the open edge there is nothing (-Infinity), and nor is there for feet already down under the island's top.
   const groundAt = (x, z, y, r = CONFIG.BODY_R * 0.7) => {
     let g = onIsland(x, z) && (y >= -CONFIG.RIM || inGrave(x, z)) ? (inGrave(x, z) ? GRAVE_Y : 0) : -Infinity;
-    for (let i = 0, n = boxCount(); i < n; i++) {
-      const b = boxAt(i);
+    const { first, list } = NEAR, cell = nearCell(x, z);
+    for (let k = first[cell], end = first[cell + 1]; k < end; k++) {
+      const b = BLOCKS[list[k]];
+      if (b[4] > y + 0.05 || b[4] <= g || x < b[0] - r || x > b[1] + r || z < b[2] - r || z > b[3] + r) continue;
+      g = b[4];
+    }
+    for (let i = 0; i < CRATES.length; i++) {
+      if (!CRATES[i].live) continue;
+      const b = crateBox(CRATES[i]);
       if (b[4] > y + 0.05 || b[4] <= g || x < b[0] - r || x > b[1] + r || z < b[2] - r || z > b[3] + r) continue;
       g = b[4];
     }
@@ -895,8 +935,9 @@
   // The lowest bottom of a floating block over a body, above its feet: what its head would hit.
   const ceilingAt = (x, z, y, r = CONFIG.BODY_R * 0.7) => {
     let c = Infinity;
-    for (let i = 0; i < BLOCKS.length; i++) {
-      const b = BLOCKS[i];
+    const { first, list } = NEAR, cell = nearCell(x, z);
+    for (let k = first[cell], end = first[cell + 1]; k < end; k++) {
+      const b = BLOCKS[list[k]];
       if (b[5] <= y + 0.05 || b[5] >= c || x < b[0] - r || x > b[1] + r || z < b[2] - r || z > b[3] + r) continue;
       c = b[5];
     }
@@ -905,8 +946,14 @@
   // True when a point at height y is inside a box or the island's rock; past the open edge is open air.
   const solidAt = (x, y, z) => {
     if (y <= 0) return y > -isleDepth(x, z) && onIsland(x, z) && !(inGrave(x, z) && y > GRAVE_Y);
-    for (let i = 0, n = boxCount(); i < n; i++) {
-      const b = boxAt(i);
+    const { first, list } = NEAR, cell = nearCell(x, z);
+    for (let k = first[cell], end = first[cell + 1]; k < end; k++) {
+      const b = BLOCKS[list[k]];
+      if (x > b[0] && x < b[1] && z > b[2] && z < b[3] && y < b[4] && y > b[5]) return true;
+    }
+    for (let i = 0; i < CRATES.length; i++) {
+      if (!CRATES[i].live) continue;
+      const b = crateBox(CRATES[i]);
       if (x > b[0] && x < b[1] && z > b[2] && z < b[3] && y < b[4] && y > b[5]) return true;
     }
     return false;
@@ -939,8 +986,26 @@
       const g = ARENA.graves[i];
       if (crossesRect(ax, az, bx, bz, g[0] - r, g[1] + r, g[2] - r, g[3] + r)) return false;
     }
-    for (let i = 0, n = boxCount(); i < n; i++) {
-      const b = boxAt(i);
+    // The squares the line passes through, a column of them at a time: a line within r (under `NEAR_M`) of a block has a
+    // point in a square that lists it.
+    const { x0, z0, nx, nz, first, list } = NEAR, dx = bx - ax, dz = bz - az, lo = Math.min(ax, bx), hi = Math.max(ax, bx);
+    const i0 = Math.max(0, Math.floor((lo - x0) / NEAR_CELL)), i1 = Math.min(nx - 1, Math.floor((hi - x0) / NEAR_CELL));
+    for (let i = i0; i <= i1; i++) {
+      let za = az, zb = bz;
+      if (hi - lo > 1e-6) {
+        const left = Math.max(lo, x0 + i * NEAR_CELL), right = Math.min(hi, x0 + (i + 1) * NEAR_CELL);
+        za = az + dz * (left - ax) / dx; zb = az + dz * (right - ax) / dx;
+      }
+      const j0 = Math.max(0, Math.floor((Math.min(za, zb) - z0) / NEAR_CELL)), j1 = Math.min(nz - 1, Math.floor((Math.max(za, zb) - z0) / NEAR_CELL));
+      for (let j = j0; j <= j1; j++) for (let k = first[i * nz + j], end = first[i * nz + j + 1]; k < end; k++) {
+        const b = BLOCKS[list[k]];
+        if (b[5] > floor + 1.4 || b[4] < floor + over) continue;
+        if (crossesRect(ax, az, bx, bz, b[0] - r, b[1] + r, b[2] - r, b[3] + r)) return false;
+      }
+    }
+    for (let i = 0; i < CRATES.length; i++) {
+      if (!CRATES[i].live) continue;
+      const b = crateBox(CRATES[i]);
       if (b[5] > floor + 1.4 || b[4] < floor + over) continue;
       if (crossesRect(ax, az, bx, bz, b[0] - r, b[1] + r, b[2] - r, b[3] + r)) return false;
     }
@@ -1005,8 +1070,15 @@
     const h = CONFIG.CRATE_HALF, top = y + CONFIG.CRATE_H;
     if (!isleIn(x, z, h)) return false;
     for (const t of TEAMS) { const s = ARENA.stands[t]; if (Math.hypot(x - s.x, z - s.z) < CONFIG.STAND_CLEAR) return false; }
-    for (let i = 0, n = boxCount(); i < n; i++) {
-      const b = boxAt(i);
+    const { first, list } = NEAR, cell = nearCell(x, z);
+    for (let k = first[cell], end = first[cell + 1]; k < end; k++) {
+      const b = BLOCKS[list[k]];
+      if (b[5] >= top - 0.01 || b[4] <= y + 0.01) continue;
+      if (x + h > b[0] && x - h < b[1] && z + h > b[2] && z - h < b[3]) return false;
+    }
+    for (let i = 0; i < CRATES.length; i++) {
+      if (!CRATES[i].live) continue;
+      const b = crateBox(CRATES[i]);
       if (b[5] >= top - 0.01 || b[4] <= y + 0.01) continue;
       if (x + h > b[0] && x - h < b[1] && z + h > b[2] && z - h < b[3]) return false;
     }
