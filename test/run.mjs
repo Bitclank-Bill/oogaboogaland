@@ -10459,6 +10459,19 @@ const gameRulesChecks = async (pokerClub) => {
       }
       const sceneSrc = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");
       record("block first drop and first grab: the tables they need are worked out beforehand, a little a frame, so neither stops the round", warmed.every((r) => r.calls > 100 && r.worst < 20000 && r.first < 20000 && r.same) && /if \(SIM\.warm\(sim\)\) warmed = sim\.map;/.test(sceneSrc), JSON.stringify(warmed));
+      // A hidden hook under a roof: an NPC up on that roof goes on its way instead of standing over the hook for good.
+      const over = [];
+      for (const map of W.MAPS.slice(W.FIRST_MAP)) for (const side of [1, -1]) for (const spot of (S.reset(S.create({ map })), S.ARENA.hookSpots)) {
+        const x = spot[0] * side, z = spot[2] * side, r = S.create({ map, seed: 6, size: 2, prep: 0 }), top = S.groundAt(x, z, 9);
+        if (spot[1] > 0.5 || top < 2) continue;
+        const b = r.actors[1]; b.role = "attack"; Object.assign(b, { x, z, y: top, grounded: true });
+        for (const o of r.actors) if (o !== b) Object.assign(o, { bot: false, guard: 1e9 });
+        r.gorillas.length = 0;
+        r.hooks.forEach((h) => Object.assign(h, { state: 0, holder: -1, x, y: 0, z }));
+        let near = 0; for (let n = 0; n < 15 / S.CONFIG.STEP; n++) { S.tick(r, S.CONFIG.STEP, still()); r.eventCount = 0; b.guard = 1e9; if (b.y > 1.5 && Math.hypot(b.x - x, b.z - z) < 2) near += S.CONFIG.STEP; }
+        over.push({ map, x, z, near: +near.toFixed(1) });
+      }
+      record("block NPCs: one up on a roof doesn't stand there over a hook hidden underneath, on every map", over.length > 0 && over.every((o) => o.near < 5), JSON.stringify(over));
     }
     // A round of two pages, and the frame that carries one page's sim to the other.
     const pairUp = (tag, arena) => {

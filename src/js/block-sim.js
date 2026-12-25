@@ -2417,6 +2417,7 @@
   };
   // ---- Finding the way (maps with a `nav`: Haunted Hollow's houses) ----
   // The nodes of both halves, and which pairs see each other past the fixed blocks, worked out once a map.
+  const HOOK_UNDER = 1.5;
   const navCache = {}, STAIRS_S = 2;
   // A part at a time, as `restWork`: what `rows` more of the nodes see.
   const navWork = (rows) => {
@@ -2771,11 +2772,11 @@
       }
     }
     if (ex && a.hopT > 0) a.hopT -= dt;
-    // A hidden hook in easy reach on the ground: go and get it.
+    // A hidden hook in easy reach on the ground: go and get it, unless it lies under the roof or floor the bot is on.
     if (a.detour <= 0 && !a.hook && !a.carrying && !a.botClimb && sim.prep <= 0) {
       let best = null, bd = 16 * 16;
       for (const h of sim.hooks) {
-        if (h.state !== 0 || h.y > 0.5) continue;
+        if (h.state !== 0 || h.y > 0.5 || a.y - h.y > HOOK_UNDER) continue;
         const dd = (h.x - a.x) ** 2 + (h.z - a.z) ** 2;
         if (dd < bd) { bd = dd; best = h; }
       }
