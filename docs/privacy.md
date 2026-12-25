@@ -146,7 +146,11 @@ selection and a version used to reject stale edits. Only the signed-in owner
 can read that library while they hold a permanent room. The room feed and
 appearance moderation see the active decor and placement, never the library
 or a pending preview. My Room returns saved names and the active choice only
-to the owner viewing their own profile. The room feed marks B1 6 as
+to the owner viewing their own profile. The bell checks the signed-in
+owner’s pending room step through the same private endpoint. It receives
+only a task type and, where applicable, a door key and seconds remaining.
+It keeps the read state in this page only, clears it on sign-out and
+creates no notification record. The room feed marks B1 6 as
 reserved while its original owner holds a standard claim. That marker is
 independent of the selected design. All furniture edits stay on the device
 until confirmed.
@@ -165,6 +169,11 @@ while a preset is active. A move preview uses only that owner's build and
 the destination shell.
 
 **Pet presence.** A signed-in owner can send their selected pet away or recall it. D1 keeps the latest signed equipment revision in `player_equipment.pet_trip` until replaced or the account is deleted. Its sign tells the game whether the pet follows. Players who can see the owner receive the same visual state, with no destination. Signed-in island clients also receive the roster handles whose followers are away, including offline owners. This list carries no wardrobe, address, account ID or room status. The public wardrobe feed is unchanged. The Room uses existing claims and accepted positions to show a resting pet only inside its owner's eligible bedroom. That message carries the owner login, character, pet choice and revisions, with no room key or travel history. Public profile and room lists carry no pet location.
+
+Ooga Chat requests public Ooga appearances for displayed handles through its own origin. Its bridge sends
+the requested handles or a file digest to the island without the viewer’s account or credentials. The shared
+change stamp contains no names. A browser may keep a private copy of a public digest file. Before
+reusing it, Chat checks that the island still permits the file. Appearance requests do not join the viewer to a game room.
 
 The [personal wardrobe](character-repos.md#personal-wardrobe) is opt-in. Outfit names and catalog choices are public in the player's GitHub repository. The Worker caches the last valid set in the repository link’s `outfits` column until replaced, withdrawn or deleted with the account. Studio returns the presets only to their owner. The public hub feed shows the contributor handle and worn choices for opted-in characters, cached for 15 seconds. It omits account IDs, declined upgrades and preset names. Removing the manifest flag stops the feed entry after sync and cache expiry. Deleting an island account leaves the player's GitHub files alone.
 
@@ -199,7 +208,7 @@ observation stay unattributed to a particular revision. A quarantine stores
 the account, subject, time, revision and optional replacement revision until
 release or account deletion. It keeps no additional copy of the content.
 
-This browser’s `ooga-local-looks` holds up to 256 hidden publishers (public
+The island and standalone Chat each use their own origin’s `ooga-local-looks`. It holds up to 256 hidden publishers (public
 key and last known login, or login alone until identified) and up to 512
 handles with known holds for offline fallback. Restore clears a preference.
 A fresh decision with no outstanding hold on that handle clears the hint. Clearing site data removes

@@ -388,7 +388,8 @@
       const design = reviewing ? state.conflict : slot;
       // A pending conflict is against the ordinary room. Show that room
       // so even a cabinet or rocker omitted by the study can be repaired.
-      row = { owner, laptop: laptop && !reviewing, layout: design.base, placements: design.placements, builtIn: state.builtIn };
+      const layout = reviewing ? { ...design.base, study: false } : design.base;
+      row = { owner, laptop: laptop && !reviewing, layout, placements: design.placements, builtIn: state.builtIn };
       layouts.replaceChildren();
       for (const [i, entry] of state.slots.entries())
         layouts.add(new Option(entry.name + (!state.retained && i === state.active ? " · Active" : ""), i));
@@ -669,8 +670,30 @@
     const step = () => {
       if (state && !items.hidden && !busy && taken !== !!occupied(id)) refresh("", true);
     };
+    // Follow a new library in an untouched preview. Leave the old version
+    // on an edit in progress so the existing save check detects a conflict.
+    const sync = next => {
+      if (disposed || busy || drag || pinch || viewDrag || !next) return;
+      if (!state) {
+        const slot = next.slots[next.active];
+        if (!slot || JSON.stringify([row.layout, row.placements, row.builtIn]) ===
+          JSON.stringify([slot.base, slot.placements, next.builtIn])) return;
+        release();
+        row = { ...row, layout: slot.base, placements: slot.placements, builtIn: next.builtIn };
+        redraw();
+        return;
+      }
+      if (state.version === next.version || action || history || managing || id && !same(draft, saved(id)) ||
+          items.contains(document.activeElement)) return;
+      const prior = state.slots[index].name;
+      const found = next.slots.findIndex(slot => slot.name === prior);
+      const follow = !profile && index === state.active && !reviewing;
+      state = next;
+      past.length = future.length = 0;
+      show(follow || found < 0 ? state.active : found);
+    };
     if (state) show(start ?? state.conflict?.index ?? state.active);
-    return { dispose, step };
+    return { dispose, step, sync };
   };
   BL.roomEditor = { open };
 })();

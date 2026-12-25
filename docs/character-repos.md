@@ -15,7 +15,11 @@ setup, baking and publication.
 
 The island ships its [built-in cast](character-bundles.md) with each game release.
 Ooga Chat bundles the cast for profile previews and ships its own [face sheet](ooga-chat-app.md#artwork).
-On the island, a verified personal revision can replace a look without waiting for a release.
+Both clients install verified personal revisions without a game release. The island receives socket hints.
+Chat asks for the Oogas its portraits and profiles need through its public bridge. Both check an opaque
+change stamp while visible and on return. Apply migration `0054_appearance_publication.sql` before rollout
+so the stamp includes first publications and changes to bodies, pets and movements as well as withdrawals
+and moderation decisions. A changed stamp prompts a fresh authorized read. It never grants access.
 A failed download or digest check leaves the last good look in place.
 
 Older tabs receive a 404 for the retired catalog and keep their bundled cast.
@@ -95,8 +99,9 @@ Both ways, with the repository the one place the look is kept:
 
 - **The repository to the island.** A push (by hand, or a contributor's agent baking anew) reaches every page through
   the webhook, the sweep and `/api/me`, as above.
-- **The island to the repository.** In the studio, Save on a character its owner publishes from their repository (or
-  has a repository for) bakes the Ooga as it is now dressed, in the page, from the cast's own code of it
+- **The island to the repository.** Studio waits for a pending body before saving. If the published revision is held
+  or cannot be built, the owner can still save account equipment without publishing the fallback body.
+  For a first publication or a change to a look the page can reproduce, Studio bakes the Ooga as dressed from the cast's own code
   (`characterWardrobe.bake`, which records `made`), and sends it to `POST /api/characters/repo/save` with the digest it
   was editing. The Worker checks it as it checks a file read from the repository, reads the repository first if it has
   moved since (so a push not yet read is never written over), refuses with 409 when the character is no longer at that
@@ -375,10 +380,33 @@ migrated. The live reader still takes only validated data.
 
 ### Preparing a room change
 
-After choosing a door, use its exact key and the [room format](#main-room).
-An owner’s local builder can generate the settings file. To prepare the edit
-without changing an existing personal checkout, run this from OBL after
-building the Worker data.
+For a first claim or a small change, start from a current standard 2
+checkout. Copy the exact door key from Room controls into `door`.
+Run these commands from OBL after `npm run build:worker-data`.
+
+```sh
+mkdir -p untracked
+node scripts/personal-ooga.mjs room-design "$checkout" "$door" untracked/room-update palette=lagoon rug=stripe "welcome=Come in!"
+node scripts/personal-ooga.mjs room-design untracked/room-update "$door" untracked/with-study layout=Reading study=true
+```
+
+For a claim alone, omit all settings. Use `--new` in place of the checkout
+only for a new room-only repository. Never replace an existing manifest
+with a room-only one. A different door stops the edit. After a move or swap,
+check My Room and reconcile the key in a separate local copy first.
+
+Choose `palette`, `lighting`, `furniture`, `art`, `rug`, `welcome`,
+`shelf=books,plant,none` or `study=true` / `study=false` using the
+[room rules](#main-room). The first decoration of an empty room starts
+with cedar, amber, a writing desk, no art, a diamond rug, empty shelves
+and “Welcome”. Otherwise only the settings you name change. Omit `layout`
+for Home. A named layout edits that exact variation or adds one of the two
+allowed variations. Check all previews because variations inherit from Home.
+The tool validates the whole proposal and writes only to a new directory.
+It cannot check a reservation, see private placements or switch a live room.
+
+For architecture changes or a complete file from your own local builder,
+stage the validated file directly.
 
 ```sh
 node scripts/personal-ooga.mjs room "$checkout" "$layout" untracked/room-update
@@ -415,9 +443,31 @@ preview. Run your own trusted builder separately. The preview uses the
 repository defaults at the file's door. It has no live occupants, saved
 placements, private designs or account-specific pilot features.
 
-An earlier door key
-can remain after a move. Check the current assignment and active layout on
-the island. Editor settings, saved copies and guest lists stay with OBL.
+To review an update against an existing room, give the proposed folder
+first and the current checkout after `--compare`. Both need a declared room.
+
+```sh
+node scripts/room-preview.mjs "$login" untracked/room-update untracked/review --compare "$checkout" --door="$door"
+```
+
+Open `untracked/review/index.html` locally to see the two versions side
+by side. Select either picture to enlarge it. Keep the report folder
+together and outside the personal repository. **From Home** means that
+a variation inherits that setting. An explicit override can match Home
+today and still appear in the table because it will stay fixed if Home
+changes later.
+
+The preview draws both sets at the same door. The `current-` pictures
+follow the original file order and the `room-` pictures follow the proposal.
+`comparison.json` pairs them by exact layout name and lists settings that
+changed, including those inherited from Home. A rename appears as a removal
+and an addition. Removing a name from a file does not delete a saved design.
+
+An earlier door key can remain after a move. Check the current assignment
+and active layout on the island. Use `--door` for a local preview at
+that key without editing either file. It is required when the file keys
+differ. Otherwise the preview defaults to the file key. Editor settings,
+saved copies and guest lists stay with OBL.
 The command never reserves a room or checks live availability. The Worker
 decides eligibility and assignment at publication. Until the owner wants a
 room, leave `mainRoom` absent. A personal builder stays local. New objects,
@@ -772,6 +822,10 @@ across the player, other viewers and the ghost.
 
 ## Main room
 
+Read the [personal bedroom customization rules](personal-bedroom-rules.md)
+for what you can publish yourself, the fixed room footprint and the boundary
+between personal designs and new shared game capabilities.
+
 Walk up to an open bedroom in HQ or B1. The map updates open doors and owners while you stay on the same floor. With a
 custom Ooga, choose **Reserve for 1 hour** to get exclusive time to publish.
 Your GitHub login and the time remaining appear above the original sign.
@@ -781,6 +835,12 @@ Every HQ and B1 bedroom has **Room controls** at the top of the screen.
 Open it for sound levels and the actions available to you in that room.
 Close the card with × or Escape. Only the holder sees
 **Give up reservation**. Choosing it ends the hold immediately.
+
+At your claimed door, **Copy design prompt** gives your assistant your
+current door key and the [local setup and preview steps](#preparing-a-room-change).
+Choose your furniture and check the proposed changes before publishing.
+If a saved placement needs repair, choose **Review room update** first.
+The bell lists the [next room step](review-notices.md#room-guidance) privately.
 
 Choose **Copy clanker prompt** at the door and paste it into your assistant.
 Publish to your linked public repository’s default branch and select **Check
@@ -820,6 +880,18 @@ or mountains, and the rug accepts diamond or stripe. Each of those three can
 also be none. Fill the three shelf positions with books, apple, plant or none.
 The greeting takes 1–32 ASCII letters, digits, spaces, periods, hyphens, straight
 apostrophes or exclamation marks. No leading or trailing spaces. Maximum 2 KiB.
+
+With the bedroom editor enabled, add `"study": true` to a furnished design
+to choose the [study](bedroom-laptop.md). Use a writing desk, three empty
+shelf positions (`"none"`), no partition and no window cover. Keep the
+projector wall clear. Use only `entry` and `window` switches (including
+the master) and keep wall lights off `side`. The two beanbags
+face a projector showing the laptop's idle picture. The owner can sleep on
+the rust bag. Choose a rug for the owner's companion to rest on. The study
+hides the greeting and wall art. Keep both fields for the ordinary layout.
+Named layouts inherit the choice. Set `"study": false` to use ordinary
+furniture in one of them. Omitting the field preserves the existing default.
+This choice grants no playback, capture or sharing permissions.
 
 The Worker checks this file at the same commit as the character and wardrobe.
 Bad decor keeps the last good publication and reports the file in repository

@@ -81,7 +81,7 @@
     // The right wall leaves a straight route to the window, the opposite
     // ladder and the standing spot between the two bunks.
     if (l.furniture !== "none") {
-      const laptop = row.laptop && l.furniture === "writing-desk";
+      const laptop = simple || row.laptop && l.furniture === "writing-desk";
       const separate = laptop || pieces || initial || row.placements?.worktop, start = parts.length;
       const desk = l.furniture === "writing-desk", x = separate ? 0 : -side + 0.38, z = separate ? 0 : 1.5;
       if (!simple) {
@@ -112,7 +112,14 @@
         const node = simple ? BL.bedroomDesk.build(picture) : picture(noShadow(merge(...parts.splice(start))), 0, 0, 0, 0);
         BL.roomPlacement.place(node, row.placements?.worktop || (initial || BL.roomPlacement.home).worktop);
         if (laptop) group.laptop = BL.bedroomLaptop.build(node, panel, picture, simple);
-        if (simple) group.projector = BL.bedroomProjector.build(group.laptop, panel, picture, back);
+        if (simple) {
+          group.projector = BL.bedroomProjector.build(group.laptop, panel, picture, back);
+          // A furnished study displays only the idle desktop, including in the editor.
+          if (!row.laptop) {
+            group.projector.on = true;
+            group.projector.step();
+          }
+        }
         if (pieces) pieces.worktop = node;
       }
     }
@@ -197,8 +204,10 @@
       if (pieces) pieces.rug = node;
     }
     if (parts.length) picture(noShadow(merge(...parts)), 0, 0, 0, 0);
-    if (interactive) {
-      group.interiors = BL.bedroomInteriors.create(room, group, row, palettes[l.palette], panel, camera, size);
+    // The study replaces the mattress even before a socket connects.
+    // Build the same seats and rest frame without opening a use session.
+    if (interactive || simple) {
+      group.interiors = BL.bedroomInteriors.create(room, group, row, palettes[l.palette], panel, camera, size, !interactive);
       if (pieces) pieces.interiors = group.interiors;
     }
     return group;
@@ -245,6 +254,13 @@
     "Use standard 2 in ooga.json with mainRoom true. If I have no character files use characters: []. " +
     "Create main-room/room.json with exactly " + JSON.stringify({ format: 1, room: room.roomKey }) +
     ". Help me publish it on the default branch so OBL can check my claim. Leave the interior as is.";
+
+  const designPrompt = (login, key) => "Help me customize my Ooga Booga Land room at " + JSON.stringify(key) +
+    " in my linked GitHub repository for " + login + ". Read https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-repos.md#preparing-a-room-change. " +
+    "Verify my account, repository and current door first. Ask which layout and furnishings I want. " +
+    "Use OBL’s room-design tool in a new folder. Keep the existing manifest entries, builder, overrides and other files. " +
+    "Do not move or claim a door, export private placements or run repository code. Validate and show me every room-preview image and the diff. " +
+    "Wait for my approval before changing my repository or publishing.";
 
   // Only offer reports for a layout actually on display in this visit.
   let displayed = null;
@@ -313,6 +329,7 @@
   // `showBed` redraws a bed after its `dressed` bedding is set or cleared.
   const create = (root, hq, viewed, holds, assignBeds, { renderer, camera, showBed, previewDoors }) => {
     const doors = new Map(), sites = new Map(), originals = new Map(), visible = [], eligible = new Set();
+    const studies = [], rugs = new Map();
     displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
     let active = true, next = 0, request = 0, offset = 0, near = null, own = null, vacant = [];
@@ -346,7 +363,7 @@
     // Keep the original reservation controls separate. These buttons are
     // reused as the owner reviews a move, sends an offer or answers one.
     const actions = document.createElement("nav"), buttons = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       const button = document.createElement("button");
       button.type = "button"; actions.append(button); buttons.push(button);
     }
@@ -377,6 +394,7 @@
         const { library } = await reply.json();
         if (!active || user !== BL.net.state.me?.login || key !== own?.key) throw new Error("Room changed");
         if (profile?.current()) profile.saved(library);
+        window.dispatchEvent(new Event("bedroom-update"));
         refresh();
         return library;
       };
@@ -410,8 +428,11 @@
       if (mine && index < 0) index = Math.max(0, offers.findIndex(incoming));
       const item = offers[index], other = item?.other || site?.owner;
       const target = item ? labelOf(doors.get(item.outgoing ? item.target : item.source).room) : here;
-      const copy = () => claim.library ? choice(claim.library.conflict ? "Review room update" : "Edit room", () => arrange()) :
-        choice("Copy update prompt", () => act("update"));
+      const copy = () => {
+        if (!claim.library) return choice("Copy update prompt", () => act("update"));
+        choice(claim.library.conflict ? "Review room update" : "Edit room", () => arrange());
+        if (!claim.library.conflict) choice("Copy design prompt", () => act("design"));
+      };
       const payload = item ? { source: item.source, room: item.target, token: item.token, other } :
         { source: own.key, room: key, other };
       const action = mine ? item && !item.outgoing ? "accept" : null : site ? "offer" : "move";
@@ -630,16 +651,18 @@
     const act = async (action, change) => {
       const room = near, user = login;
       if (busy || !room || user !== BL.net.state.me?.login) return;
-      if (action === "copy" || action === "update") {
-        const text = action === "copy" ? promptFor(user, room) : "In my linked Ooga repository for " + user +
-          ", update only the room key in main-room/room.json to " + JSON.stringify(room.roomKey) +
+      if (action === "copy" || action === "update" || action === "design") {
+        const text = action === "copy" ? promptFor(user, room) : action === "design" ? designPrompt(user, room.roomKey) :
+          "In my linked Ooga repository for " + user +
+            ", update only the room key in main-room/room.json to " + JSON.stringify(room.roomKey) +
           ". Preserve my decor and all other files. Help me publish the updated file on the default branch.";
         try {
           await navigator.clipboard.writeText(text);
-          if (near === room) note.textContent = action === "update" ? "Copied. Paste into your clanker to update the door key." :
-            "Copied. Paste into your clanker, then check here once it’s published.";
+          if (near === room && login === user) note.textContent = action === "design" ? "Copied. Choose your design and review the previews before publishing." :
+            action === "update" ? "Copied. Paste into your clanker to update the door key." :
+              "Copied. Paste into your clanker, then check here once it’s published.";
         } catch {
-          if (near === room) { fallback.value = text; fallback.hidden = false; fallback.select(); }
+          if (near === room && login === user) { fallback.value = text; fallback.hidden = false; fallback.select(); }
         }
         return;
       }
@@ -654,6 +677,7 @@
         });
         const result = await reply.json();
         if (!active || user !== BL.net.state.me?.login) return;
+        window.dispatchEvent(new Event("bedroom-update"));
         await refresh();
         if (near === room && login === user) {
           if (change) {
@@ -726,9 +750,20 @@
       site.group.visible = viewed(room) || holds(room, p.x, feet, p.z, 9);
       if (site.group.visible) site.animate(now, camera.position);
     };
+    // A publication can fill an empty door or remove the last site. Read
+    // the public list once even when both ends of a move changed.
+    let freshAfter = 0;
     const receive = key => {
-      if (sites.has(doors.get(key)?.room)) refresh();
+      if (!active || key !== undefined && !doors.has(key)) return;
+      freshAfter = Date.now();
+      if (!document.hidden && !busy) refresh();
+      else next = 0;
     };
+    const resume = () => {
+      if (below && !document.hidden) receive();
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
     const previewSaved = async (key, index, name, current, saved) => {
       if (!active || editor || !current()) return false;
       if (!await refresh() || !current() || own?.key !== key || claim?.library?.slots[index]?.name !== name) return false;
@@ -775,7 +810,8 @@
       const generation = ++request, user = BL.net.state.me?.login;
       const stale = () => !active || generation !== request || user !== BL.net.state.me?.login;
       try {
-        const shared = !fresh && await BL.roomFeeds?.read("rooms", 15000);
+        let shared = !fresh && await BL.roomFeeds?.read("rooms", 15000);
+        if (shared && BL.roomFeeds.at(shared) <= freshAfter) shared = null;
         // The room can take seconds to answer: ask the Worker only for a visitor still here.
         if (stale()) return;
         const feed = preview ? BL.bedroomInteriors.fixture() : shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
@@ -783,7 +819,7 @@
         const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant, feed.denReserved]);
         let account = user === claimOf ? claim : null;
         const ask = user && (fresh || below && (!account || around !== beside || Date.now() >= claimAt || near && account.home === near.roomKey));
-        if (ask) account = await read("/api/characters/repo/room").catch(() => null);
+        if (ask) account = await read("/api/characters/repo/room").catch(() => editor ? account : null);
         if (stale() || !Array.isArray(rooms) || rooms.length > doors.size) return;
         if (ask) { beside = around; claimAt = Date.now() + 300000; }
         claim = account; claimOf = user;
@@ -798,7 +834,7 @@
           const interior = interiorOf(row);
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
             group: row.layout?.palette ? dress(room, row, null, camera, renderer.size, interiors) : null, painted: !!interior, interior: renderer.kind === "webgl2" ? interior : null };
-          if (site.group?.interiors) site.interiorActions = site.group.interiors;
+          if (interiors && site.group?.interiors) site.interiorActions = site.group.interiors;
           if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
           if (row.expiresAt) timed = true;
           seen.set(room, site);
@@ -811,11 +847,18 @@
         for (const key of keys || []) if (doors.has(key)) eligible.add(doors.get(key).room);
         sites.clear(); visible.length = 0;
         for (const site of originals.values()) visible.push(site);
+        studies.length = 0; rugs.clear();
         hearthRoom = laptop = null;
         denRoom = feed.denReserved ? null : undefined;
         login = user; ready = !!account; custom = !!account?.custom; backup = account?.backup; own = null;
         for (const [room, site] of seen) {
-          if (site.group?.laptop) laptop = site;
+          // Only the Worker's local pilot flag may connect a laptop to media.
+          if (site.laptop && site.group?.laptop) laptop = site;
+          const props = site.group?.interiors;
+          if (props?.sleepingBag) {
+            studies.push(props);
+            if (props.rugOwner) rugs.set(props.rugOwner, props);
+          }
           if (site.portable && site.builtIn === "hearth") hearthRoom = room;
           if (site.portable && site.builtIn === "den") denRoom = room;
           if (site.group && !site.group.parent) addChild(root, site.group);
@@ -825,6 +868,7 @@
           sites.set(room, site); visible.push(site);
         }
         if (editor && (editingRoom !== own?.room || !claim?.library || own?.owner !== login)) editor.dispose();
+        else if (editor && ask) editor.sync(claim.library);
         if (changed) for (const bed of hq.mattresses) {
           const site = sites.get(bed.room);
           const bag = site?.group?.interiors?.sleepingBag;
@@ -972,7 +1016,14 @@
         if (site.interior) stepInterior(site, now, p, feet);
         else if (site.group) {
           site.group.visible = viewed(site.room);
-          site.group.interiors?.step(dt, p, feet, site);
+          const props = site.group.interiors;
+          props?.step(dt, p, feet, site);
+          if (props?.sleepingBag && !site.laptop) {
+            const sleeping = props.sleeping();
+            BL.bedroomLaptop.fold(site.group.laptop, sleeping, dt);
+            site.group.projector.on = !sleeping;
+            site.group.projector.step(dt);
+          }
         }
       }
     };
@@ -1120,6 +1171,8 @@
     };
     const dispose = () => {
       active = false;
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
       BL.bedroomMedia.leave();
       editor?.dispose();
       switches?.dispose();
@@ -1133,11 +1186,16 @@
       for (const site of sites.values()) remove(site);
       for (const site of originals.values()) site.gates?.dispose();
       originals.clear();
-      sites.clear(); visible.length = 0;
+      sites.clear(); visible.length = studies.length = 0; rugs.clear();
     };
     return { step, cut, dispose, refresh, sites, open, nearby, footstep, fireAt, canvasCullAt, get hearthRoom() { return hearthRoom; },
-      beanbagFor: id => laptop?.group.interiors?.beanbagFor(id),
-      petRug: cave => laptop?.group.interiors?.petRug(cave),
+      beanbagFor(id) {
+        for (let i = 0; i < studies.length; i++) {
+          const seat = studies[i].beanbagFor(id);
+          if (seat) return seat;
+        }
+      },
+      petRug: cave => rugs.get(cave.traits.name)?.petRug(cave),
       get denRoom() { return denRoom; },
       get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };
