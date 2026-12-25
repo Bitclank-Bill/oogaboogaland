@@ -197,6 +197,9 @@
   // A guest's shots reach its host in twos and threes, as messages do: one that comes while the gun is within `HOLD_S` of
   // ready waits for it (at most `HOLD_MS`) instead of being lost. The host's rules still say when each may go.
   const HOLD_S = 0.1, HOLD_MS = 250;
+  // A guest's messages a second, enough under the room's limit (`INPUT_HZ`, and four more at once) that what a line held up
+  // for 1.5 s sends in one go is all let in.
+  const SEND_HZ = 16;
   // What a guest's own Ooga keeps of its own movement when a frame arrives (`predict`), and where it has been: a sample a
   // frame, [time, x, y, z], enough for the longest lag allowed for (`MAX_LAG`).
   const OWN = ["vx", "vz", "vy", "grounded", "jumps", "crouch", "sprinting", "jetting", "climbing", "moving"], TRACK = 160, MAX_LAG = 0.9;
@@ -475,7 +478,7 @@
       if (move.jump) { jump = 1; move.jump = 0; }
       sendWait -= dt;
       if (sendWait > 0) return;
-      sendAgain(1 / W.INPUT_HZ);
+      sendAgain(1 / SEND_HZ);
       INPUT_MSG.s = match.s; INPUT_MSG.q = inputQ++; INPUT_MSG.x = Math.round(clamp(move.x, -1, 1) * 1000); INPUT_MSG.z = Math.round(clamp(move.z, -1, 1) * 1000);
       INPUT_MSG.f = clamp(Math.round((move.face || 0) * 1000), -7000, 7000);
       INPUT_MSG.b = jump | (move.crouch ? 2 : 0) | (move.sprint ? 4 : 0) | (move.jet ? 8 : 0);

@@ -10515,8 +10515,8 @@ const gameRulesChecks = async (pokerClub) => {
     };
     {
       const rows = [60, 30, 50, 144].map((fps) => { const r = lineUp({ fps, secs: 6, guest: () => {} }); return { fps, host: +(r.sentH / 6).toFixed(1), guest: +(r.sentG / 6).toFixed(1) }; });
-      record("block live: the host's frames and a guest's messages go out as often as the round means them to, whatever the frame rate, and never over the room's allowance",
-        rows.every((r) => r.host >= W.HZ - 0.4 && r.host <= W.HZ + 0.4 && r.guest >= W.INPUT_HZ - 0.4 && r.guest <= W.INPUT_HZ + 0.4 && r.host < W.FRAME_HZ), JSON.stringify(rows));
+      record("block live: the host's frames and a guest's messages go out as often as the round means them to, whatever the frame rate, and far enough under the room's allowance that a line held up for 1.5 s loses nothing",
+        rows.every((r) => r.host >= W.HZ - 0.4 && r.host <= W.HZ + 0.4 && r.guest >= 15.6 && r.guest * 1.5 <= W.INPUT_HZ + 4 + 0.6 && r.host < W.FRAME_HZ), JSON.stringify(rows));
     }
     {
       // A block that fell at the edge goes home three seconds later, also when its host leaves meanwhile. One dropped
