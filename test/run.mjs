@@ -10551,6 +10551,12 @@ const gameRulesChecks = async (pokerClub) => {
       record("block live: a guest whose seat went to an NPC while they were away is back on the board, told so once, and can watch", seated.phase === "play" && seated.boards === 0 && seen.away.phase === "board" && seen.away.boards === 1 && seen.away.toasts === 1 && seen.says && seen.watch && seen.next, JSON.stringify(seen));
     }
     {
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");
+      // A notice leaves nothing behind when its time is up.
+      const gone = new Function(`let noticeTimer = 0, later = null; const el = { notice: { hidden: true, textContent: "" } }, window = { clearTimeout() {}, setTimeout(f) { later = f; } }; ${src.match(/const notice = [\s\S]*?\n  \};/)[0]} notice("Reloading…", 1000); const up = !el.notice.hidden; later(); return { up, box: !el.notice.hidden };`)();
+      record("block notice: no empty box is left on the screen when a notice's time is up", gone.up && !gone.box, JSON.stringify(gone));
+    }
+    {
       // A guest names a mined block only when its own feed has the height the host announced; it never reuses an earlier one.
       // Every other page runs its own rules and has the number, a solo player beside a live round (role `watch`) included.
       const p = pairUp(92, "fort"), src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");

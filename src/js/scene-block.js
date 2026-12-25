@@ -986,7 +986,7 @@
     el.notice.textContent = text;
     el.notice.hidden = false;
     window.clearTimeout(noticeTimer);
-    if (ms) noticeTimer = window.setTimeout(() => { el.notice.textContent = " "; }, ms);
+    if (ms) noticeTimer = window.setTimeout(() => { el.notice.hidden = true; }, ms);
   };
   const STATE_WORDS = { home: "home", carried: "taken", dropped: "dropped", flying: "in the air" };
   // What the strip last showed (`blockSim.stripChanged`): an unchanged frame returns before building or writing anything.
