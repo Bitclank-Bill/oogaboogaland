@@ -119,10 +119,10 @@
   const onFeed = (ev) => {
     if (ev.type === "block") { live.block = ev.height; live.at = sceneTime; }
   };
-  // The height to name for a `mined` event. A live frame's places are too small to carry one, so a guest or watcher names the block
-  // its own feed told it of in the last half minute, or none.
+  // The height to name for a `mined` event. A live frame's places are too small to carry one, so a guest names the block its own
+  // feed told it of in the last half minute, or none. Every other page has the number: one playing alone beside a live round too.
   const minedHeight = (e) => {
-    if (!round || round.role === "host" || round.role === "none") return e.x;
+    if (!round || round.role !== "guest") return e.x;
     const height = sceneTime - live.at < 30 ? live.block : 0;
     live.block = 0;
     return height;
