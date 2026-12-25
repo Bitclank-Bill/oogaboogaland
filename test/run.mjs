@@ -10332,13 +10332,48 @@ const gameRulesChecks = async (pokerClub) => {
       return { m, H, G, send, hs: H.seen.sim, gs: G.seen.sim, end() { H.live.dispose(); G.live.dispose(); } };
     };
     {
-      // A block's number doesn't fit the wire (it arrived as 511.98): a guest names it from its own news, once, or not at all.
+      // A guest names a mined block only when its own feed has the height the host announced; it never reuses an earlier one.
       // Every other page runs its own rules and has the number, a solo player beside a live round (role `watch`) included.
       const p = pairUp(92, "fort"), src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");
-      const page = new Function("round", "sceneTime", `const live = { block: 0, at: 0 }; ${(src.match(/const minedHeight = [\s\S]*?\n  \};/) || ["const minedHeight = (e) => e.x;"])[0]} return { live, minedHeight };`);
-      const arrive = (role, block, age = 0) => { const g = page({ role }, 100); g.live.block = block; g.live.at = 100 - age; S.newBlock(p.hs, 929123); p.gs.eventCount = 0; p.send(); p.hs.eventCount = 0; const e = p.gs.events[0]; return [e.type, g.minedHeight(e), g.live.block].join(); };
-      const seen = { news: arrive("guest", 929123), none: arrive("guest", 0), old: arrive("guest", 929122, 600), host: page({ role: "host" }, 100).minedHeight({ x: 929123 }), solo: page(null, 100).minedHeight({ x: 929123 }), alone: page({ role: "none" }, 100).minedHeight({ x: 929123 }), aside: page({ role: "watch" }, 100).minedHeight({ x: 929123 }), used: /if \(e\.type === "mined"\) e\.x = minedHeight\(e\);\s+hear\(/.test(src) };
-      record("block live: a mined block's number on a guest's page is its own news, never the wire's, and old news is not told again", seen.news === "mined,929123,0" && seen.none === "mined,0,0" && seen.old === "mined,0,0" && seen.host === 929123 && seen.solo === 929123 && seen.alone === 929123 && seen.aside === 929123 && seen.used, JSON.stringify(seen));
+      const page = new Function("round", `let sceneTime = 100; ${(src.match(/const live = [\s\S]*?const minedHeight = [\s\S]*?;\n(?=  (?:\/\/|const))/) || [""])[0]} return { minedHeight, feed: (height) => onFeed({ type: "block", height }), wait: (s) => { sceneTime += s; } };`);
+      // Each story is one page's whole visit: a number is the host's announcement, "f…" the page's own feed, "w…" seconds
+      // passing, "o…" an announcement from a host whose page is older (it sends no height). What each announcement showed comes back.
+      const story = (role, ...steps) => {
+        const g = page(role && { role }), shown = [];
+        for (const s of steps) {
+          const kind = String(s)[0], n = Number(String(s).replace(/^\D/, ""));
+          if (kind === "f") { g.feed(n); continue; }
+          if (kind === "w") { g.wait(n); continue; }
+          if (role !== "guest") { shown.push(g.minedHeight({ x: n })); continue; }
+          S.newBlock(p.hs, kind === "o" ? 0 : n); p.gs.eventCount = 0; p.send(); p.hs.eventCount = 0;
+          shown.push(p.gs.eventCount === 1 && p.gs.events[0].type === "mined" ? g.minedHeight(p.gs.events[0]) : "lost");
+        }
+        return shown.join();
+      };
+      const A = 929123, B = 929124, stories = {
+        // The maintainer's sequence: both announcements ahead of the feed, which catches up with the first in between.
+        behind: [story("guest", A, "f" + A, "w10", B), "0,0"],
+        matched: [story("guest", "f" + A, A), `${A}`],
+        caughtUp: [story("guest", A, "f" + A, "w10", "f" + B, B), `0,${B}`],
+        twoQuick: [story("guest", "f" + A, A, B, "f" + B), `${A},0`],
+        feedAhead: [story("guest", "f" + A, "f" + B, A, B), `0,${B}`],
+        missed: [story("guest", "f" + A, "w5", B), "0"],
+        joined: [story("guest", A), "0"],
+        slow: [story("guest", "f" + A, "w40", A), `${A}`],
+        // A new host may announce again what the last one did.
+        twice: [story("guest", "f" + A, A, "w5", A), `${A},${A}`],
+        olderHost: [story("guest", "f" + A, "o"), "0"],
+        // Heights either side of a carry between the two numbers it rides in.
+        carry: [story("guest", "f950271", 950271, "f950272", 950272), "950271,950272"],
+        host: [story("host", A), `${A}`], solo: [story(null, A), `${A}`], alone: [story("none", A), `${A}`], aside: [story("watch", A), `${A}`]
+      };
+      // An older guest page reads the event's first number as the height: 0 has it say "BLOCK FOUND!".
+      S.newBlock(p.hs, A);
+      const v = new DataView(new ArrayBuffer(W.FRAME_MAX)), n = L.encode(p.hs, p.H.live.map, 92, 1, 999, v), olderGuest = v.getInt16(n - 6, true);
+      p.hs.eventCount = 0;
+      const wrong = Object.entries(stories).filter(([, [got, want]]) => got !== want).map(([k, [got, want]]) => `${k}: ${got}, not ${want}`);
+      const used = /if \(e\.type === "mined"\) e\.x = minedHeight\(e\);\s+hear\(/.test(src), spent = /round\.role === "guest"\) \{ live\.block = 0; round\.after\(/.test(src);
+      record("block live: a guest names a mined block only when its own feed has that very height, never an earlier one's", !wrong.length && olderGuest === 0 && used && spent, JSON.stringify({ wrong, olderGuest, used, spent }));
       p.end();
     }
     {
