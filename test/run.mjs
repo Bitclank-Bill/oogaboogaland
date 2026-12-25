@@ -10536,6 +10536,21 @@ const gameRulesChecks = async (pokerClub) => {
       record("block live: a guest out of grenades or crates, or on the rivals' half, hears so and sends nothing", seen.thrown && seen.placed && seen.left === 0 && !seen.none && !seen.empty && !seen.theirHalf, JSON.stringify(seen));
     }
     {
+      // The room gives a hidden guest's seat to an NPC: the page goes back to the board, which says so and offers the
+      // round to watch, and says it once more when it is looked at. It never plays on alone in a copy.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), nodes = {}, node = () => ({ hidden: false, textContent: "", classList: { toggle() {} }, append() {}, setAttribute() {}, querySelectorAll: () => [] });
+      const el = new Proxy(nodes, { get: (t, k) => t[k] ??= node() });
+      const page = new Function("el", "BL", "WIRE", `let phase = "play", kept = {}, chairsFull = false, watchVisit = false, deckLive = false, boards = 0, live = true; const sim = { over: false }, round = {}, toasts = [], hud = { toast: (t) => toasts.push(t) }, onDeck = () => false, liveRound = () => live, isReady = () => false, sizeOf = () => 2, matchLine = () => "", whoName = () => "", followMatchMap = () => {}, boardFollowsMatch = () => {}, showBoard = () => { boards++; phase = "board"; kept = null; };
+        ${(src.match(/const SEAT_LOST = [\s\S]*?let seatLost = "";/) || ["let seatLost;"])[0]} ${src.match(/const renderLive = [\s\S]*?\n  \};/)[0]}
+        const shown = () => { ${(src.match(/if \(seatLost === "new"\) .*/) || [""])[0]} };
+        return { renderLive, shown, lose() { live = false; }, get at() { return { phase, boards, toasts: toasts.length }; } };`)(el, { net: { state: { selfId: 7 } } }, W);
+      const m = { phase: "play", reg: [], seats: [5, 7, 0, 0], ready: [] }, seated = (page.renderLive(m), page.at);
+      page.lose(); page.renderLive({ ...m, seats: [5, 0, 0, 0] }); page.shown(); page.renderLive({ ...m, seats: [5, 0, 0, 0] }); page.shown();
+      const seen = { seated, away: page.at, says: /NPC took your place/.test(el.liveStatus.textContent), watch: el.liveWatch.hidden === false };
+      page.renderLive({ ...m, phase: "lobby", seats: [] }); seen.next = !/took your place/.test(el.liveStatus.textContent);
+      record("block live: a guest whose seat went to an NPC while they were away is back on the board, told so once, and can watch", seated.phase === "play" && seated.boards === 0 && seen.away.phase === "board" && seen.away.boards === 1 && seen.away.toasts === 1 && seen.says && seen.watch && seen.next, JSON.stringify(seen));
+    }
+    {
       // A guest names a mined block only when its own feed has the height the host announced; it never reuses an earlier one.
       // Every other page runs its own rules and has the number, a solo player beside a live round (role `watch`) included.
       const p = pairUp(92, "fort"), src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");
