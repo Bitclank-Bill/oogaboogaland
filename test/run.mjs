@@ -10510,6 +10510,24 @@ const gameRulesChecks = async (pokerClub) => {
         rows.every((r) => r.host >= W.HZ - 0.4 && r.host <= W.HZ + 0.4 && r.guest >= W.INPUT_HZ - 0.4 && r.guest <= W.INPUT_HZ + 0.4 && r.host < W.FRAME_HZ), JSON.stringify(rows));
     }
     {
+      // A block that fell at the edge goes home three seconds later, also when its host leaves meanwhile. One dropped
+      // inland still stays where it lies.
+      const lie = (edge) => {
+        context.clock = 0;
+        const p = pairUp(96, "town"), h = p.hs.actors[p.H.live.map.toLocal[2]], f = p.gs.flags[p.hs.team], W0 = S.ARENA.W;
+        for (const sim of [p.hs, p.gs]) for (const b of sim.actors) Object.assign(b, { bot: false, x: -14, z: 3 + b.id * 2, guard: 1e9 });
+        const mine = p.hs.flags[p.hs.team]; mine.state = "carried"; mine.carrier = h.id; h.carrying = p.hs.team;
+        Object.assign(h, edge ? { x: W0 + 1, z: 0, y: -1, vy: -2, grounded: false, edgeX: W0 - 1, edgeZ: 0 } : { x: 14, z: 3 });
+        if (!edge) S.drop(p.hs, h.id);
+        S.tick(p.hs, S.CONFIG.STEP, still()); p.send(); p.hs.eventCount = 0; h.y = 0; h.x = -14; h.vy = 0; h.grounded = true; for (let n = 0; n < 60; n++) p.G.live.after(1 / 60, still()); p.gs.eventCount = 0;
+        const dropped = f.state === "dropped"; p.G.tell({ ...p.m, seats: [0, 0, 52, 0], host: 52, epoch: 2 }); for (const b of p.gs.actors) b.bot = false;
+        let t = 1; while (f.state !== "home" && t < 6) { S.tick(p.gs, S.CONFIG.STEP, still()); p.gs.eventCount = 0; t += S.CONFIG.STEP; }
+        p.end(); return { dropped, home: +t.toFixed(1) };
+      };
+      const seen = { edge: lie(true), inland: lie(false) };
+      record("block live: a block dropped at the edge still goes home by itself when the host leaves, and one dropped inland still waits", seen.edge.dropped && Math.abs(seen.edge.home - S.CONFIG.EDGE_HOME_S) < 0.3 && seen.inland.dropped && seen.inland.home >= 6, JSON.stringify(seen));
+    }
+    {
       // A guest names a mined block only when its own feed has the height the host announced; it never reuses an earlier one.
       // Every other page runs its own rules and has the number, a solo player beside a live round (role `watch`) included.
       const p = pairUp(92, "fort"), src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");

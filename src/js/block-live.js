@@ -261,7 +261,11 @@
       if (haveFrame) { const gap = (t - lastAt) / 1000; frameGap = clamp(gap, 0.05, 0.3); }
       lastAt = t; frameAge = 0;
       for (let i = 0; i < prev.length; i++) prev[i] = next[i];
+      const heardFrom = sim.eventCount;
       decode(view, sim, map, next);
+      // A block dropped at the edge goes home by itself. The frame says when it dropped, not how long is left, so each page
+      // counts too, for the round to go on right if it is the next host.
+      for (let i = heardFrom; i < sim.eventCount; i++) if (sim.events[i].type === "edgedrop" && sim.events[i].team) sim.flags[sim.events[i].team].homeT = SIM.CONFIG.EDGE_HOME_S;
       if (!haveFrame) { for (let i = 0; i < prev.length; i++) prev[i] = next[i]; haveFrame = true; }
     };
     const receiveInput = (m) => {
@@ -339,6 +343,9 @@
       a.x += dx * k; a.z += dz * k;
       a.y += (next[2] - a.y) * Math.min(1, dt * 14);
     };
+    const countHome = (dt) => {
+      for (const t of SIM.TEAMS) { const f = sim.flags[t]; if (f.homeT > 0) f.homeT = f.state === "dropped" ? Math.max(0.01, f.homeT - dt) : 0; }
+    };
     const guestSend = (dt, move) => {
       if (move.jump) { jump = 1; move.jump = 0; }
       sendWait -= dt;
@@ -362,7 +369,7 @@
       // A frame's work on a live round, after the host stepped it (or in place of stepping, on a guest or the deck).
       after(dt, move) {
         if (role === "host") hostSend(dt);
-        else if (sim && role === "guest") { guestSend(dt, move); predict(dt, move); interpolate(dt); }
+        else if (sim && role === "guest") { guestSend(dt, move); predict(dt, move); interpolate(dt); countHome(dt); }
         else if (sim && role === "watch") interpolate(dt);
       },
       watchNow() { if (match && match.phase === "play") { startedTag = -1; beginRound(); } },
