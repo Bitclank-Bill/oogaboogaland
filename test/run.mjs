@@ -10528,6 +10528,14 @@ const gameRulesChecks = async (pokerClub) => {
       record("block live: a block dropped at the edge still goes home by itself when the host leaves, and one dropped inland still waits", seen.edge.dropped && Math.abs(seen.edge.home - S.CONFIG.EDGE_HOME_S) < 0.3 && seen.inland.dropped && seen.inland.home >= 6, JSON.stringify(seen));
     }
     {
+      // A guest is told why nothing happened, as the host is: an empty tool, no crates, no room.
+      const p = pairUp(95, "town"), a = p.gs.actors[0], act = (name, x = 0, k) => p.G.live.act(name, 0, x, 0, k), z = p.gs.team === "blue" ? 1 : -1;
+      Object.assign(a, { x: -14, z: 6 * z, y: 0, grounded: true, grenade: 1, crates: 1, cooldown: 0 });
+      const seen = { thrown: act("fire", 0, "grenade"), placed: act("build"), left: a.crates, none: act("build") };
+      a.cooldown = 0; a.grenade = 0; seen.empty = act("fire", 0, "grenade"); a.crates = 2; a.z = -6 * z; seen.theirHalf = act("build"); p.end();
+      record("block live: a guest out of grenades or crates, or on the rivals' half, hears so and sends nothing", seen.thrown && seen.placed && seen.left === 0 && !seen.none && !seen.empty && !seen.theirHalf, JSON.stringify(seen));
+    }
+    {
       // A guest names a mined block only when its own feed has the height the host announced; it never reuses an earlier one.
       // Every other page runs its own rules and has the number, a solo player beside a live round (role `watch`) included.
       const p = pairUp(92, "fort"), src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");

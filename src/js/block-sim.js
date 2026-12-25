@@ -1282,15 +1282,23 @@
       emit(sim, "landed", f.team, f.thrower, f.x, f.y, f.z);
     }
   };
+  // Whether actor `a` can place a crate a step along `yaw`, for `build` and for a live guest's page, which asks before it
+  // sends one; where, into BUILD.
+  const BUILD = { x: 0, y: 0, z: 0 };
+  const mayBuild = (sim, a, yaw) => {
+    use(sim);
+    if (sim.over || a.splat > 0 || a.trapped > 0 || a.crates <= 0 || !a.grounded) return false;
+    const x = BUILD.x = a.x + Math.sin(yaw) * 1.4, z = BUILD.z = a.z + Math.cos(yaw) * 1.4;
+    // On the surface in front, no higher than a stack, and none far below the feet: a tower's crate landed on the ground.
+    const y = BUILD.y = groundAt(x, z, a.y + 0.1, 0);
+    return (a.team === "blue" ? z : -z) >= 2 && y <= MAX_STACK_Y && a.y - y <= MAX_STACK_Y && freeSpot(sim, x, z, y);
+  };
   // Place a crate a step from actor `id` along `yaw` (its heading if not given), on their own half, from their stock.
   const build = (sim, id = 0, yaw = sim.actors[id].heading) => {
-    use(sim);
     const a = sim.actors[id];
-    if (sim.over || a.splat > 0 || a.trapped > 0 || a.crates <= 0 || !a.grounded) return false;
-    const x = a.x + Math.sin(yaw) * 1.4, z = a.z + Math.cos(yaw) * 1.4;
-    // On the surface in front, no higher than a stack, and none far below the feet: a tower's crate landed on the ground.
-    const y = groundAt(x, z, a.y + 0.1, 0);
-    if ((a.team === "blue" ? z : -z) < 2 || y > MAX_STACK_Y || a.y - y > MAX_STACK_Y || !addCrate(sim, a.team, x, z, y)) return false;
+    if (!mayBuild(sim, a, yaw)) return false;
+    const { x, y, z } = BUILD;
+    if (!addCrate(sim, a.team, x, z, y)) return false;
     a.crates--;
     emit(sim, "build", a.team, id, x, y, z);
     return true;
@@ -1547,11 +1555,16 @@
     }
     return best;
   };
+  // Whether actor `a` can fire `kind` now, for `fire` and for a live guest's page, which asks before it sends a shot.
+  const mayFire = (sim, a, kind) => {
+    const tool = TOOLS[kind];
+    return !(sim.over || !tool || a.splat > 0 || a.trapped > 0 || a.cooldown > 0 || (tool.max && a[kind] <= 0) || (kind === "crate") !== a.holding || a.burnt > 0 || a.slip > 0 || a.grabbed || (kind === "gold" && !a.gold) || (kind === "ak" && (a.akMag <= 0 || a.akReload > 0)));
+  };
   // Throw tool `kind` from actor `id` along `yaw` (radians, 0 toward +z) with an upward `pitch` added to the lob.
   const fire = (sim, id, yaw, pitch = 0, kind = "paint") => {
     use(sim);
     const a = sim.actors[id], tool = TOOLS[kind];
-    if (sim.over || !tool || a.splat > 0 || a.trapped > 0 || a.cooldown > 0 || (tool.max && a[kind] <= 0) || (kind === "crate") !== a.holding || a.burnt > 0 || a.slip > 0 || a.grabbed || (kind === "gold" && !a.gold) || (kind === "ak" && (a.akMag <= 0 || a.akReload > 0))) return false;
+    if (!mayFire(sim, a, kind)) return false;
     let s = null;
     for (let i = 0; i < sim.shots.length && !s; i++) if (!sim.shots[i].live) s = sim.shots[i];
     if (!s) return false;
@@ -3429,7 +3442,7 @@
   // The middle of the screen's word for a block mined (the `capture` event `e`), as this page sees it: its own Ooga
   // (actor 0), a teammate by `name`, or the rivals.
   const minedWord = (sim, e, name) => e.team !== sim.team ? "THEY MINED ONE" : e.actor === 0 ? "YOU MINED IT!" : `${name} MINED IT`;
-  BL.blockSim = { WIELD, wield, heldOf, worth, mvp, tallyOf, TALLY, tallyView, tallyChanged, minedWord, ARSENAL, slotState, slotCount, splat, aimRise, flatPitch, settleHooks, takeSeat, parachuteIn, LEAF_TOP, stripView, stripChanged, hopOn, callRide, CONFIG, TOOLS, KINDS, SKILLS, POWERS, ARENAS, MAPS, TEAMS, other, create, reset, step, tick, warm, newBlock, launch, nearCatapult, nearEnemyCatapult, zipSprings, fire, drop, pass, build, grab, zip, nearZip, onTower, escape, clearLine, solidAt, resolve, groundAt, ceilingAt, onIsland, isleDepth, grapple, restSpot, restOn, edgeDist, cutChute, inGrave, inGraveOf, GRAVE_Y, MINER_H, firewallState, firewallIn, inFirewall, inMirage };
+  BL.blockSim = { WIELD, wield, heldOf, worth, mvp, tallyOf, TALLY, tallyView, tallyChanged, minedWord, ARSENAL, slotState, slotCount, splat, aimRise, flatPitch, settleHooks, takeSeat, parachuteIn, LEAF_TOP, stripView, stripChanged, hopOn, callRide, CONFIG, TOOLS, KINDS, SKILLS, POWERS, ARENAS, MAPS, TEAMS, other, create, reset, step, tick, warm, mayFire, mayBuild, newBlock, launch, nearCatapult, nearEnemyCatapult, zipSprings, fire, drop, pass, build, grab, zip, nearZip, onTower, escape, clearLine, solidAt, resolve, groundAt, ceilingAt, onIsland, isleDepth, grapple, restSpot, restOn, edgeDist, cutChute, inGrave, inGraveOf, GRAVE_Y, MINER_H, firewallState, firewallIn, inFirewall, inMirage };
   // The map last stepped (or reset), for the scene's and models' reads.
   Object.defineProperty(BL.blockSim, "ARENA", { get: () => ARENA, enumerable: true });
 })();

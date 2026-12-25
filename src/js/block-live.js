@@ -282,13 +282,17 @@
     const offs = [net.subscribeBf(m => m.k === "match" ? receiveMatch(m) : m.k === "input" ? receiveInput(m) : m.k === "chairs-full" ? onChairsFull() : m.k === "lost" ? (match = null, role !== "none" && endRound(), onMatch(null)) : undefined), net.subscribeBfFrame(receiveFrame)];
     const command = (k, extra) => net.sendBf(extra ? Object.assign({ k }, extra) : { k });
     // The guest's action, or the host's own: a guest asks its host, and its own page shows the outcome when the next
-    // frame says so. Returns what the scene would branch on: true on a page that decides, true-ish for a guest.
+    // frame says so. Returns what the scene would branch on: what happened on a page that decides; on a guest, for a shot
+    // or a crate, whether the rules allow it as its page last heard (the host still decides), and true for the rest.
     const act = (name, id, a = 0, b = 0, c) => {
       if (role !== "host" && role !== "guest") return false;
       // The kind slot (0 to `KINDS.length - 1`) carries a shot's kind, or for `wield` the tool's own index (`SIM.WIELD`,
       // as many), never the yaw slot, whose range a tool's index times 1000 would pass.
       const k = name === "wield" ? Math.round(a) : c === undefined ? 0 : Math.max(0, W.KINDS.indexOf(c));
       if (role !== "guest") return ACTION_CALLS[name](sim, id, a, b, k);
+      const me = sim.actors[0];
+      if (name === "fire") { if (!SIM.mayFire(sim, me, W.KINDS[k])) return false; }
+      else if (name === "build") { if (!SIM.mayBuild(sim, me, a)) return false; me.crates--; }
       if (actions.length < 16) actions.push(W.ACTIONS.indexOf(name), name === "wield" ? 0 : Math.round(a * 1000), Math.round(b * 1000), k);
       return true;
     };
