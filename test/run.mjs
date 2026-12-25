@@ -10541,14 +10541,17 @@ const gameRulesChecks = async (pokerClub) => {
       const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), nodes = {}, node = () => ({ hidden: false, textContent: "", classList: { toggle() {} }, append() {}, setAttribute() {}, querySelectorAll: () => [] });
       const el = new Proxy(nodes, { get: (t, k) => t[k] ??= node() });
       const page = new Function("el", "BL", "WIRE", `let phase = "play", kept = {}, chairsFull = false, watchVisit = false, deckLive = false, boards = 0, live = true; const sim = { over: false }, round = {}, toasts = [], hud = { toast: (t) => toasts.push(t) }, onDeck = () => false, liveRound = () => live, isReady = () => false, sizeOf = () => 2, matchLine = () => "", whoName = () => "", followMatchMap = () => {}, boardFollowsMatch = () => {}, showBoard = () => { boards++; phase = "board"; kept = null; };
-        ${(src.match(/const SEAT_LOST = [\s\S]*?let seatLost = "";/) || ["let seatLost;"])[0]} ${src.match(/const renderLive = [\s\S]*?\n  \};/)[0]}
+        ${(src.match(/const SEAT_LOST = [\s\S]*?let seatLost[^;]*;/) || ["let seatLost;"])[0]} ${src.match(/const renderLive = [\s\S]*?\n  \};/)[0]}
         const shown = () => { ${(src.match(/if \(seatLost === "new"\) .*/) || [""])[0]} };
-        return { renderLive, shown, lose() { live = false; }, get at() { return { phase, boards, toasts: toasts.length }; } };`)(el, { net: { state: { selfId: 7 } } }, W);
+        return { renderLive, shown, lose() { live = false; }, drop() { live = false; phase = "play"; kept = {}; seatLost = ""; liveTag = 5; renderLive(null); }, get at() { return { phase, boards, toasts: toasts.length }; } };`)(el, { net: { state: { selfId: 7 } } }, W);
       const m = { phase: "play", reg: [], seats: [5, 7, 0, 0], ready: [] }, seated = (page.renderLive(m), page.at);
       page.lose(); page.renderLive({ ...m, seats: [5, 0, 0, 0] }); page.shown(); page.renderLive({ ...m, seats: [5, 0, 0, 0] }); page.shown();
       const seen = { seated, away: page.at, says: /NPC took your place/.test(el.liveStatus.textContent), watch: el.liveWatch.hidden === false };
       page.renderLive({ ...m, phase: "lobby", seats: [] }); seen.next = !/took your place/.test(el.liveStatus.textContent);
-      record("block live: a guest whose seat went to an NPC while they were away is back on the board, told so once, and can watch", seated.phase === "play" && seated.boards === 0 && seen.away.phase === "board" && seen.away.boards === 1 && seen.away.toasts === 1 && seen.says && seen.watch && seen.next, JSON.stringify(seen));
+      // The connection went as well: said when it is back and the same round goes on without them, not of another round.
+      page.drop(); page.renderLive({ ...m, tag: 6, seats: [5, 0, 0, 0] }); const other = /took your place/.test(el.liveStatus.textContent); page.renderLive({ ...m, tag: 5, seats: [5, 0, 0, 0] }); page.shown();
+      seen.dropped = !other && /took your place/.test(el.liveStatus.textContent) && page.at.toasts === 2;
+      record("block live: a guest whose seat went to an NPC while they were away is back on the board, told so once, and can watch", seated.phase === "play" && seated.boards === 0 && seen.away.phase === "board" && seen.away.boards === 1 && seen.away.toasts === 1 && seen.says && seen.watch && seen.next && seen.dropped, JSON.stringify(seen));
     }
     {
       const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");
