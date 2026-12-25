@@ -10219,10 +10219,10 @@ const gameRulesChecks = async (pokerClub) => {
         JSON.stringify({ fresh, out, owned, settled, slots: slots.map((m) => m[1]), named }));
     }
     // The session over a fake room: a guest's input moves its actor on the host, a leaver becomes an NPC, the host hands over.
-    const session = (selfId, arena = "fort") => {
+    const session = (selfId, arena = "fort", resolveBody = () => {}) => {
       const subs = new Set(), frames_ = new Set(), sent = [], bins = [];
       const net = { state: { selfId }, serverNow: () => context.clock + (context.skew || 0), subscribeBf: f => { subs.add(f); return () => subs.delete(f); }, subscribeBfFrame: f => { frames_.add(f); return () => frames_.delete(f); }, sendBf: m => { sent.push(m); return true; }, sendBfInput: m => { sent.push({ ...m, a: m.a && m.a.slice() }); return true; }, sendBfFrame: b => { bins.push(b.slice().buffer); } };
-      const seen = { sim: null, started: 0 }, live = L.create({ net, now: () => context.clock, resolveBody: () => {}, onMatch: () => {}, onHost: () => { seen.tookOver = true; },
+      const seen = { sim: null, started: 0 }, live = L.create({ net, now: () => context.clock, resolveBody, onMatch: () => {}, onHost: () => { seen.tookOver = true; },
         onStart: (m, role, map) => { seen.started++; seen.role = role; const s = S.create({ team: map.team, seed: m.seed, size: m.size, map: arena, prep: 0 }); seen.sim = s; s.anyTime = W.RULES[m.rule] === "any"; S.reset(s, m.seed); live.bind(s); } });
       return { live, sent, bins, seen, tell: m => { for (const f of subs) f({ k: "match", ...m }); }, input: m => { for (const f of subs) f({ k: "input", ...m }); }, frame: b => { for (const f of frames_) f(b); } };
     };
@@ -10483,8 +10483,8 @@ const gameRulesChecks = async (pokerClub) => {
       record("block NPCs: one up on a roof doesn't stand there over a hook hidden underneath, on every map", over.length > 0 && over.every((o) => o.near < 5), JSON.stringify(over));
     }
     // A round of two pages, and the frame that carries one page's sim to the other.
-    const pairUp = (tag, arena) => {
-      const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena), G = session(52, arena);
+    const pairUp = (tag, arena, walls) => {
+      const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena, walls), G = session(52, arena, walls);
       H.tell(m); G.tell(m);
       let q = 0;
       const send = () => { const v = new DataView(new ArrayBuffer(W.FRAME_MAX)), n = L.encode(H.seen.sim, H.live.map, m.tag, m.epoch, ++q, v); G.frame(v.buffer.slice(0, n)); };
@@ -10494,7 +10494,7 @@ const gameRulesChecks = async (pokerClub) => {
     // frame's places, the guest's shots as its host let them go and the messages sent come back.
     const lineUp = ({ trip = 60, fps = 60, secs = 3, at = [-14, 3], arena = "town", guest }) => {
       context.clock = 0;
-      const p = pairUp(97, arena), away = [], h = p.hs.actors[p.H.live.map.toLocal[2]], g = p.gs.actors[0], move = { ...still() }, log = [];
+      const p = pairUp(97, arena, S.resolve), away = [], h = p.hs.actors[p.H.live.map.toLocal[2]], g = p.gs.actors[0], move = { ...still() }, log = [];
       for (const b of p.hs.actors) if (b.bot) Object.assign(b, { bot: false, x: 15 + b.id, z: -14, guard: 1e9 });
       for (const b of [h, g]) Object.assign(b, { x: at[0], z: at[1], y: 0, gold: true, guard: 1e9 });
       let shots = 0, sentH = 0, sentG = 0;
@@ -10507,7 +10507,7 @@ const gameRulesChecks = async (pokerClub) => {
         p.H.live.after(1 / fps, still()); p.hs.eventCount = 0; h.guard = 1e9;
         for (const b of p.H.bins.splice(0)) { sentH++; away.push({ due: context.clock + trip, go: () => p.G.frame(b) }); }
         for (const m of p.G.sent.splice(0)) if (m.k === "input") { sentG++; away.push({ due: context.clock + trip, go: () => p.H.input({ ...m, from: 2 }) }); }
-        log.push({ t: n / fps, x: g.x, y: g.y, z: g.z, hx: h.x, hy: h.y, hz: h.z, burnt: g.burnt, heard });
+        log.push({ t: n / fps, x: g.x, y: g.y, z: g.z, hx: h.x, hy: h.y, hz: h.z, burnt: g.burnt, rode: g.riding, heard });
       }
       p.end();
       const pace = (a, b) => log.filter((q, i) => i && q.t > a && q.t < b).map((q, i, l) => i ? Math.hypot(q.x - l[i - 1].x, q.z - l[i - 1].z) * fps : null).slice(1);
@@ -10613,6 +10613,19 @@ const gameRulesChecks = async (pokerClub) => {
       const at = a.x; p.G.tell({ ...p.m, seats: [0, 0, 52, 0], host: 52, epoch: 2 }); const kept = Math.abs(a.x - at) < 0.01 && Math.abs(at) > 1; p.end();
       const f = pairUp(94, "town"), hook = f.hs.actors[f.H.live.map.toLocal[2]], g = f.gs.actors[0]; hook.hk = S.H_BIT; f.send(); f.G.live.after(1 / 60, still()); const held = g.flingT || 0; hook.hk = 0; f.send(); const flung = g.flingT; f.end();
       record("block live: a guest who takes over keeps the place its page has it at, and one let go of a hook keeps its speed a while", kept && held === 0 && flung === S.CONFIG.HOOK_FLING_S, JSON.stringify({ at, now: a.x, held, flung }));
+    }
+    {
+      // A whole zipline ride on a guest's page, on every map and both lines: the cable carries it at the cable's own speed
+      // from the tower to the line's end, never held back by what it passes and then thrown forward.
+      const rows = [];
+      for (const arena of S.MAPS) for (const line of ["blue", "red"]) for (const [trip, fps] of [[20, 60], [100, 60], [60, 30]]) {
+        const z = S.ARENAS[arena].zips[line], pace = S.CONFIG.ZIP_SPEED / fps;
+        const run = lineUp({ trip, fps, secs: z.len / S.CONFIG.ZIP_SPEED + 1.5, arena, at: [z.ax, z.az], guest: (t, m, live, g, h) => { if (t > 0.5 && !h.hitOnce) { h.hitOnce = true; Object.assign(h, { riding: true, zipLine: line, zipT: 0, climbing: false, grounded: false }); } else if (t <= 0.5) h.y = z.ay - S.CONFIG.ZIP_HANG; } });
+        const from = run.log.findIndex((q) => q.rode) + Math.ceil(fps * 0.3), to = run.log.findLastIndex((q) => q.rode), step = run.log.map((q, i, l) => i ? Math.hypot(q.x - l[i - 1].x, q.z - l[i - 1].z) : 0);
+        rows.push({ arena, line, trip, fps, most: +Math.max(...step.slice(from, to + fps)).toFixed(2), least: +Math.min(...step.slice(from, to)).toFixed(2), pace: +pace.toFixed(2), rode: +((to - from) / fps).toFixed(1) });
+      }
+      const bad = rows.filter((r) => r.most > r.pace * 1.5 || r.least < r.pace * 0.5);
+      record("block live: a guest's own zipline ride goes at the cable's speed all the way, with no stop and no leap, on every map and both lines", rows.length === S.MAPS.length * 6 && rows.every((r) => r.rode > 2) && !bad.length, JSON.stringify(bad.length ? bad : rows.slice(0, 6)));
     }
     {
       // Hot feet on a guest's page: it sees the hop the fire gives, and counts its own jumps down as the host does.

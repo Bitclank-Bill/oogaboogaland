@@ -443,7 +443,8 @@
         if (SIM.mayRun(a)) a.heading = move.face;
         // The cable carries a rider on, or easing alone would hang them metres behind the host's.
         else if (a.riding) { a.x += a.vx * dt; a.z += a.vz * dt; }
-        resolveBody(a, C.BODY_R);
+        // The host's rider hangs on the cable past whatever it goes by, so nothing holds this one back either.
+        if (!a.riding) resolveBody(a, C.BODY_R);
         const dx = next[0] - a.x, dz = next[1] - a.z, far = Math.abs(dx) > 3 || Math.abs(dz) > 3, k = far ? 1 : Math.min(1, dt * 8);
         a.x += dx * k; a.z += dz * k;
         a.y += (next[2] - a.y) * Math.min(1, dt * 14);
