@@ -3880,6 +3880,20 @@
     pad.scale.y = lift;
     pad.position.y = -padHip(cave) - lift * .5;
   };
+  const seatHeight = (cave, seat) => seat.y + cave.traits.height * (seat.hipLift ?? .08);
+  // Presence sends feet no lower than the floor. The observer has the same
+  // seat as sitPlayer, so it need not infer hip height from standing legs.
+  const posePersonalChair = (cave, seat) => {
+    const p = cave.root.position, parts = cave.parts;
+    p.y = seatHeight(cave, seat);
+    if (cave.legForm) {
+      parts.legR.seatHeight = p.y - seat.floor;
+      poseSeatedLegs(parts, parts.legR.geometry === parts.legR.skins.ground ? "ground" : "seated");
+    } else if (!parts.shinR) {
+      parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
+      parts.armL.rotation.x = parts.armR.rotation.x = models.deepBody(cave) ? -.45 : -.75;
+    }
+  };
   const visualState = (cave) => {
     if (!cave || !cave.weapon) return null;
     const w = cave.weapon, v = cave.visualData || (cave.visualData = new Int16Array(VISUAL_SIZE));
@@ -3909,7 +3923,8 @@
     const step = Math.min(628, Math.round((cave.gaitPhase % TAU + TAU) % TAU * 100));
     v[17] = gait === GAIT.walk ? 1 + step : gait === GAIT.ladder ? 2000 + step : gait === GAIT.fly ? 1000 : gait === GAIT.fall ? 1001 : 0;
     // Use two spare gait codes. Older pages see a stationary player, with the same position.
-    if (bag) v[17] = 1002;
+    // One-piece legs have no shin skin to report the seated gait below.
+    if (bag || cave.camp?.seat?.personalChair) v[17] = 1002;
     if (cave.parts.shinR && !lying) {
       const leg = cave.parts.legR;
       if (leg.geometry === leg.skins.seated) v[17] = cave.padLift > 0 ? 1100 + Math.min(99, Math.round(cave.padLift * 100)) : 1002;
@@ -4653,7 +4668,6 @@
       p.torso.poseYaw = p.armL.poseYaw = p.armR.poseYaw = 0;
     };
     const BAG_GEAR = { beanbag: true, release: leaveBeanbag };
-    const seatHeight = (cave, seat) => seat.y + cave.traits.height * (seat.hipLift ?? .08);
     const poseBeanbag = (cave, seat) => {
       // The wire carries floor-clamped feet, so remote sitters need the
       // same hip height as sitPlayer, independent of standing leg length.
@@ -10805,5 +10819,5 @@
       }
     };
   };
-  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, reseatPet, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, flightLift, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, posePersonalChair, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, reseatPet, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, flightLift, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();
