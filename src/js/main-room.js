@@ -969,7 +969,8 @@
             showBed(bed);
           }
         }
-        assignBeds(sites);
+        // A detached claim has no public nameplate. Only a vacant door can take another sleeper.
+        assignBeds(sites, feed.vacant);
         if (near && BL.net.state.bedroomAccess) readDoor();
         clearInterval(interval);
         if (timed) { interval = setInterval(tick, 1000); tick(); }

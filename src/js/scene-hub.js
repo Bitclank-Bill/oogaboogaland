@@ -2304,7 +2304,7 @@
   // fan, light and screen move, the light blinks through a hole worn in the poster, and the desk's middle screen shows
   // the live Cloud Hopper boards. The room is the HQ layout's own (`DEN_ROOMS` names each claimed slot) and everything stands in
   // its frame, so a room moved or resized by the layout takes the dressing with it. It adds no solid, no light and no
-  // sleep route: the room keeps its size, door, bed and collision, and the crew sleeps in it as before.
+  // sleep route: the room keeps its size, door, bed and collision. Its mattress is reserved for its owner.
   //
   // Its code is a deferred group (`hq-den`) a hosted page fetches only as a visitor nears the room: once the driven
   // body (or, driving none, the view's focus) is down in the HQ, under its ceiling, and within DEN_NEAR m of the room
@@ -2412,7 +2412,7 @@
   };
   // The portable Den uses the claim's own sign and lower mattress. B1 6
   // remains outside the claim pool even when this design is in storage.
-  const assignRooms = sites => {
+  const assignRooms = (sites, vacant) => {
     const site = headquarters.denSite, source = site.source;
     const active = headquarters.mainRooms.denRoom;
     const room = active === undefined ? source : active;
@@ -2434,12 +2434,12 @@
       headquarters.roomSigns.find(sign => sign.room === source).node.visible = room === source;
       headquarters.mattresses.find(bed => bed.room === source).node.visible = room === source;
     }
-    if (room === source) return crew.assignRooms(sites);
+    if (room === source) return crew.assignRooms(sites, vacant);
     // Reserve the original bed for nobody. The crew moves a sleeper off
     // that mattress through the same path it uses for a new claim.
     const reserved = new Map(sites);
     reserved.set(source, { owner: "" });
-    crew.assignRooms(reserved);
+    crew.assignRooms(reserved, vacant);
   };
   const DEN_POSTER_HOLD = 7;
   const openDenPoster = (den) => {
@@ -2905,9 +2905,13 @@
       const lower = mattresses[mattresses.length - 1];
       if (LAZY_BEDDING) lazyBeds.push({ bed: lower, top: null, geometry: null, near: false, failed: false, sign: claim ? null : sign, stone: null });
       else if (!claim) headquartersModels.roomStone(sign, lower.sheet.pattern);
+      // The three original bedrooms have a fixed nameplate and a single bed.
+      if (claim) {
+        lower.originalOwner = claim.owner;
+        continue;
+      }
       // Personal rooms fold the top away at runtime. Its seat number
       // stays in the network table even when the bunk is put away.
-      if (claim) continue;
       const bunk = headquartersModels.BUNK;
       const frame = createNode({ position: { x: node.position.x, y: cave.floor, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry: headquartersModels.bunkFrame() });
       const top = createNode({ position: { x: node.position.x, y: cave.floor + bunk.upper, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry });
@@ -13369,6 +13373,8 @@
     };
     yield* pause(slice);
     crew = shared.crew = crewMod.create(shared);
+    // The fixed nameplates own their beds even before the first room list, or offline.
+    assignRooms(headquarters.mainRooms.sites);
     // A signed-in player's driven body stands apart from their NPC, which keeps its track as a ghost (npc-ghosts.js).
     npcGhosts = BL.npcGhosts.create({ renderer });
     shared.shotLook = npcGhosts.shotLook;
@@ -13390,7 +13396,11 @@
         const p = cave.root.position, height = (cave.visualHeight ?? cave.bodyHeight) || 1.4;
         floatPose(cave, feet, height, 0, now);
         const bed = rec.rest && rec.rest[0] > 0 ? headquarters.bedsById[rec.rest[0]] : null;
-        const resting = bed && (!bed.privateRoom || bed.interior?.occupies(bed, rec.id) && bed.sleeper?.homeBed !== bed);
+        // A fixed room's owner can be a player with no NPC on this page.
+        // When present, the NPC's assignment also rules out the old bed of a moved Den.
+        const owner = bed?.originalOwner && crew.cavemen.get(bed.originalOwner);
+        const resting = bed && (!bed.privateRoom || bed.sleeper?.homeBed !== bed &&
+          (bed.originalOwner ? bed.originalOwner === cave.traits.name && (!owner || owner.homeBed === bed) : bed.interior?.occupies(bed, rec.id)));
         const bag = cave.remoteSeated && !rec.rest && headquarters.mainRooms.beanbagFor(rec.id);
         if (!bag && cave.restEquipment?.beanbag) cave.restEquipment.release(cave);
         if (!resting) crew.wakeSleeper(cave);
