@@ -255,7 +255,7 @@
         if (startedTag !== m.tag) beginRound();
         else {
           markBots();
-          if (hostChanged && role === "guest" && m.host === self()) { role = "host"; if (sim) { sim.inputs = inputs; for (let i = own.on ? 1 : 0; i < sim.actors.length; i++) settle(i); own.on = false; sim.acc = 0; SIM.settleHooks(sim); for (const a of sim.actors) if (a.bot) SIM.takeSeat(sim, a.id); } lastQ = -1; q = 0; pendingCount = 0; epochSeen = m.epoch; onHost(); }
+          if (hostChanged && role === "guest" && m.host === self()) { role = "host"; if (sim) { sim.inputs = inputs; for (let i = own.on ? 1 : 0; i < sim.actors.length; i++) settle(i); if (own.on) arrive(sim.actors[0]); own.on = false; sim.acc = 0; SIM.settleHooks(sim); for (const a of sim.actors) if (a.bot) SIM.takeSeat(sim, a.id); } lastQ = -1; q = 0; pendingCount = 0; epochSeen = m.epoch; onHost(); }
           else if (hostChanged && role === "host" && m.host !== self()) { role = "guest"; if (sim) { sim.inputs = null; for (let i = 0; i < sim.actors.length; i++) hold(i); } epochSeen = m.epoch; lastQ = -1; haveFrame = false; sendWait = 0; }
           else if (hostChanged) { own.known = false; epochSeen = m.epoch; lastQ = -1; haveFrame = false; }
           if (m.host === self() && role === "host") epochSeen = m.epoch;
@@ -346,6 +346,8 @@
     };
     // Its place is there from now on; it is drawn getting there over `SLIDE_S`, through whatever is between.
     const slideTo = (a, x, z) => { own.sx = x - a.x; own.sz = z - a.z; own.slide = SLIDE_S; };
+    // A page that takes over as host is there at once, not back on the near side of a wall.
+    const arrive = (a) => { if (own.slide > 0) { a.x += own.sx; a.z += own.sz; own.slide = 0; } };
     // Where the guest's own Ooga was at time t, and how fast it was going, into AT.
     const trackAt = (t) => {
       const T = own.track, last = Math.max(0, own.n - TRACK);

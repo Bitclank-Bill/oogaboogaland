@@ -10649,6 +10649,26 @@ const gameRulesChecks = async (pokerClub) => {
       record("block live: a guest's own zipline ride goes at the cable's speed all the way, with no stop and no leap, on every map and both lines", rows.length === S.MAPS.length * 6 && rows.every((r) => r.rode > 2) && !bad.length, JSON.stringify(bad.length ? bad : rows.slice(0, 6)));
     }
     {
+      // The host leaves at each frame of that slide: the new host's own Ooga is on the far side of the wall, not back on
+      // the near one.
+      S.reset(S.create({ map: "town" }));
+      const b = S.ARENA.BLOCKS.find((b) => { const x = (b[0] + b[1]) / 2, z = (b[2] + b[3]) / 2; return b[5] < 0.1 && b[4] > 1.5 && b[1] - b[0] < 1.4 && b[3] - b[2] > 2 && [-1.25, 1.25].every((k) => { const q = { x: x + k, y: 0, z }; S.resolve(q, S.CONFIG.BODY_R); return Math.hypot(q.x - x - k, q.z - z) < 1e-6 && S.groundAt(x + k, z, 1) < 0.05; }); });
+      const x = (b[0] + b[1]) / 2, z = (b[2] + b[3]) / 2, ends = [];
+      for (let n = 1; n <= 30; n++) {
+        const p = pairUp(89, "town", S.resolve), h = p.hs.actors[p.H.live.map.toLocal[2]], g = p.gs.actors[0], dt = 1 / 60;
+        for (const sim of [p.hs, p.gs]) for (const a of sim.actors) { a.bot = false; a.guard = 1e9; }
+        Object.assign(h, { x: x - 1.25, z, y: 0 }); Object.assign(g, { x: x - 1.25, z, y: 0 });
+        for (let i = 0; i < 30 + n; i++) { if (i === 30) h.x = x + 1.25; if (i % 6 === 0) p.send(); context.clock += dt * 1000; p.G.live.after(dt, still()); }
+        // Well into the wall, further than easing toward the host's place gets it.
+        const sliding = Math.abs(g.x - x) < 0.35;
+        p.G.tell({ ...p.m, seats: [0, 0, 52, 0], host: 52, epoch: 2 }); for (const a of p.gs.actors) a.bot = false;
+        for (let i = 0; i < 20; i++) S.step(p.gs, dt, still());
+        if (sliding) ends.push(+(g.x - x).toFixed(2));
+        p.end();
+      }
+      record("block live: a guest who takes over while it is sliding past a wall ends on its host's side", ends.length >= 3 && ends.every((d) => d > 0.3), JSON.stringify(ends));
+    }
+    {
       // Hot feet on a guest's page: it sees the hop the fire gives, and counts its own jumps down as the host does.
       const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), hop = src.match(/\(e\.type === "jump" && me && [\s\S]*?(?=\n      else if \(e\.type === "cooled"\))/)[0];
       const say = new Function("e", "me", "sim", "round", "notice", `if ${hop}`);
