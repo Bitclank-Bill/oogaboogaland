@@ -83,6 +83,8 @@
           return { node: nodes.get(name), rest: part.rotation[1], x: part.position[0], z: part.position[2] };
         });
         state.from = 0;
+        state.last = null;
+        state.held = false;
         turns.push(state);
       } else if (a.kind === "feed") {
         state.treats = a.treats.map(name => nodes.get(name));
@@ -108,14 +110,25 @@
       if (a.kind === "turn") {
         state.from = angle(state, time);
         state.active = !state.active;
+        state.last = time;
+        state.held = false;
       } else if (!ready(a, time)) return false;
       state.start = time;
       return true;
     };
-    const sample = (time, dark) => {
+    const sample = (time, dark, obstructed) => {
       move(time);
       for (let i = 0; i < turns.length; i++) {
         const s = turns[i];
+        // Freeze the entire group at its last drawn angle. Discard the
+        // blocked interval even if the next visible frame is much later.
+        if (s.last !== null && obstructed) {
+          const hold = obstructed(s.action);
+          if (hold || s.held) s.start += time - s.last;
+          s.held = hold;
+          s.last = !hold && (reduced || time - s.start >= .6) ? null : time;
+          if (hold) continue;
+        }
         const yaw = angle(s, time), pivot = s.action.pivot;
         const sin = pivot && Math.sin(yaw), cos = pivot && Math.cos(yaw);
         for (let j = 0; j < s.parts.length; j++) {
@@ -145,8 +158,8 @@
   // without claiming any of the preset furniture's network indices.
   const visitor = (room, yaw, data, control, sweeps, allowed, solo) => {
     const c = Math.cos(yaw), s = Math.sin(yaw);
-    let time = 0, actors, seated = null, active = true;
-    const items = [];
+    let time = 0, actors, focus, floor, seated = null, active = true;
+    const items = [], turning = new Map();
     for (const a of data.interactions) {
       const [x, y, z] = a.at;
       // Online seats require a server reservation. A local rehearsal uses
@@ -159,6 +172,7 @@
       item.prompt = { kind: "bedroom", label: item.seat ? "SIT" : a.kind === "turn" ? "TURN" : "FEED",
         hint: item.seat ? "Sit down" : a.kind === "turn" ? "Turn decoration" : a.hint,
         use: crew => use(item, crew) };
+      if (a.kind === "turn") turning.set(a, item);
       items.push(item);
     }
     const blocked = (item, x, feet, z) => {
@@ -208,9 +222,16 @@
     const dispose = () => {
       active = false;
       if (seated) for (const item of items) if (item.seat?.sitter) seated.standPlayer(item.seat.sitter);
-      seated = actors = null;
+      seated = actors = focus = null;
     };
-    return { nearby, dispose, step(now, others) { time = now; actors = others; } };
+    const obstructed = a => !focus || !clear(turning.get(a), focus.x, floor, focus.z);
+    const step = (now, others, player, feet) => {
+      time = now;
+      actors = others;
+      focus = player;
+      floor = feet;
+    };
+    return { nearby, dispose, step, obstructed };
   };
   const load = async (site, signal, allowed, solo) => {
     const { revision, room } = site;
@@ -231,7 +252,7 @@
     if (data.interactions.length) group.artActions = visitor(room, group.rotation.y, data, control, sweeps,
       () => group.visible && site.group === group && allowed(), solo);
     let night = false;
-    group.sampleArt = (time, dark, actors) => {
+    group.sampleArt = (time, dark, actors, player, feet) => {
       if (dark !== night) {
         night = dark;
         for (let i = 0; i < data.nodes.length; i++) {
@@ -239,8 +260,8 @@
           nodes.get(n.name).glow = dark ? n.night : n.day;
         }
       }
-      group.artActions?.step(time, actors);
-      control.sample(time, dark);
+      group.artActions?.step(time, actors, player, feet);
+      control.sample(time, dark, group.artActions?.obstructed);
     };
     return group;
   };

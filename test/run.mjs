@@ -20399,6 +20399,7 @@ const oogaChatAppChecks = async () => {
       const pop = q(".hc-pop"), r = pop && !pop.hidden ? pop.getBoundingClientRect() : null;
       return { space: q(".oc-chat").dataset.space, rows: shown(".hc-chat-row").map((e) => e.querySelector(".hc-chat-row-title").textContent), start: shown(".hc-chats-head .foot-primary").length,
         messages: shown('.oc-destinations [aria-pressed="true"]')[0]?.textContent,
+        waiting: q(".oc-chat .cloud-status")?.textContent.includes("This chat is full"),
         title: q(".hc-room-title")?.textContent || "", chip: shown(".hc-requests").map((e) => e.textContent).join(), foot: shown(".cloud-foot-actions > *").map((e) => e.textContent).join(),
         invite: shown(".hc-invite").length, focus: document.activeElement?.textContent || "", notice: q(".hc-chat-notice")?.textContent || "",
         ranks: [...document.querySelectorAll(".cloud-tile[data-rank]")].map((t) => t.dataset.rank).filter(Boolean).join(), asked: document.querySelectorAll('.cloud-tile[data-request="asked"]').length,
@@ -20512,10 +20513,35 @@ const oogaChatAppChecks = async () => {
         await b.sleep(500);
         run.left = await chatNow(b);
       } finally { b.close(); }
+      // A full chat keeps the room selected, but the visitor is still online only through The Commons.
+      b = await page(w, "state=contributor&roster=full&chats=on", "", new URL("/fixtureChatOak01", base).href);
+      try {
+        await waitFor(b, (s) => !!s.preview);
+        await pressText(b, "dialog.hc-preview button", "Join as listener");
+        const pending = await waitFor(b, (s) => s.waiting);
+        await open(b, "commons");
+        await pressText(b, ".oc-destinations button", "The Commons");
+        await click(b, ".oc-commons .online-count");
+        run.waiting = pending.waiting && await b.evaluate(`(() => {
+          const rows = [...document.querySelectorAll("#oc-online .players-rows li")];
+          const self = rows.filter(row => row.querySelector(".players-role").textContent === "You");
+          return self.length === 1 && self[0].closest("ul").getAttribute("aria-label") === "Ooga Chat" &&
+            document.querySelector(".oc-commons .online-count").textContent === rows.length + " online";
+        })()`);
+      } finally { b.close(); }
       b = await page(w, "state=contributor&roster=mixed&chats=on");
       try {
         // The Commons built (a contributor tab is made as it is first opened), its account row is measured in and out of a chat.
         await open(b, "commons", 900);
+        await click(b, ".oc-commons .online-count");
+        run.online = await b.evaluate(`(() => {
+          const section = document.getElementById("oc-online"), rows = [...section.querySelectorAll(".players-rows li")];
+          const app = rows.filter(row => row.closest("ul").getAttribute("aria-label") === "Ooga Chat");
+          const has = (name, role) => app.some(row => row.querySelector(".roster-label").textContent === name && row.querySelector(".players-role").textContent === role);
+          return !section.hidden && rows.length === 8 && app.length === 4 && has("sample-dune", "Speaker") && has("sample-gull", "Listener");
+        })()`);
+        await click(b, ".oc-online-back");
+        run.backToMessages = await b.evaluate('document.getElementById("oc-online").hidden && !!document.querySelector(".oc-commons .chat-form").offsetWidth');
         await open(b, "chat", 1200);
         run.contributorList = await chatNow(b);
         await click(b, ".hc-chats-head .foot-primary");
@@ -20651,6 +20677,23 @@ const oogaChatAppChecks = async () => {
         await b.sleep(1200);
         run.back = await chatNow(b);
         await b.evaluate(`document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+        // On compact screens the toolbar follows Messages. The roster must leave its confirmation usable.
+        await click(b, ".oc-shortcut");
+        await pressText(b, ".oc-destinations button", "The Commons");
+        await click(b, ".oc-commons .online-count");
+        await click(b, ".oc-commons .hc-end");
+        run.endFromRoster = await b.evaluate(`(() => {
+          const pop = document.querySelector(".oc-commons .hc-pop"), buttons = [...pop.querySelectorAll("button")];
+          return !!document.getElementById("oc-online").offsetWidth && !document.querySelector(".oc-commons .chat-form").offsetWidth &&
+            pop.querySelector(".hc-pop-head").textContent === "End this chat for everyone?" &&
+            document.activeElement === buttons[1] && buttons[1].textContent === "Cancel" && buttons.every(button => {
+              const r = button.getBoundingClientRect();
+              return r.width > 0 && r.height > 0 && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            });
+        })()`);
+        await pressText(b, ".hc-pop button", "Cancel");
+        await click(b, ".oc-online-back");
+        await open(b, "chat");
         await click(b, ".hc-end");
         await b.sleep(300);
         run.confirm = await chatNow(b);
@@ -20669,6 +20712,7 @@ const oogaChatAppChecks = async () => {
     }
     const hostedOk = Object.fromEntries(Object.entries(hostedRuns).map(([w, r]) => [w, {
       list: r.list.space === "list" && r.list.rows.join() === "Sample Oak's chat,Building DSB Land" && r.list.start === 0,
+      online: r.online && r.backToMessages && r.endFromRoster && r.waiting,
       accountVoice: r.contributorList.space === "list" && r.contributorList.accountVoice === 0 && r.hosting.accountVoice === 1 && r.hosting.accountLeave === 0,
       preview: r.preview.preview.title === "Sample Oak's chat" && r.preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /^4 listening · 2 waiting to speak$/.test(r.preview.preview.count)
         && !r.preview.preview.tag && r.preview.preview.inside && !r.cancelled.preview && r.cancelled.focus.startsWith("Sample Oak's chat"),
@@ -20712,7 +20756,7 @@ const oogaChatAppChecks = async () => {
       signedOut: r.signedOut.space === "off" && !r.signedOut.preview && r.signedOut.rows.length === 0 && r.signedOut.list.hidden && r.signedOut.list.kept === 0 && r.signedOut.list.signin,
       fits: Object.values(r).every((m) => typeof m !== "object" || !m.wide)
     }]));
-    record("Ooga Chat page hosted chats: signing in lists the live chats and joins none, and the panels share one hosted toolbar with no voice actions before joining; a listener's request is approved, its invite card takes the focus and Start speaking lands muted, and a host's mute mutes them and says so; a chat's preview shows its stage before joining, and joining as a speaker asks on a closed stage and speaks at once on an open one; a contributor starts a chat from the dialog (as its host, no Listen only on the shared toolbar, and no Leave chat until a co-host can take the chat over, then Leave chat choosing who; Back to chats keeping the chat, which leads the list in purple and goes back in, another chat's preview offering its host only ending theirs or Stay; a co-host whose connection dropped listed but not offered until back), approves a request from the queue, opens the stage (approving the one still waiting), mutes a speaker from their tile's menu, offers co-hosting (accepted, made a speaker, the three slots filled so Make co-host is dimmed with its reason, an offer withdrawn, one turned down), removes someone and lets them back, and ends the chat; signing out closes an open preview and takes the list and its chats away; a co-host offer's card is accepted onto the stage, comes back as the co-host leaves voice and is accepted again; the roster runs host, co-hosts, speakers, requests, then listeners, speaker rings distinguish chat and world sources, and the Requests chip stands right of the zone tag; at 1024 and 390 pixels with every pop-up on screen",
+    record("Ooga Chat page hosted chats: signing in lists the live chats and joins none, an app-only visitor waiting for a full chat counts once in Online Oogas, and the panels share one hosted toolbar with no voice actions before joining; a listener's request is approved, its invite card takes the focus and Start speaking lands muted, and a host's mute mutes them and says so; a chat's preview shows its stage before joining, and joining as a speaker asks on a closed stage and speaks at once on an open one; a contributor starts a chat from the dialog (as its host, no Listen only on the shared toolbar, and no Leave chat until a co-host can take the chat over, then Leave chat choosing who; Back to chats keeping the chat, which leads the list in purple and goes back in, another chat's preview offering its host only ending theirs or Stay; a co-host whose connection dropped listed but not offered until back), approves a request from the queue, opens the stage (approving the one still waiting), mutes a speaker from their tile's menu, offers co-hosting (accepted, made a speaker, the three slots filled so Make co-host is dimmed with its reason, an offer withdrawn, one turned down), removes someone and lets them back, cancels End chat over Online Oogas, and ends the chat from the stage; signing out closes an open preview and takes the list and its chats away; a co-host offer's card is accepted onto the stage, comes back as the co-host leaves voice and is accepted again; the roster runs host, co-hosts, speakers, requests, then listeners, speaker rings distinguish chat and world sources, and the Requests chip stands right of the zone tag; at 1024 and 390 pixels with every pop-up on screen",
       Object.values(hostedOk).every((w) => Object.values(w).every(Boolean)), JSON.stringify({ hostedOk, hostedRuns }));
 
     // A host's own chat (the account hosting one already, as after a reload) leads the list as theirs, with no Start a
@@ -27033,25 +27077,23 @@ const hubChat = { name: "ooga chat", why: "regression: Chat releases pre-focus m
     BL.chat.heard([], false, { clientId: window.__chatSent.at(-1).clientId, accepted: true });
     return { pending, sent: window.__chatSent, cleared: input.value === "" && document.getElementById("chat-send").disabled && document.getElementById("chat-left").textContent === "160" }; })()`);
   await b.key("Escape");
-  const inputTransitions = [];
-  for (const id of ["chat-input", "chat-display"]) {
-    await b.evaluate(`__ooga.controls.reset(); document.activeElement.blur(); document.getElementById("scene").focus();`);
-    await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
-    const held = await b.evaluate("__ooga.controls.read().y");
-    await b.evaluate(`document.getElementById(${JSON.stringify(id)}).focus();`);
-    await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
-    const released = await b.evaluate("__ooga.controls.read().y");
-    await b.key("w");
-    const isolated = await b.evaluate("__ooga.controls.read().y");
-    await b.evaluate(`document.getElementById(${JSON.stringify(id)}).dispatchEvent(new CompositionEvent("compositionstart"));`);
-    await b.key("Escape");
-    const composing = await b.evaluate(`document.activeElement.id === ${JSON.stringify(id)}`);
-    await b.evaluate(`document.getElementById(${JSON.stringify(id)}).dispatchEvent(new CompositionEvent("compositionend"));`);
-    await b.key("Escape");
-    const escapedInput = await b.evaluate(`({ y: __ooga.controls.read().y, focus: document.activeElement.id, open: document.getElementById("sheet").dataset.open })`);
-    inputTransitions.push({ id, held, released, isolated, composing, ...escapedInput });
-  }
-  record("ooga chat: both editors release movement held before focus, isolate typed movement and retain IME-safe Escape", inputTransitions.every(r => r.held === 1 && r.released === 0 && r.isolated === 0 && r.composing && r.y === 0 && r.focus === "rail-menu" && r.open === "true"), JSON.stringify(inputTransitions));
+  await b.evaluate(`__ooga.controls.reset(); document.activeElement.blur(); document.getElementById("scene").focus();`);
+  await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
+  const held = await b.evaluate("__ooga.controls.read().y");
+  await b.evaluate(`document.getElementById("chat-input").focus();`);
+  await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
+  const released = await b.evaluate("__ooga.controls.read().y");
+  await b.key("w");
+  const isolated = await b.evaluate("__ooga.controls.read().y");
+  await b.evaluate(`document.getElementById("chat-input").dispatchEvent(new CompositionEvent("compositionstart"));`);
+  await b.key("Escape");
+  const composing = await b.evaluate(`document.activeElement.id === "chat-input"`);
+  await b.evaluate(`document.getElementById("chat-input").dispatchEvent(new CompositionEvent("compositionend"));`);
+  await b.key("Escape");
+  const escapedInput = await b.evaluate(`({ y: __ooga.controls.read().y, focus: document.activeElement.id, open: document.getElementById("sheet").dataset.open })`);
+  record("ooga chat: the composer releases movement held before focus, isolates typed movement and retains IME-safe Escape",
+    held === 1 && released === 0 && isolated === 0 && composing && escapedInput.y === 0 && escapedInput.focus === "rail-menu" && escapedInput.open === "true",
+    JSON.stringify({ held, released, isolated, composing, ...escapedInput }));
   // Exercise the responsive default drawer before the separately resized-panel keyboard check.
   await b.evaluate(`document.querySelector("#sheet .sheet-drag").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
   const keyboardLayouts = [];
@@ -27062,36 +27104,34 @@ const hubChat = { name: "ooga chat", why: "regression: Chat releases pre-focus m
       // CDP can acknowledge the metrics before matchMedia's change event docks the sheet.
       // Wait for the real layout before installing the synthetic keyboard viewport.
       const laidOut = await untilPage(b, `innerWidth === ${width} && innerHeight === ${height} && document.getElementById("sheet").dataset.dock === "bottom"`);
-      for (const id of ["chat-input", "chat-display"]) {
-        keyboardLayouts.push(await b.evaluate(`(() => {
-          const sheet = document.getElementById("sheet"), field = document.getElementById(${JSON.stringify(id)}), viewport = visualViewport;
-          const saved = Object.fromEntries(["height", "offsetTop"].map(key => [key, Object.getOwnPropertyDescriptor(viewport, key)]));
-          const measure = () => { const r = sheet.getBoundingClientRect(), f = field.getBoundingClientRect(), grip = sheet.querySelector(".sheet-edge-n").getBoundingClientRect(), panel = document.getElementById("chat-panel").getBoundingClientRect(); return { bottom: parseFloat(getComputedStyle(sheet).bottom), top: r.top, edge: r.bottom, gripTop: grip.top, fieldTop: f.top, fieldBottom: f.bottom, panelTop: panel.top, panelBottom: panel.bottom }; };
-          try {
-            field.focus();
-            Object.defineProperty(viewport, "height", { configurable: true, value: innerHeight - 212 });
-            Object.defineProperty(viewport, "offsetTop", { configurable: true, value: 12 });
-            viewport.dispatchEvent(new Event("resize"));
-            const resized = measure();
-            viewport.dispatchEvent(new Event("scroll"));
-            const scrolled = measure(), focused = document.activeElement === field;
-            field.blur();
-            const cleared = !sheet.style.getPropertyValue("--chat-keyboard") && !sheet.style.getPropertyValue("--chat-viewport");
-            viewport.dispatchEvent(new Event("resize"));
-            const detached = !sheet.style.getPropertyValue("--chat-keyboard") && !sheet.style.getPropertyValue("--chat-viewport");
-            return { laidOut: ${laidOut}, viewport: [innerWidth, innerHeight], id: field.id, resized, scrolled, focused, cleared, detached, visibleTop: 12, visibleBottom: innerHeight - 200 };
-          } finally {
-            field.blur();
-            for (const key of ["height", "offsetTop"]) { if (saved[key]) Object.defineProperty(viewport, key, saved[key]); else delete viewport[key]; }
-          }
-        })()`));
-      }
+      keyboardLayouts.push(await b.evaluate(`(() => {
+        const sheet = document.getElementById("sheet"), field = document.getElementById("chat-input"), viewport = visualViewport;
+        const saved = Object.fromEntries(["height", "offsetTop"].map(key => [key, Object.getOwnPropertyDescriptor(viewport, key)]));
+        const measure = () => { const r = sheet.getBoundingClientRect(), f = field.getBoundingClientRect(), grip = sheet.querySelector(".sheet-edge-n").getBoundingClientRect(), panel = document.getElementById("chat-panel").getBoundingClientRect(); return { bottom: parseFloat(getComputedStyle(sheet).bottom), top: r.top, edge: r.bottom, gripTop: grip.top, fieldTop: f.top, fieldBottom: f.bottom, panelTop: panel.top, panelBottom: panel.bottom }; };
+        try {
+          field.focus();
+          Object.defineProperty(viewport, "height", { configurable: true, value: innerHeight - 212 });
+          Object.defineProperty(viewport, "offsetTop", { configurable: true, value: 12 });
+          viewport.dispatchEvent(new Event("resize"));
+          const resized = measure();
+          viewport.dispatchEvent(new Event("scroll"));
+          const scrolled = measure(), focused = document.activeElement === field;
+          field.blur();
+          const cleared = !sheet.style.getPropertyValue("--chat-keyboard") && !sheet.style.getPropertyValue("--chat-viewport");
+          viewport.dispatchEvent(new Event("resize"));
+          const detached = !sheet.style.getPropertyValue("--chat-keyboard") && !sheet.style.getPropertyValue("--chat-viewport");
+          return { laidOut: ${laidOut}, viewport: [innerWidth, innerHeight], id: field.id, resized, scrolled, focused, cleared, detached, visibleTop: 12, visibleBottom: innerHeight - 200 };
+        } finally {
+          field.blur();
+          for (const key of ["height", "offsetTop"]) { if (saved[key]) Object.defineProperty(viewport, key, saved[key]); else delete viewport[key]; }
+        }
+      })()`));
     }
   } finally {
     await b.send("Emulation.clearDeviceMetricsOverride");
     await untilPage(b, `innerWidth === ${originalViewport.width} && innerHeight === ${originalViewport.height} && document.getElementById("sheet").dataset.dock === ${JSON.stringify(originalViewport.dock)}`);
   }
-  record("ooga chat: portrait and both landscape editors lift above the keyboard, stay within the visual viewport and clear positioning/listeners on blur", keyboardLayouts.every(r => r.laidOut && r.focused && r.cleared && r.detached && [r.resized, r.scrolled].every(m => m.bottom === 200 && m.top >= r.visibleTop && m.gripTop >= r.visibleTop && m.edge <= r.visibleBottom + 1 && m.fieldTop >= m.panelTop - 1 && m.fieldBottom <= m.panelBottom + 1)), JSON.stringify(keyboardLayouts));
+  record("ooga chat: the composer lifts above the keyboard in portrait and both landscape sizes, stays within the visual viewport and clears positioning/listeners on blur", keyboardLayouts.every(r => r.laidOut && r.focused && r.cleared && r.detached && [r.resized, r.scrolled].every(m => m.bottom === 200 && m.top >= r.visibleTop && m.gripTop >= r.visibleTop && m.edge <= r.visibleBottom + 1 && m.fieldTop >= m.panelTop - 1 && m.fieldBottom <= m.panelBottom + 1)), JSON.stringify(keyboardLayouts));
   await b.evaluate(`document.querySelector("#sheet .sheet-edge-n").dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowUp", bubbles:true}))`);
   const retainedSize = await b.evaluate(`(async () => {
     const sheet = document.getElementById("sheet"), input = document.getElementById("chat-input"), viewport = visualViewport, originalDock = sheet.dataset.dock;
@@ -49940,7 +49980,7 @@ const hubPrivateChat = { name: "private chat", why: "rule: two players who hold 
       && after.late.phase === "idle" && after.late.sent.map((m) => m.op + m.to).join() === "end3" && after.late.after === "idle" && after.late.locks[3] === "open",
     JSON.stringify({ endedLocks: after.endedLocks, cyAsked: after.cyAsked, cancelled: after.cancelled, late: after.late }));
 } };
-// Rule (docs/ooga-chat-hosts.md, Who the island sees in chats): Online Oogas ends with Ooga Chats, one button a live
+// Rule (docs/ooga-chat-hosts.md, Who the island sees in chats): Online Oogas ends with Active chats, one button a live
 // hosted chat, busiest first, its title and how many speak and listen, the visitor's own marked; a press opens the chat's
 // preview, whose Join as listener opens it in the Ooga Chat tab (Change chats? first from another chat), and "N online"
 // adds each chat's Ooga Chat app count; saved to untracked/in-ooga-chat at 1280 and 390 pixels, the group and a preview.
@@ -49980,7 +50020,7 @@ const hubInOogaChat = (phone) => ({ name: phone ? "in ooga chat phone" : "in oog
   await b.sleep(200);
   const look = () => b.evaluate(`(() => {
     const panel = document.getElementById("players-panel"), groups = [...document.querySelectorAll("#players-list .players-group")];
-    const last = groups.at(-1), chats = last && last.querySelector("h3").textContent === "Ooga Chats" ? [...last.querySelectorAll(".players-chat-open")] : [];
+    const last = groups.at(-1), chats = last && last.querySelector("h3").textContent === "Active chats" ? [...last.querySelectorAll(".players-chat-open")] : [];
     const inside = (e) => { const r = e.getBoundingClientRect(), p = panel.getBoundingClientRect(); return r.width > 0 && r.left >= p.left - 1 && r.right <= p.right + 1; };
     return { headings: groups.map((g) => g.querySelector("h3").textContent),
       rows: chats.map((e) => e.querySelector(".players-chat-title").textContent + "=" + e.querySelector(".players-chat-counts").textContent + (e.querySelector(".players-chat-here").hidden ? "" : "=here")),
@@ -50037,7 +50077,7 @@ const hubInOogaChat = (phone) => ({ name: phone ? "in ooga chat phone" : "in oog
   const gone = await untilRoom((r) => /That chat has ended/.test(r.toast));
   await b.evaluate(`(() => { __inChats.room({ t: "chat-summary", chat: "EEEEEEEEEEEEEEEE", title: "", speakers: 0, listeners: 0, app: 0 }); BL.chatCall.leave(); __inChats.toPlayers(); })()`);
   await b.sleep(200);
-  record(`in ooga chat${phone ? " (390 px)" : ""}: a chat pressed in Ooga Chats opens its preview (its stage, the Open stage tag, its counts, Join as listener focused, on screen) over Online Oogas; Join as listener opens it in the Ooga Chat tab and its row then reads "You're in this chat", and pressing it again only shows that tab; from another chat the preview says what joining does there: its host is told to end it first, with End chat and join and Stay in place of the ways in, Stay keeping the chat and giving the row the focus back, and anyone else is told joining leaves it, Join as listener moving; a chat no longer listed is said to have ended`,
+  record(`in ooga chat${phone ? " (390 px)" : ""}: a chat pressed in Active chats opens its preview (its stage, the Open stage tag, its counts, Join as listener focused, on screen) over Online Oogas; Join as listener opens it in the Ooga Chat tab and its row then reads "You're in this chat", and pressing it again only shows that tab; from another chat the preview says what joining does there: its host is told to end it first, with End chat and join and Stay in place of the ways in, Stay keeping the chat and giving the row the focus back, and anyone else is told joining leaves it, Join as listener moving; a chat no longer listed is said to have ended`,
     previewed?.title === "Lightning dev call" && previewed.open && previewed.stage === 3 && previewed.count === "12 listening · 1 waiting to speak" && previewed.join === "Join as listener,Join as speaker" && previewed.focus === "Join as listener" && previewed.inside && previewed.shown
       && joined.room === "AAAAAAAAAAAAAAAA" && joined.cloud && !joined.preview && marked.rows.includes("Lightning dev call=3 speaking · 12 listening=here")
       && again.room === "AAAAAAAAAAAAAAAA" && again.cloud && !againPop
@@ -50054,12 +50094,12 @@ const hubInOogaChat = (phone) => ({ name: phone ? "in ooga chat phone" : "in oog
   await b.sleep(100);
   const ended = await look();
   await b.evaluate(`(() => { const W = __inChats; window.fetch = W.fetch; window.WebSocket = W.WebSocket; })()`);
-  record(`in ooga chat${phone ? " (390 px)" : ""}: Online Oogas ends with Ooga Chats, one button a live hosted chat, busiest first then by title, its whole title and its counts under it (a count of nobody left out), "N online" adding the room's one number in chats through the app (each account once, island players left out), following each chat's changes and gone with the last chat; nothing clipped or wider than the panel`,
-    first.headings.at(-1) === "Ooga Chats" && first.headings.filter((h) => h === "Ooga Chats").length === 1
+  record(`in ooga chat${phone ? " (390 px)" : ""}: Online Oogas ends with Active chats, one button a live hosted chat, busiest first then by title, its whole title and its counts under it (a count of nobody left out), "N online" adding the room's one number in chats through the app (each account once, island players left out), following each chat's changes and gone with the last chat; nothing clipped or wider than the panel`,
+    first.headings.at(-1) === "Active chats" && first.headings.filter((h) => h === "Active chats").length === 1
       && first.rows.join("|") === "Bitcoin office hours=3 speaking · 12 listening|Lightning dev call=3 speaking · 12 listening|Quiet room=4 listening|Routing fees, channel liquidity and the rebalancer at work=1 speaking · 1 listening"
       && first.buttons && first.fits && first.whole && !first.wide && first.chip === "21 online" && first.online === 21
       && changed.rows[0] === "Quiet room=1 speaking · 40 listening" && changed.chip === "58 online"
-      && !ended.headings.includes("Ooga Chats") && ended.chip === "2 online",
+      && !ended.headings.includes("Active chats") && ended.chip === "2 online",
     JSON.stringify({ first, changed, ended }));
 } });
 scene("hub", { label: "join alerts", query: "pos=0", steps: [hubJoinAlerts] });
@@ -62077,6 +62117,7 @@ const chatClientChecks = async () => {
   const sheet = document.getElementById("sheet"), panel = document.getElementById("chat-panel");
   sheet.dataset.open = "false"; panel.hidden = true; panel.dataset.panel = "chat"; panel.owner = sheet;
   const sheetApi = { visible(panel) { const owner = panel.closest(".sheet"); return !!owner && !panel.hidden && !owner.hidden && owner.dataset.open === "true"; },
+    selectTab(name, viewed) { this.selected = viewed && name; },
     badges: {}, inPanel: false, viewed: null, setBadge(name, count) { this.badges[name] = count; }, watchViews(panel, fn) { this.viewed = fn; }, attending() { return sheetApi.inPanel; } };
   const sent = [], window = { BL: { sheet: sheetApi, net: { state: { chatUnicode: true }, CHAT_MAX: 160, CHAT_KEEP: 100, subscribe() {}, subscribeChat() {}, sendChat(text, clientId) { sent.push({ text, clientId }); return true; } }, donations: { sanitize: (text, max) => String(text || "").replace(/[^\w .,!?'@#:-]/g, "").trim().slice(0, max) } }, crypto: { randomUUID: () => "id-" + ++uuid }, matchMedia: () => ({ matches: true, addEventListener() {} }), setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); } };
   runInNewContext(await readFile(join(root, "src/js/chat-policy.js"), "utf8"), { window });
@@ -62084,6 +62125,9 @@ const chatClientChecks = async () => {
   runInNewContext(await readFile(join(root, "src/js/chat.js"), "utf8"), { window, document, MutationObserver: class { observe() {} }, Intl });
   const C = window.BL.chat, input = nodes.get("chat-input"), send = nodes.get("chat-send"), status = nodes.get("chat-status-text"), edit = text => { input.value = text; input.handlers.input(); }, submit = () => nodes.get("chat-form").handlers.submit({ preventDefault() {} }), receipt = id => C.heard([], false, { clientId: id, accepted: true });
   C.account({ backend: true, me: { id: 1, login: "Tester" }, room: "live" });
+  const chip = nodes.get("chat-room"), active = !chip.disabled;
+  chip.handlers.click();
+  const rosterOpened = active && sheetApi.selected === "players" && document.activeElement === nodes.get("players-list");
   edit("hello"); submit(); const first = sent.at(-1)?.clientId, waiting = send.disabled;
   for (const fn of [...timers.values()]) fn();
   const uncertain = !send.disabled && status.textContent.includes("uncertain"); submit(); const stable = sent.at(-1)?.clientId === first;
@@ -62105,12 +62149,13 @@ const chatClientChecks = async () => {
   C.heard([line(16)], false); unread.push(badge());
   C.heard([{ id: 1, login: "tester", name: "Display", text: "hello" }], true);
   C.account({ backend: true, me: null, room: "off", logoutEpoch: 1 }); receipt(second); unread.push(badge());
+  record("rule: the live Commons count opens Online Oogas as viewed and goes inactive on sign-out", rosterOpened && chip.disabled);
   record("ooga chat unread: arrival lines and the visitor's own never count; a rejoin counts only newer lines, once; nothing counts while in the panel; looking clears it, and so does signing out",
     unread.join() === "0,1,2,2,0,1,0", unread.join());
   record("ooga chat client: lost receipts time out to a stable retry; edited identical drafts and newer sends survive old receipts; explicit logout clears local text; Unicode, invalid controls and old-server gating use the shared policy", waiting && uncertain && stable && revision && late && policy && unicode && gated && restored && input.value === "" && C.stats.lines === 0 && timers.size === 0, JSON.stringify({ waiting, uncertain, stable, revision, late, policy, lines: C.stats.lines, timers: timers.size }));
 };
 // A rename from the island or Ooga Chat (worker/src/renames.js) reaches an open page with no rejoin: another player's
-// record and the roster, and the page's own account in place (its own rename's answer checks it is the same object).
+// record and the roster, and the page's own account in place.
 const renameWireChecks = async BL => {
   const f = netFixture(BL, () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ player: { id: 71, login: "Tester", display: "Tester" } }) }), 0);
   await f.net.start();
@@ -62295,9 +62340,9 @@ const playersColumnChecks = async BL => {
     const walk = (n) => { if (n.tagName === "li") lis.push(n); for (const c of n.children || []) if (c.tagName) walk(c); };
     walk(list);
     const shape = (li) => li.children.map((c) => c.className).join(" ");
-    // Each row's name, the heading of its group and its presence dot.
+    // Each row's name, the heading of its group, its presence dot and any hosted role.
     const label = (li) => li.querySelector(".roster-label")?.textContent || "";
-    const where = lis.map((li) => [label(li), li.parentNode?.parentNode?.children[0]?.textContent || "", li.querySelector(".roster-presence")?.dataset.online || ""]);
+    const where = lis.map((li) => [label(li), li.parentNode?.parentNode?.children[0]?.textContent || "", li.querySelector(".roster-presence")?.dataset.online || "", li.querySelector(".players-role")?.textContent || ""]);
     const bea = lis.find(li => label(li) === "Bea");
     const viewOnly = bea?.querySelector(".players-name-toggle").disabled && bea.querySelector(".players-look").hidden &&
       bea.querySelector(".players-link").hidden && bea.querySelector(".roster-voice").hidden;
@@ -62309,7 +62354,9 @@ const playersColumnChecks = async BL => {
       list.click({ target: link });
       return true;
     };
-    return { rows: lis.length, shapes: lis.map(shape), where, viewOnly, chip: display().chip, display, linked };
+    const hide = () => { window.BL.sheet.visible = () => false; handlers.sheetchange(); };
+    const people = () => list.querySelector(".players-role")?.textContent || "";
+    return { rows: lis.length, shapes: lis.map(shape), where, viewOnly, chip: display().chip, display, linked, hide, people };
   };
   // Regression #1483. A hidden panel misses the lift, then opens after the source Room removed the body.
   const f = netFixture(BL, () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ player: { id: 71, login: "Tester" } }) }), 0);
@@ -62347,11 +62394,27 @@ const playersColumnChecks = async BL => {
       arrived.chip === "1 online" && !arrived.peer && !arrived.inert && !arrived.hidden && arrived.heading === "Ember Den Aquarium" &&
       failed.chip === "Offline" && failed.hidden && !failed.inert, JSON.stringify({ during, below, notices, moving, arrived, failed }));
   f.net.dispose();
+  // Replacing a signed-in tab ends the socket even when the panel is out of sight.
+  const tab = netFixture(BL, () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ player: { id: 71, login: "Tester" } }) }));
+  await tab.net.start();
+  const send = data => tab.sockets[0].onmessage({ data: JSON.stringify(data) });
+  send({ t: "welcome", you: { id: 71 }, now: Date.now(), players: [], features: ["chat-summary-v1"], chatOnline: 1,
+    chatPeople: [{ id: "gh:9", login: "zed", display: "Zed", speaking: true }] });
+  const visible = await rowsOf([], tab.net), hidden = await rowsOf([], tab.net);
+  hidden.hide();
+  const showing = visible.people() === "Speaker" && hidden.people() === "Speaker";
+  send({ t: "kick", reason: "replaced" });
+  record("regression: a replaced socket drops hosted chat participants from open and hidden Online Oogas panels",
+    showing && !!tab.net.state.me && !visible.people() && !hidden.people(), JSON.stringify({ showing, open: visible.people(), hidden: hidden.people() }));
+  tab.net.dispose();
   const cells = await rowsOf();
-  const inChats = await rowsOf([{ id: "gh:2", login: "bea", display: "Bea", speaking: false }, { id: "gh:9", login: "zed", display: "Zed", speaking: true }, { id: "x:5", login: "xo", display: "Xo", speaking: false }]);
+  const inChats = await rowsOf([{ id: "gh:1", login: "me", display: "Me", speaking: false }, { id: "gh:2", login: "bea", display: "Bea", speaking: false },
+    { id: "gh:9", login: "zed", display: "Zed", speaking: true }, { id: "x:2", login: "xo", display: "Xo", speaking: false }]);
   const app = inChats.where.filter(([, group]) => group === "Ooga Chat");
-  record("Online Oogas lists nobody in hosted chats through Ooga Chat one by one (its Ooga Chats group lists the chats instead); one also on the island is listed once, as a player",
-    app.length === 0 && inChats.where.every(([name]) => name !== "Xo" && name !== "Zed") && inChats.where.filter(([name]) => name === "Bea").length === 1,
+  record("rule: Online Oogas lists app speakers and listeners under Ooga Chat, keeps each island account once and distinguishes X from GitHub",
+    app.length === 2 && app.some(([name,, dot, role]) => name === "Zed" && dot === "cloud" && role === "Speaker") &&
+      app.some(([name,, dot, role]) => name === "Xo" && dot === "listener" && role === "Listener") && inChats.rows === 5 &&
+      ["Bea", "Me"].every(who => inChats.where.some(([name, group]) => name === who && group === "The Island")),
     JSON.stringify(inChats.where));
   const css = await readFile(join(root, "src/style.css"), "utf8");
   const ruleOf = (selector) => { const i = css.indexOf(`\n${selector} {`); return i < 0 ? "" : css.slice(i, css.indexOf("}", i)); };
@@ -62366,13 +62429,8 @@ const playersColumnChecks = async BL => {
     JSON.stringify({ cells, tracks, columns }));
 };
 const chatAccountChecks = async BL => {
-  const requests = [], player = { id: 71, login: "Tester", display: "Tester" };
-  let release = null;
-  const f = netFixture(BL, async (url, options = {}) => {
-    requests.push({ url, ...options });
-    if (options.method === "PATCH" && JSON.parse(options.body).display === "Delayed") await new Promise(resolve => { release = resolve; });
-    return { ok: true, headers: { get: () => "application/json" }, json: async () => ({ player: { ...player, display: options.method === "PATCH" ? JSON.parse(options.body).display : player.display } }) };
-  });
+  const player = { id: 71, login: "Tester", display: "Tester" };
+  const f = netFixture(BL, () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ player }) }));
   f.location.pathname = "/factory"; f.location.search = "?view=underground"; f.net.login();
   const noBackendLogin = f.navigations.length === 0 && f.savedViews === 0;
   await f.net.start();
@@ -62381,11 +62439,14 @@ const chatAccountChecks = async BL => {
     const url = new URL(value, "https://fixture.invalid");
     return url.pathname === "/auth/login" && url.searchParams.get("next") === "/";
   });
-  const before = f.calls, invalid = await f.net.setDisplay("bad <b>name</b>"), blocked = !invalid.ok && f.calls === before;
-  const changed = await f.net.setDisplay("New Name"), renamed = changed.ok && f.net.state.me.display === "New Name" && f.sockets.length === 2 && requests.at(-1).method === "PATCH" && f.net.state.logoutEpoch === 0;
-  const delayed = f.net.setDisplay("Delayed"); await Promise.resolve();
-  await f.net.logout(); release(); const stale = await delayed;
-  record("ooga account: display updates use the existing PATCH API and fresh room connection; unsupported characters make no request; explicit logout clears identity and a late edit cannot revive it", loginAtHub && blocked && renamed && !stale.ok && f.net.state.me === null && f.net.state.room === "off" && f.net.state.logoutEpoch === 1, JSON.stringify({ loginAtHub, noBackendLogin, navigations: f.navigations, savedViews: f.savedViews, blocked, renamed, stale, epoch: f.net.state.logoutEpoch }));
+  const invalid = BL.profilePolicy.clean({ display: "bad <b>name</b>" }), valid = BL.profilePolicy.clean({ display: "New Name" });
+  const socket = f.sockets[0];
+  await f.net.logout();
+  record("ooga account: login returns to the hub, Your Ooga rejects markup in names and logout detaches the old socket and clears identity",
+    loginAtHub && !!invalid.errors.display && !invalid.profile.display && valid.profile.display === "New Name" &&
+      socket.onmessage === null && f.net.state.me === null && f.net.state.room === "off" && f.net.state.logoutEpoch === 1,
+    JSON.stringify({ loginAtHub, noBackendLogin, navigations: f.navigations, savedViews: f.savedViews, invalid, valid, epoch: f.net.state.logoutEpoch }));
+  f.net.dispose();
   const revoked = netFixture(BL, () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ player }) }));
   await revoked.net.start();
   revoked.sockets[0].onmessage({ data: JSON.stringify({ t: "kick", reason: "revoked" }) });
@@ -65896,6 +65957,18 @@ const oogaChatChecks = async () => {
   };
   record("Ooga Chat bootstrap: a missing or foreign answer is unavailable, another revision or protocol is stale, paths stay same-origin and production never takes demo payments",
     Object.values(contract).every(Boolean), JSON.stringify(contract));
+
+  const town = load(["src/js/chat-policy.js", "src/js/reaction-policy.js", "src/ooga-chat/ooga-chat-commons.js"], { window: {} }).oogaChatCommons.create();
+  const welcome = { t: "community", op: "welcome", v: 1, you: { id: 1, login: "ana" }, players: [{ id: 2, login: "bea" }] };
+  town.apply({ ...welcome, chatPeople: [{ id: "gh:1", login: "ana", speaking: true }], chatOnline: 1, chatMine: true });
+  town.apply({ t: "chat", id: 4, login: "bea", text: "Hi" });
+  const present = town.state.players.has(2) && town.state.chatPeople[0]?.speaking && town.state.chatOnline === 1 && town.state.chatMine;
+  town.clearRoster();
+  const rosterCleared = !town.state.players.size && !town.state.chatPeople.length && !town.state.chatOnline && !town.state.chatMine;
+  town.apply(welcome);
+  record("regression: Ooga Chat forgets participants at disconnect and keeps Commons messages across reconnect",
+    present && rosterCleared && town.state.players.has(2) && !town.state.chatPeople.length && town.state.lines[0]?.text === "Hi",
+    JSON.stringify({ present, rosterCleared, lines: town.state.lines.length }));
 
   // The session (identity protocol 1) and the sign-in return: only a GitHub account the server reports eligible may
   // speak or see the contributor tabs; X never does, whatever its answer or handle claims; identity is the principal.

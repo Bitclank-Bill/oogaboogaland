@@ -10,6 +10,7 @@ import { verifyFallbacks } from "../../scripts/character-fallbacks.mjs";
 import { digestOf } from "../src/character-repos.js";
 import { sourceOf } from "../../scripts/character-bake.mjs";
 import { ownerGuide } from "../../scripts/character-audit.mjs";
+import { compareAudits } from "../../scripts/compare-cast-audits.mjs";
 import { expandCast, expandHelpers, helperKeys, personalSource, rebuildCast, sharedHelpers } from "../../scripts/character-helpers.mjs";
 import { parseMainRoom } from "../src/main-room.js";
 
@@ -19,6 +20,43 @@ const scratch = t => {
   return root;
 };
 const text = path => readFileSync(path, "utf8");
+
+test("contract: cast comparisons distinguish publication updates from changed offline or same-body evidence", t => {
+  const before = scratch(t), after = scratch(t), handle = "example";
+  const body = { handle, differences: [], digest: "a".repeat(64), samples: "b".repeat(64) };
+  const row = { handle, source: "c".repeat(64), kind: "fresh", artwork: "separate", helpers: [], references: [],
+    differences: [], candidate: body, publication: { ...body }, status: "identical body" };
+  const write = (dir, rows = [row]) => writeFileSync(join(dir, "audit.json"), JSON.stringify(rows));
+  for (const dir of [before, after]) {
+    write(dir);
+    for (const label of ["fresh", "fresh-portrait", "chat", "published", "published-portrait"])
+      writeFileSync(join(dir, handle + "-" + label + ".png"), label);
+  }
+  const compare = () => compareAudits(before, after, [handle]);
+  assert.deepEqual(compare(), { cast: 1, images: 5, review: [], publications: [], maintenance: [] });
+  writeFileSync(join(after, "example-published.png"), "new owner design");
+  assert.deepEqual(compare().review[0].fields, ["sheet"]);
+  row.status = "review differences";
+  row.publication.digest = "d".repeat(64);
+  row.helpers.push("b");
+  write(after);
+  assert.deepEqual(compare().review, []);
+  assert.deepEqual(compare().publications[0].images, ["sheet"]);
+  assert.deepEqual(compare().maintenance[0].fields, ["helpers"]);
+  body.samples = "e".repeat(64);
+  write(after);
+  writeFileSync(join(after, "example-chat.png"), "changed tile");
+  assert.deepEqual(compare().review.map(r => r.reason), ["island", "offline Chat artwork"]);
+  assert.equal(compareAudits(before, before, [handle, "missing"]).review[0].reason, "missing baseline");
+  write(after, [row, row]);
+  assert.throws(compare, /duplicate/);
+  write(after, [{ ...row, handle: "../outside" }]);
+  assert.throws(compare, /Invalid/);
+  write(after);
+  rmSync(join(after, "example-chat.png"));
+  symlinkSync(join(before, "example-chat.png"), join(after, "example-chat.png"));
+  assert.throws(compare, /regular file/);
+});
 
 test("contract: shared helpers stay in OBL and restore the exact authoring source for wardrobe fits", () => {
   const first = "  const CROWN = [1, 2];\n  const arms = k => k.arms;\n  const legs = k => k.boots;\n";

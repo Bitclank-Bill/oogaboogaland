@@ -439,6 +439,33 @@ quoted names in top-level JS files under `src/js`, `src/ooga-chat` and
 credits or artwork and miss indirect dependencies. No result authorizes
 removing a fallback, transferring permissions or changing the Chat atlas.
 
+### Compare two cast audits
+
+Keep both local directories, including their PNGs. Use the same machine,
+browser and public snapshot to check an island change. Use a newer public
+snapshot to see which owners have updated their personal designs.
+
+```sh
+node scripts/compare-cast-audits.mjs untracked/before untracked/after
+```
+
+The command reads the current custom roster and prints a local JSON report.
+Keep it private with the audit directories.
+
+- `review` lists roster gaps, changes to the island candidate or historical
+  Chat artwork, and different evidence for an unchanged published body.
+  Any entry sets a failing exit status. Missing files and invalid or
+  incomplete comparisons also stop the command.
+- `images` counts the directly comparable sheets, portraits and Chat crops.
+- `publications` lists new body digests and changes in listing coverage.
+  When both bodies exist it names the changed images. An unlisted body
+  may just be absent from this snapshot. Preserve owner changes.
+- `maintenance` flags changed helper lists, source stamps, reference lists,
+  offline status and checkout results to inspect separately.
+
+A match covers the recorded samples only. The report cannot certify
+ownership or authorize publication, removal or an archive pin.
+
 ### Individual checks and exports
 
 Start with the owner’s approval and the current reviewed cast file. Use the

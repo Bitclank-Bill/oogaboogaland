@@ -318,8 +318,10 @@ every intermediate angle. Each member's swept box must also clear the
 swept faces of unrelated parts, including hidden ones. Conservative boxes
 can reject a close fit. Reduced motion jumps to the same final pose after
 the same clearance checks. Before a turn starts or reverses, OBL checks the
-same swept boxes against the local player and nearby visitors. This blocks
-an obstructed turn. It does not add a solid obstacle to the walking map.
+same swept boxes against the local player and nearby visitors. If someone
+steps into the swept area during a turn, the whole group pauses until they
+leave. The turn then continues from the last visible angle. This applies to
+the decoration only. Players can still walk freely through the room.
 
 Yaw is in radians from −π to π. Feeding has reach 0.1–2 m, one to
 16 distinct node names in each disjoint group, label `FEED`, a plain
