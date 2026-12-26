@@ -65987,7 +65987,7 @@ const terrainParityChecks = (BL, island) => {
     h.update(new Uint8Array(Float64Array.from(g.verts).buffer));
     const row = new Float64Array(80);
     for (let n = 0; n < faces.length; n++) {
-      const f = faces[n], c = f.color || [];
+      const f = BL.compactGeometry.copyFace(g, n), c = f.color || [];
       row[0] = f.i.length; for (let k = 0; k < f.i.length; k++) row[1 + k] = f.i[k];
       row[f.i.length + 1] = c[0] ?? -1; row[f.i.length + 2] = c[1] ?? -1; row[f.i.length + 3] = c[2] ?? -1; row[f.i.length + 4] = f.emissive || 0;
       h.update(new Uint8Array(row.buffer, 0, (f.i.length + 5) * 8));
@@ -71059,6 +71059,43 @@ const unitChecks = async () => {
   for (const steps = BL.rockGuides.createSteps({ island, sealed: [] }, { until: 0, budget: 0, work: 0 }); !(rockGuides = steps.next()).done;);
   rockGuides = rockGuides.value;
   globalThis.__ooga = { island, headquarters: { rockGuides } };
+  {
+    // The ground stood as 367,000 face objects for as long as the island did, twice over while it was built.
+    const C = BL.compactGeometry, geo = island.geometry, data = C.storageOf(geo), halls = [island.headquarters, island.headquarters.basement];
+    const parts = (geometry) => BL.terrainCutaway.createRampRoof(island.cutawaySource, geometry, () => {}, halls).partitionGeometries;
+    const faceOf = (geometry, n) => { const { i, color, ...rest } = C.copyFace(geometry, n); return JSON.stringify([i, color, Object.entries(rest).filter(([, value]) => value !== undefined).sort()]); };
+    const same = (a, b) => a.faces.length === b.faces.length && a.verts === b.verts && Array.from({ length: a.faces.length }, (_, n) => n).every(n => faceOf(a, n) === faceOf(b, n));
+    // The drawn parts cut from the packed ground against those cut from plain faces, and the faces it left standing.
+    const packed = data ? parts(geo) : [], plain = data ? parts(C.unpack(geo)) : [];
+    const split = packed.length > 0 && packed.every((part, n) => same(part, plain[n])), stable = !!data && !!C.storageOf(packed[0]) && packed[0].faces.length > geo.faces.length / 2;
+    // What the writer leaves is what `pack` makes of the same faces: a signed zero, a fourth colour, fields that come and go.
+    const verts = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1], faces = [
+      { i: [0, 1, 2, 3], color: [1, 2, 3], emissive: 0, matrixCave: 0 }, { i: [0, 1, 4], color: [1, 2, 3, -2], emissive: -0, road: true },
+      { i: [4, 3, 2, 1, 0], color: [9, 8, 7], matrixCave: 4, emissive: 0.5, visibility: false }, { i: [1, 2, 4], color: [1, 2, 3], emissive: 0, matrixCave: undefined }];
+    const written = (() => {
+      if (!data) return false;
+      const writer = C.createWriter();
+      for (let n = 0; n < verts.length; n += 3) writer.verts.push(verts[n], verts[n + 1], verts[n + 2]);
+      for (const face of faces) writer.faces.push(face);
+      const bare = ({ faces, legacy, ...rest }) => rest;
+      const made = writer.finish({ lines: [] }, writer.verts.data.slice(0, writer.verts.length), Uint32Array.from([0, 1, 2, 3, 4]));
+      const expected = C.pack({ verts: verts.slice(), faces, lines: [] }, { immutable: true, renderOnly: true, precision: 64 });
+      return isDeepStrictEqual(bare(C.storageOf(made)), bare(C.storageOf(expected)));
+    })();
+    // The background builder's own bundle, whole: a module missing from it fails there without a word on the page.
+    const bundled = await (async () => {
+      const { writeTerrainWorker } = await import("../scripts/distribution-terrain.mjs"), out = mkdtempSync(join(tmpdir(), "terrain-worker-"));
+      try {
+        const page = { location: { search: "" } }, source = readFileSync(join(out, writeTerrainWorker(root, out).url), "utf8");
+        new Function("self", source)(page);
+        let step; for (const steps = page.BL.terrain.islandSnapshotSteps({ seed: 1 }, null); !(step = steps.next()).done;);
+        const { geometry } = step.value, last = geometry.faces.length - 1;
+        return Array.isArray(geometry.faces) && last === geo.faces.length - 1 && [0, last >> 1, last].every(n => geometry.faces[n].i.join() === C.copyFace(geo, n).i.join());
+      } catch { return false; } finally { rmSync(out, { recursive: true }); }
+    })();
+    record("terrain memory: the ground and the mesh drawn from it are packed, no reader leaves its faces standing as objects, the drawn parts match those cut from plain faces, and the background builder makes the same ground",
+      !!data && data.legacy.size === 0 && stable && split && written && bundled, JSON.stringify({ packed: !!data, standing: data?.legacy.size, stable, split, written, bundled, faces: geo.faces.length }));
+  }
 
   const backends = ["webgl2"];
 
