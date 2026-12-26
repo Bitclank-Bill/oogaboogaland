@@ -217,8 +217,8 @@
     on(panel, "click", (e) => {
       const item = e.target.closest("[data-menu]");
       if (!item || item.disabled) return;
-      // Close before the button opens a dialog so focus returns to the rail.
-      close(false);
+      // A scene action can open a dialog. Give it a visible place to return focus.
+      close(item.dataset.menu === "here");
       items[item.dataset.menu]?.(item);
     }, true);
     return {
