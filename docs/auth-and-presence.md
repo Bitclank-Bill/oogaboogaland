@@ -230,8 +230,8 @@ making it a crew host. It reads the current assignments even from the top
 of a ramp, reports changes and refreshes every five seconds. Reassignment
 invalidates the previous report and any earlier one still in flight.
 A handoff or fifteen seconds without an update keeps lower bunks reserved
-until a fresh report arrives. A returning NPC displaces the player in
-its lower bunk. NPCs never take upper bunks.
+until a fresh report arrives. This does not interrupt an existing study
+session. A confirmed returning NPC displaces the player in its lower bunk. NPCs never take upper bunks.
 
 The welcome flag `interiors` enables `interior` frames. A nearby client reads
 its own access and the latest state on approach and periodically while near.

@@ -802,7 +802,7 @@
     };
     // A publication can fill an empty door or remove the last site. Read
     // the public list once even when both ends of a move changed.
-    let freshAfter = 0, reporting = 0, bedRead = 0, bedUntil = 0;
+    let freshAfter = 0, reporting = 0, readingBeds = 0, bedRead = 0, bedUntil = 0;
     const receive = key => {
       if (!active || key !== undefined && !doors.has(key)) return;
       freshAfter = Date.now();
@@ -894,6 +894,7 @@
       const stale = () => !active || generation !== request || user !== BL.net.state.me?.login;
       try {
         const reporter = BL.net.state.bedReporter;
+        readingBeds = reporter;
         let shared = !fresh && !reporter && await BL.roomFeeds?.read("rooms", 15000);
         if (shared && BL.roomFeeds.at(shared) <= freshAfter) shared = null;
         // The room can take seconds to answer: ask the Worker only for a visitor still here.
@@ -980,7 +981,10 @@
         render();
         return true;
       } catch { /* Preserve the last good view through a failed poll. */ }
-      finally { if (opening === generation) opening = 0; }
+      finally {
+        if (opening === generation) opening = 0;
+        if (generation === request) readingBeds = 0;
+      }
     };
     // Walking phase already arrives with the normal body pose. Only
     // replay a plant inside a nearby bedroom and never after a teleport.
@@ -1040,7 +1044,11 @@
       }
       if (underground !== below) { below = underground; if (below) next = 0; }
       const reporter = BL.net.state.bedReporter;
-      if (reporter !== reporting) { reporting = reporter; if (reporter && bedRead !== reporter) next = 0; }
+      if (reporter !== reporting) {
+        reporting = reporter;
+        // A swap notice can start the read before the next frame.
+        if (reporter) next = bedRead === reporter || readingBeds === reporter ? now + 20 : 0;
+      }
       const host = BL.net.state.hostId && BL.net.state.hostId === BL.net.state.selfId;
       if ((underground || BL.net.state.characterRepos && (host || reporter)) && now >= next && !document.hidden && !BL.net.idle && !busy) {
         next = now + 20;

@@ -283,7 +283,17 @@ test("rule: an explicit study shares the rust seat with the owner's bed without 
   assert.equal((await act(guest, 18)).ok, true);
   assert.equal(guest.interior.bagSeat, true);
   assert.equal((await act(owner, 20)).ok, false);
+  room.hq = true;
+  assert.equal((await act(guest, -1)).home, undefined, "a reporter handoff is not a returning sleeper");
+  assert.equal(guest.interior.bagSeat, true);
+  room.bedReporter = { homeBeds: [34], homeBedsAt: Date.now() - 16000 };
+  assert.equal((await act(guest, -1)).home, undefined, "a stale report cannot interrupt a study session");
   interiors.leave(room, guest);
+  assert.equal(interiors.occupied(room, key, "bed"), true);
+  assert.equal((await act(guest, 18)).ok, false);
+  assert.equal((await act(owner, 20)).ok, false);
+  room.bedReporter = { homeBeds: [], homeBedsAt: Date.now() };
+  assert.equal((await act(guest, -1)).home, false);
   assert.equal((await act(owner, 20)).ok, true);
   assert.equal((await act(guest, 18)).ok, false);
   interiors.leave(room, owner);

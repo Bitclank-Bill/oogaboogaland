@@ -13,9 +13,9 @@ const lower = [1,3,8,10,12,32,34,36,38,40,46,48,50,52,54,56,58,60,66,68,70,72,74
 const bedId = key => lower[roomKeys.indexOf(key)];
 const atHome = (room, key) => {
   const reporter = room.hq ? room.bedReporter : room.players.get(room.hostId);
-  // A handoff or a stale page cannot free a lower bunk. The reporter
-  // sends changes immediately and repeats a full list every five seconds.
-  if (room.hq && (!reporter?.homeBeds || Date.now() - reporter.homeBedsAt > 15000)) return true;
+  // Unknown holds the bunk for new reservations and edits. A poll must
+  // never announce a sleeper until a current report confirms one.
+  if (room.hq && (!reporter?.homeBeds || Date.now() - reporter.homeBedsAt > 15000)) return undefined;
   return !!reporter?.homeBeds?.includes(bedId(key));
 };
 const defaults = (1 << 11) | (1 << 12); // candle and torch
@@ -116,7 +116,7 @@ export const usingMovedItem = (p, key, items) => {
     pending?.key === key && pending.i >= 13 && (items.includes(furniture(pending.i)) || pending.i === 18 && items.includes("bed"));
 };
 export const occupied = (room, key, id) => {
-  if ((!id || id === "bed") && atHome(room, key)) return true;
+  if ((!id || id === "bed") && atHome(room, key) !== false) return true;
   for (const p of room.players.values()) {
     const seat = p.interior, pending = p.interiorBusy;
     if (seat?.key === key && seat.until > Date.now() && affected(id, seat.bagSeat ? 20 : seat.i)) return true;
@@ -276,8 +276,8 @@ export const command = async (room, p, m) => {
       const rest = i >= 20 ? bedId(m.key) + i - 20 : 0;
       const bagSeat = bag && i === 18;
       const shared = bag && (i === 20 || bagSeat);
-      const home = (i === 20 || bagSeat) && atHome(room, m.key);
-      if (!home && !occupancy(room, m.key, revision).some(([index]) => index === i || shared && (index === 18 || index === 20))) {
+      const reserved = (i === 20 || bagSeat) && atHome(room, m.key) !== false;
+      if (!reserved && !occupancy(room, m.key, revision).some(([index]) => index === i || shared && (index === 18 || index === 20))) {
         // No await between the vacancy check and this socket's reservation.
         const f = bedroomFrame(m.key);
         // Both beanbags settle the player behind the interaction point.
