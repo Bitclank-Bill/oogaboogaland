@@ -11,7 +11,13 @@ export { enabled };
 const lower = [1,3,8,10,12,32,34,36,38,40,46,48,50,52,54,56,58,60,66,68,70,72,74,76,78,
   14,16,18,20,22,24,27,30,82,84,86,88,94,96];
 const bedId = key => lower[roomKeys.indexOf(key)];
-const atHome = (room, key) => !!room.players.get(room.hostId)?.homeBeds?.includes(bedId(key));
+const atHome = (room, key) => {
+  const reporter = room.hq ? room.bedReporter : room.players.get(room.hostId);
+  // A handoff or a stale page cannot free a lower bunk. The reporter
+  // sends changes immediately and repeats a full list every five seconds.
+  if (room.hq && (!reporter?.homeBeds || Date.now() - reporter.homeBedsAt > 15000)) return true;
+  return !!reporter?.homeBeds?.includes(bedId(key));
+};
 const defaults = (1 << 11) | (1 << 12); // candle and torch
 const admitted = (room, p, key) => !privacy(room.env, room.ctx?.id?.name) ||
   !!room.bedrooms && p.bedroom?.key === key && room.bedrooms.rooms.get(key) === p.bedroom;
@@ -198,16 +204,17 @@ export const pose = (room, p) => {
 export const command = async (room, p, m) => {
   if (!enabled(room.env) || room.players.get(p.id) !== p) return;
   if (m.npc) {
-    if (room.hostId !== p.id || !p.visible || !p.inHub || p.held) return;
-    // Only the elected simulator can report the roster's occupied home beds.
+    if ((room.hq ? room.bedReporter !== p : room.hostId !== p.id) || !p.visible || !p.inHub || p.held) return;
+    // Only the elected page can report the roster's occupied home beds.
     // It cannot grant a player a place or evict anyone from an upper bunk.
     const previous = p.homeBeds;
     p.homeBeds = m.npc;
+    if (room.hq) p.homeBedsAt = Date.now();
     // Puppets on other pages don't own a local bed reservation. Send only
     // the changed room's lower-bunk availability, including when it frees up.
     for (let j = 0; j < lower.length; j++) {
       const home = m.npc.includes(lower[j]);
-      if (home === !!previous?.includes(lower[j])) continue;
+      if ((!room.hq || previous) && home === !!previous?.includes(lower[j])) continue;
       const key = roomKeys[j];
       for (const peer of room.players.values()) if (admitted(room, peer, key) && nearby(peer, key))
         room.send(peer.ws, { t: "interior", key, home });

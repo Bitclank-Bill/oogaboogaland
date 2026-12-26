@@ -82,22 +82,27 @@ test("regression: a burst visits untouched sessions promptly and keeps uncertain
   let now = 100000;
   t.mock.method(Date, "now", () => now);
   const seen = new Set();
+  let attempts = 0;
   const r = room({ closeTracks: async id => {
+    attempts++;
     seen.add(id);
+    if (id === "listener44") throw Object.assign(new Error("already gone"), { status: 410 });
     await Promise.resolve();
     now += 5000 / CLEANUP_PARALLEL;
     throw Object.assign(new Error("still connecting"), { status: 425 });
   } });
-  for (let i = 0; i < 48; i++) r.cleanupJobs.push(job("listener" + i));
+  for (let i = 0; i < 45; i++) r.cleanupJobs.push(job("listener" + i));
   await r.retryCleanup();
-  assert.ok(seen.size > 0 && seen.size < 48);
+  assert.ok(seen.size > 0 && seen.size < 45);
   assert.ok(r.cleanupAt > now && r.cleanupAt < now + protocol.SWEEP_MS);
-  for (let wake = 0; wake < 4 && seen.size < 48; wake++) {
+  await r.retryCleanup("listener44"); // a request finishes one of the untouched sessions
+  for (let wake = 0; wake < 4 && seen.size < 45; wake++) {
     now = r.cleanupAt;
     await r.retryCleanup();
   }
-  assert.equal(seen.size, 48);
-  assert.equal(r.cleanupJobs.length, 48);
+  assert.equal(seen.size, 45);
+  assert.equal(attempts, 45, "never retry an earlier failure in a continuation");
+  assert.equal(r.cleanupJobs.length, 44);
   assert.equal(r.cleanupAt, now + protocol.SWEEP_MS);
 });
 

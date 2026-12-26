@@ -98,7 +98,7 @@ function browser() {
   class Socket {
     static OPEN = 1;
     constructor(url) { this.url = url; this.readyState = 1; sockets.push(this); }
-    send() {}
+    send(data) { if (typeof data === "string" && data.includes('"npc"')) this.beds = JSON.parse(data); }
     close() { this.readyState = 3; }
   }
   const BL = { voiceBlend: protocol.BLEND, broadcastWire: protocol.broadcastWire, outlookChairs: globalThis.BL.outlookChairs,
@@ -108,19 +108,20 @@ function browser() {
   const window = { BL, addEventListener() {}, removeEventListener() {}, setInterval() {}, clearInterval() {},
     setTimeout(fn, ms) { timers.set(++serial, { fn, ms }); return serial; },
     clearTimeout(id) { timers.delete(id); } };
+  runInNewContext(readFileSync(new URL("../../src/js/bedroom-use.js", import.meta.url), "utf8"), { window });
   runInNewContext(readFileSync(new URL("../../src/js/net.js", import.meta.url), "utf8"), {
     window, document: { hidden: false, addEventListener() {}, removeEventListener() {} }, location: { protocol: "https:", host: "island.invalid" },
     navigator: {}, WebSocket: Socket, URLSearchParams, Date, performance, ArrayBuffer
   });
   BL.net.state.me = { id: 1, login: "owner" };
   BL.net.rejoin();
-  return { sockets, net: BL.net, timers, fire };
+  return { sockets, net: BL.net, timers, fire, report: BL.bedroomUse.reportHomes };
 }
 
 test("contract: numbered homes share one locked HQ through a reload, a basement visit and a drain", async t => {
   const { rooms, start, dial, env, directory } = await host(t);
   env.MOVEMENT_AUTHORITY = "1";
-  const { sockets, net } = browser();
+  const { sockets, net, report } = browser();
   const enter = async () => {
     const current = sockets.at(-1), response = await dial(1, current.url);
     assert.equal(response.status, 101);
@@ -177,6 +178,40 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
     await send(room, id, pose(id === 3 ? 22 : 37));
     room.saveAttachment(room.players.get(id));
   }
+  // The numbered home cannot report beds. HQ assigns that one duty,
+  // without electing an NPC host or granting any prop authority.
+  const reporter = room.players.get(1), guest = room.players.get(2);
+  assert.equal(room.bedReporter?.id, 1);
+  assert.equal(room.hostId, 0);
+  const update = reporter.ws.sent.findLast(m => m.t === "bed-reporter");
+  assert.equal(update.on, true);
+  const page = sockets.at(-1);
+  page.onmessage({ data: JSON.stringify(update) });
+  const rest = { personalBunk: true, restId: 78 };
+  report(1, [rest]);
+  assert.deepEqual(page.beds, { t: "interior", npc: [] });
+  await send(room, 1, page.beds);
+  assert.equal(protocol.interiors.occupied(room, "HQ-34", "bed"), false);
+  guest.interior = { key: "HQ-34", i: 20, until: Date.now() + 20000, revision: "r1" };
+  await send(room, 2, { t: "interior", npc: [78] });
+  assert.equal(guest.interior.i, 20);
+  rest.sleeper = { homeBed: rest };
+  report(2, [rest]);
+  await send(room, 1, page.beds);
+  page.beds = null;
+  page.onmessage({ data: JSON.stringify(update) });
+  report(3, [rest]);
+  assert.deepEqual(page.beds?.npc, [78], "send immediately on re-election even with the same beds");
+  assert.equal(guest.interior, null);
+  assert.ok(protocol.interiors.occupied(room, "HQ-34", "bed"));
+  await send(room, 1, { t: "visible", on: false });
+  assert.equal(room.bedReporter?.id, 2);
+  await send(room, 1, { t: "interior", npc: [] });
+  assert.ok(protocol.interiors.occupied(room, "HQ-34", "bed"));
+  await send(room, 2, { t: "interior", npc: [] });
+  assert.equal(protocol.interiors.occupied(room, "HQ-34", "bed"), false);
+  await send(room, 1, { t: "visible", on: true });
+  assert.equal(room.bedReporter?.id, 2);
   await send(room, 3, { t: "blend", to: "hq", k: 20 });
   assert.ok(room.players.get(1).ws.sent.some(m => m.t === "blend" && m.id === 3 && m.to === "hq" && m.k === 20));
   const chair = room.chairs[0];
@@ -191,6 +226,10 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   const refreshed = t.mock.method(legacy, "refreshBedrooms");
   room = await start(hq);
   assert.ok(!room.hostId, "No NPC host in the private venue");
+  assert.equal(room.bedReporter?.id, 1);
+  assert.ok(room.bedReporter.visible && !room.bedReporter.held);
+  assert.equal(room.players.get(2).ws.sent.findLast(m => m.t === "bed-reporter").on, false);
+  assert.ok(protocol.interiors.occupied(room, "HQ-34", "bed"), "wait for a fresh report after wake");
   assert.equal(room.players.get(1).bedroom.key, "HQ-34");
   assert.equal(room.players.get(2).bedroom.key, "HQ-34");
   env.DB.raw.exec("DELETE FROM bedroom_guests WHERE owner=1 AND guest=2");
@@ -214,6 +253,12 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   assert.ok(signalled, "Resume propagates a pause even without client preferences");
   const resumed = reload.webSocket.peer.sent.find(m => m.t === "welcome");
   assert.ok(resumed.resumed && resumed.interiors && resumed.destination === hq);
+  assert.equal(room.bedReporter?.id, 2, "a reconnect hands the report to the next live page");
+  assert.ok(!resumed.bedReporter);
+  await send(room, 2, { t: "interior", npc: [] });
+  assert.equal(protocol.interiors.occupied(room, "HQ-34", "bed"), false);
+  room.bedReporter.homeBedsAt -= 16000;
+  assert.ok(protocol.interiors.occupied(room, "HQ-34", "bed"), "a stale report cannot free the bed");
   assert.ok(room.players.get(1).linksPaused);
   const fresh = browser();
   fresh.sockets.at(-1).onmessage({ data: JSON.stringify(resumed) });

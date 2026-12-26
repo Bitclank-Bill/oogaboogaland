@@ -5,7 +5,9 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { ground, clear, arrival } from "../src/prop-ground.js";
 import { rockClear, sweep } from "../src/duel-sight.js";
-import { masonry } from "../src/duel-terrain.gen.js";
+import { masonry, exits } from "../src/duel-terrain.gen.js";
+import { hqPrivate } from "../src/hq-fence.js";
+import "../../src/js/bedroom-window.js";
 
 // Places in a doorway's own frame, metres to its side and out onto the
 // meadow, so a cave that moves takes its checks along.
@@ -59,6 +61,23 @@ test("rule: only public scripted approaches land at verified outside stops", () 
   }
   assert.equal(arrival("leave-hq"), null);
   for (const privateStop of ["suite-p2", "timechain-sphere", "spot", "constructor", "island:2"]) assert.equal(arrival(privateStop), null);
+});
+
+test("regression: both floors route a flying visitor to HQ before the pane and out to clear public air", () => {
+  const { passage } = globalThis.BL.bedroomWindow;
+  for (const [s, c, sill, half, height, lower, radius] of exits.windows) {
+    const pane = { x: radius * s, z: -radius * c, angle: Math.atan2(s, c), sill, width: 2 * half, height, basement: lower };
+    const x = pane.x + s * .06, z = pane.z - c * .06, y = sill + .1, zone = lower ? "hq-basement" : "hq";
+    assert.ok(hqPrivate(x, y, z));
+    const air = arrival("hq-exit", { x, y, z, yaw: .7, zone });
+    assert.equal(air.y, y);
+    assert.ok(!hqPrivate(air.x, y, air.z));
+    assert.ok(sweep(air.x, y, air.z, air.x, y + .01, air.z, .3, 1.55));
+    assert.ok(Math.abs(air.x * c + air.z * s) < .01);
+    assert.equal(passage([pane], air.x, y, air.z, "outside"), zone);
+    assert.equal(passage([pane], x, y, z, zone), zone);
+    assert.equal(passage([pane], 60 * s, y, -60 * c, "outside"), null);
+  }
 });
 
 test("rule: body sweeps catch a glancing shoulder, a vertical floor crossing and the far cave wall", () => {

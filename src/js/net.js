@@ -1009,7 +1009,7 @@
       splitSphere = venues && venues.includes("timechain-sphere");
       splitStudio = venues && venues.includes("dsb-studio");
       splitArcade = venues && venues.includes("arcade");
-      splitHq = venues && venues.includes("island-hq");
+      state.splitHq = splitHq = venues && venues.includes("island-hq");
       // A drain can return the HQ seat before the first scene has loaded.
       // Neither the page default nor the hub's temporary "none" is an exit.
       if (!sceneReported && splitHq && msg.destination === "island-hq")
@@ -1046,6 +1046,7 @@
       state.correctionRevision = 0;
       state.selfId = msg.you.id;
       state.interiors = msg.interiors === true && !!BL.bedroomUse;
+      state.bedReporter = msg.bedReporter === true;
       BL.bedroomMedia?.connect(msg.laptop ? data => {
         if (typeof data === "string" || ws?.bufferedAmount < 98304) send(data);
       } : null);
@@ -1235,6 +1236,9 @@
       emit();
     } else if (msg.t === "lighting") {
       BL.bedroomPower?.receive(msg);
+    } else if (msg.t === "bed-reporter" && state.interiors) {
+      state.bedReporter = msg.on === true;
+      if (state.bedReporter) BL.bedroomUse.requestReport();
     } else if (msg.t === "interior" && state.interiors) {
       BL.bedroomUse.receive(msg);
     } else if (msg.t === "outlook" && outlook) {
@@ -1443,6 +1447,7 @@
     setClouds(NO_CLOUDS);
     state.voiceElsewhere = false;
     state.hostId = 0;
+    state.bedReporter = false;
     state.followers = state.crewFollowers = 0;
     state.props = false;
     state.serverProps = false;

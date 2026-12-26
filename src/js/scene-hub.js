@@ -10038,7 +10038,7 @@
     BL.outdoorScope.report(reason === "outdoor" ? "main" : null, reason);
   };
   // A new zone holds ZONE_HOLD seconds before it is reported, so a bridge's foot does not flicker in the panels.
-  let zoneHeld = null, zoneHeldFor = 0;
+  let zoneHeld = null, zoneHeldFor = 0, inPassage = false;
   // Both body kinds share position, health and zone transport. Gorilla locomotion
   // reuses six numbers so climbing, swimming and running survive the handoff.
   // Voice by height (#392, voice-blend.js): `out.to` is the level a body is heading down to and `out.t` how far, 0 at
@@ -10107,12 +10107,19 @@
     }
     const gorilla = clankerPlay && clankerPlay.player, driven = gorilla || crew.player;
     BL.net.setBody(gorilla ? gorilla.netBody : driven ? driven.traits.name : null);
-    if (!driven) { BL.outdoorScope.report(null, "no-body"); BL.net.setBlend(null, 0); return; }
-    const zone = zoneOf(driven, !!gorilla);
+    if (!driven) { inPassage = false; BL.outdoorScope.report(null, "no-body"); BL.net.setBlend(null, 0); return; }
+    const pos = driven.root.position;
+    const passage = BL.net.state.splitHq && BL.bedroomWindow.passage(island.headquarters.windows,
+      pos.x, pos.y - (gorilla ? 0 : driven.baseY), pos.z, BL.net.state.zone);
+    const zone = passage || zoneOf(driven, !!gorilla);
     if (zone === "outside") mainlandBody = driven;
     // The outdoor scope follows this frame's zone, before any pose or voice state is published; the panels' zone waits.
     shareScope(driven, !!gorilla, zone);
+    // A jet can cross a whole tunnel in the ordinary zone hold.
+    const crossing = passage || inPassage;
+    inPassage = !!passage;
     if (zone === BL.net.state.zone) zoneHeld = null;
+    else if (crossing) { zoneHeld = null; BL.net.setZone(zone); }
     else if (zone !== zoneHeld) {
       zoneHeld = zone;
       zoneHeldFor = 0;

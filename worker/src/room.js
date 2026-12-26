@@ -469,6 +469,12 @@ export class Room extends DurableObject {
     this.hostId = this.hubRelay ? 0 : electHost(this.players.values(), 0, (p) => this.npcEligible(p));
     this.followers = npcFollowers(this.players.values(), this.hostId, (p) => this.npcEligible(p));
     this.crewFollowers = npcFollowers(this.players.values(), this.hostId, (p) => this.npcEligible(p) && p.crew);
+    if (this.hq) {
+      this.electBedReporter();
+      // The previous reporter may still have its page open across a wake.
+      for (const p of this.players.values()) if (p !== this.bedReporter)
+        this.send(p.ws, { t: "bed-reporter", on: false });
+    }
     this.inspect.woke(this.players.size);
     if (this.motion) for (const p of this.players.values()) this.motion.changed(p);
     if (this.socketHome) for (const p of this.players.values()) {
@@ -1887,7 +1893,7 @@ export class Room extends DurableObject {
     const localVenue = this.venue && [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE,
       HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared, ...(this.venue === "timechain-sphere" ? ["door", ROOM_LOCK_FEATURE] :
         this.venue === "arcade" ? [CABINETS.FEATURE, "hockey-v4", BLOCK.FEATURE] : [])];
-    this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
+    this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, ...(this.hq && this.bedReporter === p ? { bedReporter: true } : {}), followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
       ...(interiors.enabled(this.env) && !this.aquarium && !this.casino && (this.bedrooms || !this.partitionedIsland && !this.venue) ? { interiors: true } : {}),
       ...(this.laptop && this.bedrooms ? { laptop: true } : {}),
       ...(this.chairs ? { outlook: this.chairs } : {}),
@@ -2186,6 +2192,7 @@ export class Room extends DurableObject {
     // Furniture and laptop use require a live hub visit, never NPC or prop authority.
     if (this.hq && msg.t === "hub") {
       p.inHub = msg.on;
+      this.electBedReporter();
       if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
       return;
     }
@@ -2343,6 +2350,7 @@ export class Room extends DurableObject {
       // A page hidden in a Block Frenzy match hands its hosting on; shown again, it comes back a guest (block.js).
       if (msg.on === p.visible) return;
       p.visible = msg.on;
+      if (this.hq) this.electBedReporter();
       if (this.petHomes) equipmentRoom.pose(this, p);
       if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
       tessQueue.presence(this, p);
@@ -3358,7 +3366,23 @@ export class Room extends DurableObject {
     return !this.hq && p.inHub && !p.held;
   }
 
+  // HQ has no NPC or prop host. Give one visible page the narrower job
+  // of reporting which lower bunks its local sleepers currently occupy.
+  electBedReporter() {
+    const old = this.bedReporter;
+    const id = electHost(this.players.values(), old?.id, p => p.inHub && p.visible && !p.held);
+    const next = this.players.get(id);
+    if (next === old) return;
+    this.bedReporter = next;
+    if (old && !old.held && this.players.get(old.id) === old) this.send(old.ws, { t: "bed-reporter", on: false });
+    if (next) {
+      next.homeBeds = null;
+      this.send(next.ws, { t: "bed-reporter", on: true });
+    }
+  }
+
   electHost() {
+    if (this.hq) return this.electBedReporter();
     if (this.hubRelay) return this.hubRelay.changed();
     const here = [...this.players.values()];
     const eligible = (p) => this.npcEligible(p);
@@ -4437,12 +4461,16 @@ export class Room extends DurableObject {
         // A large simultaneous departure can take several bounded passes.
         // Visit the untouched tail promptly, then give failed jobs their
         // normal sweep interval. The queue order already survives a wake.
-        const left = Math.min(this.cleanupRemaining || this.cleanupJobs.length, this.cleanupJobs.length);
-        const tried = await cleanupPass(this.cleanupJobs, job => this.cleanupBatches(job, background));
-        this.cleanupRemaining = Math.min(Math.max(0, left - tried), this.cleanupJobs.length);
+        // A foreground close can remove any job between passes.
+        const tail = this.cleanupTail || new Set(this.cleanupJobs);
+        await cleanupPass(this.cleanupJobs, job => {
+          tail.delete(job);
+          return this.cleanupBatches(job, background);
+        }, Date.now, tail);
+        this.cleanupTail = this.cleanupJobs.some(job => tail.has(job)) ? tail : null;
       }
-      if (!this.cleanupJobs.length) this.cleanupAt = this.cleanupRemaining = 0;
-      else if (!session && this.cleanupRemaining) this.cleanupAt = Date.now() + 2000;
+      if (!this.cleanupJobs.length) { this.cleanupAt = 0; this.cleanupTail = null; }
+      else if (!session && this.cleanupTail) this.cleanupAt = Date.now() + 2000;
       else if (!this.cleanupAt || this.cleanupAt <= Date.now()) this.cleanupAt = Date.now() + SWEEP_MS;
       if (this.ctx && this.ctx.storage) {
         await this.saveCleanup();

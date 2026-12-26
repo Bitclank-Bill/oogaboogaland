@@ -143,7 +143,7 @@ const json = value => JSON.stringify(value, (key, v) => typeof v === "number" ? 
 // floor can pass into the public air without walking up an entrance ramp.
 const hq = island.headquarters;
 const exits = {
-  windows: hq.windows.map(w => [Math.sin(w.angle), Math.cos(w.angle), w.sill, w.width / 2, w.height, !!w.basement]),
+  windows: hq.windows.map(w => [Math.sin(w.angle), Math.cos(w.angle), w.sill, w.width / 2, w.height, !!w.basement, Math.hypot(w.x, w.z)]),
   bays: [...hq.outlooks, ...hq.balconies, ...hq.basement.outlooks, ...hq.basement.balconies]
     .map(b => [b.startAngle, b.endAngle, b.floor])
 };

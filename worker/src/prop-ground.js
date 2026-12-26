@@ -21,15 +21,24 @@ function opening({ x, y, z, yaw, zone }) {
       if (feet > y && feet <= y + .3 && fits(x, feet, z)) return { x, y: feet, z, yaw };
     }
   }
-  if (y >= -1 || !nearHqShell(x, y, z) || !fits(x, y, z)) return null;
-  const angle = Math.atan2(x, -z);
-  for (const [start, end, floor] of exits.bays)
+  if (y >= -1 || !nearHqShell(x, y, z)) return null;
+  const clear = fits(x, y, z), angle = Math.atan2(x, -z);
+  if (clear) for (const [start, end, floor] of exits.bays)
     if (lower === (floor <= -18) && angle >= start && angle <= end && y >= floor - 1 && y <= floor + 4.25)
       return { x, y, z, yaw };
-  for (const [s, c, sill, half, height, basement] of exits.windows)
-    if (basement === lower && y >= sill - 1 && y <= sill + height + 1 &&
-        x * s - z * c > 0 && Math.abs(x * c + z * s) <= half + 1)
-      return { x, y, z, yaw };
+  for (const [s, c, sill, half, height, basement, inner] of exits.windows) {
+    if (basement !== lower || y < sill - 1 || y > sill + height + 1) continue;
+    const along = x * s - z * c, side = Math.abs(x * c + z * s);
+    if (along < inner - .01 || side > half + 1) continue;
+    if (clear) return { x, y, z, yaw };
+    // A carved passage can extend several metres past the glass before
+    // leaving the private shell. Never store the position inside it.
+    if (side >= half || y < sill || y >= sill + height) continue;
+    for (let d = .25; along + d <= 46; d += .25) {
+      const a = x + d * s, b = z - d * c;
+      if (fits(a, y, b)) return { x: a, y, z: b, yaw };
+    }
+  }
   return null;
 }
 
