@@ -41529,7 +41529,8 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
       !document.querySelector('[data-action="studio-blocks"]');
     const home = document.querySelector("#game-menu-here button"), reset = shown(home);
     home.click(); B.advance(0.3, 1 / 60);
-    const stays = reset && B.scene === "studio" && !B.transitioning && document.getElementById("game-menu").hidden;
+    const stays = reset && B.scene === "studio" && !B.transitioning && document.getElementById("game-menu").hidden
+      && document.activeElement !== menu;
     menu.click();
     const controls = document.querySelector('#game-menu [data-menu="controls"]'), help = shown(controls);
     controls.click();
