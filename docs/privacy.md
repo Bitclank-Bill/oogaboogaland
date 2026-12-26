@@ -80,7 +80,9 @@ which follows their next verified link. Revoking the assignment or deleting
 the account removes the claim and its data.
 For personal bedrooms, D1 stores lock, Do Not Disturb, guest
 suspension, visits while away and window preferences against the owner's
-numeric account. They follow a move. Giving up an ordinary claim, replacement
+numeric account. A random revision marks the most recent lock or Do Not
+Disturb activation. It stays on the server with the preferences, with no
+time or history. They follow a move. Giving up an ordinary claim, replacement
 or account deletion clears them. The island holds automatic openings,
 a door held open, departure grace and current channel membership in memory.
 It sends each player their own passage decisions and the physical openings.

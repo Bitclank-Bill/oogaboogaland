@@ -76,7 +76,7 @@ export class BedroomPrivacy {
     const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login, m.layout, ${slot} AS active,
       CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.palette') END AS palette,
       CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.architecture') END AS architecture,
-      v.locked, v.dnd, v.suspend, coalesce(v.away, 1) AS away, v.pane, ${grants}
+      v.locked, v.dnd, v.suspend, coalesce(v.away, 1) AS away, v.pane, v.hold_revision, ${grants}
       FROM ${this.owners} b JOIN players p ON p.id = b.player_id
       LEFT JOIN main_room_claims m ON m.room_key = b.room_key AND m.player_id = b.player_id
       LEFT JOIN bedroom_privacy v ON v.player_id = b.player_id ${join}`).all();
@@ -94,9 +94,10 @@ export class BedroomPrivacy {
         // the displayed layout. Remap seats under the same island input gate.
         if (r.layout === row.layout && row.active !== null && r.active > row.active)
           this.protocol.interiors?.refreshLayout?.(this.room, key, row.active);
-        // A lock from the other authority during drain also ends a
-        // physical hold here. Unrelated refreshes preserve a later hold.
-        if (row.dnd || row.locked && !r.locked) r.held = false;
+        // A lock or quiet period ends a physical hold even if we missed
+        // an intervening refresh. Preserve deliberate holds made since.
+        if (row.dnd || row.locked && !r.locked || row.hold_revision !== r.holdRevision) r.held = false;
+        r.holdRevision = row.hold_revision;
         Object.assign(r, { layout: row.layout, active: row.active, login: row.login, locked: !!row.locked, dnd: !!row.dnd, suspend: !!row.suspend,
           away: !!row.away, pane: !!row.pane, guests: new Set() });
         const design = row.architecture && JSON.parse(row.architecture);

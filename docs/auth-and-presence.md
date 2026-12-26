@@ -283,7 +283,7 @@ Old open pages still understand Ooga poses but interpret `gorilla:<handle>` as a
 
 The hosted island reads the private `bedroom_owners` and `bedroom_guests`
 relations. A local island can test just admission with `ENVIRONMENT=local`,
-`BEDROOM_PRIVACY=1` and migration 0049. Without `BEDROOM_ACCESS=1` that
+`BEDROOM_PRIVACY=1` and migrations 0049 and 0055. Without `BEDROOM_ACCESS=1` that
 preview reads permanent mainland claims and admits no named guests.
 Wake, reconnect, publication and preference writes refresh this snapshot.
 A guest or assignment writer must await the island binding's
@@ -310,6 +310,10 @@ a private `bedroom-sync` notice if the other connection fails. Retry sync
 reloads the saved settings on both connections without repeating the
 change. Opening My Room during a drain also refreshes both connections
 in case the owner moved or closed the page before a warning arrived.
+Apply migration 0055 before serving this Worker. A lock or Do Not Disturb
+activation replaces a private revision in the same transaction. Even
+after a missed unlock, the next refresh ends any earlier physical hold.
+A new hold after that refresh survives unrelated guest and layout changes.
 The Commons offers Room alongside Island and any Private conversation,
 without switching on entry. Room has its own log and draft. Both clear
 whenever membership changes or ends. Connection loss closes

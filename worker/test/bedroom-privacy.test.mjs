@@ -88,6 +88,29 @@ test("regression: a lock from another door authority ends a local hold and remov
   await set(owner, "held", true);
   await privacy.refresh();
   assert.ok(privacy.rooms.get(key).held, "a later deliberate hold on a locked door remains possible");
+  // Only HQ sees the intervening unlock. The original connection receives
+  // a plain refresh after the re-lock, as it would on a write-free retry.
+  const hq = new BedroomPrivacy({ ...privacy.room, players: new Map() });
+  await hq.refresh();
+  assert.ok(move(other, 22) && move(other, 37));
+  assert.ok(await hq.setOwner(1, key, "locked", false));
+  assert.ok(await hq.setOwner(1, key, "locked", true));
+  assert.ok(privacy.rooms.get(key).held && other.bedroom);
+  await privacy.refresh();
+  assert.ok(!privacy.rooms.get(key).held && !other.bedroom, "a missed unlock cannot preserve a hold");
+  await set(owner, "held", true);
+  await hq.setOwner(1, key, "suspend", true);
+  await privacy.refresh();
+  assert.ok(privacy.rooms.get(key).held);
+  await hq.setOwner(1, key, "locked", true);
+  await privacy.refresh();
+  assert.equal(privacy.rooms.get(key).held, false, "reasserting the lock cancels a hold too");
+  await set(owner, "held", true);
+  await hq.setOwner(1, key, "dnd", true);
+  await hq.setOwner(1, key, "dnd", false);
+  await privacy.refresh();
+  assert.equal(privacy.rooms.get(key).held, false, "a missed quiet period cannot revive a hold");
+  assert.ok(!Object.hasOwn(privacy.ownerSettings(1, key), "holdRevision"));
 });
 
 test("regression: a hall pose cannot place a pet or broadcast mount inside a claimed bedroom", async () => {
