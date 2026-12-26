@@ -30,7 +30,10 @@ const install = async (row, response, id) => {
   } finally { window.fetch = saved; }
   const group = site.group, visit = group.artActions, yaw = group.rotation.y;
   group.visible = true;
-  B.pilot.navigate({ position: { x: room.x - Math.cos(yaw), y: room.floor, z: room.z + Math.sin(yaw) },
+  // Keep the standing exit clear of the other visitor after relaying both bodies.
+  const side = id === 2 ? -.7 : .7;
+  B.pilot.navigate({ position: { x: room.x - Math.cos(yaw) + side * Math.sin(yaw),
+    y: room.floor, z: room.z + Math.sin(yaw) + side * Math.cos(yaw) },
     yaw, pitch: .2, dist: 4 });
   if (id === 2 && !player.legForm) crew.signature();
   B.advance(1, 1 / 30);
@@ -38,27 +41,49 @@ const install = async (row, response, id) => {
   // Relay the actual poses and requests to the in-memory island. Keep
   // the offline page disconnected between operations.
   const state = BL.net.state, sent = [], send = BL.net.sendPose, interior = BL.net.interior;
-  const step = (action, frames) => {
+  // Standing hides the jointed lower legs and draws a single standing
+  // mesh. Compare visibility and the joint angles that reach the screen.
+  const posture = cave => {
+    const p = cave.parts;
+    const leg = (thigh, shin, foot) => [thigh.rotation.x, shin?.visible ? [shin.rotation.x, foot.rotation.x] : null];
+    return [cave.root.position.y, leg(p.legL, p.shinL, p.footL), leg(p.legR, p.shinR, p.footR)];
+  };
+  const step = (action, frames, peer) => {
     const self = state.selfId, enabled = state.interiors;
     let pose;
     state.selfId = id;
     state.interiors = true;
-    BL.net.sendPose = (x, y, z) => { pose = { x, y, z }; };
+    BL.net.sendPose = (x, y, z, yaw, g, jet, weapon, visual) => {
+      pose = { x, y, z, yaw, jet, weapon, visual: Array.from(visual), signature: visual.signature };
+    };
     BL.net.interior = m => sent.push(m);
     try {
       for (const frame of frames) BL.bedroomUse.receive(frame);
       const p = player.root.position;
       const prompt = () => visit.nearby(p.x, p.y - player.baseY, p.z, 1.5);
       if (action === "stand" && !crew.standPlayer()) throw new Error("No standing exit");
-      if (action === "sit" && !prompt()?.use(crew)) throw new Error("Seat unavailable");
+      if (action === "sit" && !prompt()?.use(crew)) throw new Error(row.key + " seat unavailable for " + id + " at " + JSON.stringify(p));
       if (action === "remove") {
         visit.dispose();
         delete window.chairStep;
       } else visit.sync(.1);
+      if (peer) BL.net.remotes.set(peer.id, peer);
       B.advance(.2, 1 / 30);
-      return { sent: sent.splice(0), pose, zone: state.zone, seated: !!player.camp.seat?.personalChair,
+      let observed;
+      if (peer) {
+        // Mirror updateDen after the remote pool has applied the relayed pose.
+        visit.sync(0);
+        const remote = BL.remotePlayers.body(peer.id);
+        if (!remote?.root.visible) throw new Error("Missing remote visitor");
+        observed = posture(remote);
+      }
+      return { body: player.traits.name, local: posture(player), observed, sent: sent.splice(0), pose, zone: state.zone, seated: !!player.camp.seat?.personalChair,
         offered: prompt()?.label === "SIT", extended: !!player.legForm };
     } finally {
+      if (action === "leaveSeat") {
+        BL.net.remotes.delete(peer.id);
+        B.advance(.1, 1 / 30);
+      }
       state.selfId = self;
       state.interiors = enabled;
       BL.net.sendPose = send;
@@ -97,9 +122,9 @@ const rehearse = async (pages, key, DB) => {
   const island = { env, players: new Map(players.map(p => [p.id, p])), bedrooms: { rooms: new Map([[key, door]]) },
     saveAttachment() {}, send(ws, packet) { ws.frames.push(packet); } };
   // Deliver both pages' previous snapshots before processing either tap.
-  const exchange = async (action, visitors = players) => {
+  const exchange = async (action, visitors = players, peer = null) => {
     const replies = await Promise.all(visitors.map(p => {
-      const args = action === "enter" ? [row, response, p.id] : [action, p.ws.frames.splice(0)];
+      const args = action === "enter" ? [row, response, p.id] : [action, p.ws.frames.splice(0), peer];
       return p.page.evaluate((action === "enter" ? "(" + install + ")" : "chairStep") +
         "(" + args.map(v => JSON.stringify(v)).join(",") + ")");
     }));
@@ -113,6 +138,13 @@ const rehearse = async (pages, key, DB) => {
     }));
     return replies;
   };
+  const compare = async (sender, viewer, seated) => {
+    const [r] = await exchange("read", [sender]);
+    assert.equal(r.seated, seated);
+    const [view] = await exchange(seated ? "watch" : "leaveSeat", [viewer], { ...r.pose, id: sender.id, login: r.body, display: r.body,
+      body: r.body, zone: r.zone, poseZone: r.zone, visualBody: true });
+    assert.deepEqual(view.observed, r.local, key + " " + r.body + (seated ? " sitting" : " standing"));
+  };
   assert.ok((await exchange("enter"))[0].extended);
   assert.ok((await exchange("read")).every(r => r.offered));
   await exchange("sit");
@@ -125,14 +157,18 @@ const rehearse = async (pages, key, DB) => {
   await exchange("read");
   assert.ok((await exchange("read"))[winner].seated);
   assert.equal(holder.interior.slot, 1);
+  await compare(holder, other, true);
   await exchange("stand", [holder]);
   assert.ok(!holder.interior);
+  await compare(holder, other, false);
   await exchange("sit", [other]);
   assert.ok((await exchange("read", [other]))[0].seated);
   assert.equal(other.interior.i, 16);
+  await compare(other, holder, true);
   await DB.batch(await publication(DB, 1, 101, key, home, null));
   interiors.refreshLayout(island, key);
   assert.ok((await exchange("read")).every(r => !r.seated));
+  await compare(other, holder, false);
   assert.equal((await get(url)).status, 404);
   await exchange("remove");
   assert.ok(players.every(p => !p.interior));

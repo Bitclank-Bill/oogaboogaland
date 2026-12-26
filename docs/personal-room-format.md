@@ -89,7 +89,9 @@ The seat rehearsal starts two offline Chrome sessions with a disposable
 database and a single low bench. It relays page poses and chair requests
 to the Worker handlers at HQ 13 and B1-10. It checks exclusive occupancy,
 deletion of an earlier saved layout, standing, transfer and withdrawal.
-The second page uses a phone viewport and reduced motion. The rehearsal
+It compares each sitter’s hip height and leg pose on both pages while
+seated and again after standing or withdrawal. The second page uses
+a phone viewport and reduced motion. The rehearsal
 supplies admission and relays messages locally. Hosted access, socket
 timing and physical touch still need the checks below.
 
@@ -362,6 +364,9 @@ against the island’s current obstacles and keeps the approach for standing.
 Walking away or blocking the route while waiting cancels the request.
 Standing, leaving, losing access or replacing the layout releases the
 reservation. A disconnected visitor cannot sit offline.
+When another visitor sits, OBL uses the reserved chair and the sitter’s
+body proportions to draw the hips at the same height on both pages.
+The public movement position stays at or above the floor.
 The ordinary bed, door and walking paths keep their existing clearances.
 Artwork never supplies a solid mesh.
 
