@@ -41727,6 +41727,7 @@ const keepLink = { name: "keep link", why: "regression: walking into the keep cl
     G.offers = (kind) => kind === "keep" || log.real.offers(kind);
     G.open = (kind, venue, hooks) => kind !== "keep" ? log.real.open(kind, venue, hooks) : (log.opened++, { state: "live", send: (m) => { if (m.t === "here") log.here++; return true; }, close: () => { log.closed++; } }); })()`);
   try {
+    await b.evaluate("__ooga.minimap.set(false)");
     await keepGo(b, "keephalls");
     // Advance the real link clock to just before its deadline. Only a tick from the halls at the
     // end of the interval can send the heartbeat, so an absent halls update still fails.
@@ -41741,7 +41742,12 @@ const keepLink = { name: "keep link", why: "regression: walking into the keep cl
     const back = await b.evaluate(`({ opened: window.__keepLink.opened, closed: window.__keepLink.closed })`);
     await keepGo(b, "bifrost");
     const gone = await b.evaluate(`({ closed: window.__keepLink.closed })`);
+    await b.evaluate("__ooga.minimap.set(true); __ooga.advance(0.3, 1 / 60)");
+    const mapBefore = await untilPage(b, "__ooga.minimap.on && __ooga.minimap.debug.sheets");
     await keepGo(b, "keep");
+    const mapAfter = await b.evaluate(`({ on: __ooga.minimap.on, sheets: __ooga.minimap.debug.sheets })`);
+    record("keep map: arriving from a place with its radar on releases the surveys when Valhodl's radar is off",
+      mapBefore && !mapAfter.on && !mapAfter.sheets, JSON.stringify({ mapBefore, mapAfter }));
     record("keep link: one link to the land's object across the yard and the halls, a `here` sent inside the keep within four minutes, and closed only once Valhodl is left",
       inside.opened === 1 && inside.here >= 1 && inside.closed === 0 && back.opened === 1 && back.closed === 0 && gone.closed === 1, JSON.stringify({ inside, back, gone }));
   } finally {

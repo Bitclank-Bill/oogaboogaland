@@ -1440,7 +1440,10 @@
       if (scene !== lastScene) {
         releaseScene(); lastScene = scene;
         const keep = !!scene && KEEP_SCENES.has(scene.id);
-        if (keep !== inKeep) { inKeep = keep; on = readOn(); showToggle(); }
+        if (keep !== inKeep) {
+          inKeep = keep; on = readOn(); showToggle();
+          if (!on && !fullOpen) dropSheets();
+        }
       }
       if (!scene?.camera) { show(false); return; }
       // Ghost Hunt keeps its own radar through dawn, after game mode ends.
