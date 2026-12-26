@@ -46091,7 +46091,25 @@ scene("hangar", { label: "board pictures", query: "character=portlandhodl", opts
   })()`);
   record("hangar on a phone: a board's dialog picture is painted when it is opened", result.stale && result.width > 1000 && result.fresh, JSON.stringify(result));
 } }] });
-scene("hub", { label: "island let go", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Departed island is let go", why: "regression: after leaving for a game a phone still held the island's whole visit, about 80 MB, through the Factory walk's camera", run: async b => {
+scene("hub", { label: "island let go", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Map sheets on a phone", why: "regression: a phone, whose corner map starts off, held both surveys' pictures and scratch space, about 20 MB, in every place for the whole visit", run: async b => {
+  const r = await b.evaluate(`(async () => {
+    const B = __ooga, M = B.minimap, D = M.debug, frames = async done => { const end = performance.now() + 20000; while (!done() && performance.now() < end) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); } return done(); };
+    const painted = () => { const map = document.getElementById("minimap-full-canvas"), c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true }); c.width = map.width; c.height = map.height; g.drawImage(map, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, seen = new Set(); for (let i = 0; i < d.length; i += 4 * 97) seen.add(d[i] >> 4 << 8 | d[i + 1] >> 4 << 4 | d[i + 2] >> 4); return seen.size; };
+    B.advance(1, 1 / 60);
+    const start = { on: M.on, sheets: D.sheets }, opens = [];
+    for (let i = 0; i < 2; i++) {
+      M.open();
+      const whole = await frames(() => D.baked === 1), held = D.sheets, colours = painted();
+      M.close(); await frames(() => !D.full); B.advance(0.2, 1 / 60);
+      opens.push({ whole, held, colours, after: D.sheets });
+    }
+    M.set(true); const corner = await frames(() => D.shown && D.sheets && D.baked === 1);
+    M.set(false); B.advance(0.2, 1 / 60);
+    return { start, opens, corner, off: D.sheets };
+  })()`);
+  record("map on a phone: its pictures are made as a map first draws and let go once neither is up, and each opening draws the whole island",
+    !r.start.on && !r.start.sheets && r.opens.every(o => o.whole && o.held && o.colours > 20 && !o.after) && r.corner && !r.off, JSON.stringify(r));
+} }, { name: "Departed island is let go", why: "regression: after leaving for a game a phone still held the island's whole visit, about 80 MB, through the Factory walk's camera", run: async b => {
   await b.evaluate(`(() => { window.__island = new WeakRef(BL.scenes.hub.debug.pilot); __ooga.go("raid"); })()`);
   const left = await untilPage(b, "__ooga.scene === 'raid' && !__ooga.transitioning");
   let held = true;
