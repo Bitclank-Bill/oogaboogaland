@@ -47,8 +47,8 @@ The WebGL visitor loads only nearby art for the visible revision. The
 standard room remains while loading or when the bytes fail validation.
 Static meshes, picture surfaces, day and night brightness and decorative
 sway use the shared preview code. Reduced motion disables sway. An admitted
-visitor can use Space or the existing touch action button near a turn or
-feed anchor. Both effects stay on that visitor’s device. The room lock
+visitor can use Space or the existing touch action button near a seat, turn
+or feed anchor. Turning and feeding stay on that visitor’s device. The room lock
 governs admission. No artwork can install a collision mesh, send messages,
 start media or change another player’s state.
 Selected artwork is public, just like the owner’s public source repository.
@@ -70,6 +70,7 @@ npm run build:worker-data
 npm run build
 node --test worker/test/character-repos.test.mjs worker/test/open-joining.test.mjs worker/test/revision-moderators.test.mjs
 node test/room-art-pilot.mjs /path/to/room-data.json
+node test/room-seat-pilot.mjs
 ```
 
 The Worker checks use isolated accounts and storage. They exercise private
@@ -81,8 +82,18 @@ the design during a delayed download. Neither door needs to be vacant online.
 
 For a file with a feed anchor, the rehearsal also checks the bedroom prompt,
 the two-second response, cooldown and rejection of stale actions after an
-update. Run `node --test worker/test/room-format.test.mjs` to check blocked
-turns, lost admission, local seating and the ineligible online seat case.
+update. Run `node --test worker/test/room-format.test.mjs worker/test/bedroom-interiors.test.mjs`
+to check blocked turns, lost admission, competing visitors and late grants.
+
+The seat rehearsal starts two offline Chrome sessions with a disposable
+database and a single low bench. It relays page poses and chair requests
+to the Worker handlers at HQ 13 and B1-10. It checks exclusive occupancy,
+deletion of an earlier saved layout, standing, transfer and withdrawal.
+It compares each sitter’s hip height and leg pose on both pages while
+seated and again after standing or withdrawal. The second page uses
+a phone viewport and reduced motion. The rehearsal
+supplies admission and relays messages locally. Hosted access, socket
+timing and physical touch still need the checks below.
 
 The editor compares one camera and canvas with the artwork hidden and
 shown. Each measurement omits five warm-up draws and reports the median
@@ -100,8 +111,12 @@ above. Confirm another visitor sees each accepted revision without reloading,
 a rejected push leaves the last good view intact and quarantine hides the
 art before trying rollback. Check a physical phone while approaching the
 door, entering, walking to the bed and exiting with reduced motion on and off.
-Try TURN and FEED with Space and touch. Check that another visitor sees
-neither effect, a person in the swept area blocks a turn, a revoked visit
+Have two admitted players try SIT on the same low seat. Only one should
+sit. Check the pose from both pages, delete an earlier saved layout and
+confirm the sitter stays. Stand, switch places and check that replacing
+the art or losing admission releases the chair. Try SIT, TURN and FEED
+with Space and touch. Check that another visitor sees
+neither local effect, a person in the swept area blocks a turn, a revoked visit
 offers no further actions and existing room controls still work.
 
 Withdraw the variation, confirm the old artwork is unavailable, release the
@@ -290,7 +305,7 @@ both directions, including every angle of a simultaneous turn, even
 with reduced motion. Seat reservations may not overlap one another
 or intersect moving parts.
 
-### Local interactions
+### Interactions
 
 Up to 16 anchors, each with a unique `id`, a `kind` and an `at` xyz
 point in the nominal frame. IDs and node names are 1–40 lowercase ASCII
@@ -339,8 +354,21 @@ distance again when acting. Replacing or hiding the art drops its state.
 The detached preview toggles a seat off on a second use. In a local
 offline rehearsal, seats 0.35–0.75 m high use the ordinary bench and
 stand controls. OBL checks occupancy, remembers the approach for standing
-and releases the seat on withdrawal. Online seats remain unavailable
-until the server can reserve those anchors for the correct room revision.
+and releases the seat on withdrawal.
+
+Online, the first four seats in that height range use the four existing
+chair reservations in document order. Additional seats are decorative.
+The island checks admission, distance, the active slot and the exact
+published artwork before granting a seat. The visitor checks the route
+against the island’s current obstacles and keeps the approach for standing.
+Walking away or blocking the route while waiting cancels the request.
+Standing, leaving, losing access or replacing the layout releases the
+reservation. A disconnected visitor cannot sit offline.
+When another visitor sits, OBL uses the reserved chair and the sitter’s
+body proportions to draw the hips at the same height on both pages.
+The public movement position stays at or above the floor.
+The ordinary bed, door and walking paths keep their existing clearances.
+Artwork never supplies a solid mesh.
 
 ## Check a migration offline
 
