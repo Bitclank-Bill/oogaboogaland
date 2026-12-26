@@ -94,6 +94,9 @@ export class BedroomPrivacy {
         // the displayed layout. Remap seats under the same island input gate.
         if (r.layout === row.layout && row.active !== null && r.active > row.active)
           this.protocol.interiors?.refreshLayout?.(this.room, key, row.active);
+        // A lock from the other authority during drain also ends a
+        // physical hold here. Unrelated refreshes preserve a later hold.
+        if (row.dnd || row.locked && !r.locked) r.held = false;
         Object.assign(r, { layout: row.layout, active: row.active, login: row.login, locked: !!row.locked, dnd: !!row.dnd, suspend: !!row.suspend,
           away: !!row.away, pane: !!row.pane, guests: new Set() });
         const design = row.architecture && JSON.parse(row.architecture);
@@ -101,7 +104,6 @@ export class BedroomPrivacy {
         // Same minimum vestibule as bedroomDesign.partitionDepth in Stage 3.
         r.inner = design?.partition?.door ? Math.max(r.radius - 4.02, r.door + 2.8) : 0;
         r.paired = !!(r.inner && design.partition.airlock);
-        if (r.dnd) r.held = false;
         rooms.set(key, r);
       }
       if (row.guest) rooms.get(key).guests.add(row.guest);

@@ -8,6 +8,7 @@ import { pack, unpack } from "../motion/envelope.js";
 import { MAX_GROUPS, nodeOf } from "../motion/groups.js";
 import { channel } from "../motion/channel.js";
 import { linkTo } from "../crowd/link.js";
+import { motionLinks } from "../src/motion-links.js";
 import { unpackView } from "../crowd/view.js";
 import { outsideLook } from "../src/outside-look.js";
 const { MotionControl, MotionNode, MotionTopology, default: worker } = await import("../motion/transport.js");
@@ -660,6 +661,29 @@ test("contract: a home's link to a shared node takes input for each owner it run
   assert.equal(written.mock.callCount(), 0);
   const listeners = members.map(key => ({ key, position: at }));
   assert.equal((await link.ask("pick", epoch, listeners, 1)).views.length, 2);
+});
+
+test("regression: a metered home can receive a view without sending any movement batches", async t => {
+  const { control, members, a } = await network(t);
+  members[0].home = 1;
+  Object.assign(a.env, { MOTION_LINKS: "1", MOTION_GROUPS: "1", MOTION_PASS: "1" });
+  const { epoch } = await control.shared(1);
+  // A stationary home still needs its view. Its meter only accepts
+  // positive charges and must not reset the link on an idle pass.
+  const charges = [], home = motionLinks(control, "1", (kind, n) => {
+    assert.ok(n > 0, "no zero charge for " + kind);
+    charges.push([kind, n]);
+  }, () => {});
+  t.after(() => home.close());
+  home.keep([1]);
+  await wait(0);
+  const groups = new Map([[1, [{ key: members[0], position: at }]]]);
+  const idle = await home.pass(epoch, new Map(), groups);
+  assert.ok(idle?.[0].view.ok);
+  assert.deepEqual(charges, [["picks", 2]]);
+  const next = await home.pass(epoch, new Map([[1, [{ ...members[0], ...at, sequence: 1 }]]]), groups);
+  assert.ok(next[0].view.ok && next[0].inputs[0].ok);
+  assert.deepEqual(charges.slice(1), [["batches", 1], ["picks", 2]]);
 });
 
 test("contract: with MOTION_PASS one message brings a home's poses and takes back the view its own reads would get", async t => {

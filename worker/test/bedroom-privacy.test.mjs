@@ -73,6 +73,23 @@ test("rule: an automatic opening never admits the next account, including a fals
   assert.ok(move(guest, 22));
 });
 
+test("regression: a lock from another door authority ends a local hold and removes an uninvited visitor", async () => {
+  const { privacy, DB, move, owner, other, set } = await setup();
+  await set(owner, "locked", false);
+  assert.ok(move(owner, 37));
+  await set(owner, "held", true);
+  assert.ok(move(other, 37));
+  await privacy.refresh();
+  assert.ok(privacy.rooms.get(key).held && other.bedroom, "an unrelated refresh preserves a physical hold");
+  DB.raw.exec("UPDATE bedroom_privacy SET locked=1 WHERE player_id=1");
+  await privacy.refresh();
+  assert.ok(!privacy.rooms.get(key).held && !other.bedroom);
+  assert.ok(!move(other, 37));
+  await set(owner, "held", true);
+  await privacy.refresh();
+  assert.ok(privacy.rooms.get(key).held, "a later deliberate hold on a locked door remains possible");
+});
+
 test("regression: a hall pose cannot place a pet or broadcast mount inside a claimed bedroom", async () => {
   const { privacy, other, owner, move } = await setup();
   other.zone = "outside";

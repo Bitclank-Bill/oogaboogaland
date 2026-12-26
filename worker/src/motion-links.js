@@ -74,7 +74,7 @@ export function motionLinks(streams, home, charge, opening) {
         part.listeners.push(...group);
         if (batches.has(owner)) { part.owners.push(owner); part.moves.push(batches.get(owner)); }
       }
-      charge?.("batches", batches.size);
+      if (batches.size) charge?.("batches", batches.size);
       charge?.("picks", 1 + nodes.size);
       return Promise.all([...nodes].map(async ([node, { owners, moves, listeners }]) => {
         const reply = await ask(node, "pass", epoch, moves, listeners);
