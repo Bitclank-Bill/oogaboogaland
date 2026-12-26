@@ -54,28 +54,25 @@
   const reader = (geometry, keys = []) => {
     const data = storageOf(geometry);
     if (!data) return index => geometry.faces[index];
-    const out = { i: [] }, columns = data.columns.filter(column => keys.includes(column.key));
-    for (const key of keys) out[key] = undefined;
+    // One corner list for each size, never resized, and a field is written only where its code moves on.
+    const { offsets, indices } = data, fields = createFields(data, keys), out = fields.face;
+    const lists = Array.from({ length: data.maxCorners + 1 }, (_, size) => new Array(size).fill(0));
+    out.i = lists[0];
     return index => {
-      const start = data.offsets[index], size = data.offsets[index + 1] - start;
-      if (out.i.length !== size) out.i.length = size;
-      for (let k = 0; k < size; k++) out.i[k] = data.indices[start + k];
-      for (let k = 0; k < columns.length; k++) {
-        const code = columns[k].codes[index];
-        out[columns[k].key] = code ? columns[k].values[code - 1] : undefined;
-      }
-      return out;
+      const start = offsets[index], ids = lists[offsets[index + 1] - start];
+      for (let k = 0; k < ids.length; k++) ids[k] = indices[start + k];
+      out.i = ids;
+      return readFields(index, fields);
     };
   };
   // A whole-mesh reader that takes corners and colours from the typed arrays itself reads the rest here: one plain
-  // record, rewritten only where a face's codes differ from the last one read.
-  const createFields = (data) => {
-    const out = { codes: new Uint32Array(data.columns.length), face: {} };
-    for (const column of data.columns) out.face[column.key] = undefined;
-    return out;
+  // record of the `keys` it asks for, rewritten only where a face's codes differ from the last one read.
+  const createFields = (data, keys) => {
+    const columns = data.columns.filter(column => keys.includes(column.key)), face = {};
+    for (const key of keys) face[key] = undefined;
+    return { columns, codes: new Uint32Array(columns.length), face };
   };
-  const readFields = (data, index, out) => {
-    const { columns } = data, { codes, face } = out;
+  const readFields = (index, { columns, codes, face }) => {
     for (let k = 0; k < columns.length; k++) {
       const code = columns[k].codes[index];
       if (code === codes[k]) continue;
