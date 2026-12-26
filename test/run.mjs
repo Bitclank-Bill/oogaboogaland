@@ -36395,13 +36395,22 @@ const hubCaveCabinets = { name: "hub cave cabinets", why: "regression: a click t
   record("hub cave cabinets: rock and both HQ floors block play, a visible surface cabinet opens, and walking into doors still loading asks to go through", r.through === 0 && r.underground && r.inSight === 1 && r.asks, JSON.stringify(r));
 } };
 scene("hub", { label: "cave cabinets", query: "solo=1&character=portlandhodl&pos=0", steps: [hubCaveCabinets] });
-scene("hub", { label: "old place first", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Old place goes before the next is built", why: "regression: a phone held the whole of the place being left while it built the next, about 400 MB more at the peak, and the browser reloaded the page", run: async b => {
+scene("hub", { label: "old place first", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Old place goes before the next is built", why: "regression: a phone held the whole of the place being left while it built the next, about 400 MB more at the peak, and the browser reloaded the page; and a place that enters in one go built every mesh in its first frame, a freeze of seconds", run: async b => {
   const result = await b.evaluate(`(async () => {
-    const B = __ooga, H = BL.scenes.hub, L = BL.scenes.lab, steps = L.buildSteps, seen = {};
+    const B = __ooga, H = BL.scenes.hub, L = BL.scenes.lab, steps = L.buildSteps, seen = { prepares: 0 }, renderer = B.renderer, render = renderer.render, prepare = renderer.prepareSteps;
     const settle = async done => { const end = performance.now() + 30000; while (!done() && performance.now() < end) await new Promise(r => setTimeout(r, 50)); return done(); };
     const look = () => ({ visit: !!H.debug, nodes: H.root.children.length, records: B.renderer.stats.records });
     try {
       L.buildSteps = function* (ctx) { seen.build = look(); seen.from = ctx.from; yield; yield* steps(ctx); };
+      renderer.prepareSteps = function (...args) {
+        if (args[0] === L.root) seen.prepares++;
+        return prepare.apply(this, args);
+      };
+      renderer.render = function (...args) {
+        const before = renderer.stats.records, drawn = render.apply(this, args);
+        if (B.scene === "lab" && !seen.first) seen.first = { before, built: renderer.stats.records - before, sliced: !L.enterSteps };
+        return drawn;
+      };
       B.go("lab");
       seen.arrived = await settle(() => B.scene === "lab" && !B.transitioning);
       B.go("hub");
@@ -36411,10 +36420,11 @@ scene("hub", { label: "old place first", query: "character=portlandhodl&hubcache
       B.go("lab");
       const notice = document.getElementById("reload-notice");
       seen.offered = await settle(() => !notice.hidden && notice.contains(document.activeElement));
-    } finally { L.buildSteps = steps; }
+    } finally { L.buildSteps = steps; renderer.render = render; renderer.prepareSteps = prepare; }
     return seen;
   })()`);
   record("island on a phone: the visit and its meshes are gone before the next place is built", result.arrived && result.back && result.from === "hub" && !result.build.visit && result.build.nodes === 0 && result.build.records === 0, JSON.stringify(result));
+  record("island on a phone: a place that enters in one go prepares its meshes once behind the black, not in its first frame", result.first?.sliced && result.first.before > 50 && result.first.built * 10 < result.first.before && result.prepares === 1, JSON.stringify({ first: result.first, prepares: result.prepares }));
   record("island on a phone: a place that fails to build after the old one has gone offers Reload", result.offered && result.errors.join() === "held back", JSON.stringify(result));
 } }] });
 scene("hub", { label: "old place hands on", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Old place hands on what the next shares", why: "regression: letting the old place go before the next was built threw away the island Drop and Orbit play over and the Factory's meshes, so each trip made them again, and the director's own list still held every mesh of the old place", run: async b => {
@@ -38050,7 +38060,7 @@ scene("hub", { label: "timechain doorway release", query: "solo=1&character=port
 // The full Canvas crossing hit the 120 s watchdog in the lanes and passed alone.
 scene("hub", { label: "timechain doorway canvas2d", exclusive: true, query: "solo=1&character=portlandhodl&view=timechain&pos=0&canvas2d=1", opts: { motion: true }, steps: [sphereApproach, sphereCrossing] });
 const roomPage = (room, query = "") => `${src}?debug=1&nosim=1${clock(`character=portlandhodl&pos=0${query ? "&" + query : ""}`)}#/sphere-${room}`;
-const roomGo = (room) => `(() => { const B = window.__ooga; B.go("timechain", "${room}"); for (let i = 0; i < 150 && (B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== ${room}); i++) B.advance(1 / 30, 1 / 30); B.advance(0.3, 1 / 30); B.housekeep(); const s = B.stats(); return { scene: B.scene, room: B.timechain.room.id, records: B.renderer.stats.records, nodes: s.allNodes, targets: s.targets, dom: s.dom, timers: s.timers, requests: s.requests }; })()`;
+const roomGo = (room) => `(async () => { const B = window.__ooga, t0 = performance.now(); B.go("timechain", "${room}"); while ((B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== ${room}) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30); B.housekeep(); const s = B.stats(); return { scene: B.scene, room: B.timechain.room.id, records: B.renderer.stats.records, nodes: s.allNodes, targets: s.targets, dom: s.dom, timers: s.timers, requests: s.requests }; })()`;
 const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out arrival gets a solo copy of its room with first-person, shoulder and orbit views, without weapons or a jetpack, its screens painted, and touches no network under nosim", run: async (b) => {
   const painted = await untilPage(b, 'B.scene === "timechain" && B.timechain.slots.every(s => s.shown)', 20000);
   const activity = await b.evaluate(`(() => {
@@ -38278,7 +38288,7 @@ const timechainPass = { name: "timechain portal pass", why: "rule: the Genesis M
     P.force("passed"); B.advance(0.2, 1 / 30); const passed = look(), saved = JSON.parse(localStorage.getItem(KEY) || "{}");
     body.querySelector("[data-gp='begin']").click(); B.advance(0.2, 1 / 30); const again = look();
     P.force("passed"); B.advance(0.2, 1 / 30); body.querySelector("[data-gp='quick']").click();
-    for (let i = 0; i < 1500 && !(B.scene === "timechain" && B.timechain.room && B.timechain.room.id === mining && !B.transitioning); i++) B.advance(1 / 30, 1 / 30);
+    for (let i = 0; i < 1500 && !(B.scene === "timechain" && B.timechain.room && B.timechain.room.id === mining && !B.transitioning); i++) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); }
     const through = !!B.timechain.room && B.timechain.room.id === mining;
     // A badge saved before the solved flag counts as solved on the next visit.
     localStorage.setItem(KEY, JSON.stringify({ badge: "Proof of Knowledge · earned 2026-11-01" }));
@@ -38294,10 +38304,10 @@ const timechainPass = { name: "timechain portal pass", why: "rule: the Genesis M
 } };
 const timechainPortal = { name: "timechain portal", why: "contract: the Genesis Museum's door hands a solo visitor into the Mining Museum publishing nothing, and the room left with the reader open or a block half mined leaves nothing behind", run: async (b) => {
   await b.evaluate(genesisGo);
-  const through = await b.evaluate(`(() => { const B = window.__ooga, N = BL.net, G = BL.timechainGenesis, zones = [], bodies = [], zone = N.setZone, body = N.setBody, mining = BL.timechainRooms.ROOMS.find(r => r.kind === "mining").id;
+  const through = await b.evaluate(`(async () => { const B = window.__ooga, N = BL.net, G = BL.timechainGenesis, zones = [], bodies = [], zone = N.setZone, body = N.setBody, mining = BL.timechainRooms.ROOMS.find(r => r.kind === "mining").id;
     N.setZone = (z) => { zones.push(z); return zone(z); }; N.setBody = (v) => { bodies.push(v); return body(v); };
     G.portal.force("open"); G.portal.enter();
-    for (let i = 0; i < 1500 && !(B.scene === "timechain" && B.timechain.room && B.timechain.room.id === mining && !B.transitioning); i++) B.advance(1 / 30, 1 / 30);
+    for (let i = 0; i < 1500 && !(B.scene === "timechain" && B.timechain.room && B.timechain.room.id === mining && !B.transitioning); i++) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); }
     B.advance(0.5, 1 / 30); N.setZone = zone; N.setBody = body;
     return { room: B.timechain.room && B.timechain.room.id, mining, zones, bodies, panel: !document.getElementById("genesis-portal").hidden, rows: document.getElementById("genesis-portal-body").childElementCount, kept: ["portal", "live", "disc", "floorPoc", "readLarge"].filter(k => k in G) }; })()`);
   const left = [], back = [];
@@ -41529,7 +41539,8 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
       !document.querySelector('[data-action="studio-blocks"]');
     const home = document.querySelector("#game-menu-here button"), reset = shown(home);
     home.click(); B.advance(0.3, 1 / 60);
-    const stays = reset && B.scene === "studio" && !B.transitioning && document.getElementById("game-menu").hidden;
+    const stays = reset && B.scene === "studio" && !B.transitioning && document.getElementById("game-menu").hidden
+      && document.activeElement !== menu;
     menu.click();
     const controls = document.querySelector('#game-menu [data-menu="controls"]'), help = shown(controls);
     controls.click();
@@ -41842,6 +41853,7 @@ const keepLink = { name: "keep link", why: "regression: walking into the keep cl
     G.offers = (kind) => kind === "keep" || log.real.offers(kind);
     G.open = (kind, venue, hooks) => kind !== "keep" ? log.real.open(kind, venue, hooks) : (log.opened++, { state: "live", send: (m) => { if (m.t === "here") log.here++; return true; }, close: () => { log.closed++; } }); })()`);
   try {
+    await b.evaluate("__ooga.minimap.set(false)");
     await keepGo(b, "keephalls");
     // Advance the real link clock to just before its deadline. Only a tick from the halls at the
     // end of the interval can send the heartbeat, so an absent halls update still fails.
@@ -41856,7 +41868,12 @@ const keepLink = { name: "keep link", why: "regression: walking into the keep cl
     const back = await b.evaluate(`({ opened: window.__keepLink.opened, closed: window.__keepLink.closed })`);
     await keepGo(b, "bifrost");
     const gone = await b.evaluate(`({ closed: window.__keepLink.closed })`);
+    await b.evaluate("__ooga.minimap.set(true); __ooga.advance(0.3, 1 / 60)");
+    const mapBefore = await untilPage(b, "__ooga.minimap.on && __ooga.minimap.debug.sheets");
     await keepGo(b, "keep");
+    const mapAfter = await b.evaluate(`({ on: __ooga.minimap.on, sheets: __ooga.minimap.debug.sheets })`);
+    record("keep map: arriving from a place with its radar on releases the surveys when Valhodl's radar is off",
+      mapBefore && !mapAfter.on && !mapAfter.sheets, JSON.stringify({ mapBefore, mapAfter }));
     record("keep link: one link to the land's object across the yard and the halls, a `here` sent inside the keep within four minutes, and closed only once Valhodl is left",
       inside.opened === 1 && inside.here >= 1 && inside.closed === 0 && back.opened === 1 && back.closed === 0 && gone.closed === 1, JSON.stringify({ inside, back, gone }));
   } finally {
@@ -43409,6 +43426,32 @@ scene("arcade", { label: "cabinet public route", opts: { motion: true }, steps: 
 } }] });
 scene("arcade", { query: "character=portlandhodl", steps: [arcadeWalking, arcadeMachine, arcadeRaidDoor, arcadeHall, arcadeCarry, arcadeMaintenance, arcadeStage, arcadeBlockHall, arcadeHandrail, arcadePlay, trip("arcade")] });
 scene("arcade", { query: "character=portlandhodl", opts: { motion: true }, steps: [arcadeSpectatorAmmo, arcadeDoorHandoff] });
+scene("arcade", { label: "doors on a phone", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Doors on a phone", why: "regression: standing by the hall's doors, where a visitor arrives, a phone built the whole island beside the hall and held both at once", run: async b => {
+  const result = await b.evaluate(`(async () => {
+    const B = __ooga, H = BL.scenes.hub, steps = H.buildSteps, rows = [];
+    const settle = async done => { const end = performance.now() + 60000; while (!done() && performance.now() < end) await new Promise(r => setTimeout(r, 50)); return done(); };
+    const walks = { arcade: () => BL.scenes.arcade.debug.arcade.doorWalk, cleanroom: () => BL.scenes.cleanroom.debug.cleanroom.walk };
+    const places = { arcade: [0, 0, BL.arcadeModels.HALL.front - 2] };
+    try {
+      for (const id of ["arcade", "cleanroom"]) {
+        const row = { id }; rows.push(row);
+        if (B.scene !== id) { B.go(id); await settle(() => B.scene === id && !B.transitioning && walks[id]()?.phase === "idle"); }
+        const D = BL.scenes.cleanroom?.debug?.cleanroom, [x, y, z] = places[id] || [0, D.layout.DECK.y, D.layout.DOOR_Z - 2], who = B.pilot.player.traits.name;
+        H.buildSteps = function* (ctx) { row.builtIn ??= BL.scenes[id].debug ? id : "nothing"; yield* steps(ctx); };
+        B.pilot.navigate({ position: { x, y, z }, yaw: Math.PI, pitch: 0.2, dist: 4 });
+        B.advance(1, 1 / 30); await new Promise(r => setTimeout(r, 300));
+        row.waiting = { built: row.builtIn ?? null, ready: walks[id]().state.ready };
+        walks[id]().ask();
+        row.out = await settle(() => B.scene === "hub" && !B.transitioning);
+        row.same = B.pilot.player?.traits.name === who;
+        H.buildSteps = steps;
+      }
+    } finally { H.buildSteps = steps; }
+    return rows;
+  })()`);
+  record("doors on a phone: the island is built only once the hall, or the clean room, has gone, and the same Ooga walks out to it",
+    result.length === 2 && result.every(r => r.waiting.built === null && r.waiting.ready && r.builtIn === "nothing" && r.out && r.same), JSON.stringify(result));
+} }] });
 scene("arcade", { label: "ghost spectate follows", query: "character=portlandhodl", steps: [arcadeSpectateFollow] });
 scene("arcade", { query: "character=portlandhodl", steps: [arcadeRemoteWeapons] });
 scene("arcade", { query: "character=portlandhodl", steps: [arcadeHuntGear] });
@@ -44537,6 +44580,13 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const row = document.querySelector('[data-seated="emote-row"]'), pick = id => press(row.querySelector('[data-seated-emote="' + id + '"]'));
     const viewing = () => document.body.hasAttribute("data-poker-table-view");
     const shows = n => !n.hidden && n.getClientRects().length > 0;
+    const emote = () => {
+      if (shows(strip)) return press(strip);
+      press(document.getElementById("rail-menu"));
+      const item = [...document.querySelectorAll("#game-menu-here button")].find(b => b.textContent === "Emote");
+      if (!item || !shows(item)) throw Error("No visible Emote action");
+      press(item);
+    };
     const seatsNow = () => [...document.querySelectorAll(".poker-seat-emote")].map(n => n.hidden ? "" : n.textContent);
     const others = (list, j) => list.every((e, i) => i === j || e === "");
     const names = BL.contributors.activeRoster.filter(c => c.name !== "portlandhodl").map(c => c.name);
@@ -44552,11 +44602,11 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       // closes the menu; Walk the floor from the keyboard (a click with no pointerdown) takes the menu with the view, and
       // it is shut when the view reopens.
       P.select(4); frame();
-      press(head); const opened = shows(menu); esc(); frame();
+      emote(); const opened = shows(menu); esc(); frame();
       const once = { menu: shows(menu), view: viewing() }; esc(); frame();
       const second = { view: viewing() }; P.select(4); frame();
-      press(head); const reopened = shows(menu); down(document.querySelector('[data-poker="title"]')); const outside = { menu: shows(menu), view: viewing() };
-      press(head); const again = shows(menu); click("walk"); frame(); const walkedOut = { menu: !menu.hidden }; P.select(4); frame();
+      emote(); const reopened = shows(menu); down(document.querySelector('[data-poker="title"]')); const outside = { menu: shows(menu), view: viewing() };
+      emote(); const again = shows(menu); click("walk"); frame(); const walkedOut = { menu: !menu.hidden }; P.select(4); frame();
       const returned = { menu: !menu.hidden, view: viewing() };
       out.escape = { opened, once, second, reopened, outside, again, walkedOut, returned, ok: opened && !once.menu && once.view && !second.view && reopened && !outside.menu && outside.view
         && again && !walkedOut.menu && !returned.menu && returned.view };
@@ -44607,9 +44657,11 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       far.y = 0; frame(); frame(); const stoodUp = { ...turned(fb()), standIn: !!P.room.tables[2].actors[J], kind: P.tells.kind[fk] };
       far.y = BL.pokerPresence.CHAIR_Y; frame(); frame();
       out.tellStand = { gulping, stoodUp, ok: gulping.ry > 0 && gulping.ly < 0 && gulping.hx === 0 && stoodUp.ry === 0 && stoodUp.ly === 0 && stoodUp.hx === 0 && stoodUp.hy === 0 && stoodUp.standIn && stoodUp.kind === 0 };
-      P.select(2); frame(); press(head); const open = shows(menu); N.state.room = "connecting"; frame();
+      P.select(2); frame(); emote(); const open = shows(menu); N.state.room = "connecting"; frame();
       // The room going away leaves the Emote button up: without a live room an emote plays at the visitor's own seat.
-      out.off = { open, head: shows(head), strip: shows(strip), menu: shows(menu), ok: open && shows(head) };
+      const kept = shows(menu);
+      esc(); frame(); emote();
+      out.off = { open, kept, menu: shows(menu), ok: open && kept && shows(menu) };
     } finally {
       N.sendReaction = saved.send; N.state.reactions = saved.reactions; N.state.room = saved.room;
       delete P.session.live; N.remotes.delete(7311); N.remotes.delete(7312);
@@ -46206,7 +46258,25 @@ scene("hangar", { label: "board pictures", query: "character=portlandhodl", opts
   })()`);
   record("hangar on a phone: a board's dialog picture is painted when it is opened", result.stale && result.width > 1000 && result.fresh, JSON.stringify(result));
 } }] });
-scene("hub", { label: "island let go", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Departed island is let go", why: "regression: after leaving for a game a phone still held the island's whole visit, about 80 MB, through the Factory walk's camera", run: async b => {
+scene("hub", { label: "island let go", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Map sheets on a phone", why: "regression: a phone, whose corner map starts off, held both surveys' pictures and scratch space, about 20 MB, in every place for the whole visit", run: async b => {
+  const r = await b.evaluate(`(async () => {
+    const B = __ooga, M = B.minimap, D = M.debug, frames = async done => { const end = performance.now() + 20000; while (!done() && performance.now() < end) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); } return done(); };
+    const painted = () => { const map = document.getElementById("minimap-full-canvas"), c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true }); c.width = map.width; c.height = map.height; g.drawImage(map, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, seen = new Set(); for (let i = 0; i < d.length; i += 4 * 97) seen.add(d[i] >> 4 << 8 | d[i + 1] >> 4 << 4 | d[i + 2] >> 4); return seen.size; };
+    B.advance(1, 1 / 60);
+    const start = { on: M.on, sheets: D.sheets }, opens = [];
+    for (let i = 0; i < 2; i++) {
+      M.open();
+      const whole = await frames(() => D.baked === 1), held = D.sheets, colours = painted();
+      M.close(); await frames(() => !D.full); B.advance(0.2, 1 / 60);
+      opens.push({ whole, held, colours, after: D.sheets });
+    }
+    M.set(true); const corner = await frames(() => D.shown && D.sheets && D.baked === 1);
+    M.set(false); B.advance(0.2, 1 / 60);
+    return { start, opens, corner, off: D.sheets };
+  })()`);
+  record("map on a phone: its pictures are made as a map first draws and let go once neither is up, and each opening draws the whole island",
+    !r.start.on && !r.start.sheets && r.opens.every(o => o.whole && o.held && o.colours > 20 && !o.after) && r.corner && !r.off, JSON.stringify(r));
+} }, { name: "Departed island is let go", why: "regression: after leaving for a game a phone still held the island's whole visit, about 80 MB, through the Factory walk's camera", run: async b => {
   await b.evaluate(`(() => { window.__island = new WeakRef(BL.scenes.hub.debug.pilot); __ooga.go("raid"); })()`);
   const left = await untilPage(b, "__ooga.scene === 'raid' && !__ooga.transitioning");
   let held = true;
@@ -48525,10 +48595,11 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     third.view === "first" && third.inset === 2 && third.settled && third.result && third.others && third.noThird, JSON.stringify(third));
   const panel = await b.evaluate(`(() => { ${kit}
     document.querySelector('[data-seated-view="2d"]').click(); B.advance(1 / 30, 1 / 30);
-    const head = document.querySelector('.poker-head-seat [data-poker-action="seat-3d"]');
-    const open = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, saved: localStorage.getItem("ooga-poker-seat-view"), back: getComputedStyle(head).display !== "none" && getComputedStyle(head.parentElement).display !== "none",
+    document.getElementById("rail-menu").click();
+    const head = [...document.querySelectorAll("#game-menu-here button")].find(b => b.textContent === "3D view");
+    const open = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, saved: localStorage.getItem("ooga-poker-seat-view"), back: !!head?.getClientRects().length,
       actions: getComputedStyle(document.querySelector('.poker-dock')).display === "none" };
-    head.click(); B.advance(1 / 30, 1 / 30);
+    head?.click(); B.advance(1 / 30, 1 / 30);
     const closed = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, view: Q.view, saved: localStorage.getItem("ooga-poker-seat-view") };
     return { open, closed };
   })()`);
@@ -49131,8 +49202,12 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
           const range=document.createRange(); range.selectNodeContents(name); const text=[...range.getClientRects()];
           const readable=text.length>0 && text.every(r=>inside(r,titleBox) && inside(r,head)) && inside(badge.getBoundingClientRect(),titleBox) && inside(badge.getBoundingClientRect(),head);
           const separate=titleBox.right+8<=statusBox.left && statusBox.right+8<=tools.left && inside(statusBox,head) && inside(tools,head);
-          const buttons=[...q('.poker-table-tools').querySelectorAll(':scope > button')].filter(n=>getComputedStyle(n).visibility!=='hidden' && n.getClientRects().length);
-          const reachable=buttons.every(n=>{const r=n.getBoundingClientRect(), hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.height>=44 && (hit===n || n.contains(hit));});
+          const hit=n=>{const r=n.getBoundingClientRect(), top=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.height>=44 && n.contains(top);};
+          const opener=document.getElementById("rail-menu"), clear=statusBox.right+8<=opener.getBoundingClientRect().left && hit(opener);
+          opener.click();
+          const buttons=[...document.querySelectorAll("#game-menu-here button")];
+          const reachable=clear && buttons.some(b=>b.textContent==="Table tools") && buttons.every(hit);
+          document.getElementById("game-menu-close").click();
           if(!readable || !separate || !reachable) failures.push({name:name.textContent,live,readable,separate,reachable,title:[titleBox.left,titleBox.right,titleBox.top,titleBox.bottom],status:[statusBox.left,statusBox.right],tools:[tools.left,tools.right],head:[head.top,head.bottom]});
           cases++;
         }
@@ -49171,11 +49246,13 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
   record("poker HUD: a mobile half-pot wager can be cancelled, then submitted for exactly the displayed amount",bet.cancelled && bet.restored && bet.closed && bet.amount>0 && bet.paid===bet.amount,JSON.stringify(bet));
   await b.send("Emulation.setTouchEmulationEnabled",{enabled:false});
   await b.send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
-  const opener = await b.evaluate(`(() => {
-    const r = document.querySelector('.poker-head-seat [data-sheet="history"]').getBoundingClientRect();
-    return [r.x+r.width/2,r.y+r.height/2];
-  })()`);
-  await b.click(...opener);
+  const historyFromMenu = async () => {
+    for (const target of ['document.getElementById("rail-menu")', '[...document.querySelectorAll("#game-menu-here button")].find(n => n.textContent === "Hand history")']) {
+      const point = await b.evaluate(`(() => { const r = ${target}.getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2]; })()`);
+      await b.click(...point);
+    }
+  };
+  await historyFromMenu();
   const tools = await b.evaluate(`(() => {
     const sheet = document.querySelector(".poker-sheet");
     const history = sheet.open && !!sheet.querySelector('[data-poker="log"]').offsetWidth;
@@ -49184,11 +49261,12 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
   })()`);
   await b.send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await b.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-  const returned = await b.evaluate('!document.querySelector(".poker-sheet").open && !document.querySelector(".poker-leave").open && document.activeElement===document.querySelector(".poker-head-seat [data-sheet=\\"history\\"]")');
+  const returned = await b.evaluate('!document.querySelector(".poker-sheet").open && !document.querySelector(".poker-leave").open && document.activeElement===document.getElementById("rail-menu")');
   record("poker HUD: desktop tools show one panel at a time and Escape returns focus to the hand",tools && returned,JSON.stringify({tools,returned}));
-  await b.click(...opener);
+  await historyFromMenu();
+  const toolsOpen = await b.evaluate('document.querySelector(".poker-sheet").open');
   await b.click(1,1);
-  const toolsClosed = await b.evaluate('!document.querySelector(".poker-sheet").open');
+  const toolsClosed = toolsOpen && await b.evaluate('!document.querySelector(".poker-sheet").open');
   const leaving = await b.evaluate(`(() => {
     document.querySelector('[data-poker-action="walk"]').click();
     return document.querySelector(".poker-leave").open;
@@ -63503,6 +63581,23 @@ const keepSnapshotChecks = () => {
   let rejected = false;
   try { S.unpack(snap, "wall").next(); } catch { rejected = true; }
   record("keep snapshot: a truncated coordinate stream is refused", rejected);
+  // On a page the faces never stand as objects: they are read straight into the columns `pack` would have made of them.
+  // Both in one context: `pack` takes plain records of its own.
+  const page = { URLSearchParams, TextEncoder, TextDecoder };
+  runInNewContext(`${readFileSync(join(root, "src/js/keep-snapshot.js"), "utf8")}\nvar window = { BL, location: { search: "" } };\n${readFileSync(join(root, "src/js/compact-geometry.js"), "utf8")}`, page);
+  const C = page.window.BL.compactGeometry, P = page.BL.keepSnapshot, quads = 700, many = { verts: [], faces: [], lines: [], voxel: [0.35, -3.1, 0.2, 7.7], castShadow: false };
+  const looks = [{ color: [10, 20, 30], emissive: 0 }, { color: [10, 20, 30], emissive: 0.6, water: "lava" }, { color: [1.5, 20, 30, -1], emissive: 0 }, { emissive: 0, color: [9, 9, 9], road: true, note: undefined }];
+  for (let n = 0; n < quads; n++) {
+    for (let v = 0; v < 4; v++) many.verts.push(-3.1 + (n + v) * 0.35, 0.2 + (n * 7 % 300) * 0.35, 7.7 - v * 0.35);
+    const b = n * 4;
+    many.faces.push({ i: n % 3 ? [b, b + 1, b + 2, b + 3] : [b, b + 3, b + 2, b + 1], ...looks[(n * n + 1) % 7 % 4] });
+  }
+  const saved = S.open(S.pack({ many }, "test"), "test"), direct = P.unpack(saved, "many", C.packQuads).next().value;
+  const packed = C.pack(P.unpack(saved, "many").next().value, { immutable: true, renderOnly: true });
+  const plain = (g) => { const { faces, legacy, ...data } = g.compactGeometry; return { ...g, faces: g.faces.length, compactGeometry: data }; };
+  record("keep snapshot: a page's faces arrive packed, column for column what packing the restored mesh makes, and none stands as an object",
+    C.storageOf(direct) && isDeepStrictEqual(plain(direct), plain(packed)) && direct.compactGeometry.legacy.size === 0 && direct.compactGeometry.count === quads
+      && direct.compactGeometry.colorExtras.size > 0 && direct.compactGeometry.columns.length === 4, JSON.stringify(direct.compactGeometry && direct.compactGeometry.columns.map(({ key, values }) => [key, values])));
 };
 
 const distributionAudioChecks = async () => {
