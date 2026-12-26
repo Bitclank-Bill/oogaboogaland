@@ -127,7 +127,7 @@ test("regression: outdoor owners can manage their door without receiving a visit
   const { rooms, dial, env } = await host(t);
   const origin = env.SITE_ORIGIN = "https://site.test", key = "HQ-34";
   env.OPEN_JOINING = "1";
-  const tokens = [null, await createSession(env.DB, 1, "fixture"), await createSession(env.DB, 2, "fixture")];
+  const tokens = [null, ...await Promise.all([1, 2, 3].map(id => createSession(env.DB, id, "fixture")))];
   const call = (id, action, fields) => handleBedroom(new Request(origin + "/api/bedroom", {
     method: "POST", headers: { origin, cookie: "__Host-obl_session=" + tokens[id] },
     body: JSON.stringify({ account: id, action, ...fields })
@@ -153,7 +153,10 @@ test("regression: outdoor owners can manage their door without receiving a visit
   await save("pane", true);
   assert.equal((await read()).privacy.pane, true);
   await save("locked", true);
+  const canKnock = async () => (await (await call(3, "door", { key })).json()).door.knock;
+  assert.equal(await canKnock(), 1);
   await save("dnd", true);
+  assert.equal(await canKnock(), 0);
   await save("locked", false, 409);
   await save("pane", true, 409);
   await save("suspend", true);
@@ -167,6 +170,23 @@ test("regression: outdoor owners can manage their door without receiving a visit
   assert.ok(offline.dnd && !offline.privacy && offline.guests.some(g => g.id === 2));
   rooms.set(hq, authority);
   await save("dnd", false);
+  assert.equal(await canKnock(), 1);
+  // A successful HQ read after an interrupted drain cannot certify the
+  // other live door. Repair it without repeating or reversing the toggle.
+  env.MOVEMENT_HOST = "drain";
+  let refreshes = 0;
+  rooms.set("island", { async refreshBedrooms() {
+    if (++refreshes <= 2) throw Object.assign(new Error("Busy"), { overloaded: true });
+  } });
+  const partial = await call(1, "privacy", { key, op: "dnd", on: true });
+  assert.equal(partial.status, 503);
+  assert.deepEqual(await partial.json(), { refreshPending: true });
+  assert.ok((await read()).privacy.dnd);
+  assert.equal((await call(2, "privacy-sync", { key })).status, 403);
+  assert.equal((await call(1, "privacy-sync", { key })).status, 503);
+  assert.equal((await call(1, "privacy-sync", { key, op: "dnd", on: false })).status, 200);
+  assert.equal(refreshes, 3);
+  assert.ok((await read()).privacy.dnd);
   const home = outside.webSocket.peer.sent.findLast(m => m.t === "bedrooms");
   assert.ok(!home.own && !home.token && home.gates.every(row => !row[2]));
   assert.equal(rooms.get(hq).players.size, 0);

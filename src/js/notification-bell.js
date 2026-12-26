@@ -115,8 +115,8 @@
       if (live.textContent === row.node.firstChild.textContent) live.textContent = "";
       row.node.remove();
     };
-    const silenceKnocks = () => {
-      if (!knocks.size || !BL.bedroomSession?.own?.dnd) return;
+    const silenceKnocks = event => {
+      if (!knocks.size || !BL.bedroomSession?.own?.dnd && event.detail?.quiet !== account) return;
       for (const token of knocks.keys()) forget(token);
       paintButton(); render();
     };

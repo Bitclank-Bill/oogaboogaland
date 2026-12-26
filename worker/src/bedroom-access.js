@@ -185,10 +185,16 @@ export const handleBedroom = async (request, env, ctx) => {
       return json({}, result.meta.changes ? 200 : 403);
     }
     if (typeof body.key === "string" && body.key.length <= 40) {
-      if (body.action === "privacy" && bedroomHost(env) === "island-hq") {
+      if ((body.action === "privacy" || body.action === "privacy-sync") && bedroomHost(env) === "island-hq") {
         if ((await bedroomOf(env.DB, id))?.room_key !== body.key) return json({}, 403);
+        if (body.action === "privacy-sync") {
+          // Reload committed settings on both authorities. Never replay a toggle.
+          await refreshBedroomAccess(env);
+          return json({});
+        }
         const { op, on } = body;
         const saved = await env.ROOM.getByName("island-hq").bedroomSettings(id, body.key, { op, on });
+        if (saved?.refreshPending) return json({ refreshPending: true }, 503);
         return json({}, saved ? 200 : 409);
       }
       if (body.action === "door") return await door(env.DB, body.key, id);

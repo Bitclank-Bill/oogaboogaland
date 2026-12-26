@@ -496,7 +496,7 @@ export class BedroomPrivacy {
 
   // Only persistent settings can travel from an owner's profile. Holding
   // the physical door open still requires a live occupant above.
-  setOwner(id, key, field, on) {
+  setOwner(id, key, field, on, fromProfile = false) {
     const room = this.room, r = this.rooms.get(key);
     if (!r || r.owner !== id || typeof on !== "boolean" || !["locked", "dnd", "suspend", "away", "pane"].includes(field)) return false;
     if (r.dnd && (field === "locked" || field === "pane") || field === "pane" && !r.window) return false;
@@ -512,7 +512,12 @@ export class BedroomPrivacy {
       return !!result.meta.changes;
     }).then(async changed => {
       // A repeated setting also repairs an earlier missed refresh.
-      await refreshOtherDoors(room);
+      try { await refreshOtherDoors(room); }
+      catch (error) {
+        // The profile must distinguish a committed change from a refusal.
+        if (changed && fromProfile) return { refreshPending: true };
+        throw error;
+      }
       return changed;
     });
   }

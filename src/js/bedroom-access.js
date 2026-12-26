@@ -44,7 +44,10 @@
     const res = await fetch("/api/bedroom", { method: "POST", credentials: "same-origin", cache: "no-store",
       headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(8000),
       body: JSON.stringify({ account, action, ...fields }) });
-    if (!res.ok) throw res.status;
+    if (!res.ok) {
+      if (action === "privacy" && res.status === 503 && (await res.json()).refreshPending) throw "refreshPending";
+      throw res.status;
+    }
     return res.json();
   };
   // The physical door uses its live session. A profile outside HQ can
@@ -101,7 +104,12 @@
     panel.hidden = true;
     panel.replaceChildren();
   };
-  net.subscribe(() => { if (active && active !== net.state.me?.id) clear(); });
+  // Keep an unconfirmed change visible when My Room is closed and reopened.
+  let pending = null;
+  net.subscribe(() => {
+    if (active && active !== net.state.me?.id) clear();
+    if (pending && pending.account !== net.state.me?.id) pending = null;
+  });
   const show = async (name, self, player, expanded) => {
     clear();
     if (!net.state.me || !net.state.bedroomAccess) return;
@@ -170,28 +178,60 @@
         designs.append(item);
       }
     };
+    const retry = button("Retry sync", async () => {
+      if (busy || !current() || !self || retry.hidden) return;
+      ++serial;
+      clearTimeout(timer);
+      busy = retry.disabled = search.disabled = knocks.disabled = true;
+      status.textContent = "Checking every door…";
+      try {
+        await request(account, "privacy-sync", { key: room });
+        if (!current()) return;
+        pending = null;
+        retry.hidden = true;
+        status.textContent = "Doors refreshed from saved settings.";
+        search.value = "";
+        await load();
+      } catch {
+        if (current()) status.textContent = "Couldn't confirm every door. Retry sync before relying on privacy.";
+      }
+      busy = retry.disabled = search.disabled = false;
+      knocks.disabled = quiet;
+    });
+    retry.hidden = true;
     const profile = { own: null, quiet: false, save: command => change(null, command) };
     const showSettings = data => {
       profile.own = data.privacy;
       profile.quiet = data.dnd;
       controls?.render();
+      if (profile.own?.dnd ?? profile.quiet)
+        window.dispatchEvent(new CustomEvent("bedroom-privacy", { detail: { quiet: account } }));
       showDesigns(data.saved);
       setKnocks(data.knocks);
     };
     const change = async (row, command) => {
       if (!current() || busy) return;
+      ++serial;
+      clearTimeout(timer);
       const enabled = command ? command.on : row ? !row.granted : knocks.getAttribute("aria-pressed") !== "true";
       const action = command ? "privacy" : row ? enabled ? "grant" : "remove" : "knocks";
       busy = search.disabled = knocks.disabled = true;
       status.textContent = "Saving…";
-      let failure = "";
+      let failure = "", unconfirmed = false;
       try {
         await request(account, action, command || (row ? { guest: row.id } : { enabled }));
       } catch (code) {
-        failure = code === 409 ? "Check your list. It may be full or have changed." :
+        unconfirmed = command && ![400, 401, 403, 404, 409, 429].includes(code);
+        failure = code === "refreshPending" ? "Saved, but some doors may still use the old settings. Retry sync." :
+          code === 409 ? command ? "This setting can't be changed right now." : "Check your list. It may be full or have changed." :
           code === 429 ? "Wait a minute and try again." : "Couldn't confirm the change.";
       }
       if (!current()) return;
+      if (command) {
+        if (!failure) pending = null;
+        else if (unconfirmed) pending = { account, room, failure };
+        retry.hidden = !pending;
+      }
       // A lost reply can follow a committed write. Read the full roster once,
       // even from a filtered search. Never repeat the mutation.
       if (command || row || failure || !list.firstChild) {
@@ -203,15 +243,18 @@
         if (!data) {
           // A second failure leaves no confirmed roster or switch to display.
           controls?.dispose(); controls = null;
-          panel.replaceChildren(status);
+          if (!retry.hidden) status.textContent = failure || pending.failure;
+          panel.replaceChildren(status, retry);
+          busy = search.disabled = false;
           return;
         }
         if (!data.room) { busy = false; return; }
         if (!self && data.target.id !== row.id) return clear();
         const saved = command ? (data.privacy?.key === command.key ? data.privacy[command.op] : undefined) :
           !row ? data.knocks : self ? data.guests.some(g => g.id === row.id) : !!data.target.granted;
-        if (saved === enabled) failure = "";
-        else if (!failure) failure = "Room access changed. Check the current settings.";
+        // An HQ read cannot prove that the original island refreshed too.
+        if (saved !== enabled && !failure) failure = "Room access changed. Check the current settings.";
+        if (saved === enabled && !command && !row) failure = "";
       } else setKnocks(enabled);
       status.textContent = failure || (command ? "Room access updated." : row ? "@" + row.login + (enabled ? " added to your guests." : " removed.") :
         enabled ? "Visitors can knock." : "Knocks are off.");
@@ -226,6 +269,7 @@
         if (!current() || ask !== serial) return;
         if (!self && (!data.target || player && data.target.id !== player)) return clear();
         if (room !== data.room) {
+          retry.hidden = true;
           controls?.dispose(); controls = null;
           panel.hidden = true;
         }
@@ -258,7 +302,7 @@
           const row = data.target;
           list.append(button(row.granted ? "Remove Room Access" : "Give Room Access", () => change(row)));
         }
-        if (panel.hidden) {
+        if (panel.hidden || self && !controls) {
           if (self) {
             controls = privacy(room, false, dnd => {
               quiet = dnd;
@@ -267,7 +311,11 @@
             }, profile);
             const switches = make("div", "bedroom-switches");
             switches.append(make("h4", "profile-section-head", "Room access"), controls.node, knocks);
-            panel.replaceChildren(head, go, designs, switches, details, status);
+            if (pending?.account === account && pending.room === room) {
+              retry.hidden = false;
+              status.textContent = pending.failure;
+            }
+            panel.replaceChildren(head, go, designs, switches, details, status, retry);
           } else panel.replaceChildren(head, list, status);
           panel.hidden = false;
         }
@@ -296,7 +344,7 @@
       try {
         const data = await request(account, "profile", {});
         if (!current() || busy || serial !== before || designsKey !== saved) return;
-        if (data.room !== room) await load();
+        if (data.room !== room || room && !controls) await load();
         else if (room) showSettings(data);
       } catch { /* Keep the last confirmed choices until the next read. */ }
       finally { reading = false; }

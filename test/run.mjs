@@ -24621,6 +24621,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
   const outdoor = await b.evaluate(`(async () => {
     const access = BL.bedroomAccess, net = BL.net.state, me = net.me, enabled = net.bedroomAccess, fence = net.hqFence;
     const saved = window.fetch, sent = [], key = "HQ-34";
+    let hold = false, release, bell = true, sync = 0;
     const privacy = { key, locked: false, dnd: false, suspend: false, away: true, pane: false, window: true };
     try {
       net.bedroomAccess = net.hqFence = true;
@@ -24628,14 +24629,36 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       window.fetch = async (path, options) => {
         if (path !== "/api/bedroom") return saved(path, options);
         const body = JSON.parse(options.body);
-        if (body.action === "privacy") { sent.push(body); privacy.dnd = body.on; }
-        return { ok: true, json: async () => structuredClone({ room: key, privacy, guests: [], knocks: true }) };
+        if (body.action === "privacy") {
+          sent.push(body); privacy.dnd = body.on;
+          return { ok: false, status: 503, json: async () => ({ refreshPending: true }) };
+        }
+        if (body.action === "privacy-sync") sync++;
+        if (body.action === "knocks") bell = body.enabled;
+        const data = structuredClone({ room: key, privacy, guests: [], knocks: bell });
+        if (hold && body.action === "profile") await new Promise(resolve => { release = resolve; });
+        return { ok: true, json: async () => data };
       };
       await access.show("tester", true);
       const [lock, pane, dnd, suspend, away, knocks] = access.panel.querySelectorAll(".ui-switch");
       const visible = !access.panel.hidden && !lock.closest("[hidden]") && !pane.hidden && !away.hidden && !knocks.hidden;
+      const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+      hold = true;
+      window.dispatchEvent(new Event("bedroom-update"));
+      hold = false;
+      knocks.click();
+      await settle();
+      release();
+      await settle();
+      const current = !bell && knocks.getAttribute("aria-pressed") === "false";
       dnd.click();
-      await new Promise(resolve => setTimeout(resolve, 0));
+      await settle();
+      const warn = access.panel.querySelector('[role="status"]');
+      const retry = [...access.panel.querySelectorAll("button")].find(b => b.textContent === "Retry sync");
+      const pending = !retry.hidden && warn.textContent.includes("some doors");
+      retry.click();
+      await settle();
+      const repaired = sync === 1 && retry.hidden && warn.textContent.includes("refreshed");
       const quiet = visible && sent.length === 1 && sent[0].account === 1 && sent[0].key === key &&
         sent[0].op === "dnd" && sent[0].on && dnd.getAttribute("aria-pressed") === "true" &&
         lock.disabled && pane.disabled && !suspend.hidden && knocks.hidden;
@@ -24645,12 +24668,14 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const above = !!pet.drive;
       pet.drive[1] = -7;
       step();
-      return { quiet, recalled: above && !pet.drive && !pet.node.visible && !pet.warm && !pet.mode };
+      return { current, pending, repaired, quiet, recalled: above && !pet.drive && !pet.node.visible && !pet.warm && !pet.mode };
     } finally {
       access.clear();
       window.fetch = saved; net.me = me; net.hqFence = fence; net.bedroomAccess = enabled;
     }
   })()`);
+  record("hq office: a delayed poll cannot revert knocks and a missed door refresh stays visible until a write-free retry",
+    outdoor.current && outdoor.pending && outdoor.repaired, JSON.stringify(outdoor));
   record("hq office: outdoor owners keep their controls and solo pets stop at the HQ boundary",
     outdoor.quiet && outdoor.recalled, JSON.stringify(outdoor));
   const personal = await b.evaluate(`(async () => {
@@ -49689,14 +49714,32 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
     const before = W.read(), stale = W.lines.at(-1), count = W.said.length;
     // The bell's list open before signing out closes with the bell. Signing back in returns it closed.
     document.getElementById("notification-bell").click(); const bellsPinned = ${bellState};
+    const access = BL.bedroomAccess, enabled = BL.net.state.bedroomAccess, saved = window.fetch;
+    try {
+      BL.net.state.bedroomAccess = true;
+      access.receive({ t: "bedroom-request", token: "a".repeat(32), key: "HQ-34", login: "guest",
+        visitor: 27, at: Math.floor(BL.net.serverNow() / 1000) });
+      const item = () => !!document.querySelector("#notifications .bedroom-request");
+      const arrived = item();
+      window.fetch = async (url, options) => url === "/api/bedroom" ? { ok: true, json: async () => ({
+        room: "HQ-34", guests: [], knocks: true, dnd: true, privacy: { key: "HQ-34", dnd: true }
+      }) } : saved(url, options);
+      await access.show("Tester", true);
+      W.knockCleared = arrived && !item();
+    } finally {
+      window.fetch = saved;
+      BL.net.state.bedroomAccess = enabled;
+      access.clear();
+    }
     await BL.net.logout(); const bellsOut = ${bellState};
-    if (stale.onend) stale.onend(); const r = { ...W.read(), stoppedWithoutNewBadge: before.players === unread && W.cancelled === 2 && W.said.length === count };
+    if (stale.onend) stale.onend(); const r = { ...W.read(), knockCleared: W.knockCleared, stoppedWithoutNewBadge: before.players === unread && W.cancelled === 2 && W.said.length === count };
     BL.net.state.resolved = false; await BL.net.recheck(); r.bells = { pinned: bellsPinned, out: bellsOut, back: ${bellState}, me: !!BL.net.state.me };
     await BL.net.logout(); r.bells.again = ${bellState};
     delete speechSynthesis.speak; delete speechSynthesis.cancel; window.fetch = W.fetch; window.WebSocket = W.WebSocket;
     Object.assign(BL.net.state, { backend: false, started: false, resolved: true }); BL.hud.showAccount(BL.net.state); delete window.__joins; return r;
   })()`);
   await b.focus(false);
+  record("join alerts: Do Not Disturb in an outdoor profile removes the live knock from the bell", out.knockCleared);
   record("join alerts: enabled speech continues and queues across environmental mute; disabling cancels current and waiting joins, stale callbacks cannot revive them, and signing out clears both counts",
     collapsed && settings.closed && settings.grouped && settings.step === "1" && settings.min === "1" && settings.max === "61" && box.shown && box.said === 0 && spoken.saved === "on" && spoken.queuedWhileMuted && spoken.disabled && spoken.cancelledQueue && spoken.staleIgnored
       && spoken.said.join("|") === "Joins will be read aloud|Eve is online|Fay and Gus are online|Hal is online|Ivy is online|Joins will be read aloud|Lou is online"

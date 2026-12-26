@@ -304,6 +304,9 @@ From a numbered home the signed-in owner's profile reads and changes
 the five persistent switches through HQ. No public gate opens, no visit
 token is issued and the owner must be inside to hold the door open.
 Do Not Disturb takes precedence over the saved knock preference.
+During a drain, a saved change that the original island cannot confirm
+leaves a warning in My Room. Retry sync reloads the saved settings on
+both connections without repeating the change.
 The Commons offers Room alongside Island and any Private conversation,
 without switching on entry. Room has its own log and draft. Both clear
 whenever membership changes or ends. Connection loss closes

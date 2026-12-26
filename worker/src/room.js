@@ -1449,7 +1449,10 @@ export class Room extends DurableObject {
   // change its own switches. No gate, position or visit token travels.
   async bedroomSettings(id, key, change) {
     if (!this.hq || !this.bedrooms) return null;
-    if (change && !await this.bedrooms.setOwner(id, key, change.op, change.on)) return null;
+    if (change) {
+      const saved = await this.bedrooms.setOwner(id, key, change.op, change.on, true);
+      if (!saved || saved.refreshPending) return saved;
+    }
     return this.bedrooms.ownerSettings(id, key);
   }
 
