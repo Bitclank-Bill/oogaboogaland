@@ -1512,7 +1512,8 @@ const separateBodyRegistryProof = async () => {
     // The roster Ooga shares the bodies' skin: that descriptor must outlive every body.
     const skin = box(0.6, 0.8, 0.4), rosterHead = S.createNode({ geometry: box(0.5, 0.5, 0.5), position: { x: 0, y: 1, z: 0 } });
     const roster = { root: S.createNode({ position: { x: 6, y: 0, z: 8 } }), parts: { head: rosterHead }, headOpen: rosterHead.geometry, headClosed: box(0.5, 0.45, 0.5) };
-    S.addChild(roster.root, S.createNode({ geometry: skin }), rosterHead);
+    const openHand = box(0.2, 0.1, 0.2), rosterHand = S.createNode({ geometry: openHand });
+    S.addChild(roster.root, S.createNode({ geometry: skin }), rosterHead, rosterHand);
     const wall = S.createNode({ geometry: box(8, 8, 0.4), position: { x: 0, y: 0.5, z: 3 }, visible: false });
     S.addChild(root, roster.root, wall);
     // An Ooga body has its own heads and bed gear; a gorilla body is its rig alone. Both carry a sightHidden effect.
@@ -1578,16 +1579,23 @@ const separateBodyRegistryProof = async () => {
     const before = counts();
     let repeated = true;
     for (let take = 0; take < 3; take++) for (const ooga of [true, false]) {
-      const body = makeBody(ooga);
+      const body = makeBody(ooga), fist = box(0.15, 0.15, 0.15), hand = S.createNode({ geometry: fist });
+      S.addChild(body.root, hand);
       repeated &&= q.body(body, true) && owns(q, body) && look(q, body) && q.stats.owners === q.ownerRecords().length;
       if (ooga) { q.refresh(); body.parts.head.geometry = body.headClosed; repeated &&= look(q, body) && entryOf(q, body.parts.head).shown; }
       // Its own bakes raise the metrics, and its held gear leaves it before it is let go.
       for (const descriptor of q.geometryRecords().values()) void descriptor.triangleIndices;
       repeated &&= q.stats.triangles > JSON.parse(before).triangles;
+      // A fist opens onto a roster mesh. Release must drop the fist and keep the open hand even when
+      // the roster temporarily shows another pose.
+      hand.geometry = openHand;
+      if (take === 1) rosterHand.geometry = skin;
+      repeated &&= look(q, body) && entryOf(q, hand).geometry === q.geometryRecords().get(openHand);
       S.removeChild(body.root, body.held);
       repeated &&= q.body(body, false) && !owns(q, body) && !q.entryRecords().some(e => e.owner === body.root);
       detach(body);
-      repeated &&= counts() === before && users(q);
+      rosterHand.geometry = openHand;
+      repeated &&= !q.geometryRecords().has(fist) && q.geometryRecords().has(openHand) && counts() === before && users(q);
     }
     const last = makeBody(true); q.body(last, true); q.dispose();
     const disposed = q.entryRecords().length === 0 && q.ownerRecords().length === 0 && q.geometryRecords().size === 0 && !q.body(last, false);
@@ -50605,26 +50613,30 @@ scene("timechain", { url: roomPage(0), opts: PHONE_SIZE, steps: [phone("timechai
 const sphereKeypadPhone = phone("hub", { play: `(() => { const B = __ooga, ${sphereLocal}; ${sphereStand("0.7", "13.8")} T.gate.engage(); B.advance(0.6, 1 / 60); })()`, required: [] });
 // A tap on the act button: the press acts, and its own click, however late or however the browser reports it, never acts again.
 const hubHammockTap = { name: "hub hammock tap", why: "rule: on a phone one tap on REST lies back and stays, one on STAND UP! gets up, and the button's label is never selected", run: async (b) => {
-  const tap = async (p) => {
-    const down = b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [p], timestamp: Date.now() / 1000 });
+  const tap = async () => {
+    // The phone HUD moves the action button when REST becomes STAND UP!
+    const at = await b.evaluate(`(() => {
+      const e = document.getElementById("act"), r = e.getBoundingClientRect();
+      return { act: e.textContent, x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })()`);
+    const down = b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }], timestamp: Date.now() / 1000 });
     await b.sleep(60);
     await Promise.all([down, b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: Date.now() / 1000 })]);
+    return at;
   };
   const state = `(() => { const B = __ooga, a = B.crew.player, s = a.camp.seat; return { seat: !!s, lying: !!s?.lying, exit: !!s?.exit, act: document.getElementById("act").textContent, heard: __actHeard }; })()`;
-  const at = await b.evaluate(`(() => {
+  await b.evaluate(`(() => {
     const B = __ooga, H = BL.scenes.hub.debug.hammock, s = H.seats[0];
     B.pilot.possess(B.cavemen.get("portlandhodl"));
     B.pilot.navigate({ position: { x: s.walkAt.x, y: s.floor, z: s.walkAt.z }, yaw: s.ry, pitch: 0.5, dist: 6 }); B.advance(0.5, 1 / 60);
-    const e = document.getElementById("act"), r = e.getBoundingClientRect();
-    window.__actHeard = 0; e.addEventListener("click", () => __actHeard++);
-    return { act: e.textContent, x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    window.__actHeard = 0; document.getElementById("act").addEventListener("click", () => __actHeard++);
   })()`);
-  await tap(at);
+  const at = await tap();
   await b.evaluate(`__ooga.advance(1.5, 1 / 60)`);
   const rest = await b.evaluate(state);
   record("hub hammock tap: one tap on REST lies back and stays after the finger lifts, its own click reaching nothing on the button",
     at.act === "REST" && rest.lying && !rest.exit && rest.act === "STAND UP!" && rest.heard === 0, JSON.stringify({ at, rest }));
-  await tap(at);
+  const stand = await tap();
   await b.evaluate(`__ooga.advance(2, 1 / 60)`);
   const up = await b.evaluate(state);
   // As a phone may send it: the press, a reset of held input (the page losing focus), the lift, then a click with no detail.
@@ -50638,7 +50650,7 @@ const hubHammockTap = { name: "hub hammock tap", why: "rule: on a phone one tap 
   // A click with no press before it, a keyboard's or an assistive tap, still acts.
   const keyed = await b.evaluate(`(() => { document.getElementById("act").click(); __ooga.advance(2, 1 / 60); return ${state}; })()`);
   record("hub hammock tap: one tap on STAND UP! gets up once; a press whose click comes late after a reset acts once; a click with no press still acts",
-    !up.seat && up.act === "REST" && late.lying && !late.exit && late.heard === 0 && !keyed.seat && keyed.heard === 1, JSON.stringify({ up, late, keyed }));
+    stand.act === "STAND UP!" && !up.seat && up.act === "REST" && late.lying && !late.exit && late.heard === 0 && !keyed.seat && keyed.heard === 1, JSON.stringify({ stand, up, late, keyed }));
   // A reset while the finger is still down, then a hold past the click grace before it lifts: the grace runs from the lift.
   const held = await b.evaluate(`(async () => {
     const B = __ooga, e = document.getElementById("act"), o = { bubbles: true, pointerId: 42, pointerType: "touch", isPrimary: true };
