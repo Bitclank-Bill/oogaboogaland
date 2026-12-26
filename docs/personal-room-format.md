@@ -344,9 +344,11 @@ and releases the seat on withdrawal.
 Online, the first four seats in that height range use the four existing
 chair reservations in document order. Additional seats are decorative.
 The island checks admission, distance, the active slot and the exact
-published artwork before granting a seat. A visitor who walks away while
-waiting stays standing. Standing, leaving, losing access or replacing the
-layout releases the reservation. A disconnected visitor cannot sit offline.
+published artwork before granting a seat. The visitor checks the route
+against the island’s current obstacles and keeps the approach for standing.
+Walking away or blocking the route while waiting cancels the request.
+Standing, leaving, losing access or replacing the layout releases the
+reservation. A disconnected visitor cannot sit offline.
 The ordinary bed, door and walking paths keep their existing clearances.
 Artwork never supplies a solid mesh.
 

@@ -334,11 +334,16 @@ test("contract: a chair waits for the island and ignores late grants after depar
   for (const file of ["bedroom-use", "room-art"])
     runInNewContext(readFileSync(new URL("../../src/js/" + file + ".js", import.meta.url), "utf8"), context);
   const site = { key: door.roomKey, revision: "a".repeat(64) };
-  let admitted = true;
+  let admitted = true, blocked = false;
+  const walkable = (x, z, targetX, targetZ, floor, height, actor) => {
+    assert.equal(actor, player);
+    assert.deepEqual([x, z, targetX, targetZ, floor, height], [-1, door.z - 2, -2, door.z - 2, door.floor, 1.7]);
+    return !blocked;
+  };
   const visit = () => BL.roomArt.visitor(door, 0, art, BL.roomArt.actionsFor(art, new Map(), false),
-    [], () => admitted, false, site);
+    [], () => admitted, false, site, walkable);
   const position = { x: -1, y: door.floor + 1, z: door.z - 2 };
-  const player = { camp: { seat: null }, root: { position }, baseY: 1 };
+  const player = { camp: { seat: null }, root: { position }, baseY: 1, bodyHeight: 1.7 };
   const crew = { player, sitPlayer(seat) { player.camp.seat = seat; seat.sitter = player; return true; },
     standPlayer() { player.camp.seat.sitter = null; player.camp.seat = null; } };
   const target = () => current.nearby(position.x, door.floor, position.z, 2);
@@ -362,6 +367,12 @@ test("contract: a chair waits for the island and ignores late grants after depar
   next(-2);
   assert.equal(player.camp.seat, null);
   position.x = -1;
+  assert.ok(sit.use(crew));
+  blocked = true;
+  reply(next(16), [[16, 3]]);
+  next(-2);
+  assert.equal(player.camp.seat, null);
+  blocked = false;
   assert.ok(sit.use(crew));
   const delayed = next(16);
   current.dispose();

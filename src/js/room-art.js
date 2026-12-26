@@ -156,7 +156,7 @@
   };
   // Only an installed, admitted visitor can open a chair session. Local
   // effects and detached previews never ask the island for a reservation.
-  const visitor = (room, yaw, data, control, sweeps, allowed, solo, site) => {
+  const visitor = (room, yaw, data, control, sweeps, allowed, solo, site, walkable) => {
     const c = Math.cos(yaw), s = Math.sin(yaw);
     let time = 0, actors, focus, floor, seated = null, active = true;
     const items = [], turning = new Map();
@@ -215,11 +215,14 @@
       const p = player.root.position;
       if (nearby(p.x, p.y - player.baseY, p.z, reachOf(item.a)) !== item.prompt) return false;
       if (!item.seat) return control.use(item.a.id, time, Math.hypot(item.x - p.x, item.z - p.z));
-      if (!session) return sit(item, crew, p);
+      if (solo) return sit(item, crew, p);
       const x = p.x, y = p.y, z = p.z;
       session.request(item.index, true, () => {
         if (player !== crew.player || player.camp.seat || document.hidden || Math.hypot(x - p.x, y - p.y, z - p.z) > .2) return false;
-        return nearby(p.x, p.y - player.baseY, p.z, reachOf(item.a)) === item.prompt && sit(item, crew, p);
+        // The bench checks the exit. Check the path to it as well, since
+        // a shared obstacle can change while a grant is in flight.
+        return nearby(p.x, p.y - player.baseY, p.z, reachOf(item.a)) === item.prompt &&
+          walkable(p.x, p.z, item.x, item.z, room.floor, player.bodyHeight, player) && sit(item, crew, p);
       });
       return true;
     }
@@ -266,7 +269,7 @@
     };
     return { nearby, dispose, step, obstructed, sync };
   };
-  const load = async (site, signal, allowed, solo) => {
+  const load = async (site, signal, allowed, solo, walkable) => {
     const { revision, room } = site;
     const response = await fetch("/api/characters/published?rooms=1&interior=" + encodeURIComponent(revision),
       { cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) });
@@ -282,7 +285,7 @@
     const nodes = install(group, data);
     const control = actionsFor(data, nodes, matchMedia("(prefers-reduced-motion: reduce)").matches);
     if (data.interactions.length) group.artActions = visitor(room, group.rotation.y, data, control, sweeps,
-      () => group.visible && site.group === group && allowed(), solo, site);
+      () => group.visible && site.group === group && allowed(), solo, site, walkable);
     let night = false;
     group.sampleArt = (time, dark, actors, player, feet) => {
       if (dark !== night) {

@@ -836,7 +836,7 @@
           BL.net.state.characterRepos && !site.revoked && !site.expiresAt && Date.now() - site.checkedArt < 60000 &&
           !BL.characters.visibility?.hiddenOwner(site.ownerKey) && (solo || BL.net.state.interiors &&
             BL.bedroomSession.connected && BL.bedroomSession.gates.get(site.key)?.inside);
-        const group = await BL.roomArt.load(site, controller.signal, allowed, solo);
+        const group = await BL.roomArt.load(site, controller.signal, allowed, solo, solo ? null : hq.solids.walkable);
         if (!active || controller.signal.aborted || sites.get(site.room) !== site) return;
         site.group = group;
         addChild(root, group);
