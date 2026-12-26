@@ -513,10 +513,16 @@ export class BedroomPrivacy {
     }).then(async changed => {
       // A repeated setting also repairs an earlier missed refresh.
       try { await refreshOtherDoors(room); }
-      catch (error) {
-        // The profile must distinguish a committed change from a refusal.
-        if (changed && fromProfile) return { refreshPending: true };
-        throw error;
+      catch {
+        // A stale owner after a swap cannot write or confirm a new door.
+        if (!changed) return false;
+        // The write committed. A missed refresh must not drop the live
+        // owner or send the warning to any other visitor.
+        if (!fromProfile) {
+          const owner = room.players.get(id);
+          if (owner && !owner.held) room.send(owner.ws, { t: "bedroom-sync", key });
+        }
+        return { refreshPending: true };
       }
       return changed;
     });

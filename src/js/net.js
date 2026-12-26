@@ -868,7 +868,7 @@
       for (const fn of feedSubscribers) fn(msg);
     } else if (msg.t === "highscore") {
       if (state.room === "live") for (const fn of highscoreSubscribers) fn(msg.board);
-    } else if (state.bedroomAccess && (msg.t === "bedroom-request" || msg.t === "bedroom-knock")) {
+    } else if (state.bedroomAccess && (msg.t === "bedroom-request" || msg.t === "bedroom-knock" || msg.t === "bedroom-sync")) {
       BL.bedroomAccess.receive(msg);
     } else if (msg.t === "review") {
       if (msg.notice && typeof msg.notice === "object") for (const fn of reviewSubscribers) fn(msg.notice);
@@ -1414,6 +1414,8 @@
         retryTimer = window.setTimeout(connect, FULL_MS * (0.75 + Math.random() * 0.5));
         return;
       }
+      // A replaced page must not overwrite the new page's landing on pagehide.
+      if (msg.reason === "replaced") placeNote = "";
       // replaced stops here; stale reconnects like any drop, and so does a page that sent too much, which the
       // room lets back in after a wait.
       const again = msg.reason === "stale" || msg.reason === "flood";

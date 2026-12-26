@@ -133,7 +133,7 @@
         if (!knocks.has(msg.token) || account !== user) return;
         forget(msg.token); paintButton(); render();
         try {
-          await BL.bedroomAccess.request(user, action, { guest: msg.visitor, token: msg.token });
+          await BL.bedroomAccess.request(user, action, { guest: msg.visitor, token: msg.token }, msg.key);
           if (action === "accept" && account === user) BL.hud.toast("Room access given to @" + msg.login + ".");
         } catch { if (account === user) BL.hud.toast("Couldn’t answer. Check your guest list."); }
       };

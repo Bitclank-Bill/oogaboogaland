@@ -83,6 +83,12 @@ const profile = async (env, id, body) => {
   const settings = query === undefined && await db.prepare("SELECT knocks, dnd FROM bedroom_settings WHERE player_id = ?").bind(id).first();
   const result = { room: home.room_key, guests: (await rows.all()).results, knocks: settings?.knocks !== 0 };
   if (query === undefined && bedroomHost(env) === "island-hq") {
+    // Opening My Room during a drain also covers a new page or an owner
+    // who travelled before a live warning arrived. Never poll both rooms.
+    if (env.MOVEMENT_HOST === "drain" && body.checkDoors === true) {
+      try { await refreshBedroomAccess(env); }
+      catch { result.refreshPending = true; }
+    }
     // Missing live switches must not hide the owner's guest list or layouts.
     try { result.privacy = await env.ROOM.getByName("island-hq").bedroomSettings(id, home.room_key); }
     catch { /* Leave controls hidden until the next profile refresh. */ }
@@ -185,7 +191,7 @@ export const handleBedroom = async (request, env, ctx) => {
       return json({}, result.meta.changes ? 200 : 403);
     }
     if (typeof body.key === "string" && body.key.length <= 40) {
-      if ((body.action === "privacy" || body.action === "privacy-sync") && bedroomHost(env) === "island-hq") {
+      if (body.action === "privacy-sync" || body.action === "privacy" && bedroomHost(env) === "island-hq") {
         if ((await bedroomOf(env.DB, id))?.room_key !== body.key) return json({}, 403);
         if (body.action === "privacy-sync") {
           // Reload committed settings on both authorities. Never replay a toggle.
@@ -223,7 +229,10 @@ export const handleBedroom = async (request, env, ctx) => {
       const grant = body.action !== "remove";
       const changed = await changeGuest(env.DB, id, body.guest, grant, answer ? body.token : null);
       // A retry after a lost RPC also repairs a stale admission snapshot.
-      if (changed || body.action === "remove") await refreshBedroomAccess(env);
+      if (changed || body.action === "remove") {
+        try { await refreshBedroomAccess(env); }
+        catch { return json({ refreshPending: changed }, 503); }
+      }
       if (changed && grant && env.ROOM) {
         ctx.waitUntil(bedroomNotice(env.DB, body.guest, id)
           .then(n => n && pushNoticeToRoom(env, body.guest, n)).catch(() => {}));

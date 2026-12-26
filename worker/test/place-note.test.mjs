@@ -212,14 +212,14 @@ test("contract: the page hands its note to the island alone, from this visit or 
     class Socket { static OPEN = 1; constructor(url) { this.readyState = 1; socket = this; urls.push(url); } send() {} close() {} }
     const BL = { voiceBlend: protocol.BLEND, chatPolicy: {}, audience: {}, arcadeCabinets: {}, voice: new Proxy({}, { get: () => () => {} }) };
     runInNewContext(readFileSync(new URL("../../src/js/net.js", import.meta.url), "utf8"), {
-      window: { BL, addEventListener: (type, fn) => listeners.set(type, fn), setTimeout() {}, clearTimeout() {},
+      window: { BL, addEventListener: (type, fn) => listeners.set(type, fn), setTimeout() {}, clearTimeout() {}, clearInterval() {},
         localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) } },
       WebSocket: Socket, document: { hidden: false, addEventListener() {} }, navigator: {}, Date, URLSearchParams, performance, ArrayBuffer,
       location: { protocol: "https:", host: "island.invalid", search: "" }
     });
     BL.net.state.me = { id, login: "p" };
     BL.net.rejoin();
-    return note => socket.onmessage({ data: JSON.stringify({ t: "place", note }) });
+    return note => socket.onmessage({ data: JSON.stringify(note ? { t: "place", note } : { t: "kick", reason: "replaced" }) });
   };
   page(1)("1766430000000_6_0_3.5_1_1_0_0~sig");
   assert.equal(urls.at(-1), "wss://island.invalid/room");
@@ -230,4 +230,11 @@ test("contract: the page hands its note to the island alone, from this visit or 
   assert.equal(new URL(urls.at(-1)).searchParams.get("place"), "1766430000000_6_0_3.5_1_1_0_0~sig");
   page(2);
   assert.equal(urls.at(-1), "wss://island.invalid/room");
+  const old = page(1), hideOld = listeners.get("pagehide");
+  old("old");
+  old();
+  page(1)("new");
+  listeners.get("pagehide")();
+  hideOld();
+  assert.equal(store.get("oogaboogaland.place.1"), "new", "a replaced tab cannot overwrite the active landing");
 });

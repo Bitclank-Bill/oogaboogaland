@@ -24621,7 +24621,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
   const outdoor = await b.evaluate(`(async () => {
     const access = BL.bedroomAccess, net = BL.net.state, me = net.me, enabled = net.bedroomAccess, fence = net.hqFence;
     const saved = window.fetch, sent = [], key = "HQ-34";
-    let hold = false, release, bell = true, sync = 0;
+    let hold = false, release, bell = true, sync = 0, give = true, delaySync = false;
     const privacy = { key, locked: false, dnd: false, suspend: false, away: true, pane: false, window: true };
     try {
       net.bedroomAccess = net.hqFence = true;
@@ -24629,13 +24629,21 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       window.fetch = async (path, options) => {
         if (path !== "/api/bedroom") return saved(path, options);
         const body = JSON.parse(options.body);
-        if (body.action === "privacy") {
-          sent.push(body); privacy.dnd = body.on;
+        if (body.action === "privacy" || body.action === "remove") {
+          if (body.action === "remove") give = false;
+          else {
+            sent.push(body); privacy[body.op] = body.on;
+            if (body.op === "away") await new Promise(resolve => { release = resolve; });
+          }
           return { ok: false, status: 503, json: async () => ({ refreshPending: true }) };
         }
-        if (body.action === "privacy-sync") sync++;
+        if (body.action === "privacy-sync") {
+          sync++;
+          if (delaySync) await new Promise(resolve => { release = resolve; });
+        }
         if (body.action === "knocks") bell = body.enabled;
-        const data = structuredClone({ room: key, privacy, guests: [], knocks: bell });
+        const guests = give ? [{ id: 2, login: "guest", granted: true }] : [];
+        const data = structuredClone({ room: key, privacy, guests, knocks: bell });
         if (hold && body.action === "profile") await new Promise(resolve => { release = resolve; });
         return { ok: true, json: async () => data };
       };
@@ -24654,21 +24662,40 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       dnd.click();
       await settle();
       const warn = access.panel.querySelector('[role="status"]');
-      const retry = [...access.panel.querySelectorAll("button")].find(b => b.textContent === "Retry sync");
-      const pending = !retry.hidden && warn.textContent.includes("some doors");
+      const button = name => [...access.panel.querySelectorAll("button")].find(b => b.textContent === name);
+      const retry = button("Retry sync");
+      const pending = !retry.hidden && access.panel.textContent.includes("some doors");
       retry.click();
       await settle();
       const repaired = sync === 1 && retry.hidden && warn.textContent.includes("refreshed");
       const quiet = visible && sent.length === 1 && sent[0].account === 1 && sent[0].key === key &&
         sent[0].op === "dnd" && sent[0].on && dnd.getAttribute("aria-pressed") === "true" &&
         lock.disabled && pane.disabled && !suspend.hidden && knocks.hidden;
+      away.click();
+      access.clear();
+      release();
+      await settle();
+      await access.show("tester", true);
+      const repair = button("Retry sync");
+      const reopened = !repair.hidden && access.panel.textContent.includes("some doors");
+      repair.click(); await settle();
+      button("Remove").click(); await settle();
+      const removal = !give && !button("Remove") && !repair.hidden;
+      delaySync = true;
+      repair.click();
+      access.receive({ t: "bedroom-sync", key });
+      release(); await settle();
+      const newer = !repair.hidden && !repair.disabled;
+      delaySync = false;
+      repair.click(); await settle();
+      const synced = reopened && removal && newer && repair.hidden && sent.length === 2 && sync === 4;
       const pet = { drive: [0, 0, 0], solo: {}, mode: 1, warm: true, node: { visible: true }, stopControl() { this.drive = null; } };
       const step = () => __ooga.headquarters.mainRooms.step(-1, { x: 0, y: 1, z: 0 }, 0, 0, null, pet);
       step();
       const above = !!pet.drive;
       pet.drive[1] = -7;
       step();
-      return { current, pending, repaired, quiet, recalled: above && !pet.drive && !pet.node.visible && !pet.warm && !pet.mode };
+      return { current, pending, repaired, synced, quiet, recalled: above && !pet.drive && !pet.node.visible && !pet.warm && !pet.mode };
     } finally {
       access.clear();
       window.fetch = saved; net.me = me; net.hqFence = fence; net.bedroomAccess = enabled;
@@ -24676,6 +24703,8 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
   })()`);
   record("hq office: a delayed poll cannot revert knocks and a missed door refresh stays visible until a write-free retry",
     outdoor.current && outdoor.pending && outdoor.repaired, JSON.stringify(outdoor));
+  record("hq office: a saved change survives closing My Room, guest removal can refresh doors, and an older retry cannot clear a new live warning",
+    outdoor.synced, JSON.stringify(outdoor));
   record("hq office: outdoor owners keep their controls and solo pets stop at the HQ boundary",
     outdoor.quiet && outdoor.recalled, JSON.stringify(outdoor));
   const personal = await b.evaluate(`(async () => {

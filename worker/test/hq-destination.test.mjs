@@ -174,9 +174,9 @@ test("regression: outdoor owners can manage their door without receiving a visit
   // A successful HQ read after an interrupted drain cannot certify the
   // other live door. Repair it without repeating or reversing the toggle.
   env.MOVEMENT_HOST = "drain";
-  let refreshes = 0;
+  let refreshes = 0, offlineUntil = 2;
   rooms.set("island", { async refreshBedrooms() {
-    if (++refreshes <= 2) throw Object.assign(new Error("Busy"), { overloaded: true });
+    if (++refreshes <= offlineUntil) throw Object.assign(new Error("Busy"), { overloaded: true });
   } });
   const partial = await call(1, "privacy", { key, op: "dnd", on: true });
   assert.equal(partial.status, 503);
@@ -187,6 +187,15 @@ test("regression: outdoor owners can manage their door without receiving a visit
   assert.equal((await call(1, "privacy-sync", { key, op: "dnd", on: false })).status, 200);
   assert.equal(refreshes, 3);
   assert.ok((await read()).privacy.dnd);
+  offlineUntil = 5;
+  const removal = await call(1, "remove", { guest: 2 });
+  assert.equal(removal.status, 503);
+  assert.deepEqual(await removal.json(), { refreshPending: true });
+  assert.deepEqual((await read()).guests, []);
+  assert.ok((await read({ checkDoors: true })).refreshPending);
+  assert.equal((await call(1, "privacy-sync", { key })).status, 200);
+  assert.equal(refreshes, 6);
+  assert.deepEqual((await read()).guests, []);
   const home = outside.webSocket.peer.sent.findLast(m => m.t === "bedrooms");
   assert.ok(!home.own && !home.token && home.gates.every(row => !row[2]));
   assert.equal(rooms.get(hq).players.size, 0);
@@ -433,6 +442,17 @@ test("regression: live privacy edits and an accepted swap reach both door author
   await flag(island, 1, source, "locked", true);
   assert.equal(refresh.mock.callCount(), 3, "a repeated restriction repairs a missed refresh");
   assert.ok(legacy.bedrooms.rooms.get(source).locked);
+  const live = island.players.get(1);
+  refresh.mock.mockImplementationOnce(async () => { throw Object.assign(new Error("Busy"), { overloaded: true }); });
+  live.nextBedroom = 0;
+  await flag(island, 1, source, "away", false);
+  assert.equal(island.players.get(1), live);
+  assert.equal(live.ws.readyState, 1);
+  assert.deepEqual(live.ws.sent.filter(m => m.t === "bedroom-sync"), [{ t: "bedroom-sync", key: source }]);
+  assert.ok(!legacy.players.get(2).ws.sent.some(m => m.t === "bedroom-sync"));
+  assert.ok(legacy.bedrooms.rooms.get(source).away);
+  await refreshBedroomAccess(env);
+  assert.equal(legacy.bedrooms.rooms.get(source).away, false);
   const offer = { action: "offer", source, room, other: "guest" };
   assert.equal(await changeRoom(env, 1, offer), false, "Do Not Disturb also protects the offer inbox");
   legacy.players.get(2).nextBedroom = 0;
@@ -468,6 +488,15 @@ test("regression: live privacy edits and an accepted swap reach both door author
     assert.equal(r.bedrooms.rooms.get(room).owner, 1);
     assert.ok(r.bedrooms.rooms.get(room).locked);
   }
+  // A stale local copy must not drop the former owner's socket or tell
+  // them their change committed after they lost the room.
+  DB.raw.prepare("DELETE FROM main_room_claims WHERE room_key=? AND player_id=1").run(room);
+  refresh.mock.mockImplementationOnce(async () => { throw new Error("Unavailable"); });
+  page.nextBedroom = 0;
+  await flag(island, 1, room, "locked", false);
+  assert.equal(page.ws.readyState, 1);
+  assert.equal(page.ws.sent.filter(m => m.t === "bedroom-sync").length, 1);
+  assert.ok(!island.bedrooms.rooms.has(room));
 });
 
 test("contract: owner layout writes follow the same HQ authority as door admission", async t => {
