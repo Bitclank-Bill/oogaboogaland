@@ -49551,10 +49551,29 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
       B.advance(.6, 1 / 30);
       const result = { before, sat, long: !!player.legForm, seated: player.camp.seat === seat, zone: net.zone, voice: net.blendTo, t: net.blendT };
       result.stood = crew.standPlayer();
+      // A low personal bench must keep the same room on the wire, too.
+      B.pilot.navigate({ position: { x: room.x, y: room.floor, z: room.z }, yaw: 0, pitch: .2, dist: 4 });
+      B.advance(.5, 1 / 30);
+      const data = { interactions: [{ id: "low", kind: "seat", at: [-1, .35, 0], yaw: 0 }] };
+      const visit = BL.roomArt.visitor(room, Math.PI - room.angle, data, BL.roomArt.actionsFor(data, new Map(), true), [], () => true, true);
+      const send = BL.net.sendPose;
+      try {
+        const p = player.root.position, action = visit.nearby(p.x, p.y - player.baseY, p.z, 1.5);
+        result.bench = action?.use(crew);
+        BL.net.sendPose = (x, y) => { result.feet = y; };
+        B.advance(.6, 1 / 30);
+        result.kept = !!player.camp.seat?.personalChair && net.zone === "hq" && net.blendTo === "hq";
+        result.floor = room.floor;
+      } finally {
+        BL.net.sendPose = send;
+        visit.dispose();
+      }
+      result.released = !player.camp.seat;
       return result;
     })()`);
     record("apple beanbag: reclining with extended legs keeps the seat and voice in HQ",
-      r.before === "hq" && r.sat && r.long && r.seated && r.zone === "hq" && r.voice === "hq" && r.t === 1 && r.stood, JSON.stringify(r));
+      r.before === "hq" && r.sat && r.long && r.seated && r.zone === "hq" && r.voice === "hq" && r.t === 1 && r.stood &&
+      r.bench && r.kept && r.feet >= r.floor && r.released, JSON.stringify(r));
   }
 }] });
 // Native pointer-lock assertions need sole focus; another browser lane can
