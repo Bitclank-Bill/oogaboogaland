@@ -206,6 +206,8 @@
   // Further from its host's place than this for `FAR_FRAMES` frames, with a wall between: easing can't get there (`besideWall`),
   // so it is put there, drawn sliding over in `SLIDE_S`.
   const FAR_M = 0.6, FAR_FRAMES = 2, SLIDE_S = 0.15, WALL_R = 0.3, WALL_UP = 0.3;
+  // `onMatch(match, lost)` hears the room's match; null is no match, `lost` when that is the connection gone and not the
+  // room's own word.
   const create = ({ net = BL.net, onMatch, onStart, onHost, onChairsFull = () => {}, now = () => performance.now(), resolveBody = (a, r) => SIM.resolve(a, r) }) => {
     let match = null, sim = null, map = null, role = "none", seat = -1, startedTag = -1, epochSeen = 0, lastQ = -1, q = 0, inputQ = 0, sendWait = 0, beatWait = 0, goSent = false, lastAt = 0, jump = 0, frameAge = 0, frameGap = 1 / W.HZ, haveFrame = false;
     const buffer = new DataView(new ArrayBuffer(W.FRAME_MAX)), bytes = new Uint8Array(buffer.buffer), actions = [], remote = [], sendViews = [];
@@ -364,7 +366,7 @@
       if (m.a) for (let i = 0; i < m.a.length; i += 4) if (r.queue.length < 20) r.queue.push(m.a[i], m.a[i + 1] / 1000, m.a[i + 2] / 1000, m.a[i + 3], r.at);
     };
     const integerSeat = v => Number.isInteger(v) && v >= 0 && map && v < map.toLocal.length;
-    const offs = [net.subscribeBf(m => m.k === "match" ? receiveMatch(m) : m.k === "input" ? receiveInput(m) : m.k === "chairs-full" ? onChairsFull() : m.k === "lost" ? (match = null, role !== "none" && endRound(), onMatch(null)) : undefined), net.subscribeBfFrame(receiveFrame)];
+    const offs = [net.subscribeBf(m => m.k === "match" ? receiveMatch(m) : m.k === "input" ? receiveInput(m) : m.k === "chairs-full" ? onChairsFull() : m.k === "lost" ? (match = null, role !== "none" && endRound(), onMatch(null, true)) : undefined), net.subscribeBfFrame(receiveFrame)];
     const command = (k, extra) => net.sendBf(extra ? Object.assign({ k }, extra) : { k });
     // The guest's action, or the host's own: a guest asks its host, and its own page shows the outcome when the next
     // frame says so. Returns what the scene would branch on: what happened on a page that decides; on a guest, for a shot

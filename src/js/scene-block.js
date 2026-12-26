@@ -535,7 +535,7 @@
   // Arriving during a round lands on the watch deck; someone already on the menu chooses to watch.
   const liveBegin = (m, role, map) => {
     if (role === "watch" && !watchVisit && (!arrival || phase === "play")) { renderLive(m); return; }
-    arrival = false; seatLost = ""; liveTag = m.tag;
+    arrival = false; seatLost = ""; liveTag = m.tag; liveOthers = false;
     if (role === "watch") { setupRound(m, map); joinDeckNow(m); return; }
     setupRound(m, map);
     start(m.seed);
@@ -634,25 +634,31 @@
     el.boardHelp.textContent = helpLine(inMatch ? "Sides are dealt when the round starts." : "Pick a side.", rule, target);
   };
   const whoName = (id) => { const rec = BL.net.remotes.get(id); return rec ? (rec.display || rec.login || "an Ooga") : BL.net.state.selfId === id ? "You" : "an Ooga"; };
-  // The visitor's seat went to an NPC, and why: said once, when the page is back on show and in touch with the room, in
-  // that round or after it.
-  const SEAT_AWAY = "You were away too long, so an NPC took your place.", SEAT_DROPPED = "Your connection dropped, so an NPC took your place.";
-  let seatLost = "", seatSaid = false, liveTag = -1;
+  // The visitor lost their seat, and why: said once, when the page is back on show and in touch with the room, in that
+  // round or after it. With nobody else seated no NPC takes over: the round ends.
+  let seatLost = "", seatSaid = false, liveTag = -1, liveOthers = false, inTouch = false;
   const seatRound = (m) => !!m && m.phase === "play" && m.tag === liveTag;
-  const saySeat = (m) => {
-    if (!m || !seatLost || seatSaid) return;
-    seatSaid = true;
-    hud.toast(`${seatLost} ${seatRound(m) ? "Watch the round, or join the next one." : "That round is over. You can join the next one."}`);
+  const loseSeat = (m, lost) => {
+    seatLost = `${lost ? "Your connection dropped" : "You were away too long"}, so ${seatRound(m) || liveOthers ? "an NPC took your place" : "the round ended"}.`;
+    seatSaid = false;
   };
-  const renderLive = (m) => {
+  const saySeat = (m) => {
+    if (!inTouch || !seatLost || seatSaid) return;
+    seatSaid = true;
+    hud.toast(`${seatLost} ${seatRound(m) ? "Watch the round, or join the next one." : `${liveOthers ? "That round is over. " : ""}You can join the next one.`}`);
+  };
+  const renderLive = (m, lost = false) => {
     // A round's last frame lands just before the lobby message: hear its winning capture before anything resets.
     if (onDeck() && (!m || m.phase !== "play")) hearCaptures();
     if (!el.live) return;
     el.live.hidden = !round;
     if (!round) return;
     // The seat gone from under a round being played (the page was hidden until the room gave the seat to an NPC): back to
-    // the board, which says so, never on alone in a copy of the round.
-    if (kept && phase === "play" && !liveRound() && !sim.over && (!m || m.phase === "play")) { seatLost = m ? SEAT_AWAY : SEAT_DROPPED; seatSaid = false; showBoard(); }
+    // the board, which says so, never on alone in a copy of the round. A round that ended as rounds do keeps everyone in
+    // it registered or has a winner; a lobby with neither was the end of an empty one.
+    inTouch = !lost;
+    if (seatRound(m) && WIRE.seatOf(m, BL.net.state.selfId) >= 0) liveOthers = m.seats.some((id) => id && id !== BL.net.state.selfId);
+    if (kept && phase === "play" && !liveRound() && !sim.over && (!m || m.phase === "play" || m.win < 0 && !m.reg.includes(BL.net.state.selfId))) { loseSeat(m, lost); showBoard(); }
     const self = BL.net.state.selfId, play = !!m && m.phase === "play", count = m ? m.reg.length : 0, me = !!m && m.reg.includes(self), mine = !!m && m.reg[0] === self;
     const seated = play && WIRE.seatOf(m, self) >= 0;
     if (!play) chairsFull = false;
@@ -689,7 +695,7 @@
     if ((!m || m.phase === "lobby" || m.phase === "countdown") && (onDeck() && !watchVisit || kept && phase === "play" && !liveRound() && !sim.over)) showBoard();
   };
   const openRound = () => {
-    round = BL.blockLive.create({ onMatch: (m) => { if (!m || m.phase !== "play") arrival = false; renderLive(m); }, onStart: liveBegin, onHost: () => { live.block = 0; notice("You're hosting this round now", 2400); },
+    round = BL.blockLive.create({ onMatch: (m, lost) => { if (!m || m.phase !== "play") arrival = false; renderLive(m, lost); }, onStart: liveBegin, onHost: () => { live.block = 0; notice("You're hosting this round now", 2400); },
       onChairsFull: () => { chairsFull = true; if (doorVisit) { chairsBounce = true; return; } if (onDeck()) showBoard(); else renderLive(round.match); } });
     arrival = true;
     round.hello();
@@ -756,6 +762,7 @@
     // The scoring rule is fixed here, as the round starts: the board's pick, which in a match is the match's.
     sim.anyTime = selection.rule === "any";
     SIM.reset(sim, seed);
+    seatLost = "";
     strip.shown = false;
     setTally(false, false); tallySeen.shown = false;
     paintTeams();

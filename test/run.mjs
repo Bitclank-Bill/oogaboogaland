@@ -10550,18 +10550,39 @@ const gameRulesChecks = async (pokerClub) => {
       // on. It never plays on alone in a copy.
       const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), nodes = {}, node = () => ({ hidden: false, textContent: "", classList: { toggle() {} }, append() {}, setAttribute() {}, querySelectorAll: () => [] });
       const el = new Proxy(nodes, { get: (t, k) => t[k] ??= node() });
-      const page = new Function("el", "BL", "WIRE", `let phase = "play", kept = {}, chairsFull = false, watchVisit = false, deckLive = false, boards = 0, live = true; const sim = { over: false }, round = {}, toasts = [], hud = { toast: (t) => toasts.push(t) }, onDeck = () => false, liveRound = () => live, isReady = () => false, sizeOf = () => 2, matchLine = () => "", whoName = () => "", followMatchMap = () => {}, boardFollowsMatch = () => {}, showBoard = () => { boards++; phase = "board"; kept = null; };
-        ${(src.match(/const SEAT_AWAY = [\s\S]*?\n(?=  const renderLive = )/) || ["let seatLost, liveTag; const saySeat = () => {};"])[0]} ${src.match(/const renderLive = [\s\S]*?\n  \};/)[0]}
-        return { renderLive, say: (m) => { ${(src.match(/if \(seatLost && round\) saySeat\(round\.match\);/) || [""])[0].replace("round.match", "m")} }, sit() { live = true; phase = "play"; kept = {}; seatLost = ""; liveTag = 5; }, lose() { live = false; }, get at() { return { phase, boards, toasts: toasts.splice(0) }; } };`)(el, { net: { state: { selfId: 7 } } }, W);
-      const m = { phase: "play", tag: 5, reg: [], seats: [5, 7, 0, 0], ready: [] }, gone = { ...m, seats: [5, 0, 0, 0] }, lobby = { ...m, phase: "lobby", seats: [] }, away = /^You were away too long, so an NPC took your place\./, cut = /^Your connection dropped, so an NPC took your place\./, over = /round is over/, watch = /Watch the round/;
-      // What the room says while the page is hidden, and what the visitor reads once it is back.
-      const back = (...said) => { page.sit(); page.renderLive(m); const seated = page.at; page.lose(); for (const k of said) page.renderLive(k); for (let n = 0; n < 3; n++) page.say(said.at(-1)); const r = { ...page.at, status: el.liveStatus.textContent, watch: el.liveWatch.hidden === false }; return { ...r, ok: seated.phase === "play" && !seated.toasts.length && r.phase === "board" && r.toasts.length === 1 }; };
-      const seen = { away: back(gone), dropped: back(null, gone), awayOver: back(gone, lobby), droppedOver: back(null, lobby), droppedNext: back(null, { ...gone, tag: 6 }), stillOut: back(null) };
-      const first = (r, why, then) => r.ok && why.test(r.toasts[0]) && then.test(r.toasts[0]);
-      record("block live: a guest whose seat went to an NPC is back on the board, told once and truly why, also when the round ended first, and can watch one still going",
-        first(seen.away, away, watch) && away.test(seen.away.status) && seen.away.watch && first(seen.dropped, cut, watch) && cut.test(seen.dropped.status) && seen.dropped.watch
-        && first(seen.awayOver, away, over) && first(seen.droppedOver, cut, over) && first(seen.droppedNext, cut, over) && [seen.awayOver, seen.droppedOver, seen.droppedNext].every((r) => !/took your place/.test(r.status))
-        && seen.stillOut.phase === "board" && !seen.stillOut.toasts.length, JSON.stringify(seen));
+      let hear, role = () => "none";
+      const live = L.create({ net: { state: { selfId: 7 }, serverNow: () => context.clock, subscribeBf: (f) => { hear = f; return () => {}; }, subscribeBfFrame: () => () => {} }, onMatch: (...said) => page.renderLive(...said), onStart: (m) => page.begin(m), onHost() {} });
+      role = () => live.role;
+      const begin = src.match(/const start = \(seed[\s\S]*?\n  \};/)[0].includes('seatLost = "";') ? 'seatLost = "";' : "";
+      const page = new Function("el", "BL", "WIRE", "role", `let phase = "board", kept = null, chairsFull = false, watchVisit = false, deckLive = false; const sim = { over: false }, round = {}, toasts = [], hud = { toast: (t) => toasts.push(t) }, onDeck = () => false, liveRound = () => role() === "host" || role() === "guest", isReady = () => false, sizeOf = () => 2, matchLine = () => "", whoName = () => "", followMatchMap = () => {}, boardFollowsMatch = () => {}, showBoard = () => { phase = "board"; kept = null; };
+        ${src.match(/  (?:const SEAT_AWAY|let seatLost) = [\s\S]*?\n(?=  const renderLive = )/)?.[0] || ""} ${src.match(/const renderLive = [\s\S]*?\n  \};/)[0]}
+        return { renderLive, begin(m) { if (liveRound()) { ${src.match(/seatLost = ""; liveTag = m\.tag;[^\n]*/)[0]} kept = {}; phase = "play"; } }, solo() { ${begin} phase = "play"; }, over(on) { sim.over = on; }, say(m) { ${src.match(/if \(seatLost && round\) saySeat\(round\.match\);/)[0].replace("round.match", "m")} }, get at() { return { phase, toasts: toasts.splice(0) }; } };`)(el, { net: { state: { selfId: 7 } } }, W, () => role());
+      // The room's own messages (`worker/src/block.js`): a round, the seat gone from it, the lobby after it, no match at
+      // all, and the line cut, which is `net.js`'s word.
+      let tag = 100;
+      const back = (seats, ...said) => {
+        tag += 10; page.over(false);
+        const base = { k: "match", phase: "play", tag, reg: [], ready: [], seats, size: 2, map: 1, rule: 0, host: seats[0], epoch: 1, win: -1, seed: 5 };
+        hear(base); const seated = page.at;
+        for (const make of said) make(base);
+        for (let n = 0; n < 3; n++) page.say(live.match);
+        const r = page.at; return { seated: seated.phase === "play" && !seated.toasts.length, phase: r.phase, said: r.toasts.join(" | "), status: el.liveStatus.textContent, watch: el.liveWatch.hidden === false };
+      };
+      const two = [5, 7, 0, 0], one = [7, 0, 0, 0], gone = (b) => hear({ ...b, seats: [5, 0, 0, 0] }), empty = () => hear({ k: "match", phase: "empty" }), cut = () => hear({ k: "lost" }), next = (b) => hear({ ...b, tag: b.tag + 1, seats: [5, 0, 0, 0] });
+      const lobby = (reg, win = -1) => (b) => hear({ ...b, phase: "lobby", seats: [], host: 0, reg, ready: reg.map(() => 0), win }), solo = () => page.solo(), won = () => page.over(true);
+      const NPC = "so an NPC took your place.", AWAY = "You were away too long,", CUT = "Your connection dropped,", WATCH = "Watch the round, or join the next one.", OVER = "That round is over. You can join the next one.", ENDED = "so the round ended. You can join the next one.";
+      const want = {
+        away: [back(two, gone), `${AWAY} ${NPC} ${WATCH}`], awayOver: [back(two, gone, lobby([5])), `${AWAY} ${NPC} ${OVER}`],
+        cut: [back(two, cut, gone), `${CUT} ${NPC} ${WATCH}`], cutOver: [back(two, cut, lobby([5])), `${CUT} ${NPC} ${OVER}`], cutNext: [back(two, cut, next), `${CUT} ${NPC} ${OVER}`], stillCut: [back(two, cut), ""],
+        // The only one in the round: someone presses Join, or was waiting for the next round already.
+        aloneAway: [back(one, empty, lobby([5])), `${AWAY} ${ENDED}`], aloneWaited: [back(one, lobby([5])), `${AWAY} ${ENDED}`], aloneCut: [back(one, cut, empty), `${CUT} ${ENDED}`],
+        // A round alone, begun while the line is out, is left in peace; so is a round that ends as rounds do.
+        solo: [back(two, cut, solo, gone), ""], ended: [back(two, won, lobby([7, 5], 0)), ""], endedUnseen: [back(two, lobby([7, 5], 0)), ""], endedFull: [back(two, lobby([5], 1)), ""]
+      };
+      live.dispose();
+      const wrong = Object.entries(want).filter(([, [r, text]]) => !r.seated || r.said !== text);
+      record("block live: a guest who lost their seat is back on the board, told once and truly why, also when the round ended first or nobody else was in it, never in a round alone, and can watch one still going",
+        !wrong.length && [want.away, want.cut].every(([r, text]) => r.phase === "board" && r.watch && r.status.startsWith(text.slice(0, text.indexOf(".") + 1))) && [want.awayOver, want.cutNext, want.aloneAway].every(([r]) => !/took your place|round ended/.test(r.status)) && want.stillCut[0].phase === "board" && want.solo[0].phase === "play", JSON.stringify(wrong.length ? wrong : Object.values(want).slice(0, 3)));
     }
     {
       const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");
@@ -10803,7 +10824,7 @@ const gameRulesChecks = async (pokerClub) => {
       record("block live: a frame naming no Ooga where one is required is refused; legal no-Ooga events pass", !L.validFrame(frameOf(event("pickup", -1)), viewS, viewM) && L.validFrame(frameOf(event("go", -1)), viewS, viewM));
       record("regression: Enter, Space and Play share one menu helper that does nothing from the chairs and leaves a live results screen for the shared menu", scene.includes('if (e.key === "Enter" && phase !== "play") beginFromMenu();') && scene.includes('return beginFromMenu();') && /beginFromMenu = \(\) => \{\s*if \(onDeck\(\)\) return false;\s*if \(phase === "results" && kept\) \{ showBoard\(\); return true; \}/.test(scene));
       record("regression: the zoom keys work from the chairs, ahead of the check that ends key handling outside play", scene.indexOf('if (onDeck()) { if (e.key === "+"') > 0 && scene.indexOf('if (onDeck()) { if (e.key === "+"') < scene.indexOf('if (phase !== "play" || e.repeat'));
-      record("regression: the last frame's winning capture is heard before the reset, and a thrown event can't leave the queue full", /renderLive = \(m\) => \{[\s\S]{0,200}hearCaptures\(\)/.test(scene) && scene.includes("} finally { sim.eventCount = 0; }"));
+      record("regression: the last frame's winning capture is heard before the reset, and a thrown event can't leave the queue full", /renderLive = \(m, lost = false\) => \{[\s\S]{0,200}hearCaptures\(\)/.test(scene) && scene.includes("} finally { sim.eventCount = 0; }"));
       record("regression: chairs-full clears out of play and a no-room visit has no dead Register button", scene.includes("if (!play) chairsFull = false;") && scene.includes("el.watchReg.hidden = !round;"));
     }
     {
