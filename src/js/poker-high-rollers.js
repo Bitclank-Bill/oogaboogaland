@@ -141,7 +141,8 @@
     }
     const center=M.pushVert(g,0,0,0),dye=BL.math.hexToRgb(textured?"#fffdf8":green?"#214b3d":"#692c42");
     for(let i=0;i<n;i++)M.face(g,[last[i],last[(i+1)%n],center],dye);
-    if(textured)g.imageSurface={canvas:rugWeave(green,lite,lounge),rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1};
+    let weave=null;
+    if(textured)g.imageSurface={get canvas(){return weave ||= rugWeave(green,lite,lounge);},rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1,rests:true};
     g.castShadow=false;g.receiveProjection="matte";return g;
   };
   // Lay both surfaces in crosswise courses so the carpet follows the ice.
@@ -228,7 +229,7 @@
     for(let y=-480;y<480;y+=2){c.fillStyle="rgba(44,26,36,.09)";c.fillRect(-640,y,1280,.65);
       c.fillStyle="rgba(255,231,194,.07)";for(let k=0;k<16;k++)c.fillRect(rand()*1280-640,y,3+rand()*9,.85);}
     const g=cabinFloor();g.castShadow=false;
-    g.receiveProjection="matte";g.imageSurface={canvas,rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1};return g;
+    g.receiveProjection="matte";g.imageSurface={canvas,rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1,rests:true};return g;
   });
   const clubChair=(leather,light,lite)=>{
     const pieces=[],back=M.geometry(),steps=lite?16:32,end=1.94;
