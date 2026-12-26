@@ -89,9 +89,11 @@ job's private check for empty island and aquarium Rooms, including reconnect
 holds and Room media cleanup. Two consecutive passes open the way to the
 split. A timeout restores roster and fails the run. Check the live version
 and correct the pinned profile before retrying. If interrupted or the final
-publish is uncertain, inspect the live services first. Resume roster only
-if the split never opened. Once split, use drain. Leave `from_roster` off
-for subsequent deployments.
+publish is uncertain, inspect the live services first. If the temporary
+island is still serving and split admissions never opened, set
+`MULTIPLAYER_PRODUCTION_PROFILE` to `{"mode":"roster","sha":"<approved rock SHA>"}`
+and run the manual production workflow with `from_roster` off. Once split,
+use drain. Leave `from_roster` off for subsequent deployments.
 
 `siteLimit` defaults to 32. The directory checks `SITE_PLAYER_LIMIT` in the
 same transaction as the seat reservation. Pending arrivals, reconnect

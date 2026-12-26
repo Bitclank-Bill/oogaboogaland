@@ -11,7 +11,7 @@ import { releaseConfigs } from "./multiplayer-release.mjs";
 export function checkSource(versions, bindings) {
   const on = (name, text) => bindings.some(b => b.type === "plain_text" && b.name === name && b.text === text);
   if (versions.length !== 1 || versions[0].percentage !== 100 ||
-      !on("ENVIRONMENT", "production") || !on("MOVEMENT_HOST", "off") || !on("SITE_ROSTER_ENABLED", "1") ||
+      !on("ENVIRONMENT", "production") || !on("MOVEMENT_HOST", "off") || !on("SITE_ROSTER_ENABLED", "1") || !on("SITE_VOICE", "1") ||
       bindings.some(b => ["MOVEMENT_CONTROL", "MOTION_CONTROL", "ROSTER_PAUSE_DIGEST"].includes(b.name)))
     throw new Error("Expected a single active production roster deployment");
 }
@@ -37,8 +37,11 @@ async function checkLive(env, island) {
 export async function withPause(publish, empty, sleep = wait) {
   try {
     publish("pause");
+    // A receiver without tracks needs its inspection period and potentially
+    // a full Room alarm interval before two consecutive empty checks.
+    const deadline = Date.now() + 100000;
     let clear = false;
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 50 && Date.now() < deadline; i++) {
       if (i) await sleep(2000);
       const ok = await empty().catch(() => false);
       if (ok && clear) return;

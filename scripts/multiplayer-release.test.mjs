@@ -9,6 +9,7 @@ import { privacy } from "../worker/src/bedroom-features.js";
 import { checkSource, withPause } from "./roster-cutover.mjs";
 import { paused, receipt, releasePlayers } from "../worker/src/roster-pause.js";
 import { createHash } from "node:crypto";
+import { SWEEP_MS } from "../worker/src/protocol.js";
 
 const sha = "9".repeat(40);
 const split = { mode: "partitioned", sha, siteLimit: 64, capacity: 200, owners: 64 };
@@ -130,19 +131,26 @@ test("rule: split bedrooms require an open HQ and the reviewed site limit, and a
 
 test("contract: the one-time switch requires a roster and two consecutive empty observations before admission", async () => {
   const live = [{ percentage: 100 }];
-  const bindings = Object.entries({ ENVIRONMENT: "production", MOVEMENT_HOST: "off", SITE_ROSTER_ENABLED: "1" })
+  const bindings = Object.entries({ ENVIRONMENT: "production", MOVEMENT_HOST: "off", SITE_ROSTER_ENABLED: "1", SITE_VOICE: "1" })
     .map(([name, text]) => ({ type: "plain_text", name, text }));
   checkSource(live, bindings);
   assert.throws(() => checkSource([], bindings));
   assert.throws(() => checkSource(live, bindings.slice(1)));
+  assert.throws(() => checkSource(live, bindings.filter(b => b.name !== "SITE_VOICE")));
   for (const name of ["MOVEMENT_CONTROL", "MOTION_CONTROL", "ROSTER_PAUSE_DIGEST"])
     assert.throws(() => checkSource(live, [...bindings, { name }]));
   const log = [], publish = role => log.push(role), answers = [true, false, true, true];
   await withPause(publish, async () => answers.shift(), async () => {});
   assert.deepEqual(answers, []);
   assert.deepEqual(log, ["pause"]);
+  // A lone listener can have an empty receiver. Its inspection period can
+  // end just after an alarm, leaving cleanup until the following sweep.
+  let elapsed = 0;
+  await withPause(publish, async () => elapsed >= 20000 + SWEEP_MS, async ms => { elapsed += ms; });
+  assert(elapsed > 20000 + SWEEP_MS);
+  assert.deepEqual(log, ["pause", "pause"]);
   await assert.rejects(withPause(publish, async () => { throw new Error("offline"); }, async () => {}), /empty/);
-  assert.deepEqual(log, ["pause", "pause", "resume"]);
+  assert.deepEqual(log, ["pause", "pause", "pause", "resume"]);
 });
 
 test("rule: the temporary island blocks entry but keeps chat and media cleanup and requires a private receipt", async () => {
