@@ -8,7 +8,8 @@ import { runInNewContext } from "node:vm";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import * as protocol from "../src/protocol.js";
 import { ownerLayouts } from "../src/bedroom-layouts.js";
-import { ringDoor } from "../src/bedroom-access.js";
+import { createSession } from "../src/db.js";
+import { handleBedroom, ringDoor } from "../src/bedroom-access.js";
 import { bedroomBoundary, changeRoom, publishRoom, refreshBedroomAccess } from "../src/main-room.js";
 import { routeUpgrade } from "../src/socket-home.js";
 import { reserveTransfer, cancelTransfer, acceptTransfer } from "../src/voice-transfer.js";
@@ -34,7 +35,10 @@ const socket = () => ({
 });
 globalThis.WebSocketRequestResponsePair = class {};
 globalThis.WebSocketPair = class { constructor() { this[1] = socket(); this[0] = { peer: this[1] }; } };
-globalThis.Response = class { constructor(body, init) { Object.assign(this, init); } };
+globalThis.Response = class {
+  constructor(body, init) { this.body = body; Object.assign(this, init); }
+  async json() { return JSON.parse(this.body); }
+};
 
 async function host(t) {
   const rooms = new Map(), db = new DatabaseSync(":memory:"), DB = memoryD1(new URL("../migrations/", import.meta.url));
@@ -111,12 +115,62 @@ function browser() {
   runInNewContext(readFileSync(new URL("../../src/js/bedroom-use.js", import.meta.url), "utf8"), { window });
   runInNewContext(readFileSync(new URL("../../src/js/net.js", import.meta.url), "utf8"), {
     window, document: { hidden: false, addEventListener() {}, removeEventListener() {} }, location: { protocol: "https:", host: "island.invalid" },
-    navigator: {}, WebSocket: Socket, URLSearchParams, Date, performance, ArrayBuffer
+    navigator: {}, WebSocket: Socket, URLSearchParams, Date, performance, ArrayBuffer,
+    fetch: async url => { assert.equal(url, "/auth/logout"); return { ok: true }; }
   });
   BL.net.state.me = { id: 1, login: "owner" };
   BL.net.rejoin();
   return { sockets, net: BL.net, timers, fire, report: BL.bedroomUse.reportHomes };
 }
+
+test("regression: outdoor owners can manage their door without receiving a visit or opening their numbered home", async t => {
+  const { rooms, dial, env } = await host(t);
+  const origin = env.SITE_ORIGIN = "https://site.test", key = "HQ-34";
+  env.OPEN_JOINING = "1";
+  const tokens = [null, await createSession(env.DB, 1, "fixture"), await createSession(env.DB, 2, "fixture")];
+  const call = (id, action, fields) => handleBedroom(new Request(origin + "/api/bedroom", {
+    method: "POST", headers: { origin, cookie: "__Host-obl_session=" + tokens[id] },
+    body: JSON.stringify({ account: id, action, ...fields })
+  }), env, { waitUntil(p) { t.after(() => p); } });
+  const read = async fields => {
+    const response = await call(1, "profile", fields);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const save = async (op, on, status = 200) => assert.equal((await call(1, "privacy", { key, op, on })).status, status, op);
+  const outside = await dial(1, origin + "/ws");
+  assert.equal(outside.status, 101);
+  assert.deepEqual((await read()).privacy, { key, locked: true, dnd: false, suspend: false, away: true, pane: false, window: true });
+  assert.equal((await read({ login: "guest" })).privacy, undefined);
+  assert.equal((await read({ search: "guest" })).privacy, undefined);
+  const unlock = { key, op: "locked", on: false };
+  assert.equal((await call(2, "privacy", unlock)).status, 403);
+  assert.equal((await call(1, "privacy", { ...unlock, account: 2 })).status, 403);
+  assert.equal((await call(1, "privacy", { ...unlock, key: "HQ-33" })).status, 403);
+  await save("held", true, 409);
+  await save("locked", 0, 409);
+  await save("locked", false);
+  await save("pane", true);
+  assert.equal((await read()).privacy.pane, true);
+  await save("locked", true);
+  await save("dnd", true);
+  await save("locked", false, 409);
+  await save("pane", true, 409);
+  await save("suspend", true);
+  await save("away", false);
+  const quiet = await read();
+  assert.ok(quiet.dnd && quiet.knocks);
+  assert.deepEqual(quiet.privacy, { key, locked: true, dnd: true, suspend: true, away: false, pane: false, window: true });
+  const authority = rooms.get(hq);
+  rooms.set(hq, { async bedroomSettings() { throw new Error("temporarily unavailable"); } });
+  const offline = await read();
+  assert.ok(offline.dnd && !offline.privacy && offline.guests.some(g => g.id === 2));
+  rooms.set(hq, authority);
+  await save("dnd", false);
+  const home = outside.webSocket.peer.sent.findLast(m => m.t === "bedrooms");
+  assert.ok(!home.own && !home.token && home.gates.every(row => !row[2]));
+  assert.equal(rooms.get(hq).players.size, 0);
+});
 
 test("contract: numbered homes share one locked HQ through a reload, a basement visit and a drain", async t => {
   const { rooms, start, dial, env, directory } = await host(t);
@@ -132,6 +186,7 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
     return welcome;
   };
   const home = await enter(), island = rooms.get("island:1");
+  assert.equal(net.state.hqFence, true);
   assert.ok(!home.interiors && !home.lighting);
   const gates = p => p.ws.sent.findLast(m => m.t === "bedrooms");
   const outside = island.players.get(1), closed = gates(outside);
@@ -154,6 +209,7 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   assert.equal((await dial(1, url.href + "&zone=hq")).status, 400);
   assert.ok(island.players.has(1));
   const here = await enter();
+  assert.equal(net.state.hqFence, false);
   assert.equal(here.destination, hq);
   assert.ok(here.connectionToken.startsWith("hq:") && here.interiors && here.lighting);
   assert.equal(island.players.size, 0);
@@ -297,6 +353,7 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   assert.equal(new URL(sockets.at(-1).url).searchParams.get("arrival"), resumed.nextArrival);
   const back = await enter();
   assert.ok(!back.interiors && !back.lighting && !room.players.has(1));
+  assert.equal(net.state.hqFence, true);
   assert.ok(back.hqDraining && !net.state.splitHq, "a draining home skips the window approach");
   assert.ok(island.players.has(1));
   const landing = island.players.get(1).outsideAnchor;
@@ -322,6 +379,10 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   assert.ok(home3.players.has(3) && !room.players.has(3));
   const below = home3.players.get(3).outsideAnchor;
   assert.deepEqual([below.x, below.y, below.z], [25, -23.5, 14.44]);
+  net.state.backend = true;
+  await net.logout();
+  assert.equal(net.state.room, "off");
+  assert.equal(net.state.hqFence, false);
   assert.equal((await directory.command({ op: "socketCounts" })).total, 3);
 });
 

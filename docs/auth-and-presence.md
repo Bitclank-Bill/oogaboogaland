@@ -300,6 +300,10 @@ After a transfer, await `refreshBedrooms()` before sending the new layout.
 
 Players use **My Room** and the door card without a debug URL. The
 island sends the owner settings and grants secured chat membership.
+From a numbered home the signed-in owner's profile reads and changes
+the five persistent switches through HQ. No public gate opens, no visit
+token is issued and the owner must be inside to hold the door open.
+Do Not Disturb takes precedence over the saved knock preference.
 The Commons offers Room alongside Island and any Private conversation,
 without switching on entry. Room has its own log and draft. Both clear
 whenever membership changes or ends. Connection loss closes
@@ -318,7 +322,9 @@ a gorilla, and checks a separate pet position before relaying it. Driving
 a pet alone grants no room membership or occupant nameplates. If the pet
 loses access while the driver is outside, the island clears its last
 position without waiting for movement. Control returns to the Ooga and
-the pet follows again.
+the pet follows again. A solo pet on a numbered home returns to its
+driver at the HQ boundary. A rider travels with the pet. Once both are
+on the HQ connection, the ordinary door and window rules apply.
 
 A deliberate public opening admits a flying visitor or a separately
 controlled pet only across the window aperture. Both use the same inset

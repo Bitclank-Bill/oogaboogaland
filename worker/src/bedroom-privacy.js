@@ -428,14 +428,19 @@ export class BedroomPrivacy {
     room.enforceStudio();
   }
 
+  ownerSettings(id, key) {
+    const r = this.rooms.get(key);
+    if (r?.owner !== id) return null;
+    return { key, locked: r.locked, dnd: r.dnd, suspend: r.suspend, away: r.away, pane: r.pane, window: r.window };
+  }
+
   publish(p) {
     const gates = [];
     let own;
     for (const r of this.rooms.values()) {
       // No public lock indicator, guest identities or owner presence.
       gates.push([r.key, r.mask, !!admits(r, p), !!publicPane(r), r.held]);
-      if (p.id === r.owner) own = { key: r.key, locked: r.locked, dnd: r.dnd, suspend: r.suspend,
-        away: r.away, pane: r.pane, held: r.held, window: r.window, inside: r.present };
+      if (p.id === r.owner) own = { ...this.ownerSettings(p.id, r.key), held: r.held, inside: r.present };
     }
     const r = p.bedroom;
     const channel = r && secured(r) && p.body && p.zone === r.zone ? r : null;
@@ -486,20 +491,30 @@ export class BedroomPrivacy {
       this.sync();
       return;
     }
-    if (r.dnd && (msg.op === "locked" || msg.op === "pane") || msg.op === "pane" && !r.window) return;
-    const field = msg.op;
-    if (!["locked", "dnd", "suspend", "away", "pane"].includes(field)) return;
-    const lock = field === "locked" && msg.on;
+    return this.setOwner(p.id, r.key, msg.op, msg.on);
+  }
+
+  // Only persistent settings can travel from an owner's profile. Holding
+  // the physical door open still requires a live occupant above.
+  setOwner(id, key, field, on) {
+    const room = this.room, r = this.rooms.get(key);
+    if (!r || r.owner !== id || typeof on !== "boolean" || !["locked", "dnd", "suspend", "away", "pane"].includes(field)) return false;
+    if (r.dnd && (field === "locked" || field === "pane") || field === "pane" && !r.window) return false;
+    const lock = field === "locked" && on;
     return room.ctx.blockConcurrencyWhile(async () => {
       const result = await room.env.DB.prepare(`INSERT INTO bedroom_privacy(player_id, ${field})
         SELECT player_id, ?1 FROM ${this.owners} WHERE player_id = ?2 AND room_key = ?3
         ON CONFLICT(player_id) DO UPDATE SET ${field} = excluded.${field}${lock ? ", pane = 0" : ""}`)
-        .bind(+msg.on, p.id, r.key).run();
-      if (result.meta.changes && (lock || field === "dnd" && msg.on)) r.held = false;
+        .bind(+on, id, key).run();
+      if (result.meta.changes && (lock || field === "dnd" && on)) r.held = false;
       await this.refresh();
       if (result.meta.changes) room.refreshBedroomLighting?.(r.key);
+      return !!result.meta.changes;
+    }).then(async changed => {
       // A repeated setting also repairs an earlier missed refresh.
-    }).then(() => refreshOtherDoors(room));
+      await refreshOtherDoors(room);
+      return changed;
+    });
   }
 
   // Applied after the ordinary voice plan, including pull and answer

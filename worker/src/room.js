@@ -1445,6 +1445,14 @@ export class Room extends DurableObject {
     if (p) this.evict(p, "revoked");
   }
 
+  // Only the account authenticated by the bedroom API can read or
+  // change its own switches. No gate, position or visit token travels.
+  async bedroomSettings(id, key, change) {
+    if (!this.hq || !this.bedrooms) return null;
+    if (change && !await this.bedrooms.setOwner(id, key, change.op, change.on)) return null;
+    return this.bedrooms.ownerSettings(id, key);
+  }
+
   // Only the door authority checks proximity. Delivery runs separately
   // so the knock result never reveals whether the owner is online.
   knockBedroom(visitor, key) {
@@ -1909,6 +1917,7 @@ export class Room extends DurableObject {
       ...(this.splitCasino ? { splitCasino: true } : {}),
       ...(localVenue ? { features: localVenue } : {}),
       ...(this.venues?.length ? { venues: this.venues, destination: this.venue } : {}),
+      ...(this.islandName && this.partitionedIsland ? { hqFence: true } : {}),
       ...(this.venues?.includes("island-hq") && !this.hq && (this.islandDraining() ||
         this.env.DESTINATION_DRAIN?.split(",").some(s => s.trim() === "island-hq")) ? { hqDraining: true } : {}),
       ...(this.partitionedIsland && !this.venues.includes("timechain-sphere") ? { privateDoorClosed: true } : {}),

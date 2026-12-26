@@ -47,9 +47,10 @@
     if (!res.ok) throw res.status;
     return res.json();
   };
-  // The live privacy session is the only source of switch state. An
-  // access-only build has no such session and cannot offer a lock.
-  const privacy = (key, atDoor, onChange) => {
+  // The physical door uses its live session. A profile outside HQ can
+  // use the owner's private reply without granting a local visit.
+  const privacy = (key, atDoor, onChange, profile) => {
+    const settings = () => BL.bedroomSession?.own || profile?.own;
     const node = make("div", "bedroom-switches");
     const options = atDoor ? [["locked", "Lock door"], ["held", "Leave door open"],
       ["pane", "Leave window open"], ["dnd", "Do Not Disturb"]] :
@@ -57,8 +58,11 @@
         ["suspend", "Suspend guest access"], ["away", "Allow guests while away"]];
     const switches = options.map(([op, title]) => {
       const control = button(title, () => {
-        const own = BL.bedroomSession?.own;
-        if (own?.key === key && !control.disabled) net.bedroomCommand({ op, key, on: !own[op] });
+        const own = settings();
+        if (own?.key !== key || control.disabled) return;
+        const command = { op, key, on: !own[op] };
+        if (!BL.bedroomSession?.own) profile.save(command);
+        else net.bedroomCommand(command);
       });
       if (atDoor) control.append(make("span", "door-state"));
       else control.className = "ui-switch";
@@ -66,9 +70,11 @@
       return control;
     });
     const render = () => {
-      const own = BL.bedroomSession?.own;
+      const own = settings();
+      // Keep the last live settings if an open profile travels out of HQ.
+      if (profile?.own && BL.bedroomSession?.own) profile.own = own.key === key ? own : null;
       node.hidden = !own || own.key !== key;
-      const dnd = !node.hidden && own.dnd;
+      const dnd = node.hidden ? !!profile?.quiet : own.dnd;
       onChange?.(dnd);
       if (node.hidden) return;
       for (let i = 0; i < options.length; i++) {
@@ -82,7 +88,7 @@
     };
     render();
     window.addEventListener("bedroom-privacy", render);
-    return { node, dispose: () => window.removeEventListener("bedroom-privacy", render) };
+    return { node, render, dispose: () => window.removeEventListener("bedroom-privacy", render) };
   };
   const panel = make("section", "bedroom-panel profile-collection slab");
   panel.hidden = true;
@@ -164,15 +170,23 @@
         designs.append(item);
       }
     };
-    const change = async row => {
+    const profile = { own: null, quiet: false, save: command => change(null, command) };
+    const showSettings = data => {
+      profile.own = data.privacy;
+      profile.quiet = data.dnd;
+      controls?.render();
+      showDesigns(data.saved);
+      setKnocks(data.knocks);
+    };
+    const change = async (row, command) => {
       if (!current() || busy) return;
-      const enabled = row ? !row.granted : knocks.getAttribute("aria-pressed") !== "true";
-      const action = row ? enabled ? "grant" : "remove" : "knocks";
+      const enabled = command ? command.on : row ? !row.granted : knocks.getAttribute("aria-pressed") !== "true";
+      const action = command ? "privacy" : row ? enabled ? "grant" : "remove" : "knocks";
       busy = search.disabled = knocks.disabled = true;
       status.textContent = "Saving…";
       let failure = "";
       try {
-        await request(account, action, row ? { guest: row.id } : { enabled });
+        await request(account, action, command || (row ? { guest: row.id } : { enabled }));
       } catch (code) {
         failure = code === 409 ? "Check your list. It may be full or have changed." :
           code === 429 ? "Wait a minute and try again." : "Couldn't confirm the change.";
@@ -180,7 +194,7 @@
       if (!current()) return;
       // A lost reply can follow a committed write. Read the full roster once,
       // even from a filtered search. Never repeat the mutation.
-      if (row || failure || !list.firstChild) {
+      if (command || row || failure || !list.firstChild) {
         clearTimeout(timer);
         search.value = "";
         status.textContent = "Checking room access…";
@@ -194,11 +208,12 @@
         }
         if (!data.room) { busy = false; return; }
         if (!self && data.target.id !== row.id) return clear();
-        const saved = !row ? data.knocks : self ? data.guests.some(g => g.id === row.id) : !!data.target.granted;
+        const saved = command ? (data.privacy?.key === command.key ? data.privacy[command.op] : undefined) :
+          !row ? data.knocks : self ? data.guests.some(g => g.id === row.id) : !!data.target.granted;
         if (saved === enabled) failure = "";
         else if (!failure) failure = "Room access changed. Check the current settings.";
       } else setKnocks(enabled);
-      status.textContent = failure || (row ? "@" + row.login + (enabled ? " added to your guests." : " removed.") :
+      status.textContent = failure || (command ? "Room access updated." : row ? "@" + row.login + (enabled ? " added to your guests." : " removed.") :
         enabled ? "Visitors can knock." : "Knocks are off.");
       busy = search.disabled = false;
       knocks.disabled = quiet;
@@ -226,8 +241,7 @@
         list.replaceChildren();
         if (self) {
           if (!term) {
-            showDesigns(data.saved);
-            setKnocks(data.knocks);
+            showSettings(data);
             summary.textContent = "Guests (" + data.guests.length + ")";
           }
           for (const row of data.guests) {
@@ -250,7 +264,7 @@
               quiet = dnd;
               knocks.hidden = dnd;
               if (!busy) knocks.disabled = dnd;
-            });
+            }, profile);
             const switches = make("div", "bedroom-switches");
             switches.append(make("h4", "profile-section-head", "Room access"), controls.node, knocks);
             panel.replaceChildren(head, go, designs, switches, details, status);
@@ -283,7 +297,7 @@
         const data = await request(account, "profile", {});
         if (!current() || busy || serial !== before || designsKey !== saved) return;
         if (data.room !== room) await load();
-        else if (room) showDesigns(data.saved);
+        else if (room) showSettings(data);
       } catch { /* Keep the last confirmed choices until the next read. */ }
       finally { reading = false; }
     };

@@ -24618,6 +24618,41 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     roomKeys.length === 39 && roomKeys.every(key => rooms.some(r => r.key === key) && rooms.every(r => insideBedroom(key, r) === (r.key === key))) &&
     rooms.every(r => r.width === 7.5 && [-3.8, -3.7, 3.7, 3.8].every(d => insideBedroom(r.key,
       { ...r, x: r.x + d * Math.cos(r.angle), z: r.z + d * Math.sin(r.angle) }) === (Math.abs(d) < 3.75))));
+  const outdoor = await b.evaluate(`(async () => {
+    const access = BL.bedroomAccess, net = BL.net.state, me = net.me, enabled = net.bedroomAccess, fence = net.hqFence;
+    const saved = window.fetch, sent = [], key = "HQ-34";
+    const privacy = { key, locked: false, dnd: false, suspend: false, away: true, pane: false, window: true };
+    try {
+      net.bedroomAccess = net.hqFence = true;
+      net.me = { id: 1, login: "tester" };
+      window.fetch = async (path, options) => {
+        if (path !== "/api/bedroom") return saved(path, options);
+        const body = JSON.parse(options.body);
+        if (body.action === "privacy") { sent.push(body); privacy.dnd = body.on; }
+        return { ok: true, json: async () => structuredClone({ room: key, privacy, guests: [], knocks: true }) };
+      };
+      await access.show("tester", true);
+      const [lock, pane, dnd, suspend, away, knocks] = access.panel.querySelectorAll(".ui-switch");
+      const visible = !access.panel.hidden && !lock.closest("[hidden]") && !pane.hidden && !away.hidden && !knocks.hidden;
+      dnd.click();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const quiet = visible && sent.length === 1 && sent[0].account === 1 && sent[0].key === key &&
+        sent[0].op === "dnd" && sent[0].on && dnd.getAttribute("aria-pressed") === "true" &&
+        lock.disabled && pane.disabled && !suspend.hidden && knocks.hidden;
+      const pet = { drive: [0, 0, 0], solo: {}, mode: 1, warm: true, node: { visible: true }, stopControl() { this.drive = null; } };
+      const step = () => __ooga.headquarters.mainRooms.step(-1, { x: 0, y: 1, z: 0 }, 0, 0, null, pet);
+      step();
+      const above = !!pet.drive;
+      pet.drive[1] = -7;
+      step();
+      return { quiet, recalled: above && !pet.drive && !pet.node.visible && !pet.warm && !pet.mode };
+    } finally {
+      access.clear();
+      window.fetch = saved; net.me = me; net.hqFence = fence; net.bedroomAccess = enabled;
+    }
+  })()`);
+  record("hq office: outdoor owners keep their controls and solo pets stop at the HQ boundary",
+    outdoor.quiet && outdoor.recalled, JSON.stringify(outdoor));
   const personal = await b.evaluate(`(async () => {
     const keys = ${JSON.stringify(roomKeys)}, H = __ooga.headquarters, M = H.mainRooms, net = BL.net.state;
     const saved = window.fetch, me = net.me, enabled = net.characterRepos, door = H.hangingSigns[0];

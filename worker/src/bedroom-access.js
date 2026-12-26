@@ -80,8 +80,14 @@ const profile = async (env, id, body) => {
     : db.prepare(`${accounts} AND ${active}
         AND (instr(lower(p.login), lower(?2)) OR instr(lower(p.display), lower(?2)))
         ORDER BY lower(p.login) = lower(?2) DESC, p.login COLLATE NOCASE LIMIT 10`).bind(id, query.trim());
-  const settings = query === undefined && await db.prepare("SELECT knocks FROM bedroom_settings WHERE player_id = ?").bind(id).first();
+  const settings = query === undefined && await db.prepare("SELECT knocks, dnd FROM bedroom_settings WHERE player_id = ?").bind(id).first();
   const result = { room: home.room_key, guests: (await rows.all()).results, knocks: settings?.knocks !== 0 };
+  if (query === undefined && bedroomHost(env) === "island-hq") {
+    // Missing live switches must not hide the owner's guest list or layouts.
+    try { result.privacy = await env.ROOM.getByName("island-hq").bedroomSettings(id, home.room_key); }
+    catch { /* Leave controls hidden until the next profile refresh. */ }
+  }
+  if (settings?.dnd) result.dnd = true;
   if (query === undefined && editing(env)) {
     const library = await ownerLayouts(db, id);
     if (library?.room === home.room_key) result.saved = {
@@ -179,6 +185,12 @@ export const handleBedroom = async (request, env, ctx) => {
       return json({}, result.meta.changes ? 200 : 403);
     }
     if (typeof body.key === "string" && body.key.length <= 40) {
+      if (body.action === "privacy" && bedroomHost(env) === "island-hq") {
+        if ((await bedroomOf(env.DB, id))?.room_key !== body.key) return json({}, 403);
+        const { op, on } = body;
+        const saved = await env.ROOM.getByName("island-hq").bedroomSettings(id, body.key, { op, on });
+        return json({}, saved ? 200 : 409);
+      }
       if (body.action === "door") return await door(env.DB, body.key, id);
       if (body.action === "knock") {
         const rang = await ringDoor(env, id, body.key);

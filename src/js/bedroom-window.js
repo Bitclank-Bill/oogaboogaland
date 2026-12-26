@@ -14,10 +14,19 @@
     return opening((from.x * c + from.z * s) * (1 - t) + (to.x * c + to.z * s) * t,
       from.y + (to.y - from.y) * t - floor);
   };
+  const depth = 45 / Math.SQRT2, radius = depth * 1.5, center = radius - depth;
+  // Public homes and solo pets stop at the same shell. Allow a body
+  // radius around the underside, and cover the central shaft to its foot.
+  const fence = (radius + .3) ** 2;
+  const hqPrivate = (x, y, z) => {
+    if (!(y < -1 && y >= -32)) return false;
+    const r2 = x * x + z * z;
+    return r2 <= 4.5 * 4.5 || r2 + (y - center) ** 2 <= fence;
+  };
+  const nearHqShell = (x, y, z) => x * x + z * z + (y - center) ** 2 <= (radius + 3) ** 2;
   // Ask HQ for its doors on the public side of the rock, before the
   // closed default pane can stop an arrival. Keep a wider band on exit
   // so hovering at the edge cannot alternate between connections.
-  const depth = 45 / Math.SQRT2, radius = depth * 1.5, center = radius - depth;
   const passage = (windows, x, y, z, zone) => {
     if (!(y < -1 && y >= -24)) return null;
     const inside = zone === "hq" || zone === "hq-basement";
@@ -32,5 +41,5 @@
     }
     return null;
   };
-  BL.bedroomWindow = { outside, crosses, passage };
+  BL.bedroomWindow = { outside, crosses, passage, hqPrivate, nearHqShell };
 })();

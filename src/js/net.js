@@ -568,6 +568,7 @@
     if (room !== "live") state.outdoorVoice = false;
     if (room !== "live") commonVoice = null;
     if (room !== "live") { chatMembersOn = false; if (state.chatMembers.size || state.chatOnline || state.chatPeople.length) { state.chatMembers.clear(); state.chatOnline = 0; state.chatPeople = NO_PEOPLE; chatMembersChanged(); } }
+    if (room === "off") state.hqFence = state.splitHq = splitHq = false;
     if (lost || room === "off") BL.bedroomSession?.disconnect(room === "off");
     if (lost) privateHeard({ op: "lost" });
     if (lost) outdoorHeard({ op: "lost" });
@@ -1015,6 +1016,7 @@
       splitArcade = venues && venues.includes("arcade");
       splitHq = venues && venues.includes("island-hq");
       state.splitHq = splitHq && !msg.hqDraining;
+      state.hqFence = msg.hqFence === true;
       // A drain can return the HQ seat before the first scene has loaded.
       // Neither the page default nor the hub's temporary "none" is an exit.
       if (!sceneReported && splitHq && msg.destination === "island-hq")

@@ -1034,7 +1034,7 @@
       // The local Worker can enforce admission even on a page opened
       // without the debug controls.
       if (!spaces.length && (previewDoors || BL.bedroomSession?.gates.size)) enablePrivacy();
-      if (spaces.length) checkPet(pet);
+      if (spaces.length || BL.net.state.hqFence) checkPet(pet);
       if (preview && !request) refresh();
       const underground = feet < -4 && BL.net.state.characterRepos;
       if (login && login !== BL.net.state.me?.login) {
@@ -1230,13 +1230,16 @@
       const next = pet?.drive;
       if (!next) { drive = petWindow = null; return; }
       petAt.x = next[0]; petAt.y = next[1]; petAt.z = next[2];
-      const room = forbidden(petAt, 0), gates = room && gatesFor(room);
+      // A solo pet cannot transfer its owner to another Room. A mounted
+      // rider crosses with the body and follows normal admission.
+      const fenced = pet.solo && BL.net.state.hqFence && BL.bedroomWindow.hqPrivate(petAt.x, petAt.y, petAt.z);
+      const room = !fenced && forbidden(petAt, 0), gates = room && gatesFor(room);
       const crossed = gates && drive === next && BL.bedroomSession.gates.get(room.roomKey).pane &&
         (petWindow === gates || gates.crossesWindow(previous, petAt));
       // A solo pet can cross while its pilot stays on the ledge.
       if (crossed && !petWindow) BL.net.poseNow();
       petWindow = crossed ? gates : null;
-      if (room && !crossed) {
+      if (fenced || room && !crossed) {
         // Drop control before the pilot samples the pet's eyes.
         pet.stopControl();
         pet.mode = 0;
