@@ -10499,22 +10499,24 @@ const gameRulesChecks = async (pokerClub) => {
     };
     // Two pages of one round, `trip` ms apart each way, at `fps`: `guest` plays the guest's stick each frame, and each
     // frame's places, the guest's shots as its host let them go and the messages sent come back.
-    const lineUp = ({ trip = 60, fps = 60, secs = 3, at = [-14, 3], arena = "town", guest }) => {
+    const lineUp = ({ trip = 60, jitter = 0, fps = 60, secs = 3, at = [-14, 3], arena = "town", guest }) => {
       context.clock = 0;
       const p = pairUp(97, arena, S.resolve), away = [], h = p.hs.actors[p.H.live.map.toLocal[2]], g = p.gs.actors[0], move = { ...still() }, log = [];
       for (const b of p.hs.actors) if (b.bot) Object.assign(b, { bot: false, x: 15 + b.id, z: -14, guard: 1e9 });
       for (const b of [h, g]) Object.assign(b, { x: at[0], z: at[1], y: 0, gold: true, guard: 1e9 });
-      let shots = 0, sentH = 0, sentG = 0;
+      let shots = 0, sentH = 0, sentG = 0, last = 0;
+      // Up to `jitter` ms late, unevenly, and in order, as a socket has them.
+      const due = () => last = Math.max(last, context.clock + trip + jitter * ((sentH * 7 + sentG * 3) % 11) / 10);
       for (let n = 1; n <= secs * fps; n++) {
         context.clock = n * 1000 / fps;
         while (away.length && away[0].due <= context.clock) away.shift().go();
-        guest(n / fps, move, p.G.live, g, h); p.G.live.after(1 / fps, move);
+        guest(n / fps, move, p.G.live, g, h, p.hs); p.G.live.after(1 / fps, move);
         const heard = p.gs.events.slice(0, p.gs.eventCount).filter((e) => e.actor === 0).map((e) => e.type); p.gs.eventCount = 0;
         p.H.live.hostStep(); S.step(p.hs, 1 / fps, still()); shots += p.hs.events.slice(0, p.hs.eventCount).filter((e) => e.type === "gunfire" && e.actor === h.id).length;
         p.H.live.after(1 / fps, still()); p.hs.eventCount = 0; h.guard = 1e9;
-        for (const b of p.H.bins.splice(0)) { sentH++; away.push({ due: context.clock + trip, go: () => p.G.frame(b) }); }
-        for (const m of p.G.sent.splice(0)) if (m.k === "input") { sentG++; away.push({ due: context.clock + trip, go: () => p.H.input({ ...m, from: 2 }) }); }
-        log.push({ t: n / fps, x: g.x, y: g.y, z: g.z, hx: h.x, hy: h.y, hz: h.z, burnt: g.burnt, rode: g.riding, heard });
+        for (const b of p.H.bins.splice(0)) { sentH++; away.push({ due: jitter ? due() : context.clock + trip, go: () => p.G.frame(b) }); }
+        for (const m of p.G.sent.splice(0)) if (m.k === "input") { sentG++; away.push({ due: jitter ? due() : context.clock + trip, go: () => p.H.input({ ...m, from: 2 }) }); }
+        log.push({ t: n / fps, x: g.x, y: g.y, z: g.z, hx: h.x, hy: h.y, hz: h.z, burnt: g.burnt, rode: g.riding, flight: g.flight, held: g.grabbed, up: g.ride, ax: p.gs.gorillas[0].x, az: p.gs.gorillas[0].z, heard });
       }
       p.end();
       const pace = (a, b) => log.filter((q, i) => i && q.t > a && q.t < b).map((q, i, l) => i ? Math.hypot(q.x - l[i - 1].x, q.z - l[i - 1].z) * fps : null).slice(1);
@@ -10524,6 +10526,30 @@ const gameRulesChecks = async (pokerClub) => {
       const rows = [60, 30, 50, 144].map((fps) => { const r = lineUp({ fps, secs: 6, guest: () => {} }); return { fps, host: +(r.sentH / 6).toFixed(1), guest: +(r.sentG / 6).toFixed(1) }; });
       record("block live: the host's frames and a guest's messages go out as often as the round means them to, whatever the frame rate, and far enough under the room's allowance that a line held up for 1.5 s loses nothing",
         rows.every((r) => r.host >= W.HZ - 0.4 && r.host <= W.HZ + 0.4 && r.guest >= 15.6 && r.guest * 1.5 <= W.INPUT_HZ + 4 + 0.6 && r.host < W.FRAME_HZ), JSON.stringify(rows));
+    }
+    {
+      // Thrown by a catapult, dragged by a gorilla, on a friend's back or splatted in the middle of a throw, the
+      // guest's Ooga goes the way its host's does: no step far over the host's own longest, and never still while it moves.
+      const step = (q, o, x, y, z) => Math.hypot(q[x] - o[x], y ? q[y] - o[y] : 0, q[z] - o[z]);
+      const once = (h, f) => { if (!h.done) { h.done = true; f(); } };
+      const moves = {
+        catapult: { secs: 4, on: (q) => q.flight > 0, at: (A, team) => A.catapults[team][0], play: (t, live, h) => { if (t > 0.5) once(h, () => live.act("launch", 0)); } },
+        rival: { secs: 3, on: (q) => q.y > 0.3, at: (A, team) => A.catapults[S.other(team)][0], play: (t, live, h) => { if (t > 0.5) once(h, () => live.act("launch", 0)); } },
+        splat: { secs: 3, moves: false, on: (q) => q.flight === 1 || q.y > 0.3, at: (A, team) => A.catapults[team][0], play: (t, live, h) => { if (t > 0.5) once(h, () => live.act("launch", 0)); if (h.flight === 1 && h.y > 9) h.splat = 0.8; } },
+        gorilla: { secs: 3, on: (q) => q.held, ape: true, at: () => [-10, 3], play: (t, live, h, sim) => { if (t > 0.5) once(h, () => { const o = sim.gorillas[0]; o.x = h.x; o.z = h.z; o.state = 2; o.held = 0; o.holding = h.id; h.grabbed = 1; h.grabN = 0; }); } },
+        ride: { secs: 2.9, moves: false, on: (q) => q.up, at: () => [-14, 3], play: (t, live, h, sim, fps) => { const m = sim.actors.find((b) => b.team === h.team && b !== h); if (t > 0.5) once(h, () => { Object.assign(m, { x: h.x + 0.5, z: h.z, y: 0 }); S.hopOn(sim, h.id, m.id); }); if (t > 1) { m.z += 6 / fps; m.heading = 0; } } }
+      };
+      // The first 0.35 s is the Ooga getting onto that way.
+      const rows = [], skip = 0.35;
+      for (const [name, mv] of Object.entries(moves)) for (const arena of ["town", "jungle"]) for (const [fps, trip, jitter] of [[60, 0, 0], [60, 60, 0], [60, 150, 0], [60, 60, 60], [144, 60, 60]]) {
+        const r = lineUp({ trip, jitter, fps, secs: mv.secs, arena, at: mv.at(S.ARENAS[arena], "red"), guest: (t, move, live, g, h, sim) => mv.play(t, live, h, sim, fps) });
+        const from = r.log.findIndex(mv.on), to = r.log.findLastIndex(mv.on), L = r.log, keys = mv.ape ? ["ax", "", "az"] : ["x", "y", "z"];
+        let most = 0, host = name === "ride" ? 6 / fps : name === "gorilla" ? S.CONFIG.GORILLA_DRAG / fps : 0, still = 0, run = 0;
+        if (!host) for (let i = 1; i < L.length; i++) host = Math.max(host, step(L[i], L[i - 1], "hx", "hy", "hz"));
+        for (let i = from + Math.round(skip * fps); from >= 0 && i <= to; i++) { const d = step(L[i], L[i - 1], ...keys); most = Math.max(most, d); run = d < host * 0.2 ? run + 1 : 0; if (mv.moves !== false && L[i].flight !== 2 && L[i].t > 1.1 && i < to - 0.4 * fps) still = Math.max(still, run); }
+        rows.push({ name, arena, fps, trip, jitter, from, most: +most.toFixed(2), host: +host.toFixed(2), still });
+      }
+      record("block live: a guest's Ooga thrown by a catapult, splatted on the way, dragged by a gorilla or on a friend's back is drawn along the host's own way, no freeze and no leap", rows.every((q) => q.from >= 0 && q.most < q.host * 1.3 + 0.02 && q.still < 3), JSON.stringify(rows.filter((q) => !(q.from >= 0 && q.most < q.host * 1.3 + 0.02 && q.still < 3)).slice(0, 6)));
     }
     {
       // A block that fell at the edge goes home three seconds later, also when its host leaves meanwhile. One dropped
