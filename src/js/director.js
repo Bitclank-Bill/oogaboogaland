@@ -604,8 +604,11 @@
     t.entering = t.building = true;
     const rest = (function* () {
       yield* steps;
-      yield;
-      yield* meshSteps(next);
+      // enterWhole already prepares its meshes; only a sliced entry needs the separate preparation pass.
+      if (next.enterSteps) {
+        yield;
+        yield* meshSteps(next);
+      }
     })();
     runCrossingBuild(rest, next.id, visitController.signal, t.deepReturn && !KEEP_HUB).then(() => {
       finish();
