@@ -1893,7 +1893,7 @@ export class Room extends DurableObject {
     const localVenue = this.venue && [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE,
       HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared, ...(this.venue === "timechain-sphere" ? ["door", ROOM_LOCK_FEATURE] :
         this.venue === "arcade" ? [CABINETS.FEATURE, "hockey-v4", BLOCK.FEATURE] : [])];
-    this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, ...(this.hq && this.bedReporter === p ? { bedReporter: true } : {}), followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
+    this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, ...(this.hq && this.bedReporter === p ? { bedReporter: this.bedRevision } : {}), followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
       ...(interiors.enabled(this.env) && !this.aquarium && !this.casino && (this.bedrooms || !this.partitionedIsland && !this.venue) ? { interiors: true } : {}),
       ...(this.laptop && this.bedrooms ? { laptop: true } : {}),
       ...(this.chairs ? { outlook: this.chairs } : {}),
@@ -1909,6 +1909,8 @@ export class Room extends DurableObject {
       ...(this.splitCasino ? { splitCasino: true } : {}),
       ...(localVenue ? { features: localVenue } : {}),
       ...(this.venues?.length ? { venues: this.venues, destination: this.venue } : {}),
+      ...(this.venues?.includes("island-hq") && !this.hq && (this.islandDraining() ||
+        this.env.DESTINATION_DRAIN?.split(",").some(s => s.trim() === "island-hq")) ? { hqDraining: true } : {}),
       ...(this.partitionedIsland && !this.venues.includes("timechain-sphere") ? { privateDoorClosed: true } : {}),
       ...chatMembersRoom.welcome(this) });
     if (this.bedrooms) {
@@ -3377,7 +3379,8 @@ export class Room extends DurableObject {
     if (old && !old.held && this.players.get(old.id) === old) this.send(old.ws, { t: "bed-reporter", on: false });
     if (next) {
       next.homeBeds = null;
-      this.send(next.ws, { t: "bed-reporter", on: true });
+      this.bedRevision = Math.max(Date.now(), (this.bedRevision || 0) + 1);
+      this.send(next.ws, { t: "bed-reporter", on: true, beds: this.bedRevision });
     }
   }
 

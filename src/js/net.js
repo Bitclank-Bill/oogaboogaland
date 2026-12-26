@@ -858,6 +858,10 @@
     } else if (msg.t === "characters") {
       if (Array.isArray(msg.list)) for (const fn of characterSubscribers) fn(msg.list);
     } else if (msg.t === "bedroom-changed") {
+      if (msg.beds && state.bedReporter) {
+        state.bedReporter = msg.beds;
+        BL.bedroomUse.requestReport();
+      }
       BL.roomPlacement?.receive?.(msg.key);
     } else if (msg.t === "feed") {
       for (const fn of feedSubscribers) fn(msg);
@@ -1009,7 +1013,8 @@
       splitSphere = venues && venues.includes("timechain-sphere");
       splitStudio = venues && venues.includes("dsb-studio");
       splitArcade = venues && venues.includes("arcade");
-      state.splitHq = splitHq = venues && venues.includes("island-hq");
+      splitHq = venues && venues.includes("island-hq");
+      state.splitHq = splitHq && !msg.hqDraining;
       // A drain can return the HQ seat before the first scene has loaded.
       // Neither the page default nor the hub's temporary "none" is an exit.
       if (!sceneReported && splitHq && msg.destination === "island-hq")
@@ -1046,7 +1051,7 @@
       state.correctionRevision = 0;
       state.selfId = msg.you.id;
       state.interiors = msg.interiors === true && !!BL.bedroomUse;
-      state.bedReporter = msg.bedReporter === true;
+      state.bedReporter = msg.bedReporter || 0;
       BL.bedroomMedia?.connect(msg.laptop ? data => {
         if (typeof data === "string" || ws?.bufferedAmount < 98304) send(data);
       } : null);
@@ -1237,7 +1242,7 @@
     } else if (msg.t === "lighting") {
       BL.bedroomPower?.receive(msg);
     } else if (msg.t === "bed-reporter" && state.interiors) {
-      state.bedReporter = msg.on === true;
+      state.bedReporter = msg.on && msg.beds || 0;
       if (state.bedReporter) BL.bedroomUse.requestReport();
     } else if (msg.t === "interior" && state.interiors) {
       BL.bedroomUse.receive(msg);

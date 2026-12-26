@@ -802,15 +802,16 @@
     };
     // A publication can fill an empty door or remove the last site. Read
     // the public list once even when both ends of a move changed.
-    let freshAfter = 0;
+    let freshAfter = 0, reporting = 0, bedRead = 0, bedUntil = 0;
     const receive = key => {
       if (!active || key !== undefined && !doors.has(key)) return;
       freshAfter = Date.now();
+      bedRead = 0;
       if (!document.hidden && !busy) refresh();
       else next = 0;
     };
     const resume = () => {
-      if (below && !document.hidden) receive();
+      if ((below || BL.net.state.bedReporter) && !document.hidden) receive();
     };
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("online", resume);
@@ -892,7 +893,8 @@
       if (previewArt) opening = generation;
       const stale = () => !active || generation !== request || user !== BL.net.state.me?.login;
       try {
-        let shared = !fresh && await BL.roomFeeds?.read("rooms", 15000);
+        const reporter = BL.net.state.bedReporter;
+        let shared = !fresh && !reporter && await BL.roomFeeds?.read("rooms", 15000);
         if (shared && BL.roomFeeds.at(shared) <= freshAfter) shared = null;
         // The room can take seconds to answer: ask the Worker only for a visitor still here.
         if (stale()) return;
@@ -970,6 +972,8 @@
           }
         }
         assignBeds(sites);
+        bedRead = reporter;
+        bedUntil = readAt + 30000;
         if (near && BL.net.state.bedroomAccess) readDoor();
         clearInterval(interval);
         if (timed) { interval = setInterval(tick, 1000); tick(); }
@@ -1035,7 +1039,10 @@
         ready = custom = false; next = 0; ++request; readDoor(); render();
       }
       if (underground !== below) { below = underground; if (below) next = 0; }
-      if ((underground || BL.net.state.characterRepos && BL.net.state.hostId && BL.net.state.hostId === BL.net.state.selfId) && now >= next && !document.hidden && !BL.net.idle && !busy) {
+      const reporter = BL.net.state.bedReporter;
+      if (reporter !== reporting) { reporting = reporter; if (reporter && bedRead !== reporter) next = 0; }
+      const host = BL.net.state.hostId && BL.net.state.hostId === BL.net.state.selfId;
+      if ((underground || BL.net.state.characterRepos && (host || reporter)) && now >= next && !document.hidden && !BL.net.idle && !busy) {
         next = now + 20;
         refresh(false);
       }
@@ -1296,6 +1303,7 @@
         }
       },
       petRug: cave => rugs.get(cave.traits.name)?.petRug(cave),
+      get bedRevision() { return bedRead && Date.now() < bedUntil ? bedRead : 0; },
       get denRoom() { return denRoom; },
       get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };

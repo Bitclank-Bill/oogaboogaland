@@ -204,7 +204,7 @@ export const pose = (room, p) => {
 export const command = async (room, p, m) => {
   if (!enabled(room.env) || room.players.get(p.id) !== p) return;
   if (m.npc) {
-    if ((room.hq ? room.bedReporter !== p : room.hostId !== p.id) || !p.visible || !p.inHub || p.held) return;
+    if ((room.hq ? room.bedReporter !== p || room.bedRevision !== m.beds : room.hostId !== p.id) || !p.visible || !p.inHub || p.held) return;
     // Only the elected page can report the roster's occupied home beds.
     // It cannot grant a player a place or evict anyone from an upper bunk.
     const previous = p.homeBeds;

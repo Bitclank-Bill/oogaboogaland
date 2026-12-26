@@ -189,18 +189,20 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   page.onmessage({ data: JSON.stringify(update) });
   const rest = { personalBunk: true, restId: 78 };
   report(1, [rest]);
-  assert.deepEqual(page.beds, { t: "interior", npc: [] });
+  assert.ok(!page.beds, "never report empty bunks before reading claims on the ramp");
+  report(1, [rest], update.beds);
+  assert.deepEqual(page.beds, { t: "interior", npc: [], beds: update.beds });
   await send(room, 1, page.beds);
   assert.equal(protocol.interiors.occupied(room, "HQ-34", "bed"), false);
   guest.interior = { key: "HQ-34", i: 20, until: Date.now() + 20000, revision: "r1" };
   await send(room, 2, { t: "interior", npc: [78] });
   assert.equal(guest.interior.i, 20);
   rest.sleeper = { homeBed: rest };
-  report(2, [rest]);
+  report(2, [rest], update.beds);
   await send(room, 1, page.beds);
   page.beds = null;
   page.onmessage({ data: JSON.stringify(update) });
-  report(3, [rest]);
+  report(3, [rest], update.beds);
   assert.deepEqual(page.beds?.npc, [78], "send immediately on re-election even with the same beds");
   assert.equal(guest.interior, null);
   assert.ok(protocol.interiors.occupied(room, "HQ-34", "bed"));
@@ -208,7 +210,7 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   assert.equal(room.bedReporter?.id, 2);
   await send(room, 1, { t: "interior", npc: [] });
   assert.ok(protocol.interiors.occupied(room, "HQ-34", "bed"));
-  await send(room, 2, { t: "interior", npc: [] });
+  await send(room, 2, { t: "interior", npc: [], beds: room.bedRevision });
   assert.equal(protocol.interiors.occupied(room, "HQ-34", "bed"), false);
   await send(room, 1, { t: "visible", on: true });
   assert.equal(room.bedReporter?.id, 2);
@@ -255,7 +257,7 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   assert.ok(resumed.resumed && resumed.interiors && resumed.destination === hq);
   assert.equal(room.bedReporter?.id, 2, "a reconnect hands the report to the next live page");
   assert.ok(!resumed.bedReporter);
-  await send(room, 2, { t: "interior", npc: [] });
+  await send(room, 2, { t: "interior", npc: [], beds: room.bedRevision });
   assert.equal(protocol.interiors.occupied(room, "HQ-34", "bed"), false);
   room.bedReporter.homeBedsAt -= 16000;
   assert.ok(protocol.interiors.occupied(room, "HQ-34", "bed"), "a stale report cannot free the bed");
@@ -295,6 +297,7 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   assert.equal(new URL(sockets.at(-1).url).searchParams.get("arrival"), resumed.nextArrival);
   const back = await enter();
   assert.ok(!back.interiors && !back.lighting && !room.players.has(1));
+  assert.ok(back.hqDraining && !net.state.splitHq, "a draining home skips the window approach");
   assert.ok(island.players.has(1));
   const landing = island.players.get(1).outsideAnchor;
   assert.ok(landing.x < -20 && Math.abs(landing.z - 28.5) < 1, "walk out by the opposite mouth");
@@ -364,11 +367,21 @@ test("regression: live privacy edits and an accepted swap reach both door author
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.ok(to.players.get(owner).ws.sent.some(m => m.t === "bedroom-request" && m.visitor === visitor));
   }
+  const page = island.players.get(1);
+  Object.assign(page, { x: 21, z: 28, y: 0 });
+  island.electBedReporter();
+  const empty = { t: "interior", npc: [], beds: island.bedRevision };
+  await island.webSocketMessage(page.ws, JSON.stringify(empty));
+  assert.deepEqual(page.homeBeds, []);
   assert.ok(await changeRoom(env, 1, offer));
   const { token } = DB.raw.prepare("SELECT token FROM main_room_offers").get();
   const cleared = t.mock.method(legacy.bedrooms, "evacuate");
   assert.ok(await island.commitBedroom(2, { action: "accept", source, room, other: "owner", token }));
   assert.deepEqual(cleared.mock.calls.map(c => c.arguments[0]), [source, room]);
+  const changed = page.ws.sent.findLast(m => m.t === "bedroom-changed");
+  assert.ok(changed.beds > empty.beds, "even the reporter at the top of the ramp learns of the swap");
+  await island.webSocketMessage(page.ws, JSON.stringify(empty));
+  assert.equal(page.homeBeds, null, "a late report cannot free the new owner's bunk");
   for (const r of [legacy, island]) {
     assert.equal(r.bedrooms.rooms.get(source).owner, 2);
     assert.equal(r.bedrooms.rooms.get(room).owner, 1);

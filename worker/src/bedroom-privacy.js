@@ -132,7 +132,15 @@ export class BedroomPrivacy {
     // names, guest lists or a design through the socket.
     if (announce) {
       this.room.feeds?.delete("rooms");
-      for (const p of this.room.players.values()) if (p.y < -4 || p.id === this.room.hostId)
+      // A page at the ramp top can be responsible for the entire floor.
+      // Invalidate its list before the new claims become usable.
+      const reporter = this.room.bedReporter;
+      if (reporter) {
+        reporter.homeBeds = null;
+        this.room.bedRevision = Math.max(Date.now(), this.room.bedRevision + 1);
+        this.room.send(reporter.ws, { t: "bedroom-changed", beds: this.room.bedRevision });
+      }
+      for (const p of this.room.players.values()) if (p !== reporter && (p.y < -4 || p.id === this.room.hostId))
         this.room.send(p.ws, { t: "bedroom-changed" });
     }
     // A public entrance can keep a former guest inside after their

@@ -226,7 +226,9 @@ two private mattress IDs remain available for authorized players. The
 ordinary pose above only animates a private bed when its occupant matches
 the island Room's grant. The elected crew host announces lower beds needed
 by owner NPCs. Split HQ assigns this duty to one visible page without
-making it a crew host. It reports changes and refreshes every five seconds.
+making it a crew host. It reads the current assignments even from the top
+of a ramp, reports changes and refreshes every five seconds. Reassignment
+invalidates the previous report and any earlier one still in flight.
 A handoff or fifteen seconds without an update keeps lower bunks reserved
 until a fresh report arrives. A returning NPC displaces the player in
 its lower bunk. NPCs never take upper bunks.

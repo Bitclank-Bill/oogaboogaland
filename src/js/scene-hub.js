@@ -2639,7 +2639,7 @@
     if (player && BL.bedroomSession.correction) returnToHall(BL.bedroomSession.correction, player);
     headquarters.mainRooms.step(now, p, player?.camp?.seat?.beanbag ? player.camp.seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet, skyHour);
     BL.bedroomPower.step(headquarters, player && p, dt);
-    if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses);
+    if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses, headquarters.mainRooms.bedRevision);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
     headquarters.architecture?.gates?.step(dt, p, p.y - feet, camera.position);
     for (const site of headquarters.denSites) {

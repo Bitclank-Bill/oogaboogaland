@@ -474,7 +474,7 @@ export const parseClientMessage = (text) => {
   if (msg.t === "bf") return BLOCK.parse(msg);
   if (msg.t === "interior") {
     if (Array.isArray(msg.npc)) return msg.npc.length <= 39 && msg.npc.every(id => Number.isInteger(id) && id > 0 && id <= BEDS_MAX)
-      ? { t: msg.t, npc: msg.npc } : null;
+      ? { t: msg.t, npc: msg.npc, ...(Number.isSafeInteger(msg.beds) ? { beds: msg.beds } : {}) } : null;
     const { t, key, revision, seq, i, slot, version, on } = msg;
     if (typeof key !== "string" || key.length > 40) return null;
     if (i === -2) return { t, key, i };
