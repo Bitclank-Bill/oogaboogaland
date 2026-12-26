@@ -63529,6 +63529,23 @@ const keepSnapshotChecks = () => {
   let rejected = false;
   try { S.unpack(snap, "wall").next(); } catch { rejected = true; }
   record("keep snapshot: a truncated coordinate stream is refused", rejected);
+  // On a page the faces never stand as objects: they are read straight into the columns `pack` would have made of them.
+  // Both in one context: `pack` takes plain records of its own.
+  const page = { URLSearchParams, TextEncoder, TextDecoder };
+  runInNewContext(`${readFileSync(join(root, "src/js/keep-snapshot.js"), "utf8")}\nvar window = { BL, location: { search: "" } };\n${readFileSync(join(root, "src/js/compact-geometry.js"), "utf8")}`, page);
+  const C = page.window.BL.compactGeometry, P = page.BL.keepSnapshot, quads = 700, many = { verts: [], faces: [], lines: [], voxel: [0.35, -3.1, 0.2, 7.7], castShadow: false };
+  const looks = [{ color: [10, 20, 30], emissive: 0 }, { color: [10, 20, 30], emissive: 0.6, water: "lava" }, { color: [1.5, 20, 30, -1], emissive: 0 }, { emissive: 0, color: [9, 9, 9], road: true, note: undefined }];
+  for (let n = 0; n < quads; n++) {
+    for (let v = 0; v < 4; v++) many.verts.push(-3.1 + (n + v) * 0.35, 0.2 + (n * 7 % 300) * 0.35, 7.7 - v * 0.35);
+    const b = n * 4;
+    many.faces.push({ i: n % 3 ? [b, b + 1, b + 2, b + 3] : [b, b + 3, b + 2, b + 1], ...looks[(n * n + 1) % 7 % 4] });
+  }
+  const saved = S.open(S.pack({ many }, "test"), "test"), direct = P.unpack(saved, "many", C.packQuads).next().value;
+  const packed = C.pack(P.unpack(saved, "many").next().value, { immutable: true, renderOnly: true });
+  const plain = (g) => { const { faces, legacy, ...data } = g.compactGeometry; return { ...g, faces: g.faces.length, compactGeometry: data }; };
+  record("keep snapshot: a page's faces arrive packed, column for column what packing the restored mesh makes, and none stands as an object",
+    C.storageOf(direct) && isDeepStrictEqual(plain(direct), plain(packed)) && direct.compactGeometry.legacy.size === 0 && direct.compactGeometry.count === quads
+      && direct.compactGeometry.colorExtras.size > 0 && direct.compactGeometry.columns.length === 4, JSON.stringify(direct.compactGeometry && direct.compactGeometry.columns.map(({ key, values }) => [key, values])));
 };
 
 const distributionAudioChecks = async () => {
