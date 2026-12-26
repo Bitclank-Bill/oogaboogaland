@@ -46212,6 +46212,52 @@ scene("poker", { label: "chapel pictures", query: "character=portlandhodl&room=l
   record("a picture whose decode is refused shows its thumbnail and comes back whole on a later read", result.refused < 512 && result.drawable && result.later === 512, JSON.stringify(result));
   record("only the page's own renderer lets pictures be put away", result.main === true && result.preview === false, JSON.stringify(result));
 } }] });
+// Every canvas made, and whether any picture put away as a JPEG was see-through, which a JPEG cannot hold.
+const CANVAS_LEDGER = `(() => {
+  const made = window.__canvases = [], clear = window.__clear = [], create = document.createElement, code = HTMLCanvasElement.prototype.toBlob;
+  document.createElement = function (...args) { const el = create.apply(this, args); if (el instanceof HTMLCanvasElement) made.push(new WeakRef(el)); return el; };
+  HTMLCanvasElement.prototype.toBlob = function (done, type, quality) {
+    if (type === "image/jpeg") {
+      const data = this.getContext("2d").getImageData(0, 0, this.width, this.height).data;
+      let low = 255;
+      for (let i = 3; i < data.length; i += 4) if (data[i] < low) low = data[i];
+      if (low < 255) clear.push([this.width, this.height, low]);
+    }
+    return code.call(this, done, type, quality);
+  };
+})()`;
+scene("poker", { label: "den pictures", query: "character=portlandhodl", opts: { ...PHONE_SIZE, initScript: TEXTURE_LEDGER + ";" + CANVAS_LEDGER }, steps: [{ name: "Den pictures on a phone", why: "regression: Ember Den painted the pictures of every hall while it opened, about 50 MB of canvases a phone held for halls not yet seen, and kept a seen picture's canvas beside its texture", run: async b => {
+  const result = await b.evaluate(`(async () => {
+    const live = window.__textures, root = BL.scenes.poker.root, R = __ooga.renderer;
+    const until = async (test, turns = 900) => { for (let i = 0; i < turns && !test(); i++) { __ooga.advance(1 / 30, 1 / 30); await new Promise(done => setTimeout(done, 16)); } return !!test(); };
+    await until(() => false, 150);
+    const shown = new Set([...live.values()].map(t => t.source));
+    const unseen = +window.__canvases.map(r => r.deref()).filter(c => c && !c.isConnected && !shown.has(c)).reduce((sum, c) => sum + c.width * c.height * 4 / 1048576, 0).toFixed(1);
+    // Every picture that may rest goes up as a hall about to be seen sends it: painted, on the GPU, then put away.
+    const resters = new Map();
+    const visit = node => {
+      const s = node.geometry?.imageSurface;
+      if (s?.rests && !s.owner && (!s.atlas || s.sharedAtlas)) resters.set(node.geometry, null);
+      node.children.forEach(visit);
+    };
+    visit(root);
+    for (const g of resters.keys()) { R.prepareGeometry(g, true); const c = g.imageSurface.canvas; resters.set(g, { canvas: c, width: c.width, height: c.height }); }
+    const large = [...resters.values()].filter(p => Math.max(p.width, p.height) > 128);
+    const awake = () => large.filter(p => p.canvas.width === p.width).length;
+    await until(() => !awake());
+    const width = canvas => { let w = 0; for (const t of live.values()) if (t.source === canvas) w = Math.max(w, t.width); return w; };
+    const rested = { pictures: large.length, awake: awake(), short: large.filter(p => width(p.canvas) < p.width).length };
+    // A lost context takes the textures: each picture comes back at its own size, not as its thumbnail.
+    const gl = document.getElementById("scene").getContext("webgl2"), lose = gl.getExtension("WEBGL_lose_context");
+    lose.loseContext(); await new Promise(done => setTimeout(done, 100)); live.clear(); lose.restoreContext();
+    const short = () => { for (const g of resters.keys()) R.prepareGeometry(g, true); return large.filter(p => width(p.canvas) < p.width).length; };
+    await until(() => !short());
+    return { unseen, rested, again: short(), clear: window.__clear, error: gl.getError() };
+  })()`);
+  record("Ember Den on a phone: a picture nobody has seen is not painted yet", result.unseen < 35, JSON.stringify(result));
+  record("Ember Den on a phone: a finished picture gives up its canvas once it is on the GPU, none of them see-through, and comes back whole after a lost context",
+    result.rested.pictures >= 25 && !result.rested.awake && !result.rested.short && !result.again && !result.clear.length && !result.error, JSON.stringify(result));
+} }] });
 // ₿IFRÖST fetches DSB Land ahead of its window, so its script can run before its styles arrive.
 scene("hub", { label: "DSB styles", query: "character=portlandhodl", opts: { hosted: true }, steps: [{ name: "DSB Land waits for its styles", why: "regression: once DSB Land's script had run nothing waited for its stylesheet, so crossing early entered it without its layout", run: async b => {
   const result = await b.evaluate(`(async () => {
