@@ -1111,6 +1111,7 @@
             if (site.group || site.loadingArt) releaseArt(site);
           } else if (site.group) {
             site.group.visible = viewed(site.room);
+            site.group.artActions?.sync(dt);
             if (site.group.visible) site.group.sampleArt(now, hour < 5 || hour >= 19, actors, p, feet);
           } else if (!site.loadingArt && site.checkedArt !== site.failedArt) requestArt(site);
         } else if (site.interior) stepInterior(site, now, p, feet);

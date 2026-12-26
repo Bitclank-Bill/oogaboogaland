@@ -154,18 +154,19 @@
     };
     return { use, sample, ready, get seat() { return seat; } };
   };
-  // One set of targets per installation. Match the bedroom prompt contract
-  // without claiming any of the preset furniture's network indices.
-  const visitor = (room, yaw, data, control, sweeps, allowed, solo) => {
+  // Only an installed, admitted visitor can open a chair session. Local
+  // effects and detached previews never ask the island for a reservation.
+  const visitor = (room, yaw, data, control, sweeps, allowed, solo, site) => {
     const c = Math.cos(yaw), s = Math.sin(yaw);
     let time = 0, actors, focus, floor, seated = null, active = true;
     const items = [], turning = new Map();
+    const chairs = !solo && site ? BL.roomData.chairs(data) : [];
+    let session = null, occupied = null;
     for (const a of data.interactions) {
       const [x, y, z] = a.at;
-      // Online seats require a server reservation. A local rehearsal uses
-      // the ordinary bench pose and the player's own walkable approach.
-      if (a.kind === "seat" && (!solo || y < .35 || y > .75)) continue;
-      const item = { a, x: room.x + c * x + s * z, z: room.z - s * x + c * z,
+      const index = chairs.indexOf(a);
+      if (a.kind === "seat" && !(solo ? BL.roomData.bench(a) : index >= 0)) continue;
+      const item = { a, index: 16 + index, x: room.x + c * x + s * z, z: room.z - s * x + c * z,
         boxes: sweeps.filter(b => b.id === a.id).map(b => b.bounds) };
       if (a.kind === "seat") item.seat = { kind: "bench", x: item.x, z: item.z, y: room.floor + y,
         floor: room.floor, ry: yaw + a.yaw, seatFront: .39, walkAt: { x: 0, z: 0 }, sitter: null };
@@ -185,6 +186,7 @@
       return false;
     };
     const clear = (item, x, feet, z) => {
+      if (item.seat && !solo && !session?.allowed(item.index)) return false;
       if (item.seat?.sitter || !control.ready(item.a, time) || blocked(item, x, feet, z)) return false;
       if (actors && (item.seat || item.boxes.length)) for (let i = 0; i < actors.length; i++) {
         const p = actors[i];
@@ -213,16 +215,47 @@
       const p = player.root.position;
       if (nearby(p.x, p.y - player.baseY, p.z, reachOf(item.a)) !== item.prompt) return false;
       if (!item.seat) return control.use(item.a.id, time, Math.hypot(item.x - p.x, item.z - p.z));
+      if (!session) return sit(item, crew, p);
+      const x = p.x, y = p.y, z = p.z;
+      session.request(item.index, true, () => {
+        if (player !== crew.player || player.camp.seat || document.hidden || Math.hypot(x - p.x, y - p.y, z - p.z) > .2) return false;
+        return nearby(p.x, p.y - player.baseY, p.z, reachOf(item.a)) === item.prompt && sit(item, crew, p);
+      });
+      return true;
+    }
+    function sit(item, crew, p) {
       item.seat.walkAt.x = p.x;
       item.seat.walkAt.z = p.z;
       if (!crew.sitPlayer(item.seat)) return false;
       seated = crew;
+      occupied = item.seat;
       return true;
     }
+    const revoke = () => {
+      if (occupied?.sitter) seated.standPlayer(occupied.sitter);
+      seated = occupied = null;
+    };
     const dispose = () => {
       active = false;
-      if (seated) for (const item of items) if (item.seat?.sitter) seated.standPlayer(item.seat.sitter);
-      seated = actors = focus = null;
+      session?.dispose();
+      session = actors = focus = null;
+      revoke();
+    };
+    const suspend = () => {
+      if (session.held < 0) return;
+      session.release();
+      revoke();
+    };
+    const sync = dt => {
+      if (!active || !chairs.length) return;
+      if (!allowed()) {
+        session?.dispose();
+        session = null;
+        return;
+      }
+      session ||= BL.bedroomUse.create(site, () => {}, revoke, suspend);
+      if (occupied && seated.player?.camp.seat !== occupied) suspend();
+      session.step(dt, true, true);
     };
     const obstructed = a => !focus || !clear(turning.get(a), focus.x, floor, focus.z);
     const step = (now, others, player, feet) => {
@@ -231,7 +264,7 @@
       focus = player;
       floor = feet;
     };
-    return { nearby, dispose, step, obstructed };
+    return { nearby, dispose, step, obstructed, sync };
   };
   const load = async (site, signal, allowed, solo) => {
     const { revision, room } = site;
@@ -240,8 +273,7 @@
     if (!response.ok) throw new Error("Interior unavailable");
     const { art, revision: shown } = await response.json();
     if (shown !== revision || typeof art !== "string" || art.length > BL.roomData.MAX_ART) throw new Error("Stale interior");
-    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(art));
-    const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+    const digest = await BL.roomData.digest(art);
     signal.throwIfAborted();
     if (digest !== site.layout.interior) throw new Error("Interior changed");
     const sweeps = [], data = BL.roomData.publication(art, sweeps);
@@ -250,7 +282,7 @@
     const nodes = install(group, data);
     const control = actionsFor(data, nodes, matchMedia("(prefers-reduced-motion: reduce)").matches);
     if (data.interactions.length) group.artActions = visitor(room, group.rotation.y, data, control, sweeps,
-      () => group.visible && site.group === group && allowed(), solo);
+      () => group.visible && site.group === group && allowed(), solo, site);
     let night = false;
     group.sampleArt = (time, dark, actors, player, feet) => {
       if (dark !== night) {
