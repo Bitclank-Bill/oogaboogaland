@@ -49757,8 +49757,14 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
   const signedInBells = await b.evaluate(bellState);
   record("join alerts: a signed-out arrival shows the notification bell closed with nothing counted, and signing in keeps it in the banner, closed, with none on any panel",
     bellReady(signedOutBells) && signedOutBells.count === "" && bellReady(signedInBells), JSON.stringify({ signedOutBells, signedInBells }));
-  // A narrow screen groups arrivals into one bottom message. A desktop shows a card per arrival.
-  await b.send("Emulation.setDeviceMetricsOverride", { width: 700, height: 900, deviceScaleFactor: 1, mobile: false });
+  // The bell decides whether to show a card at delivery. Resizing later won't replay the notice.
+  const alertLayout = async (layout) => {
+    const desktop = layout === "desktop";
+    if (desktop) await b.send("Emulation.clearDeviceMetricsOverride");
+    else await b.send("Emulation.setDeviceMetricsOverride", { width: 700, height: 900, deviceScaleFactor: 1, mobile: false });
+    if (!await untilPage(b, `BL.notificationBell.popsUp() === ${desktop}`)) throw Error("Join alerts did not reach the " + layout + " layout");
+  };
+  await alertLayout("narrow");
   const joins = await b.evaluate(`(() => { const W = __joins, out = {};
     W.join(3, "<b>Bea</b>"); out.one = W.read();
     W.join(3, "<b>Bea</b>"); W.room({ t: "leave", id: 3 }); out.left = W.read(); W.join(3, "<b>Bea</b>"); out.again = W.read();
@@ -49769,7 +49775,7 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       && joins.one.players === "1" && joins.one.total === "1" && joins.one.tabBadge === "" && joins.left.list.join("|") === "<b>Bea</b> signed out|<b>Bea</b> signed in" && joins.left.kinds === "out|in" && joins.left.total === "2"
       && joins.again.list.join("|") === "<b>Bea</b> signed in" && joins.again.total === "1" && joins.two.players === "2" && joins.two.toast === "<b>Bea</b> and Cy are online",
     JSON.stringify({ arrived, joins }));
-  await b.send("Emulation.clearDeviceMetricsOverride");
+  await alertLayout("desktop");
   const lines = await b.evaluate(`(() => { const W = __joins, out = {};
     W.line(11, "anna"); W.line(12, "Tester"); out.live = W.read();
     out.card = document.querySelector("#notification-pops .notification-pop .notification-text")?.textContent;
@@ -49839,8 +49845,7 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       && viewed.chatViewed.chat === "" && viewed.chatViewed.players === "2" && viewed.typing.inPanel === "" && viewed.typing.away === "1" && viewed.playersViewed.players === "" && viewed.playersViewed.chat === "1",
     JSON.stringify(viewed));
   // Exercise the grouped message again with speech enabled.
-  await b.send("Emulation.setDeviceMetricsOverride", { width: 700, height: 900, deviceScaleFactor: 1, mobile: false });
-  await b.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  await alertLayout("narrow");
   await untilPage(b, '!document.getElementById("players-panel").closest(".sheet").getAnimations().length');
   const settings = await b.evaluate(`(() => {
     const details = document.getElementById("players-settings"), summary = details.querySelector("summary"), r = summary.getBoundingClientRect(), range = document.getElementById("players-hearing-range");
@@ -49881,7 +49886,7 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
     return { ...out, said: W.said.slice(), saved: localStorage.getItem("oogaboogaland.players.speak") };
   })()`);
   await b.focus(true);
-  await b.send("Emulation.clearDeviceMetricsOverride");
+  await alertLayout("desktop");
   const out = await b.evaluate(`(async () => {
     const W = __joins, unread = W.read().players;
     document.querySelector("#players-settings summary").focus(); W.join(24, "Pat"); W.join(25, "Quin");
