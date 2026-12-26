@@ -106,10 +106,14 @@ test("regression: the shared suit preserves existing inline backups, custom slee
   const data = JSON.parse(text(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url)));
   const picture = "data:image/png;base64,cGljdHVyZQ==";
   const keys = new Set();
-  for (const [handle, hash] of [
+  const suits = [
     ["stacktoshi", "fe895aef54409a67666d51b9aed03af099d44c7ef1ed1cdcf117663365956523"],
     ["jcarlasare2186", "31700474555975b42f9ac41d91a84eae2ce99b10d7e1ebd759ee88ed61b83b3d"]
-  ]) {
+  ].map(([handle, hash]) => ({
+    handle, hash, original: expandCast(text(new URL("../../src/characters/" + handle + ".js", import.meta.url)))
+  }));
+  const shared = sharedHelpers(suits.map(suit => suit.original));
+  for (const { handle, hash, original } of suits) {
     const repo = scratch(t), dir = join(repo, "character", handle);
     const file = join(dir, "legacy", "voxel.js");
     mkdirSync(join(dir, "legacy"), { recursive: true });
@@ -119,8 +123,8 @@ test("regression: the shared suit preserves existing inline backups, custom slee
     const row = ownerCast(handle, repo);
     const archived = row.migration_files.includes("legacy/portrait.png") ? picture : null;
     if (archived) writeFileSync(join(dir, "legacy", "portrait.png"), "picture");
-    const compact = text(new URL("../../src/characters/" + handle + ".js", import.meta.url));
-    const original = expandCast(compact);
+    const compact = personalSource(original, shared);
+    assert.equal(expandCast(compact), original);
     assert.equal(createHash("sha256").update(original).digest("hex"), hash);
     const [key] = helperKeys(compact);
     assert.match(key, /^suitLimbs /);
