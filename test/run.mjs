@@ -22408,6 +22408,13 @@ const hubBedState = (fresh = false) => {
   for (const bed of [...beds, ...outdoors]) {
     const owners = actors.filter(c => c.bedroll === bed), i = beds.includes(bed) ? beds.indexOf(bed) : "rainforest:" + outdoors.indexOf(bed);
     if (owners.length > 1 || (bed.sleeper ? owners.length !== 1 || owners[0] !== bed.sleeper : owners.length !== 0)) failures.push({ bed: i, owners: owners.map(c => c.traits.name), sleeper: bed.sleeper?.traits.name });
+    if (bed.privateRoom && bed.sleeper && bed.sleeper.homeBed !== bed) failures.push({ foreign: i, sleeper: bed.sleeper.traits.name });
+  }
+  // The fixed doors have no publication rows. A player without a roster NPC leaves their bed empty.
+  for (const site of B.headquarters.denSites) {
+    const bed = beds.find(b => b.room === (site.source || site.room)), owner = B.cavemen.get(site.spec.owner);
+    if (!bed.privateRoom || bed.sleeper && bed.sleeper !== owner || owner?.state === "sleeping" && bed.sleeper !== owner)
+      failures.push({ room: site.spec.name, sleeper: bed.sleeper?.traits.name, owner: owner?.state });
   }
   const sleeping = actors.filter(c => c.root.visible && c.bedroll && !c.bedroll.outdoor && c.bedTravel.mode === "rest");
   for (let i = 0; i < sleeping.length; i++) for (let j = i + 1; j < sleeping.length; j++) {
@@ -22417,7 +22424,8 @@ const hubBedState = (fresh = false) => {
   const overflow = actors.filter(c => c.root.visible && c.bedroll?.outdoor);
   for (const c of overflow) if (!outdoors.includes(c.bedroll) || c.state !== "sleeping" || c.bedTravel.mode !== "rest") failures.push({ outdoor: c.traits.name });
   if (fresh) for (const c of actors) if (c !== B.pilot.player && c.state === "sleeping" && !resident(c) && (!c.bedroll || !c.root.visible || c.bedTravel.mode !== "rest")) failures.push({ unsettled: c.traits.name, mode: c.bedTravel.mode, visible: c.root.visible });
-  if (fresh) for (const older of sleeping) for (const newer of overflow) {
+  // Only shared beds compete with the outdoor queue. A home always goes to its owner.
+  if (fresh) for (const older of sleeping) if (!older.bedroll.privateRoom) for (const newer of overflow) {
     const a = older.contributor.lastContributionAt || older.contributor.lastCommitAt, b = newer.contributor.lastContributionAt || newer.contributor.lastCommitAt;
     if (a < b || a === b && older.index > newer.index) failures.push({ priority: [older.traits.name, newer.traits.name] });
   }
@@ -22531,15 +22539,16 @@ const hubLiveWake = { name: "hub live wake", why: "regression: live activity mus
     for (const cave of cast) { cave.contributor.maintainer = false; sleepAt(cave, now - 31 * day); }
     B.crew.refreshStates(true);
     const away = cast.filter(c => c.state === "away");
-    // Every bed taken and two rainforest sleepers beyond them, then one more Ooga, kept away for now, to take a bed.
-    const seeded = away.slice(0, mattresses.length + 2), nextSleeper = away[seeded.length];
+    // Fill the shared beds and overflow, keeping a sleeper without a private room for the reuse check.
+    const seeded = away.slice(0, mattresses.length + 2), nextSleeper = away.slice(seeded.length).find(c => !c.homeBed);
     if (!nextSleeper) return { missingNextSleeper: true };
     seeded.forEach((c, i) => sleepAt(c, now - 3 * day - i * 60000));
     B.crew.refreshStates(true);
     const sleepers = cast.filter(c => c.state === "sleeping" && c.bedroll && c.bedTravel.mode === "rest");
-    const hotpixelgroup = sleepers.find(c => c.traits.name === "hotpixelgroup" && !c.bedroll.outdoor);
-    const hq = hotpixelgroup && !hotpixelgroup.bedroll.basement ? hotpixelgroup : sleepers.find(c => !c.bedroll.outdoor && !c.bedroll.basement);
-    const basement = hotpixelgroup?.bedroll.basement ? hotpixelgroup : sleepers.find(c => c.bedroll.basement);
+    const shared = sleepers.filter(c => !c.bedroll.outdoor && !c.bedroll.privateRoom);
+    const hotpixelgroup = shared.find(c => c.traits.name === "hotpixelgroup");
+    const hq = hotpixelgroup && !hotpixelgroup.bedroll.basement ? hotpixelgroup : shared.find(c => !c.bedroll.basement);
+    const basement = hotpixelgroup?.bedroll.basement ? hotpixelgroup : shared.find(c => c.bedroll.basement);
     const rainforest = sleepers.filter(c => c.bedroll.outdoor).slice(0, 2), actors = [hq, basement, rainforest[0], rainforest[1]];
     if (actors.some(c => !c)) return { missing: actors.map(c => c?.traits.name || null) };
     const beds = actors.map(c => c.bedroll);
@@ -24734,12 +24743,13 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const [lower, upper] = H.mattresses.filter(bed => bed.room === room);
     const previous = [lower.sleeper, upper.sleeper].filter(Boolean);
     const owner = "tester", now = Math.floor(Date.now() / 1000);
-    let rooms = [], vacant = [], custom = false, account = {}, change = null;
+    let rooms = [], vacant = keys, denReserved = false, custom = false, account = {}, change = null;
     // Keep each simulated poll within the same frame. The live pilot outside HQ
     // would otherwise leave the room and clear focus while a response streams.
     const feed = data => ({ ok: true, json: async () => structuredClone(data) });
     window.fetch = async (path, options) => {
-      if (path === "/api/characters/published?rooms=1") return feed({ keys, now, rooms, vacant });
+      if (path === "/api/characters/published?rooms=1") return feed({ keys, now, rooms, denReserved,
+        vacant: vacant.filter(k => !rooms.some(r => r.key === k)) });
       if (path !== "/api/characters/repo/room") return saved(path, options);
       if (!options?.body) return feed({ custom, ...account });
       const data = JSON.parse(options.body);
@@ -24809,12 +24819,21 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       rooms = [{ key, owner: "away", layout, daysAway: 32 }];
       await M.refresh(); M.step(-1, room.entrance, room.floor);
       const reopened = mappedRoom()?.bunk === "vacant" && sign.visible && M.open(room) && main.dataset.action === "reserve" && card.textContent.includes("32 days");
-      const sleeper = __ooga.crew.list.find(c => c.bedroll && c.state === "sleeping" && !c.puppet);
-      if (sleeper) {
-        rooms = [{ key, owner: BL.characters.ownerOf(sleeper.traits.name), expiresAt: now + 3600 }];
-        await M.refresh();
-      }
-      const home = !sleeper || lower.sleeper === sleeper && sleeper.bedroll === lower && sleeper.sleepWeapons.position.x === lower.x;
+      // A sleeping original owner moves once, even when the new door precedes the old one in the bed list.
+      const den = H.denSite, original = H.mattresses.find(b => b.room === den.source);
+      const sleeper = __ooga.cavemen.get(den.spec.owner), activity = sleeper.contributor.lastContributionAt;
+      sleeper.contributor.lastContributionAt = Date.now() - 3 * 86400000;
+      __ooga.crew.refreshStates(true);
+      const atHome = original.sleeper === sleeper && original.privateRoom;
+      rooms = [{ key, owner: BL.characters.ownerOf(sleeper.traits.name), expiresAt: now + 3600 }];
+      await M.refresh();
+      const home = atHome && !original.sleeper && original.privateRoom && lower.sleeper === sleeper &&
+        sleeper.bedroll === lower && sleeper.sleepWeapons.position.x === lower.x;
+      denReserved = true;
+      rooms = [{ key, owner: den.spec.owner, portable: true, builtIn: "den", layout: { format: 1, room: key } }];
+      await M.refresh();
+      const movedDen = den.room === room && lower.sleeper === sleeper && !upper.sleeper && !original.sleeper && !original.node.visible;
+      denReserved = false;
       // Only a second, explicit choice may send the reviewed door or offer.
       const other = "visitor", target = H.hangingSigns[1].room, dest = target.roomKey;
       const visit = async place => { await M.refresh(); M.step(-1, place, place.floor); };
@@ -24822,9 +24841,14 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         !card.hidden && !b.parentNode.hidden && !b.hidden && b.textContent === text);
       rooms = [{ key, owner }];
       account = { home: key, offers: [] };
+      vacant = keys.filter(k => k !== dest);
       await visit(target);
-      const replacementOnly = M.open(target) && !choice("Move here");
-      vacant = [dest];
+      const returned = den.room === den.source && original.sleeper === sleeper && !lower.sleeper && !upper.sleeper;
+      sleeper.contributor.lastContributionAt = activity;
+      __ooga.crew.refreshStates(true);
+      const replacementOnly = M.open(target) && !choice("Move here") &&
+        H.mattresses.filter(b => b.room === target).every(b => b.privateRoom && !b.sleeper);
+      vacant = keys;
       await visit(target);
       choice("Move here").click();
       const review = !change && document.activeElement === choice("Cancel");
@@ -24833,7 +24857,6 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       choice("Move here").click();
       await act(choice("Confirm move"));
       const move = change?.action === "move" && change.source === key && change.room === dest;
-      vacant = [];
       rooms.push({ key: dest, owner: other });
       // Leave the vacant room and enter it as a guest. Claimed rooms
       // start with Room controls folded, even when a swap is available.
@@ -24860,7 +24883,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       await act(choice("Confirm swap"));
       const swap = change?.action === "accept" && change.source === dest && change.room === key && change.token === "latest";
       account = {}; rooms = []; await M.refresh();
-      return { replacementOnly, review, cancel, move, guestBar, offer, stale, safeFocus, swap, all, mapped, single, home, persistent, free, restarted, protectedHold,
+      return { replacementOnly, review, cancel, move, guestBar, offer, stale, safeFocus, swap, all, mapped, single, home, movedDen, returned, persistent, free, restarted, protectedHold,
         restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
         M.open(room) && H.solids.props.stats.nodes === solids };
     } finally {
@@ -25093,11 +25116,14 @@ const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHas
       walk(node);
       return r;
     };
-    // Whoever of the island's Oogas has this bed, or the visitor if nobody does.
+    // Put the owner to sleep through the ordinary activity transition, even if currently away.
     const bed = beds[0], bx = room.width / 2 - bed.sleep.width / 2 - BL.headquartersModels.MATTRESS.wallInset, top = along(bed.node)[1], crew = __ooga.crew;
     stand(0.2, 1, bx, 4);
-    if (!bed.sleeper) crew.sleepPlayer(bed);
-    const who = bed.sleeper;
+    const who = __ooga.cavemen.get(site.spec.owner);
+    if (crew.mayUseBed(bed, crew.player) || !crew.mayUseBed(bed, who)) throw new Error("HQ 4 did not reserve its bed for its owner");
+    who.contributor.lastContributionAt = Date.now() - 3 * 86400000;
+    crew.refreshStates(true);
+    if (bed.sleeper !== who || who.bedroll !== bed) throw new Error("HQ 4 did not put its owner to bed");
     __ooga.advance(4, 1 / 30);
     crew.setJetpackOwnership(who, true, BL.hubModels.jetpack(), BL.hubModels.jetFlame());
     BL.scene.updateWorld(BL.scenes.hub.root);
@@ -31569,7 +31595,7 @@ const hubCameraModes = { name: "hub camera modes", why: "regression: hub carry/c
       BL.net.state.backend = true;
       for (const signedIn of [false, true]) {
         BL.net.state.me = signedIn ? { id: 72, login: character.github || character.handle } : null;
-        const bed = B.headquarters.mattresses.find(bed => !bed.sleeper);
+        const bed = B.headquarters.mattresses.find(bed => !bed.sleeper && !bed.privateRoom);
         if (!bed) { sleepRows.push({ signedIn, prepared: false }); continue; }
         P.navigate({ position: bed.walkAt, yaw: 0, pitch: 0.3, dist: 4 }); B.advance(0.1, 1 / 60);
         const prepared = B.crew.sleepPlayer(bed); B.advance(1, 1 / 60);

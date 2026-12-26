@@ -4419,7 +4419,7 @@
     const atPile = (cave) => cave.act.kind === "eat" || cave.act.kind === "rush";
     const sleepPriority = (a, b) => (b.contributor.lastContributionAt || b.contributor.lastCommitAt) -
       (a.contributor.lastContributionAt || a.contributor.lastCommitAt) || a.index - b.index;
-    // Rooms are reserved only for this nap; the lab keeps its existing bedrolls.
+    // Shared beds are reserved only for this nap. A home stays private while its owner is awake.
     const claimBedroll = (cave) => {
       // A returning owner has priority over the local visitor in the
       // designated lower bed. Wake through the ordinary gear/pose path.
@@ -4441,6 +4441,8 @@
         cave.bedroll.sleeper = cave;
         return true;
       }
+      // A puppet can come back with a bed that changed hands while the host posed it.
+      if (cave.bedroll?.privateRoom) releaseBedroll(cave);
       if (cave.bedroll && !cave.bedroll.outdoor) return true;
       if (ctx.bedRoute) {
         let available = 0;
@@ -4476,26 +4478,33 @@
       cave.bedroll = null;
     };
     // A visitor drives a separate body. Its roster Ooga keeps the assignment.
-    const mayUseBed = (bed, cave) => !bed.privateRoom || bed.personalBunk && cave === player && bed.interior.canSleep(bed) || bed.hearth && bed === (cave.npc || cave).homeBed;
+    const mayUseBed = (bed, cave) => !bed.privateRoom || bed.personalBunk && cave === player && bed.interior.canSleep(bed) ||
+      (bed.hearth || bed.originalOwner) && bed === (cave.npc || cave).homeBed;
     // Install every room change before assigning any vacated beds. This
     // also handles two owners asleep in one another's rooms. A puppet's
     // host moves it. The present player's separate body never owns a home.
-    const assignRooms = sites => {
+    const assignRooms = (sites, vacant) => {
       const homes = new Map(), displaced = [];
       for (const bed of bedrolls) {
         const site = sites.get(bed.room);
+        const privateRoom = !!site || !!bed.originalOwner || Array.isArray(vacant) && !vacant.includes(bed.roomKey);
         // Keep the two stock anchors private even when the ladder is
         // unfolded. Only the lower one is ever in the NPC home map.
         bed.interior = site?.group?.interiors;
         // A single still owns its lower rest ID and walk-up interaction.
         const personalBunk = !!bed.interior && (!bed.bunk || bed.interior.bunk);
-        if (!!bed.privateRoom !== !!site || !!bed.personalBunk !== personalBunk) {
+        if (!!bed.privateRoom !== privateRoom || !!bed.personalBunk !== personalBunk) {
           bed.personalBunk = personalBunk;
-          bed.privateRoom = !!site;
-          if (bed.bunk) bed.node.visible = bed.bunk.visible = !site || personalBunk;
-          else bed.standAt = site && !personalBunk ? null : bed.walkAt;
+          bed.privateRoom = privateRoom;
+          if (bed.bunk) bed.node.visible = bed.bunk.visible = !privateRoom || personalBunk;
+          else bed.standAt = privateRoom && !personalBunk ? null : bed.walkAt;
         }
+        // A live claim wins over an original room in either floor order. The old bed stays private.
         if (site && !bed.bunk) homes.set(site.owner.toLowerCase(), bed);
+        else if (bed.originalOwner) {
+          const owner = BL.characters.ownerOf(bed.originalOwner);
+          if (!homes.has(owner)) homes.set(owner, bed);
+        }
       }
       for (const cave of crewList) {
         cave.homeBed = homes.get(BL.characters.ownerOf(cave.traits.name));
