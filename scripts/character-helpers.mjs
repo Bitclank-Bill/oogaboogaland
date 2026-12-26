@@ -12,8 +12,17 @@ const marker = "// OBL helper ";
 // keep each property's trailing comma and leave the owner's skull in place.
 const blocks = source => source.split(/(?=^  (?:const |function |BL\.characters\.add\())/m).flatMap(block =>
   block.startsWith("  const dress = {") || (block.startsWith("  BL.characters.add(") && block.includes("\n    dress: {"))
-    ? block.split(/(?=^      \w+[:(]|^    \}|^  \};)/m) : block);
+    ? block.split(/(?=^      \w+[:(]|^    \}|^  \};)/m) : block).flatMap(block => {
+    // The suit colours and sleeve length belong to the owner. Share only
+    // the identical statements between the cuff and the end of gear.
+    if (block.startsWith("      gear(k) {") || block.startsWith("  const suitLimbs = ")) {
+      const limbs = /^        sleeve\.fill\([^\n]+, shirt\);[\s\S]*?(?=^      \},|^  \};)/m.exec(block);
+      if (limbs) return [block.slice(0, limbs.index), limbs[0], block.slice(limbs.index + limbs[0].length)];
+    }
+    return block;
+  });
 const keyOf = block => {
+  if (block.startsWith("        sleeve.fill(")) return "suitLimbs " + sourceOf(block);
   const name = /^  const (\w+) = /.exec(block)?.[1];
   if (helpers.has(name)) return name + " " + sourceOf(block);
   const method = /^      (gear|club|tint|extras)(?:\(k\) \{|: \(k[,)])/.exec(block)?.[1];
@@ -35,7 +44,7 @@ export const sharedHelpers = sources => {
 export const personalSource = (source, shared) => blocks(source).map(block => {
   const key = keyOf(block);
   if (!shared.has(key)) return block;
-  return (block.startsWith("      ") ? "      " : "  ") + marker + key + block.slice(block.trimEnd().length);
+  return block.match(/^ */)[0] + marker + key + block.slice(block.trimEnd().length);
 }).join("");
 
 export class HelperReferenceError extends Error {}
