@@ -43409,6 +43409,32 @@ scene("arcade", { label: "cabinet public route", opts: { motion: true }, steps: 
 } }] });
 scene("arcade", { query: "character=portlandhodl", steps: [arcadeWalking, arcadeMachine, arcadeRaidDoor, arcadeHall, arcadeCarry, arcadeMaintenance, arcadeStage, arcadeBlockHall, arcadeHandrail, arcadePlay, trip("arcade")] });
 scene("arcade", { query: "character=portlandhodl", opts: { motion: true }, steps: [arcadeSpectatorAmmo, arcadeDoorHandoff] });
+scene("arcade", { label: "doors on a phone", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Doors on a phone", why: "regression: standing by the hall's doors, where a visitor arrives, a phone built the whole island beside the hall and held both at once", run: async b => {
+  const result = await b.evaluate(`(async () => {
+    const B = __ooga, H = BL.scenes.hub, steps = H.buildSteps, rows = [];
+    const settle = async done => { const end = performance.now() + 60000; while (!done() && performance.now() < end) await new Promise(r => setTimeout(r, 50)); return done(); };
+    const walks = { arcade: () => BL.scenes.arcade.debug.arcade.doorWalk, cleanroom: () => BL.scenes.cleanroom.debug.cleanroom.walk };
+    const places = { arcade: [0, 0, BL.arcadeModels.HALL.front - 2] };
+    try {
+      for (const id of ["arcade", "cleanroom"]) {
+        const row = { id }; rows.push(row);
+        if (B.scene !== id) { B.go(id); await settle(() => B.scene === id && !B.transitioning && walks[id]()?.phase === "idle"); }
+        const D = BL.scenes.cleanroom?.debug?.cleanroom, [x, y, z] = places[id] || [0, D.layout.DECK.y, D.layout.DOOR_Z - 2], who = B.pilot.player.traits.name;
+        H.buildSteps = function* (ctx) { row.builtIn ??= BL.scenes[id].debug ? id : "nothing"; yield* steps(ctx); };
+        B.pilot.navigate({ position: { x, y, z }, yaw: Math.PI, pitch: 0.2, dist: 4 });
+        B.advance(1, 1 / 30); await new Promise(r => setTimeout(r, 300));
+        row.waiting = { built: row.builtIn ?? null, ready: walks[id]().state.ready };
+        walks[id]().ask();
+        row.out = await settle(() => B.scene === "hub" && !B.transitioning);
+        row.same = B.pilot.player?.traits.name === who;
+        H.buildSteps = steps;
+      }
+    } finally { H.buildSteps = steps; }
+    return rows;
+  })()`);
+  record("doors on a phone: the island is built only once the hall, or the clean room, has gone, and the same Ooga walks out to it",
+    result.length === 2 && result.every(r => r.waiting.built === null && r.waiting.ready && r.builtIn === "nothing" && r.out && r.same), JSON.stringify(result));
+} }] });
 scene("arcade", { label: "ghost spectate follows", query: "character=portlandhodl", steps: [arcadeSpectateFollow] });
 scene("arcade", { query: "character=portlandhodl", steps: [arcadeRemoteWeapons] });
 scene("arcade", { query: "character=portlandhodl", steps: [arcadeHuntGear] });
