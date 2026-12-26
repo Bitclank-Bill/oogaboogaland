@@ -69,9 +69,12 @@ test("rule: builds accept only the approved offline cast, without a personal che
   const root = mkdtempSync(join(tmpdir(), "ooga-fallback-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const paths = ["character-fallbacks.json", "characters-baked/sources.json", "js/character-fits.js"];
-  const { characters } = JSON.parse(readFileSync(new URL("../../src/character-fallbacks.json", import.meta.url)));
+  const { characters, archives = {} } = JSON.parse(readFileSync(new URL("../../src/character-fallbacks.json", import.meta.url)));
   for (const handle of Object.keys(characters)) paths.push("characters/" + handle + ".js", "ooga-chat/art/" + handle.toLowerCase() + ".png");
-  for (const path of paths) {
+  for (const handle of Object.keys(archives)) paths.push("characters/" + handle + ".js");
+  // Only the named atlas pixels are pinned. Appending whitespace to the
+  // sheet or index is not a change to a reviewed character's tile.
+  for (const path of [...paths, "ooga-chat/ooga-chat-faces.js", "ooga-chat/art/ooga-faces.png"]) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     copyFileSync(new URL("../../src/" + path, import.meta.url), join(root, path));
   }
@@ -1149,6 +1152,8 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   assert.doesNotMatch(layout, /renaming|editable source|downloaded/);
   const optional = instructions(progress(2, false, current));
   assert.match(optional, /editable source/);
+  assert.match(optional, /recover-source me .*no stamp.*separate stamped JSON/);
+  assert.match(optional, /previous report.json/);
   assert.match(optional, /keep the live export[\s\S]*verify-migration me /);
   assert.doesNotMatch(optional, /standard 1|renaming|downloaded/);
   const assets = (files, extra = {}) => of({ ...published, ...current, migration: { standard: 2, source: true, named: "Former", files }, ...extra });
@@ -1158,6 +1163,7 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   assert.match(summaryOf(gaps), /fitting settings, original Chat portrait/);
   assert.doesNotMatch(summaryOf(gaps), /current portrait|original builder/);
   assert.match(instructions(gaps), /character\/Former\/legacy\/fit.json, character\/Former\/legacy\/portrait.png/);
+  assert.doesNotMatch(instructions(gaps), /recover-source/);
   assert.match(instructions(gaps), /complete me .*verify-legacy me .*\n\n.*verify me /);
   assert.match(instructions(gaps), /untracked\/my-check.*comparison.png.*report.json/);
   const progressData = { migrationProgress: { live: true, reviewedBackup: true } };

@@ -46,9 +46,11 @@ For a disposable pilot account on an enabled Worker, use the following steps.
 The WebGL visitor loads only nearby art for the visible revision. The
 standard room remains while loading or when the bytes fail validation.
 Static meshes, picture surfaces, day and night brightness and decorative
-sway use the shared preview code. Reduced motion disables sway. Seats,
-turns and feeding remain detached demonstrations. They grant no gameplay,
-collision, media or network capability. The room lock governs admission.
+sway use the shared preview code. Reduced motion disables sway. An admitted
+visitor can use Space or the existing touch action button near a turn or
+feed anchor. Both effects stay on that visitor’s device. The room lock
+governs admission. No artwork can install a collision mesh, send messages,
+start media or change another player’s state.
 Selected artwork is public, just like the owner’s public source repository.
 
 For release review, check an inactive variation, selection, a push during
@@ -57,14 +59,63 @@ and without rollback, and withdrawal while a download is in flight.
 Confirm access and walking at both kinds of doors, then check rendering
 cost on a phone. Keep real player rooms unchanged until that review.
 
+### Rehearse a publication locally
+
+With the Worker dependencies installed, build the island and use a portable
+file with at least one node. The following commands need no GitHub login
+or hosted bedroom.
+
+```sh
+npm run build:worker-data
+npm run build
+node --test worker/test/character-repos.test.mjs worker/test/open-joining.test.mjs worker/test/revision-moderators.test.mjs
+node test/room-art-pilot.mjs /path/to/room-data.json
+```
+
+The Worker checks use isolated accounts and storage. They exercise private
+selection, a changed push, invalid replacement, moderation and withdrawal.
+The browser check uses a separate local room feed. It loads the real visitor
+at HQ 13 and B1-10, changes the first node’s daylight brightness in memory,
+reverts to the earlier revision, hides and restores the owner, then withdraws
+the design during a delayed download. Neither door needs to be vacant online.
+
+For a file with a feed anchor, the rehearsal also checks the bedroom prompt,
+the two-second response, cooldown and rejection of stale actions after an
+update. Run `node --test worker/test/room-format.test.mjs` to check blocked
+turns, lost admission, local seating and the ineligible online seat case.
+
+The editor compares one camera and canvas with the artwork hidden and
+shown. Each measurement omits five warm-up draws and reports the median
+and 95th percentile CPU submission times in milliseconds for 30 draws.
+B1-10 uses an emulated 390 × 640 viewport. A fast result cannot certify
+GPU time, frame rate or physical phone performance.
+
+### Hosted acceptance
+
+The switch applies to all eligible owners on that Worker. Before enabling
+it, confirm an isolated staging window and a disposable signed-in pilot with
+its own linked repository and eligible door. Keep real owners’ rooms and
+private slots unchanged. Use only the disposable publisher for the sequence
+above. Confirm another visitor sees each accepted revision without reloading,
+a rejected push leaves the last good view intact and quarantine hides the
+art before trying rollback. Check a physical phone while approaching the
+door, entering, walking to the bed and exiting with reduced motion on and off.
+Try TURN and FEED with Space and touch. Check that another visitor sees
+neither effect, a person in the swept area blocks a turn, a revoked visit
+offers no further actions and existing room controls still work.
+
+Withdraw the variation, confirm the old artwork is unavailable, release the
+test claim, and restore the staging switch to its previous setting. Record
+the staging revision and device results separately from local checks.
+
 ## Approved follow-up design rules
 
 The [HQ 4 pilot feedback and maintainer direction](https://github.com/OogaBoogaX/oogaboogaland/pull/1822#issuecomment-8071261387)
 establish the following requirements for future versions of the shared
 format. They apply to all personal bedrooms, not just the first pilots.
-The switch, floor-art and grouped-turn changes are planned capabilities,
-**not accepted by the current checker or available in the live game yet**.
-The existing picture limit is unchanged.
+The checker uses the selected OBL layout for switches and accepts flat
+floor art and grouped turns. The picture limit is unchanged.
+These checks grant no live activation.
 
 - **Light switches:** reserve clear access to the switches actually installed
   by OBL, using their positions in the selected layout, including any
@@ -203,7 +254,7 @@ height (each within ±16), and optional `add` from 0 to 1.
 
 ### Parts
 
-Each node has a unique `name`, `place` equal to `"room"`, a `geometry`
+Each node has a unique `name`, `place` equal to `"room"` or `"floor"`, a `geometry`
 index, `position`, `rotation` and `scale` triples, and `day` and `night`
 brightnesses in 0–1. Optional `visible` is boolean. Use local scale
 (positive, up to 16), rotation as x, y, z angles in radians (within ±8, applied in the
@@ -211,6 +262,17 @@ engine’s Z, X, Y order), then
 translation (within ±16 m). There is no parent graph. Optional `bed`
 takes a decoration geometry index and `mattress` equal to `"plain"`.
 Its frame is the existing OBL bed. The island defines sleep and wake.
+
+For a rug or painted floor detail use `"place": "floor"`. Every mesh
+vertex must have local y equal to zero. Set the node height to 0.001–0.005 m
+above the floor to avoid flicker and rotate only about y. Flat art may
+cross an aisle. It cannot move, turn, participate in feeding, add collision
+or extend outside the room. The shared walking surface stays unchanged.
+
+OBL supplies the master and lamp switch positions from the architecture
+it installs, including partition offsets. A standalone interior has no
+inherited switches. With an unknown layout, clearance checks reserve
+all four standard positions. The artwork cannot supply a switch list.
 
 ### Decorative motion
 
@@ -239,7 +301,25 @@ shared behavior. They confer no ability to move or occupy anything.
 | --- | --- | --- |
 | seat | yaw | One proposed seat facing an absolute heading |
 | turn | node, yaw | Turn a named part about its local vertical axis by this angle |
+| turn | nodes, pivot, yaw | Turn several parts together around one vertical axis |
 | feed | reach, eaters, treats, label, hint, seenBy | Local visual response only |
+
+For a picture and its frame, keep the interaction point separate from
+the hinge. Give two or more distinct names in `nodes` and one `pivot`
+in room coordinates. Omit `node`.
+
+```json
+{"kind":"turn","id":"picture","at":[2,1,-2],"nodes":["panel","frame"],"pivot":[2,1,-1],"yaw":1.5}
+```
+
+Each part keeps its offset and orientation relative to the others.
+Group members cannot sway or belong to another turn. Clearance includes
+every intermediate angle. Each member's swept box must also clear the
+swept faces of unrelated parts, including hidden ones. Conservative boxes
+can reject a close fit. Reduced motion jumps to the same final pose after
+the same clearance checks. Before a turn starts or reverses, OBL checks the
+same swept boxes against the local player and nearby visitors. This blocks
+an obstructed turn. It does not add a solid obstacle to the walking map.
 
 Yaw is in radians from −π to π. Feeding has reach 0.1–2 m, one to
 16 distinct node names in each disjoint group, label `FEED`, a plain
@@ -249,9 +329,16 @@ persistent state, rewards or player messages.
 Start eaters visible and treats hidden. Each target belongs to only one
 feeding request. The treat appears and the eater brightens for two
 seconds before both reset. Another feed waits for that response to end.
-Seats and turns use a local 1.5 m reach. The same seat toggles off.
-A second turn reverses from the current angle. All state belongs to one
-preview and disappears when it closes.
+Seats and turns use a local 1.5 m reach. A second turn reverses from the
+current angle. The nearest eligible anchor supplies the bedroom prompt.
+The visitor checks admission, current artwork, visibility, floor and
+distance again when acting. Replacing or hiding the art drops its state.
+
+The detached preview toggles a seat off on a second use. In a local
+offline rehearsal, seats 0.35–0.75 m high use the ordinary bench and
+stand controls. OBL checks occupancy, remembers the approach for standing
+and releases the seat on withdrawal. Online seats remain unavailable
+until the server can reserve those anchors for the correct room revision.
 
 ## Check a migration offline
 
@@ -263,6 +350,19 @@ npm run build
 node scripts/interior-preview.mjs --review "$door" "$art" untracked/interior-check
 ```
 
+To check a second door using the same file, give its key after `--also`.
+Keep the current door in the usual position.
+
+```sh
+node scripts/interior-preview.mjs --review --also "$previous" "$door" "$art" untracked/both
+```
+
+In `review.json`, `comparison` separates flags at both doors (`shared`)
+from `primaryOnly` and `otherOnly`. Each door has its own `examples` and
+`reserved` flag. Only the primary door controls preview images and exit
+status. Swap the two keys and use a new directory to see the other door.
+The same option works with `--pilot` for draft 0 diagnostics.
+
 Read `review.json` even when the command reports a clearance failure.
 It identifies the input by SHA-256, lists affected parts and shows how
 far the design exceeds each publication limit. For polygon conflicts,
@@ -270,7 +370,10 @@ far the design exceeds each publication limit. For polygon conflicts,
 zero. Bounds are room coordinates in metres, minimum x, y, z followed by
 maximum x, y, z across the full motion. The boxes are conservative.
 Anchors and unused vertices need no corresponding face. A clear destination may
-still exceed the portable budget. Only detached review accepts reserved
+still exceed the portable budget. `portable` means that the file passed the
+shared artwork reader, including the shortest entrance. It says nothing
+about the owner's assignment or whether publication is enabled.
+Only detached review accepts reserved
 keys, including HQ 4 (`0,-7,23.25`). This grants no claim or activation.
 For an older draft 0 file, use `--pilot` for diagnostics only.
 
@@ -278,7 +381,7 @@ Keep the owner's source intact. Correct the export with the owner and
 repeat the check. Check the window opening out to both edges and above
 reach, including the 20 cm between the glass and the rear wall. Look
 down into the editor too. Ceiling top faces can hide the entire room.
-Review any interactions separately, since only passive decor is live.
+Review the interactions separately in the gated pilot before rollout.
 
 With a valid portable file and an existing Home, stage one proposal
 outside the personal checkout. Keep the proposal offline during review.
@@ -299,8 +402,8 @@ builder and the published room alone until the owner approves the result.
 - [Cenote](https://github.com/OogaBoogaX/oogaboogaland/issues/1834).
   Inspect the original draft 0 with
   `node scripts/room-format.mjs --pilot /path/to/room-data.json`.
-  Add a destination check with
-  `node scripts/interior-preview.mjs --pilot HQ-13 /path/to/room-data.json untracked/cenote`.
+  To check a current door against the proposed HQ 13, use
+  `node scripts/interior-preview.mjs --pilot --also HQ-13 "$door" /path/to/room-data.json untracked/cenote`.
   This always produces diagnostics only. The report flags passage parts, the proposed standing mesh, suggested
   motions and excess brightness. It ignores the contents of the draft's
   stand and motion proposals. It never converts or clips the design.
@@ -317,5 +420,6 @@ Validate every transformed vertex, swept motion, occupancy and collision
 shape, bed and exit path against each actual destination in the reader,
 preview and game. Recheck on moves and swaps. Require explicit owner choice
 for a slot and preserve private designs, protected originals and the last
-good layout. A rejected file must never replace it. In-game rendering, moderation,
-revocation, in-game accessibility and live sync require separate implementation.
+good layout. A rejected file must never replace it. Review live rendering,
+moderation, withdrawal, accessibility and sync separately on an enabled
+pilot account before opening publication to players.

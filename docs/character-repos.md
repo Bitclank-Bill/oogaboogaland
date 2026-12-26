@@ -233,7 +233,30 @@ from the historical tile in `legacy/`. Generic Chat tiles stay shared. A missing
 editable builder can be proposed only for an identical fresh bake under its
 original name. Otherwise locate your own source and review any differences.
 
-The command leaves existing files in place, even in a partial archive. A
+If the editable file is missing and you have a copy from your own history,
+check the candidate against the source stamp of your published body. Use
+a verified standard 2 checkout, a fresh [publication list](#check-a-published-migration)
+and a new directory outside the checkout.
+
+```sh
+node scripts/personal-ooga.mjs recover-source your-login /path/to/ooga untracked/published.json /path/to/your-builder.js untracked/recovered
+```
+
+The command checks shared references against your own reviewed fallback.
+Only a match stages the original bytes under the declared name, including a
+former name. It never executes the file. A stamp is supplied by the author.
+Review the source independently and only copy trusted work into a missing
+path. Recheck with `verify-migration`.
+
+If the published body lacks a stamp, append the path to a separate fresh
+JSON bake supplied by the original author. The candidate must be unequipped
+and its entire validated body must match the publication after removing only
+the new `made` metadata. A fresh stamp cannot override an existing one or
+prove authorship. The published file stays unchanged and verification still
+reports the original source as unverified. If anything differs, compare the
+[two bakes](#compare-two-bakes-before-replacing-one) with the owner.
+
+The `complete` command leaves existing files in place, even in a partial archive. A
 different personal design can still produce a nonzero comparison result.
 Stop and review it with the owner. Never replace the live design to force
 a match. Use the declared spelling and folder, including standard 1 or a
@@ -307,6 +330,18 @@ the version that matched your publication list. Keep the directory private.
 The command checks the checkout again after rendering and never loads
 your builder. Use a fresh list after a new push.
 
+To track progress after an edit, give a new output directory followed by
+your previous local report. Use the same declared name, even after a
+standard 1 folder move. Refresh the publication list first.
+
+```sh
+node scripts/personal-ooga.mjs verify-migration your-login /path/to/ooga untracked/published.json untracked/next untracked/my-check/report.json
+```
+
+The guide counts matching files, lists changes since the previous check
+and suggests the next command. Set `checkout` to your own repository path
+before running a suggestion. Only fresh checks decide completion.
+
 In `report.json`, `publication` and `fallback` identify the two bodies.
 `backup` means all required historical files match their own references.
 `complete` also requires standard 2, matching editable source stamp and
@@ -328,12 +363,17 @@ node scripts/compare-bakes.mjs your-login reference.json fresh.json untracked/co
 Both files must validate for the same cast member. The tool reads only
 data. Open `comparison.png` to compare the reference (top) with the new
 body (bottom). The columns show portrait, standing, walking, seated,
-aiming, reloading, bare head, axe and stride. Check hands, props, feet
-and head alignment in both rows.
+aiming, reloading, bare head, axe, stride and the right and left sides of
+the Block Party disco point. A hand without a pointing mesh keeps its
+fist. Check hands, props, feet and head alignment in both rows.
 
 In `report.json`, `sameFile` compares the original bytes. The two digests
 identify the validated bodies. Review changed top-level `sections` and
-`rig` fields even when `differences` is empty. A difference in the sampled
+`rig` fields even when `differences` is empty. Compare `stance` for the
+standing root height, hip and head offset. Use `grip` to locate changed
+arm, forearm, hand, club or snack meshes and local transforms. For
+example, `fingersR.pointing` identifies a change to the right hand's
+pointing mesh, even if another part hides it. A difference in the sampled
 views or poses sets exit status 1 and leaves the evidence for review.
 Matching samples cannot prove every animation or that the second file
 came from a fresh build. Nothing is installed or published.
@@ -370,6 +410,9 @@ node scripts/personal-ooga.mjs audit untracked/cast-review untracked/public untr
 ```
 
 Only listed bodies with a matching local declaration get file checks.
+The summary below the table groups owners by the next check, including
+unlisted characters and checkouts that were never supplied. A missing
+listing alone cannot establish that someone needs a new repository.
 Each owner guide separates the layout move, missing optional backups and
 existing files to review. If the body differs, reconcile it first. An
 absent checkout says nothing about missing files. Use full checkouts
@@ -865,10 +908,10 @@ node scripts/personal-ooga.mjs archive "$login" "$checkout" untracked/review unt
 
 The command verifies the existing cast against its fresh bake and compares
 the owner's historical files to the original export. It reconstructs the
-offline builder from those files and shared OBL declarations, excluding
-the original builder from the recovery inputs. Changed or missing files
-stop the import. Preserve owner edits and use the migration tools to
-review any missing backups. No owner code runs.
+offline builder from those files and the shared declarations in
+`scripts/character-parts.js`. Recovery reads no other character's builder.
+Changed or missing files stop the import. Preserve owner edits and use
+the migration tools to review any missing backups. No owner code runs.
 
 Review the resulting `characters/<handle>.js`, optional `fit.json` and
 historical `portrait.png` against OBL. The PNG belongs to the original
@@ -895,6 +938,13 @@ files. Then rebuild and check the cast, equipment and withdrawal behavior.
 ```sh
 node scripts/character-archive.mjs "$handle" "$checkout" untracked/restored
 ```
+
+Compare the restored file in `untracked/restored/characters/` against
+the recorded builder digest before replacing a missing local mirror.
+Keep the mirrors in normal builds for offline play and withdrawal.
+When adding a new shared declaration, put its exact text in the OBL
+library before exporting a reference to it. The personal export checks
+reconstruct every cast file from its archive and that library alone.
 
 ### Local authoring with a reviewed fallback
 
