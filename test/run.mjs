@@ -37941,7 +37941,7 @@ scene("hub", { label: "timechain doorway release", query: "solo=1&character=port
 // The full Canvas crossing hit the 120 s watchdog in the lanes and passed alone.
 scene("hub", { label: "timechain doorway canvas2d", exclusive: true, query: "solo=1&character=portlandhodl&view=timechain&pos=0&canvas2d=1", opts: { motion: true }, steps: [sphereApproach, sphereCrossing] });
 const roomPage = (room, query = "") => `${src}?debug=1&nosim=1${clock(`character=portlandhodl&pos=0${query ? "&" + query : ""}`)}#/sphere-${room}`;
-const roomGo = (room) => `(() => { const B = window.__ooga; B.go("timechain", "${room}"); for (let i = 0; i < 150 && (B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== ${room}); i++) B.advance(1 / 30, 1 / 30); B.advance(0.3, 1 / 30); B.housekeep(); const s = B.stats(); return { scene: B.scene, room: B.timechain.room.id, records: B.renderer.stats.records, nodes: s.allNodes, targets: s.targets, dom: s.dom, timers: s.timers, requests: s.requests }; })()`;
+const roomGo = (room) => `(async () => { const B = window.__ooga, t0 = performance.now(); B.go("timechain", "${room}"); while ((B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== ${room}) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30); B.housekeep(); const s = B.stats(); return { scene: B.scene, room: B.timechain.room.id, records: B.renderer.stats.records, nodes: s.allNodes, targets: s.targets, dom: s.dom, timers: s.timers, requests: s.requests }; })()`;
 const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out arrival gets a solo copy of its room with first-person, shoulder and orbit views, without weapons or a jetpack, its screens painted, and touches no network under nosim", run: async (b) => {
   const painted = await untilPage(b, 'B.scene === "timechain" && B.timechain.slots.every(s => s.shown)', 20000);
   const activity = await b.evaluate(`(() => {
@@ -38169,7 +38169,7 @@ const timechainPass = { name: "timechain portal pass", why: "rule: the Genesis M
     P.force("passed"); B.advance(0.2, 1 / 30); const passed = look(), saved = JSON.parse(localStorage.getItem(KEY) || "{}");
     body.querySelector("[data-gp='begin']").click(); B.advance(0.2, 1 / 30); const again = look();
     P.force("passed"); B.advance(0.2, 1 / 30); body.querySelector("[data-gp='quick']").click();
-    for (let i = 0; i < 1500 && !(B.scene === "timechain" && B.timechain.room && B.timechain.room.id === mining && !B.transitioning); i++) B.advance(1 / 30, 1 / 30);
+    for (let i = 0; i < 1500 && !(B.scene === "timechain" && B.timechain.room && B.timechain.room.id === mining && !B.transitioning); i++) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); }
     const through = !!B.timechain.room && B.timechain.room.id === mining;
     // A badge saved before the solved flag counts as solved on the next visit.
     localStorage.setItem(KEY, JSON.stringify({ badge: "Proof of Knowledge · earned 2026-11-01" }));
@@ -38185,10 +38185,10 @@ const timechainPass = { name: "timechain portal pass", why: "rule: the Genesis M
 } };
 const timechainPortal = { name: "timechain portal", why: "contract: the Genesis Museum's door hands a solo visitor into the Mining Museum publishing nothing, and the room left with the reader open or a block half mined leaves nothing behind", run: async (b) => {
   await b.evaluate(genesisGo);
-  const through = await b.evaluate(`(() => { const B = window.__ooga, N = BL.net, G = BL.timechainGenesis, zones = [], bodies = [], zone = N.setZone, body = N.setBody, mining = BL.timechainRooms.ROOMS.find(r => r.kind === "mining").id;
+  const through = await b.evaluate(`(async () => { const B = window.__ooga, N = BL.net, G = BL.timechainGenesis, zones = [], bodies = [], zone = N.setZone, body = N.setBody, mining = BL.timechainRooms.ROOMS.find(r => r.kind === "mining").id;
     N.setZone = (z) => { zones.push(z); return zone(z); }; N.setBody = (v) => { bodies.push(v); return body(v); };
     G.portal.force("open"); G.portal.enter();
-    for (let i = 0; i < 1500 && !(B.scene === "timechain" && B.timechain.room && B.timechain.room.id === mining && !B.transitioning); i++) B.advance(1 / 30, 1 / 30);
+    for (let i = 0; i < 1500 && !(B.scene === "timechain" && B.timechain.room && B.timechain.room.id === mining && !B.transitioning); i++) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); }
     B.advance(0.5, 1 / 30); N.setZone = zone; N.setBody = body;
     return { room: B.timechain.room && B.timechain.room.id, mining, zones, bodies, panel: !document.getElementById("genesis-portal").hidden, rows: document.getElementById("genesis-portal-body").childElementCount, kept: ["portal", "live", "disc", "floorPoc", "readLarge"].filter(k => k in G) }; })()`);
   const left = [], back = [];
