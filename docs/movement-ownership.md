@@ -540,12 +540,17 @@ or diverted. Only a seat this directory issued names a home. The two-owner resul
 admission and steady renewal as measured. Churn, a full pair, resource pressure, a party or a
 prior owner can add a stream.
 
-With `HOME_SEATS=64`, off by default, a socket home holds 64 players instead of 32 and a thousand players fill 16
+Leave `HOME_SEATS` unset for the 64- and 128-player [release profiles](multiplayer-rollout.md#release-profiles).
+Both use multiple homes of up to 32 players. Before enabling larger homes, size the roster and world transfer
+buffers for the larger admission limit and update Inspector to accept and report more than 32 seats per home.
+Check full-home departures, returns and seat counts together.
+
+In the offline experiment with `HOME_SEATS=64`, a socket home holds 64 players and a thousand players fill 16
 homes instead of 32. A home is billed for every second one of its players moves, and most of what homes send grows with
 their number. An owner still holds 32, so home n claims owners n, n + 16 and n + 32, all three its own. That
-needs `MOVEMENT_OWNER_LIMIT` at 48 or more. A new home opens once every open one has 56. Set it on the
-movement and motion Workers, in either order, once the islands have this code. Only the directory limits a home: the home
-itself takes 64 at any setting, so that after a change everybody in a fuller one can come back to it. It gets nobody new. On
+needs `MOVEMENT_OWNER_LIMIT` at 48 or more. A new home opens once every open one has 56. The movement
+and motion Workers must agree on the home size. The directory controls new admissions and the home
+retains room for returning players after a limit change. On
 one Mac, offline, sending 64 players their share of a crowd of 1,000 took a home about 7% of a core. Measure it on staging
 before relying on it.
 

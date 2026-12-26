@@ -19,7 +19,7 @@ nearer entrance. See [multiplayer rollout](multiplayer-rollout.md).
 
 On staging and production, `PERSONAL_BEDROOMS=1` with `CHARACTER_REPOS=1`
 enables access, admission, lighting, interiors and editing together after
-migrations 0048–0053. The island advertises `bedroomAccess` only to signed-in
+migrations 0048–0053 and 0055. The island advertises `bedroomAccess` only to signed-in
 players. Local previews can still enable access alone with `BEDROOM_ACCESS=1`. The private POST to `/api/bedroom` checks origin, session
 and the account still open in the tab. The owner alone can search, list and
 change guests. A home request resolves only that account's destination.
