@@ -168,7 +168,7 @@
       if (a.kind === "seat" && !(solo ? BL.roomData.bench(a) : index >= 0)) continue;
       const item = { a, index: 16 + index, x: room.x + c * x + s * z, z: room.z - s * x + c * z,
         boxes: sweeps.filter(b => b.id === a.id).map(b => b.bounds) };
-      if (a.kind === "seat") item.seat = { kind: "bench", x: item.x, z: item.z, y: room.floor + y,
+      if (a.kind === "seat") item.seat = { kind: "bench", personalChair: true, x: item.x, z: item.z, y: room.floor + y,
         floor: room.floor, ry: yaw + a.yaw, seatFront: .39, walkAt: { x: 0, z: 0 }, sitter: null };
       item.prompt = { kind: "bedroom", label: item.seat ? "SIT" : a.kind === "turn" ? "TURN" : "FEED",
         hint: item.seat ? "Sit down" : a.kind === "turn" ? "Turn decoration" : a.hint,
@@ -244,11 +244,6 @@
       session = actors = focus = null;
       revoke();
     };
-    const suspend = () => {
-      if (session.held < 0) return;
-      session.release();
-      revoke();
-    };
     const sync = dt => {
       if (!active || !chairs.length) return;
       if (!allowed()) {
@@ -256,8 +251,13 @@
         session = null;
         return;
       }
-      session ||= BL.bedroomUse.create(site, () => {}, revoke, suspend);
-      if (occupied && seated.player?.camp.seat !== occupied) suspend();
+      // A refresh can just renumber the same artwork. Keep the sitter
+      // until the island reports a lost reservation or the player stands.
+      session ||= BL.bedroomUse.create(site, () => {}, revoke, () => {});
+      if (occupied && seated.player?.camp.seat !== occupied) {
+        session.release();
+        revoke();
+      }
       session.step(dt, true, true);
     };
     const obstructed = a => !focus || !clear(turning.get(a), focus.x, floor, focus.z);

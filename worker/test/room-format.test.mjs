@@ -389,6 +389,14 @@ test("contract: a chair waits for the island and ignores late grants after depar
     assert.equal(player.camp.seat.ry, 1);
   };
   reserve();
+  const held = player.camp.seat;
+  BL.bedroomUse.receive({ key: site.key, refresh: true });
+  current.sync(.1);
+  const refresh = next(-1);
+  assert.equal(player.camp.seat, held);
+  BL.bedroomUse.receive({ ...refresh, slot: 0, version: 0, taken: [[16, 3]] });
+  assert.equal(player.camp.seat, held);
+  assert.equal(sent.length, 0);
   crew.standPlayer();
   current.sync(.1);
   next(-2);
