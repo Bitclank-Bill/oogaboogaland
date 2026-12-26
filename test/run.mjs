@@ -43294,7 +43294,7 @@ scene("arcade", { label: "cabinet public route", opts: { motion: true }, steps: 
 } }] });
 scene("arcade", { query: "character=portlandhodl", steps: [arcadeWalking, arcadeMachine, arcadeRaidDoor, arcadeHall, arcadeCarry, arcadeMaintenance, arcadeStage, arcadeBlockHall, arcadeHandrail, arcadePlay, trip("arcade")] });
 scene("arcade", { query: "character=portlandhodl", opts: { motion: true }, steps: [arcadeSpectatorAmmo, arcadeDoorHandoff] });
-scene("arcade", { label: "doors on a phone", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Doors on a phone", why: "regression: standing by the hall's doors, where a visitor arrives, a phone built the whole island beside the hall, about 500 MB more, and the browser reloaded the page", run: async b => {
+scene("arcade", { label: "doors on a phone", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Doors on a phone", why: "regression: standing by the hall's doors, where a visitor arrives, a phone built the whole island beside the hall and held both at once", run: async b => {
   const result = await b.evaluate(`(async () => {
     const B = __ooga, H = BL.scenes.hub, steps = H.buildSteps, rows = [];
     const settle = async done => { const end = performance.now() + 60000; while (!done() && performance.now() < end) await new Promise(r => setTimeout(r, 50)); return done(); };
