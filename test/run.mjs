@@ -36280,13 +36280,18 @@ const hubCaveCabinets = { name: "hub cave cabinets", why: "regression: a click t
   record("hub cave cabinets: rock and both HQ floors block play, a visible surface cabinet opens, and walking into doors still loading asks to go through", r.through === 0 && r.underground && r.inSight === 1 && r.asks, JSON.stringify(r));
 } };
 scene("hub", { label: "cave cabinets", query: "solo=1&character=portlandhodl&pos=0", steps: [hubCaveCabinets] });
-scene("hub", { label: "old place first", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Old place goes before the next is built", why: "regression: a phone held the whole of the place being left while it built the next, about 400 MB more at the peak, and the browser reloaded the page", run: async b => {
+scene("hub", { label: "old place first", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Old place goes before the next is built", why: "regression: a phone held the whole of the place being left while it built the next, about 400 MB more at the peak, and the browser reloaded the page; and a place that enters in one go built every mesh in its first frame, a freeze of seconds", run: async b => {
   const result = await b.evaluate(`(async () => {
-    const B = __ooga, H = BL.scenes.hub, L = BL.scenes.lab, steps = L.buildSteps, seen = {};
+    const B = __ooga, H = BL.scenes.hub, L = BL.scenes.lab, steps = L.buildSteps, seen = {}, renderer = B.renderer, render = renderer.render;
     const settle = async done => { const end = performance.now() + 30000; while (!done() && performance.now() < end) await new Promise(r => setTimeout(r, 50)); return done(); };
     const look = () => ({ visit: !!H.debug, nodes: H.root.children.length, records: B.renderer.stats.records });
     try {
       L.buildSteps = function* (ctx) { seen.build = look(); seen.from = ctx.from; yield; yield* steps(ctx); };
+      renderer.render = function (...args) {
+        const before = renderer.stats.records, drawn = render.apply(this, args);
+        if (B.scene === "lab" && !seen.first) seen.first = { before, built: renderer.stats.records - before, sliced: !L.enterSteps };
+        return drawn;
+      };
       B.go("lab");
       seen.arrived = await settle(() => B.scene === "lab" && !B.transitioning);
       B.go("hub");
@@ -36296,10 +36301,11 @@ scene("hub", { label: "old place first", query: "character=portlandhodl&hubcache
       B.go("lab");
       const notice = document.getElementById("reload-notice");
       seen.offered = await settle(() => !notice.hidden && notice.contains(document.activeElement));
-    } finally { L.buildSteps = steps; }
+    } finally { L.buildSteps = steps; renderer.render = render; }
     return seen;
   })()`);
   record("island on a phone: the visit and its meshes are gone before the next place is built", result.arrived && result.back && result.from === "hub" && !result.build.visit && result.build.nodes === 0 && result.build.records === 0, JSON.stringify(result));
+  record("island on a phone: a place that enters in one go has its meshes built behind the black, not in its first frame", result.first?.sliced && result.first.before > 50 && result.first.built * 10 < result.first.before, JSON.stringify(result.first));
   record("island on a phone: a place that fails to build after the old one has gone offers Reload", result.offered && result.errors.join() === "held back", JSON.stringify(result));
 } }] });
 scene("hub", { label: "old place hands on", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Old place hands on what the next shares", why: "regression: letting the old place go before the next was built threw away the island Drop and Orbit play over and the Factory's meshes, so each trip made them again, and the director's own list still held every mesh of the old place", run: async b => {
