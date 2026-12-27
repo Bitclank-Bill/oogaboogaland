@@ -63881,6 +63881,23 @@ const tileGpuChecks = async () => {
   record("crowd batches: never bridge a clipped part, index gap or buffer boundary",
     !clipped && !gap && !join(parts,0,program,false) && draws.length === 2, JSON.stringify(draws));
 };
+const buildSliceChecks = async () => {
+  // Regression: Safari has no `scheduler`, and a timer after each build slice added over a second to the island's load.
+  // The next slice comes by message there: soon, but as a task of its own, so whatever else is waiting still gets its turn.
+  const slices = await (async () => {
+    const page = { performance, MessageChannel, window: { BL: { models: { withScope: (_scope, work) => work() } } }, setTimeout: fn => { timers++; setTimeout(fn, 0); } }, seen = [];
+    let timers = 0;
+    page.globalThis = page;
+    runInNewContext(readFileSync(join(root, "src/js/build-tasks.js"), "utf8"), page);
+    const { port1, port2 } = new MessageChannel(), waiting = new Promise(done => { port1.onmessage = () => { port1.close(); seen.push("event"); done(); }; });
+    port2.postMessage(0);
+    const value = await page.window.BL.buildTasks.run((function* () { for (let i = 0; i < 6; i++) { seen.push(i); yield; } return "built"; })(), "test");
+    await waiting;
+    return { value, timers, seen };
+  })();
+  record("build slices: without a scheduler the next slice comes by message, never a timer, and lets a waiting event in between",
+    slices.value === "built" && slices.timers === 0 && slices.seen.filter(x => x !== "event").join() === "0,1,2,3,4,5" && slices.seen.indexOf("event") < 6, JSON.stringify(slices));
+};
 const meshIndexChecks = () => {
   // Regression: WebGL 2 reserves 65535 for primitive restart, including when rig sources are joined.
   const source = readFileSync(join(root, "src/js/gl-renderer.js"), "utf8");
@@ -63948,6 +63965,7 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
   // suspended a build, including after its last yield and before upload.
   const held = writers.meshSteps(fan, null, false, { until: 0, budget: 0 });
   const other = geometry(513);
+  other.verts = other.verts.map(v => v + 5);
   let pending = held.next();
   while (!pending.done) { writers.buildMeshPart(other, null); pending = held.next(); }
   writers.buildMeshPart(other, null);
@@ -69717,6 +69735,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   const emptyPeers = await emptyPeerPreviewProof();
   record("gorilla body previews: preserve exact poses and peer rejection; limbs overlap scenery and stay attached without affecting animation", emptyPeers.cases === 291 && emptyPeers.failures === 0 && emptyPeers.samples > 0 && emptyPeers.callbacks > 0 && emptyPeers.contact.length === 4 && emptyPeers.arms.length === 4 && emptyPeers.rollback.length === 6, JSON.stringify(emptyPeers));
   await raceRigChecks();
+  await buildSliceChecks();
   meshIndexChecks();
   await qualityFramebufferChecks();
   eyeViewChecks();
