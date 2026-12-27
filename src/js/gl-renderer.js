@@ -4759,6 +4759,8 @@ void main() {
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, floats);
+      // A shadow baked while the buffer lagged is of the old shape.
+      rec.shadowChanged = shadowFrame;
     };
     const buildRigPart = (rig, ibo) => {
       const parts = rig.sources.map(geometry => buildMeshPart(geometry, ibo, true));

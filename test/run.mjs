@@ -42013,11 +42013,29 @@ const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebui
         const whole = shot();
         rows.push({ uploads, same: first.every((v, i) => Math.abs(v - whole[i]) < 2) });
       }
-      return { near: frey.node.children.some(n => n.geometry?.dynamic && n.geometry.faces.length > 40000), rows };
+      // Moved to another post, her first frame may have no length: her cloth is still measured on her.
+      const moved = BL.keepFrey.create(false);
+      moved.stand("islet"); moved.update(0, away);
+      const far = Math.max(...moved.node.children.filter(n => n.geometry?.dynamic).map(({ geometry }) => { geometry.settle(); const { min, max } = BL.scene.boundsOf(geometry); return Math.max(...min.map(Math.abs), ...max.map(Math.abs)); }));
+      // A mesh alone over a floor: it moves unseen, then holds until its shadow is baked. Turned to, it casts the shape it has.
+      const quad = (y, r) => ({ verts: Float64Array.of(...[0, 0].flatMap(() => [-r, y, -r, -r, y, r, r, y, r, r, y, -r])), faces: [[0, 1, 2, 3], [7, 6, 5, 4]].map(i => ({ i, color: [200, 200, 200], emissive: 0 })), smooth: true });
+      const slab = { ...quad(2, 1), dynamic: true, revision: 1 }, floor = quad(0, 12), root = BL.scene.createNode();
+      for (const geometry of [floor, slab]) BL.scene.addChild(root, BL.scene.createNode({ geometry }));
+      BL.scene.updateWorld(root);
+      const look = z => { o.renderer.render(root, { ...s.camera, position: { x: 0, y: 9, z: 14 }, target: { x: 0, y: z < 0 ? 0 : 9, z: 14 + z } }, { ...s.renderOpts, shadowCenter: { x: 0, y: 0, z: 0 }, shadowExtent: 20 }); return shot(); };
+      look(-14);
+      for (let i = 0; i < slab.verts.length; i += 3) slab.verts[i] += 4;
+      slab.revision++;
+      for (let i = 0; i < 80; i++) look(14);
+      const turned = look(-14);
+      slab.revision++;
+      const cast = look(-14), stale = turned.reduce((n, v, i) => n + (Math.abs(v - cast[i]) > 2), 0);
+      for (const geometry of [floor, slab]) o.renderer.releaseGeometry(geometry);
+      return { near: frey.node.children.some(n => n.geometry?.dynamic && n.geometry.faces.length > 40000), rows, stale, far };
     } finally { P.bufferSubData = up; performance.now = now; Date.now = date; }
   })()`);
-  record("keep cloth: Frey's cloth goes to the GPU in the frames that show it or its shadow, and every view is the same as with it always sent",
-    r.near && r.rows[0].uploads > 0 && r.rows.filter(v => !v.uploads).length >= 4 && r.rows.every(v => v.same), JSON.stringify(r));
+  record("keep cloth: Frey's cloth goes to the GPU in the frames that show it or its shadow, every view and shadow is the same as with it always sent, and it hangs on her at a new post",
+    r.near && r.rows[0].uploads > 0 && r.rows.filter(v => !v.uploads).length >= 4 && r.rows.every(v => v.same) && r.stale === 0 && r.far > 0 && r.far < 10, JSON.stringify(r));
 } };
 scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, keepCloth, trip("keep", null, "bifrost")] });
 // A phone lets the old place go before it builds the next, but never between the yard and the halls, whose link would close.
