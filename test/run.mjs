@@ -71084,8 +71084,22 @@ const unitChecks = async () => {
     const faceOf = (geometry, n) => { const { i, color, ...rest } = C.copyFace(geometry, n); return JSON.stringify([i, color, Object.entries(rest).filter(([, value]) => value !== undefined).sort()]); };
     const same = (a, b) => a.faces.length === b.faces.length && a.verts === b.verts && Array.from({ length: a.faces.length }, (_, n) => n).every(n => faceOf(a, n) === faceOf(b, n));
     // The drawn parts cut from the packed ground against those cut from plain faces, and the faces it left standing.
-    const packed = data ? parts(geo) : [], plain = data ? parts(C.unpack(geo)) : [];
+    const plainGeo = data ? C.unpack(geo) : geo, packed = data ? parts(geo) : [], plain = data ? parts(plainGeo) : [];
     const split = packed.length > 0 && packed.every((part, n) => same(part, plain[n])), stable = !!data && !!C.storageOf(packed[0]) && packed[0].faces.length > geo.faces.length / 2;
+    // Mutable ramp cutaway pieces must not inherit the canonical mesh's compact culling marker.
+    const mutable = packed.length >= 8 && packed.slice(1, 8).every(part => !part.compactGeometry);
+    // The plain snapshot and fresh packed terrain must produce identical interior wall triangles,
+    // including the HQ and basement landings whose ramp faces must be excluded from wall outlines.
+    const walls = guides => guides.contexts.filter(c => ["common", "room", "ramp"].includes(c.kind));
+    const plainGuides = BL.rockGuides.create({ island: { ...island, geometry: plainGeo }, sealed: [] });
+    const packedWalls = walls(rockGuides), plainWalls = walls(plainGuides);
+    const wallDiff = packedWalls.flatMap((c, n) => {
+      const p = plainWalls[n];
+      return p && c.kind === p.kind && c.index === p.index && c.basement === p.basement && isDeepStrictEqual(c.surface, p.surface)
+        ? [] : [{ kind: c.kind, index: c.index, basement: c.basement, packed: c.surfaceCount, plain: p?.surfaceCount }];
+    });
+    const wallsMatch = packedWalls.length > 0 && packedWalls.length === plainWalls.length && !wallDiff.length;
+    plainGuides.dispose();
     // What the writer leaves is what `pack` makes of the same faces: a signed zero, a fourth colour, fields that come and go.
     const verts = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1], faces = [
       { i: [0, 1, 2, 3], color: [1, 2, 3], emissive: 0, matrixCave: 0 }, { i: [0, 1, 4], color: [1, 2, 3, -2], emissive: -0, road: true },
@@ -71112,7 +71126,7 @@ const unitChecks = async () => {
       } catch { return false; } finally { rmSync(out, { recursive: true }); }
     })();
     record("terrain memory: the ground and the mesh drawn from it are packed, no reader leaves its faces standing as objects, the drawn parts match those cut from plain faces, and the background builder makes the same ground",
-      !!data && data.legacy.size === 0 && stable && split && written && bundled, JSON.stringify({ packed: !!data, standing: data?.legacy.size, stable, split, written, bundled, faces: geo.faces.length }));
+      !!data && data.legacy.size === 0 && stable && split && mutable && wallsMatch && written && bundled, JSON.stringify({ packed: !!data, standing: data?.legacy.size, stable, split, mutable, wallsMatch, wallDiff, written, bundled, faces: geo.faces.length }));
   }
 
   const backends = ["webgl2"];

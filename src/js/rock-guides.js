@@ -532,7 +532,7 @@
       return false;
     };
     let tested = 0, creases = 0, windowReveals = 0;
-    const faceAt = BL.compactGeometry.reader(island.geometry, ["headquartersWindowReveal", "windowIndex"]), faceCount = island.geometry.faces.length;
+    const faceAt = BL.compactGeometry.reader(island.geometry, ["headquartersWindowReveal", "windowIndex", "headquartersRamp", "headquartersBasementRamp"]), faceCount = island.geometry.faces.length;
     for (let at = 0; at < faceCount; at++) {
       const face = faceAt(at);
       // A long ramp face can cross many floor samples. Keep busy slices short.

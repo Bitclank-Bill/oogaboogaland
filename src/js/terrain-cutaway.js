@@ -297,7 +297,7 @@
   const createRampRoof = (source, canonicalGeometry, releaseGeometry = () => {}, halls = []) => {
     const paths = source?.cutawayPaths;
     const birdseyeWindows = source?.birdseyeWindows;
-    const makeGeometry = (template = canonicalGeometry) => ({ ...template, verts: template.verts, faces: [], lines: [] });
+    const makeGeometry = (template = canonicalGeometry) => ({ ...template, compactGeometry: undefined, verts: template.verts, faces: [], lines: [] });
     const baseGeometry = makeGeometry(), keptGeometry = makeGeometry();
     const cutGeometry = Array.from({ length: 4 }, () => makeGeometry());
     const lowerFloorGeometry = Array.from({ length: 2 }, () => makeGeometry());
