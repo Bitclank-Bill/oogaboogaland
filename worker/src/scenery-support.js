@@ -8,6 +8,7 @@ import { meshes, placements } from "./scenery-catalog.gen.js";
 const { triangleTop } = globalThis.BL.solidProps;
 const triangle = new Float64Array(9);
 const decoded = new Array(meshes.length);
+const ROUNDING = .001;
 
 function decode(data) {
   if (Uint8Array.fromBase64) return Uint8Array.fromBase64(data).buffer;
@@ -33,9 +34,7 @@ function place(p) {
 }
 
 export function scenerySupport(x, z, y, radius, floor) {
-  // A pose rounds each coordinate to the nearest millimetre. Bound the
-  // true footprint by two discs, including on steep faces at a leaf tip.
-  const reach = radius + .001, limit = y + .001;
+  const reach = radius + ROUNDING, limit = y + ROUNDING;
   for (let i = 0; i < placements.length; i++) {
     const p = placements[i], b = p.box;
     if (b[0] > x + reach || b[3] < x - reach || b[2] > z + reach || b[5] < z - reach ||
@@ -44,21 +43,25 @@ export function scenerySupport(x, z, y, radius, floor) {
     const v = p.vertices, t = p.indices;
     for (let j = 0; j < t.length; j += 3) {
       const a = t[j] * 3, b = t[j+1] * 3, c = t[j+2] * 3;
-      if (Math.max(v[a+1], v[b+1], v[c+1]) <= floor || Math.min(v[a+1], v[b+1], v[c+1]) > limit ||
+      const high = Math.max(v[a+1], v[b+1], v[c+1]);
+      if (high <= floor || Math.min(v[a+1], v[b+1], v[c+1]) > limit ||
           Math.max(v[a], v[b], v[c]) < x - reach || Math.min(v[a], v[b], v[c]) > x + reach ||
           Math.max(v[a+2], v[b+2], v[c+2]) < z - reach || Math.min(v[a+2], v[b+2], v[c+2]) > z + reach) continue;
       for (let k = 0; k < 3; k++) {
         triangle[k] = v[a+k]; triangle[3+k] = v[b+k]; triangle[6+k] = v[c+k];
       }
-      const top = triangleTop(triangle, x, z, reach, 1);
+      // Use the actual footprint for a fall. Expanding it can catch a
+      // different ledge on the way down.
+      const top = triangleTop(triangle, x, z, radius, 1);
       if (top <= limit) {
         if (top > floor) floor = top;
-      } else if (triangleTop(triangle, x, z, radius - .001, 1) <= limit &&
-          -triangleTop(triangle, x, z, reach, -1) <= limit) {
-        // The rounded edge can straddle the reported height. It cannot
-        // move a walker under an overhang onto the surface above.
-        return y;
-      }
+        if (floor >= y - ROUNDING) return floor;
+        if (high < y - ROUNDING || triangleTop(triangle, x, z, reach, 1) < y - ROUNDING) continue;
+      } else if (triangleTop(triangle, x, z, radius - ROUNDING, 1) > limit) continue;
+      // Each pose coordinate rounds to millimetres. At a steep tip the
+      // inner and outer discs can straddle the reported height. Only
+      // accept contact if the face reaches down to the player's feet.
+      if (-triangleTop(triangle, x, z, reach, -1) <= limit) return y;
     }
   }
   return floor;
