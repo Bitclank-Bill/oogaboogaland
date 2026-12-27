@@ -174,6 +174,41 @@ test("regression: the shared suit preserves existing inline backups, custom slee
   assert.equal(keys.size, 1);
 });
 
+test("contract: a shared head shell preserves both faces, exact inline backups and source stamps", t => {
+  const data = JSON.parse(text(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url)));
+  const picture = "data:image/png;base64,cGljdHVyZQ==";
+  const shells = new Set();
+  for (const [handle, hash] of [
+    ["2140data", "823c7a6ac902c770547dee11ae113744ee5eea718c5106890c8c2312bee7c64f"],
+    ["ibrihamturay-coder", "864d1c3d80aa49103ca18137207aaf3dbb320d797ad11294c7e3945391f3b605"]
+  ]) {
+    const repo = scratch(t), dir = join(repo, "character", handle);
+    mkdirSync(dir, { recursive: true });
+    data.character.github = data.character.handle = handle;
+    writeFileSync(join(dir, "character.json"), JSON.stringify(data));
+    writeFileSync(join(repo, "ooga.json"), JSON.stringify({ standard: 2, characters: [handle] }));
+    const row = ownerCast(handle, repo);
+    const out = join(scratch(t), "archive");
+    checkLegacy(handle, repo, row, picture, out);
+    cpSync(join(out, "character", handle, "legacy"), join(dir, "legacy"), { recursive: true });
+    const file = join(dir, "legacy", "voxel.js"), compact = text(file), keys = helperKeys(compact);
+    const shell = keys.filter(key => key.startsWith("headShell "));
+    assert.equal(shell.length, 1);
+    shells.add(shell[0]);
+    const original = expandCast(compact);
+    assert.equal(createHash("sha256").update(original).digest("hex"), hash);
+    const prior = rebuildCast(compact, keys.filter(key => key !== shell[0]));
+    assert.equal(expandHelpers(compact, original), expandCast(prior));
+    for (const version of [compact, prior]) {
+      writeFileSync(file, version);
+      assert.equal(checkLegacy(handle, repo, row, picture).get("voxel.js").toString(), version);
+    }
+    writeFileSync(file, prior.replace("v.set(5, 2, 6, C.shell)", "v.set(4, 2, 6, C.shell)"));
+    assert.throws(() => checkLegacy(handle, repo, row, picture), /Review legacy/);
+  }
+  assert.equal(shells.size, 1);
+});
+
 test("contract: a personal export requires a matching owner, source and empty destination", t => {
   const root = scratch(t), file = join(root, "bake.json"), out = join(root, "out");
   const handle = "w-s-bitcoin", source = text(new URL("../../src/characters/w-s-bitcoin.js", import.meta.url));
