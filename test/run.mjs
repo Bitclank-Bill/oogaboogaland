@@ -42067,10 +42067,12 @@ const keepPictures = { name: "keep pictures", why: "regression: every ship's pai
 } };
 const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebuilt and sent to the GPU every frame the visitor could not see it, a third of a phone's frame in Valhodl; and back from the halls it was measured where she had stood before, so she had no cloak; and the rest of her, six hundred thousand triangles, was still drawn into the shadows of views her shadow could not reach", run: async b => {
   const r = await b.evaluate(`(() => {
-    const s = BL.scenes.keep, o = __ooga, frey = s.debug.keep.scene.frey, P = WebGL2RenderingContext.prototype, up = P.bufferSubData;
+    const s = BL.scenes.keep, o = __ooga, frey = s.debug.keep.scene.frey, P = WebGL2RenderingContext.prototype, up = P.bufferSubData, store = P.texStorage2D, image = P.texImage2D;
     const now = performance.now, date = Date.now, at = performance.now(), day = Date.now();
-    let gl = null, sent = 0;
+    let gl = null, sent = 0, painted = 0;
     P.bufferSubData = function (...a) { gl = this; if (a[2]?.byteLength > 1e5) sent++; return up.apply(this, a); };
+    P.texStorage2D = function (...a) { painted++; return store.apply(this, a); };
+    P.texImage2D = function (...a) { painted++; return image.apply(this, a); };
     performance.now = () => at; Date.now = () => day;
     try {
       o.advance(1 / 60, 1 / 60);
@@ -42078,6 +42080,9 @@ const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebui
       const away = 10, base = 0, eye = { x: frey.at.x, y: 2, z: frey.at.z - away };
       const draw = (turn, opts = s.renderOpts) => { sent = 0; o.renderer.render(s.root, { ...s.camera, position: eye, target: { x: eye.x + Math.sin(base + turn) * 5, y: eye.y - 1.2, z: eye.z + Math.cos(base + turn) * 5 } }, opts); return sent; };
       const shot = () => { const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+      // The ships' pictures are painted and trimmed one a frame: they are done once two whole turns change none.
+      let settled = 0;
+      for (let i = 0; i < 600 && settled < 24; i++) { const was = painted; draw(i / 12 * Math.PI * 2); settled = painted === was ? settled + 1 : 0; }
       const rows = [];
       for (let k = 0; k < 12; k++) {
         const turn = k / 12 * Math.PI * 2;
@@ -42107,11 +42112,11 @@ const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebui
       slab.revision++;
       const cast = look(-14), stale = turned.reduce((n, v, i) => n + (Math.abs(v - cast[i]) > 2), 0);
       for (const geometry of [floor, slab]) o.renderer.releaseGeometry(geometry);
-      return { near: frey.node.children.some(n => n.geometry?.dynamic && n.geometry.faces.length > 40000), rows, stale, far };
-    } finally { P.bufferSubData = up; performance.now = now; Date.now = date; }
+      return { near: frey.node.children.some(n => n.geometry?.dynamic && n.geometry.faces.length > 40000), settled, rows, stale, far };
+    } finally { P.bufferSubData = up; P.texStorage2D = store; P.texImage2D = image; performance.now = now; Date.now = date; }
   })()`);
   record("keep cloth: Frey's cloth goes to the GPU in the frames that show it or its shadow, every view and shadow is the same as with it always sent and every shadow drawn, a view no shadow of hers reaches draws fewer, and it hangs on her at a new post",
-    r.near && r.rows[0].uploads > 0 && r.rows.filter(v => !v.uploads).length >= 4 && r.rows.filter(v => v.cast < v.all).length >= 4 && r.rows.every(v => v.same) && r.stale === 0 && r.far > 0 && r.far < 10, JSON.stringify(r));
+    r.near && r.settled === 24 && r.rows[0].uploads > 0 && r.rows.filter(v => !v.uploads).length >= 4 && r.rows.filter(v => v.cast < v.all).length >= 4 && r.rows.every(v => v.same) && r.stale === 0 && r.far > 0 && r.far < 10, JSON.stringify(r));
 } };
 scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, keepCloth, trip("keep", null, "bifrost")] });
 // A phone lets the old place go before it builds the next, but never between the yard and the halls, whose link would close.
