@@ -4413,6 +4413,7 @@ void main() {
       // Rig sources are read later and dynamic parts retain their vertices.
       // Static uploads overwrite every corner and index, even after page rebasing.
       const dynamic = !dataOnly && geometry.dynamic === true, staged = !dataOnly && !dynamic;
+      if (dynamic && geometry.settle) geometry.settle();
       const size = corners * stride, indexCount = triCount * 3;
       const Index = corners <= 65535 ? Uint16Array : Uint32Array;
       const out = staged ? takeMeshBuffer(size * 4 + indexCount * Index.BYTES_PER_ELEMENT) : new ArrayBuffer(size * 4);
@@ -4673,7 +4674,7 @@ void main() {
       return slice ? upload : upload(ibo);
     };
     const packDynamic = (x, y, z) => {
-      const unit = 511 / (Math.hypot(x, y, z) || 1);
+      const unit = 511 / (Math.sqrt(x * x + y * y + z * z) || 1);
       return (Math.round(x * unit) & 1023) | (Math.round(y * unit) & 1023) << 10 | (Math.round(z * unit) & 1023) << 20;
     };
     // The dynamic geometries this frame whose buffers lag their `revision`: `collect` lists them, `refreshSeen` writes
@@ -4714,9 +4715,25 @@ void main() {
       const part = rec.mesh, dyn = part && part.dynamic, geometry = rec.geometry;
       if (!dyn || dyn.revision === geometry.revision) return;
       dyn.revision = geometry.revision;
+      if (geometry.settle) geometry.settle();
       const verts = geometry.verts, faces = geometry.faces, smooth = dyn.smooth, floats = dyn.floats, words = dyn.words, cornerOf = dyn.cornerOf, stride = dyn.stride;
       if (smooth) smooth.fill(0);
-      for (let index = 0; index < faces.length; index++) {
+      // All quads, as every cloth and hide is: their corners read from one flat list, summed in the same order.
+      if (smooth && dyn.quads === undefined) {
+        dyn.quads = faces.every(f => f.i.length === 4) ? new (verts.length > 65535 * 3 ? Uint32Array : Uint16Array)(faces.length * 4) : null;
+        if (dyn.quads) for (let i = 0; i < faces.length; i++) dyn.quads.set(faces[i].i, i * 4);
+      }
+      const quads = smooth && dyn.quads;
+      if (quads) for (let q = 0; q < quads.length; q += 4) {
+        const a = quads[q] * 3, b = quads[q + 1] * 3, c = quads[q + 2] * 3, d = quads[q + 3] * 3;
+        const ax = verts[a], ay = verts[a + 1], az = verts[a + 2], bx = verts[b], by = verts[b + 1], bz = verts[b + 2];
+        const cx = verts[c], cy = verts[c + 1], cz = verts[c + 2], dx = verts[d], dy = verts[d + 1], dz = verts[d + 2];
+        const nx = (ay - by) * (az + bz) + (by - cy) * (bz + cz) + (cy - dy) * (cz + dz) + (dy - ay) * (dz + az);
+        const ny = (az - bz) * (ax + bx) + (bz - cz) * (bx + cx) + (cz - dz) * (cx + dx) + (dz - az) * (dx + ax);
+        const nz = (ax - bx) * (ay + by) + (bx - cx) * (by + cy) + (cx - dx) * (cy + dy) + (dx - ax) * (dy + ay);
+        smooth[a] += nx; smooth[a + 1] += ny; smooth[a + 2] += nz; smooth[b] += nx; smooth[b + 1] += ny; smooth[b + 2] += nz;
+        smooth[c] += nx; smooth[c + 1] += ny; smooth[c + 2] += nz; smooth[d] += nx; smooth[d + 1] += ny; smooth[d + 2] += nz;
+      } else for (let index = 0; index < faces.length; index++) {
         const f = faces[index].i;
         let nx = 0, ny = 0, nz = 0;
         for (let k = 0, m = f.length; k < m; k++) {
