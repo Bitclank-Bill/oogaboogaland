@@ -159,7 +159,8 @@
   const LIGHT_EYE = new BL.math.TransformVector({ x: 0, y: 0, z: 0 });
   // A mesh vertex in 32-bit words: its position (3 floats), its unit normal (10:10:10:2), its colour with the normal's
   // length in 32nds (4 bytes; the length marks water, lava, roads, the lake and voxel detail) and its emissive code
-  // (1 float). 24 bytes against the 40 of ten floats; a mirror source adds 3 floats and a rig's joint 1.
+  // (1 float). 24 bytes against the 40 of ten floats; a mirror source adds 3 floats and a rig's joint 1. A mesh with
+  // no lit face leaves the emissive code out (`dropEmissive`).
   const MESH_WORDS = 6;
   const LINE_STRIDE = 12;
   const MATRIX_MASKS = new Int32Array([630678, 497559, 988959, 495513, 1009263, 288049, 456438, 616809]);
@@ -4145,9 +4146,51 @@ void main() {
       while (capacity < size) capacity *= 2;
       return new ArrayBuffer(capacity);
     };
-    // A packed mesh vertex (MESH_WORDS), and an extra float attribute after it: [location, size].
-    const meshLayout = (extra) => {
-      const layout = [[0, 3, gl.FLOAT, false, 0], [1, 4, gl.INT_2_10_10_10_REV, true, 12], [2, 4, gl.UNSIGNED_BYTE, true, 16], [10, 1, gl.FLOAT, false, 20]];
+    // A mesh with no lit face goes up without its emissive word, a sixth of its vertices: the attribute left out reads
+    // its constant, 0. Moved down in place, once nothing else reads the words.
+    const dropEmissive = words => {
+      let o = 0;
+      for (let i = 0; i < words.length; i += MESH_WORDS) for (let k = 0; k < MESH_WORDS - 1; k++) words[o++] = words[i + k];
+      return words.subarray(0, o);
+    };
+    // Neighbouring faces of one colour and facing write the same corner again: every index moves to the first copy and
+    // the rest close up over it, in place. Returns how many corners are left. The table remembers recent corners only
+    // (a later one takes its slot), so a large mesh needs no large table, and like the staging buffer it is private
+    // across a pause.
+    const CORNER_SLOTS = 65536;
+    let spareCorners = null;
+    const shareCorners = function* (words, indices, stride, slice) {
+      const corners = words.length / stride, table = spareCorners || new Int32Array(CORNER_SLOTS);
+      spareCorners = null;
+      let slots = 256;
+      while (slots < corners * 2 && slots < CORNER_SLOTS) slots *= 2;
+      table.fill(0, 0, slots);
+      const moved = new indices.constructor(corners);
+      let kept = 0;
+      for (let v = 0, o = 0, to = 0; v < corners; v++, o += stride) {
+        if (slice && !(v & 4095)) yield* BL.buildTasks.pause(slice);
+        let hash = 0;
+        for (let k = 0; k < stride; k++) { hash = Math.imul(hash ^ words[o + k], 0x9E3779B1); hash ^= hash >>> 15; }
+        const slot = hash & (slots - 1), first = table[slot] - 1;
+        if (first >= 0) {
+          const at = first * stride;
+          let k = 0;
+          while (k < stride && words[at + k] === words[o + k]) k++;
+          if (k === stride) { moved[v] = first; continue; }
+        }
+        if (to !== o) for (let k = 0; k < stride; k++) words[to + k] = words[o + k];
+        to += stride;
+        moved[v] = kept++;
+        table[slot] = kept;
+      }
+      spareCorners = table;
+      if (kept < corners) for (let i = 0; i < indices.length; i++) indices[i] = moved[indices[i]];
+      return kept;
+    };
+    // A packed mesh vertex (MESH_WORDS, one fewer unless `lit`), and an extra float attribute after it: [location, size].
+    const meshLayout = (extra, lit = true) => {
+      const layout = [[0, 3, gl.FLOAT, false, 0], [1, 4, gl.INT_2_10_10_10_REV, true, 12], [2, 4, gl.UNSIGNED_BYTE, true, 16]];
+      if (lit) layout.push([10, 1, gl.FLOAT, false, 20]);
       if (extra) layout.push([extra[0], extra[1], gl.FLOAT, false, MESH_WORDS * 4]);
       return layout;
     };
@@ -4257,9 +4300,12 @@ void main() {
         }
       }
       if (n !== count || o !== size) return null;
+      const corners = yield* shareCorners(words, indices, MESH_WORDS, slice), used = words.subarray(0, corners * MESH_WORDS);
+      const elements = corners <= 65535 && Index === Uint32Array ? new Uint16Array(indices) : indices;
       return buffer => {
-        const more = far ? distantCostume(geometry, floats, indices) : null;
-        const part = makePart(words, MESH_WORDS * 4, meshLayout(null), buffer, more || indices);
+        const more = far ? distantCostume(geometry, floats.subarray(0, used.length), elements) : null;
+        const part = makePart(cache.lit ? used : dropEmissive(used), (cache.lit ? MESH_WORDS : MESH_WORDS - 1) * 4,
+          meshLayout(null, cache.lit), buffer, more || elements);
         if (more) { part.farCount = more.length - n; part.count = n; }
         part.restore = cache;
         part.voxel = cache.voxel; part.boxes = cache.boxes; part.span = cache.span;
@@ -4338,7 +4384,7 @@ void main() {
       // Remember its last written corner (plus one). Sharing only within the same source
       // index also keeps coincident points free to separate on a later dynamic revision.
       const last = smooth && !glossFaces && !glassFaces && corners > verts.length / 3 ? new Uint32Array(verts.length / 3) : null;
-      let finish = 0;
+      let finish = 0, lit = false;
       const put = (idx, nx, ny, nz, c, ci, e) => {
         const b = idx * 3;
         const prior = last ? last[idx] - 1 : -1;
@@ -4416,6 +4462,7 @@ void main() {
         const first = o / stride;
         // The mirror program reads this material slot as a reflection weight on glossy sheets.
         const material = geometry.gloss ? (f.glossScale ?? 1) : e;
+        if (material) lit = true;
         if (!smooth && !given && !source && !pigment) {
           // Flat corners share the exact packed normal, color and material. Quantize just once per face.
           const start = o;
@@ -4476,9 +4523,9 @@ void main() {
         }
       }
       corners = o / stride;
-      const used = o === words.length ? words : words.subarray(0, o);
+      let used = o === words.length ? words : words.subarray(0, o);
       if (corners <= 65535 && indices.BYTES_PER_ELEMENT === 4) indices = new Uint16Array(indices);
-      if (dataOnly) return { data: used, indices, voxel: gridded ? voxel : null };
+      if (dataOnly) return { data: used, indices, voxel: gridded ? voxel : null, lit };
       // A large baked mesh can straddle the whole view. Bound consecutive runs
       // of complete triangles in upload order, before a shared page rebases them.
       // No extra GPU storage, triangle sorting or second copy of the geometry.
@@ -4500,27 +4547,35 @@ void main() {
         boxes[at + 3] = x1; boxes[at + 4] = y1; boxes[at + 5] = z1;
       }
       const restore = remember ? yield* rememberUpload(geometry, used, indices, split, slice) : null;
+      if (!dynamic) {
+        corners = yield* shareCorners(used, indices, stride, slice);
+        used = used.subarray(0, corners * stride);
+        if (corners <= 65535 && indices.BYTES_PER_ELEMENT === 4) indices = new Uint16Array(indices);
+      }
       const upload = (buffer) => {
         const ordinary = crowdEnabled && !dynamic && !source && !road && n === plainCount && !geometry.lines.length;
         const far = ordinary && geometry.characterPart && n >= 3000 && !geometry.imageSurface &&
           !geometry.glassOpacity && !geometry.glass && !geometry.meshRig && !geometry.projective && !geometry.depthOffset
-          ? distantCostume(geometry, floats.subarray(0, o), indices) : null;
+          ? distantCostume(geometry, floats.subarray(0, used.length), indices) : null;
         const page = ordinary && !far && !voxel && (geometry.characterPart || geometry.compactGeometry) &&
           Object.keys(geometry).every(crowdField) ? crowdStorage(corners, indices.length) : null;
         // A near chair can still be tiny in the floor. Append the authored low mesh
         // once so either pass can draw the same instance stream with no extra VAO.
         const lod = geometry.smallDetail;
-        let vertices = used, elements = far || indices;
+        let vertices = used, elements = far || indices, emissive = lit;
         if (ordinary && !page && !far && lod?.owner === geometry && lod.floorPixels) {
           const low = buildMeshPart(lod.small, null, true);
           const combined = new Uint32Array(used.length + low.data.length);
           combined.set(used); combined.set(low.data, used.length);
-          vertices = combined.buffer;
+          vertices = combined; emissive ||= low.lit;
           elements = indexArray(combined.length / stride, n + low.indices.length);
           elements.set(indices);
           for (let i = 0; i < low.indices.length; i++) elements[n+i] = corners + low.indices[i];
         }
-        const part = makePart(vertices, stride * 4, meshLayout(source ? [9, 3] : null), buffer, elements, page);
+        // A shared page keeps one vertex size, so its parts still join into one draw.
+        const lean = !emissive && !page && !dynamic && !source;
+        const part = makePart(lean ? dropEmissive(vertices) : vertices, (lean ? stride - 1 : stride) * 4,
+          meshLayout(source ? [9, 3] : null, !lean), buffer, elements, page);
         if (staged && out.byteLength <= STAGING_LIMIT && (!spareMesh || spareMesh.byteLength < out.byteLength)) spareMesh = out;
         if (elements !== indices) { part.farCount = elements.length - n; part.count = n; }
         part.voxel = gridded ? voxel : null;
@@ -4530,7 +4585,7 @@ void main() {
         part.road = road;
         // Glass with no such face: the plain variant can shade it too, whole and in its own order (`drawGlass`).
         part.plainGlass = plainGlass;
-        if (restore && !page) part.restore = Object.assign(restore, { voxel: part.voxel, boxes, span, plainCount, road, plainGlass, far: !!far });
+        if (restore && !page) part.restore = Object.assign(restore, { voxel: part.voxel, boxes, span, plainCount, road, plainGlass, far: !!far, lit });
         if (dynamic) {
           // A clanker's sleeve has four private points per quad. Prove both
           // ownership and upload order once, using the spent normal scratch.
