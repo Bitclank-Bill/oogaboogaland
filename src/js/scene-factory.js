@@ -2698,6 +2698,8 @@
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,
     // Diagnostics observe the existing detached owner without reading model caches.
     get retainedGeometry() { return world ? world.factoryKeep : null; },
+    // The island holds the hall's meshes on the GPU (`factoryKeep`), so they stay there while it is built again.
+    carries: (id, set) => { if (id === "hub") factoryScene.allGeometry(set); },
     // The island, released, took the builders it kept warm with it: the next visit makes new meshes, so it lets go of these.
     cachesReleased() { if (world) world.factoryKeep = null; },
     get walkingToHub() { return walk.phase === WALK_OFF; },

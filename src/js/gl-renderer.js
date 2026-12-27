@@ -159,7 +159,8 @@
   const LIGHT_EYE = new BL.math.TransformVector({ x: 0, y: 0, z: 0 });
   // A mesh vertex in 32-bit words: its position (3 floats), its unit normal (10:10:10:2), its colour with the normal's
   // length in 32nds (4 bytes; the length marks water, lava, roads, the lake and voxel detail) and its emissive code
-  // (1 float). 24 bytes against the 40 of ten floats; a mirror source adds 3 floats and a rig's joint 1.
+  // (1 float). 24 bytes against the 40 of ten floats; a mirror source adds 3 floats and a rig's joint 1. A mesh with
+  // no lit face leaves the emissive code out (`dropEmissive`).
   const MESH_WORDS = 6;
   const LINE_STRIDE = 12;
   const MATRIX_MASKS = new Int32Array([630678, 497559, 988959, 495513, 1009263, 288049, 456438, 616809]);
@@ -514,6 +515,43 @@ vec3 quartzBands(vec3 p, float pixel) {
 }
 vec3 quartzDetail(vec3 p, float pixel) {
   return quartzGrain(p.zy*5.1+p.x*vec2(1.87,3.63),5.1*pixel);
+}`;
+  const BLOCK_SKY_GLSL = `// Geomagnetic curtains in world direction, under the clouds. Integer
+// harmonics keep the folds continuous across the azimuth seam. The sea
+// samples the same sky along its reflected ray.
+uniform vec4 uBlockSky; // strength, seconds, block seed, palette (-1 down, 1 up, 3 halving)
+vec3 blockCurtains(vec3 ray) {
+  float h = ray.y, a = atan(ray.x,ray.z);
+  float t = uBlockSky.y, seed = uBlockSky.z * 6.2831853;
+  vec3 sum = vec3(0.0);
+  float gold = step(2.5,uBlockSky.w);
+  for (int i=0;i<3;i++) {
+    float j = float(i);
+    float x = a + seed + .72*j + t*(.037-.009*j) + .13*h;
+    float fold = sin(4.0*x + .7*sin(x*7.0+t*.23));
+    float tendril = sin(11.0*x - .19*t + fold);
+    float base = .13 + .102*j + .083*fold + .028*tendril;
+    float y = h-base;
+    float f = x + .026*tendril + .12*fold + .03*sin(h*4.3+x*5.0+t*.31);
+    float weave = .5+.5*sin(77.0*f+4.0*sin(23.0*f)+j);
+    float sparks = .5+.5*sin(181.0*f-2.0*sin(36.0*f)+t*.16);
+    float weight = .5+.5*sin(5.0*x+.4*t+j+fold);
+    float veil = smoothstep(-.015,.012,y)*exp2(-max(0.0,y)*(12.0-5.0*weight));
+    float edge = exp2(-abs(y)*79.0);
+    vec3 low = mix(vec3(.05,.98,.71),vec3(.09,.54,1.0),j*.42);
+    low = mix(low,vec3(1.0,.61,.09),gold*(1.0-.3*j));
+    vec3 high = mix(vec3(.64,.22,.98),vec3(.99,.32,.16),gold);
+    if (uBlockSky.w == -1.0) {
+      low = vec3(.12,1.0,.26);
+      high = vec3(.015,.79,.38);
+    } else if (uBlockSky.w == 1.0) {
+      low = vec3(1.0,.105,.055);
+      high = vec3(.93,.015,.14);
+    }
+    vec3 tint = mix(low,high,smoothstep(.018,.24,y));
+    sum += tint*(.38+.62*weight)*(.47*edge+veil*(.38+.29*weave+.12*sparks));
+  }
+  return sum * uBlockSky.x * smoothstep(.0,.065,h) * (1.0-smoothstep(.63,.94,h));
 }`;
   const MESH_FS = `#version 300 es
 precision highp float;
@@ -1055,8 +1093,10 @@ float frostSurface(inout vec3 base, inout float emission, float progress) {
 uniform vec4 uWaterLamps;
 uniform vec4 uWaterShore;
 uniform float uSummitZ;
+// The same water as a brew in a pot (geometry.waterWarm): its waves drawn in to the pot's size, and its light orange.
+uniform float uWaterWarm;
 vec3 moonlitWater(out vec3 bright) {
-  vec2 p=vWorld.xz, footprint=fwidth(p);
+  vec2 p=vWorld.xz*(1.+2.4*uWaterWarm), footprint=fwidth(p);
   float pixel=max(footprint.x,footprint.y);
   float swell=1.0-smoothstep(.42,3.5,pixel);
   float fine=1.0-smoothstep(.05,.46,pixel);
@@ -1218,6 +1258,12 @@ vec3 moonlitWater(out vec3 bright) {
     light+=vec3(.99,.55,.19)*shimmer*(pane+.67*windowBand+.26*slit);
     light+=vec3(.06,.52,.46)*shimmer*pane*(1.0-smoothstep(1.,3.1,height));
   }
+  if (uWaterWarm>0.) {
+    float body=max(col.r,max(col.g,col.b)), shine=max(light.r,max(light.g,light.b));
+    float crease=smoothstep(.02,.34,chop+.7*crossSea+.12*setWave);
+    col=mix(vec3(.30,.075,.008),vec3(.98,.40,.05),clamp(1.35*body+.38*crease,0.,1.));
+    light=vec3(1.,.66,.26)*(.75*shine+.16*crease);
+  }
   float haze=.49*smoothstep(35.0,175.0,length(uEye-vWorld));
   light+=vec3(.16,.24,.35)*silver*(.4+facet)*fine;
   bright=light*(.48*(1.0-haze));
@@ -1293,6 +1339,7 @@ vec3 codefall(vec3 lit, vec3 n, float ice, out vec3 bright, out float alpha) {
   bright = (bright * sheet * (1.0-shade) + glyphColor * code * (.19+.17*tip+.19*frost)) / max(alpha,.01);
   return (water * sheet + glyphColor * code * (1.0-sheet)) / alpha;
 }
+${BLOCK_SKY_GLSL}
 ${BL.dsbWater.shader}
 // The pool uses the waterfall's luminous blue blocks and small square foam flecks.
 // World-space cells continue across the lake/stream join; wave geometry still changes their lighting.
@@ -1841,10 +1888,14 @@ void main() {
       float key=pow(max(0.,dot(reflected,vec3(-.44,.86,.26))),24.);
       float line=1.-smoothstep(.015,.115,abs(reflected.y-.57+.065*(g0-.5)));
       float light=.71+dot(n,vec3(-.17,.28,.07));
-      vec3 blue=mix(vec3(.012,.18,.54),vec3(.21,.70,1.),smoothstep(.19,.86,cloud));
-      litIce=blue*light+vec3(.35,.52,.55)*vein;
-      litIce+=vec3(.23,.38,.49)*(.10*sky+.68*grazing*grazing+.09*relief);
-      litIce+=vec3(.77,.94,1.)*(.52*key+.18*line);
+      // Orange faces (the Citadel Dice) are the same ice in amber.
+      float amber=uFrostZ.y==0. && uFrostZ.w==0. ? smoothstep(.3,.5,vColor.r-vColor.b) : 0.;
+      icy=max(icy,amber);
+      vec3 body=mix(mix(vec3(.012,.18,.54),vec3(.21,.70,1.),smoothstep(.19,.86,cloud)),
+                    mix(vec3(.58,.11,.006),vec3(1.,.47,.05),smoothstep(.19,.86,cloud)),amber);
+      litIce=body*light+mix(vec3(.35,.52,.55),vec3(.62,.50,.24),amber)*vein;
+      litIce+=mix(vec3(.23,.38,.49),vec3(.49,.29,.10),amber)*(.10*sky+.68*grazing*grazing+.09*relief);
+      litIce+=mix(vec3(.77,.94,1.),vec3(1.,.90,.70),amber)*(.52*key+.18*line);
     }
     if (uFrostSkin.w > 0.) {
       // Fold broad strata across the rock, then split them along the
@@ -2189,7 +2240,7 @@ void main() {
   const ORDINARY_MESH_FS = derive(MESH_FS, ["flat in vec4 vVoxel;", "uniform vec4 uVoxel;"], [/\bvVoxel\b/g, "uVoxel"]);
   // The camera's depth pre-pass: the mesh shader's cuts and nothing else, the rest compiled away.
   const DEPTH_MESH_FS = ORDINARY_MESH_FS.slice(0, ORDINARY_MESH_FS.indexOf("void main() {")) + "void main() {\n  if (clipped()) discard;\n}";
-  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uFirelight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uSummitZ", "uChrome", "uPolishedStone", "uCarvedIce", "uQuartzSkin", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
+  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uFirelight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uWaterWarm", "uSummitZ", "uChrome", "uPolishedStone", "uCarvedIce", "uQuartzSkin", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uBlockSky", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
   const ORDINARY_SHADOW_VS = derive(SHADOW_VS, [RIG_GLSL, ""], ["rigMatrix(mat4(aM0, aM1, aM2, aM3))", "mat4(aM0, aM1, aM2, aM3)"],
     ["layout(location=6) in vec4 aM3;\n\n", "layout(location=6) in vec4 aM3;\n"]);
   const LINE_VS = `#version 300 es
@@ -2810,43 +2861,7 @@ float moonAlbedo(vec2 p) {
   albedo += moonCrater(p, vec2(-0.65, 0.43), 0.012); // Aristarchus
   return clamp(albedo, 0.4, 1.0);
 }
-// Geomagnetic curtains in world direction, under the clouds. Integer
-// harmonics keep the folds continuous across the azimuth seam. The sea
-// samples the same sky along its reflected ray.
-uniform vec4 uBlockSky; // strength, seconds, block seed, palette (-1 down, 1 up, 3 halving)
-vec3 blockCurtains(vec3 ray) {
-  float h = ray.y, a = atan(ray.x,ray.z);
-  float t = uBlockSky.y, seed = uBlockSky.z * 6.2831853;
-  vec3 sum = vec3(0.0);
-  float gold = step(2.5,uBlockSky.w);
-  for (int i=0;i<3;i++) {
-    float j = float(i);
-    float x = a + seed + .72*j + t*(.037-.009*j) + .13*h;
-    float fold = sin(4.0*x + .7*sin(x*7.0+t*.23));
-    float tendril = sin(11.0*x - .19*t + fold);
-    float base = .13 + .102*j + .083*fold + .028*tendril;
-    float y = h-base;
-    float f = x + .026*tendril + .12*fold + .03*sin(h*4.3+x*5.0+t*.31);
-    float weave = .5+.5*sin(77.0*f+4.0*sin(23.0*f)+j);
-    float sparks = .5+.5*sin(181.0*f-2.0*sin(36.0*f)+t*.16);
-    float weight = .5+.5*sin(5.0*x+.4*t+j+fold);
-    float veil = smoothstep(-.015,.012,y)*exp2(-max(0.0,y)*(12.0-5.0*weight));
-    float edge = exp2(-abs(y)*79.0);
-    vec3 low = mix(vec3(.05,.98,.71),vec3(.09,.54,1.0),j*.42);
-    low = mix(low,vec3(1.0,.61,.09),gold*(1.0-.3*j));
-    vec3 high = mix(vec3(.64,.22,.98),vec3(.99,.32,.16),gold);
-    if (uBlockSky.w == -1.0) {
-      low = vec3(.12,1.0,.26);
-      high = vec3(.015,.79,.38);
-    } else if (uBlockSky.w == 1.0) {
-      low = vec3(1.0,.105,.055);
-      high = vec3(.93,.015,.14);
-    }
-    vec3 tint = mix(low,high,smoothstep(.018,.24,y));
-    sum += tint*(.38+.62*weight)*(.47*edge+veil*(.38+.29*weave+.12*sparks));
-  }
-  return sum * uBlockSky.x * smoothstep(.0,.065,h) * (1.0-smoothstep(.63,.94,h));
-}
+${BLOCK_SKY_GLSL}
 void main() {
   vec4 far = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec3 d = normalize(far.xyz / far.w);
@@ -3960,8 +3975,8 @@ void main() {
       gl.deleteBuffer(rec.ibo);
       const surface = rec.geometry.imageSurface;
       if (surface?.sharedAtlas && atlasRecords.get(surface.canvas) === rec) atlasRecords.delete(surface.canvas);
-      if (rec.imageTexture) { gl.deleteTexture(rec.imageTexture); imageTextures--; rec.imageTexture = null; }
-      if (rec.glazingTexture) { gl.deleteTexture(rec.glazingTexture); imageTextures--; }
+      if (rec.imageTexture) { dropPicture(rec.imageTexture, rec.pictureShare); rec.imageTexture = rec.pictureShare = null; }
+      if (rec.glazingTexture) { dropPicture(rec.glazingTexture, rec.glazingShare); rec.glazingTexture = rec.glazingShare = null; }
       rec.imageElement = null; rec.imageBlocked = null;
       if (rec.rippleBodyTexture) { gl.deleteTexture(rec.rippleBodyTexture); rippleBodyTextures--; rec.rippleBodyTexture = null; }
       rec.rippleBodyState = null;
@@ -4143,9 +4158,69 @@ void main() {
       while (capacity < size) capacity *= 2;
       return new ArrayBuffer(capacity);
     };
-    // A packed mesh vertex (MESH_WORDS), and an extra float attribute after it: [location, size].
-    const meshLayout = (extra) => {
-      const layout = [[0, 3, gl.FLOAT, false, 0], [1, 4, gl.INT_2_10_10_10_REV, true, 12], [2, 4, gl.UNSIGNED_BYTE, true, 16], [10, 1, gl.FLOAT, false, 20]];
+    // A mesh with no lit face goes up without its emissive word, a sixth of its vertices: the attribute left out reads
+    // its constant, 0. Moved down in place, once nothing else reads the words.
+    const dropEmissive = words => {
+      let o = 0;
+      for (let i = 0; i < words.length; i += MESH_WORDS) for (let k = 0; k < MESH_WORDS - 1; k++) words[o++] = words[i + k];
+      return words.subarray(0, o);
+    };
+    // Neighbouring faces of one colour and facing write the same corner again: every index moves to the first copy and
+    // the rest close up over it, in place. Returns how many corners are left. The table remembers recent corners only
+    // (a later one takes its slot), so a large mesh needs no large table. Its scratch is kept from mesh to mesh and, like
+    // the staging buffer, is private across a pause: `moved` holds where each corner went, after the table's slots.
+    const CORNER_BITS = 16, CORNER_SLOTS = 1 << CORNER_BITS, MOVED_LIMIT = 262144;
+    let spareCorners = null;
+    // Corners `from` to `end`, a plain function: engines run a hot loop slowly inside a generator.
+    const shareRun = (words, stride, table, bits, from, end, kept) => {
+      for (let v = from, o = from * stride; v < end; v++, o += stride) {
+        const x = words[o], y = words[o + 1], z = words[o + 2], normal = words[o + 3], color = words[o + 4], lit = words[o + 5];
+        const hash = Math.imul(x ^ color, 0x9E3779B1) + Math.imul(y ^ normal, 0x85EBCA77) + Math.imul(z ^ lit, 0xC2B2AE3D);
+        const slot = Math.imul(hash ^ hash >>> 15, 0x27D4EB2F) >>> 32 - bits, first = table[slot];
+        if (first) {
+          const at = (first - 1) * stride;
+          if (words[at] === x && words[at + 1] === y && words[at + 2] === z && words[at + 3] === normal && words[at + 4] === color && words[at + 5] === lit) {
+            let k = MESH_WORDS;
+            while (k < stride && words[at + k] === words[o + k]) k++;
+            if (k === stride) { table[CORNER_SLOTS + v] = first - 1; continue; }
+          }
+        }
+        const to = kept * stride;
+        if (to !== o) {
+          words[to] = x; words[to + 1] = y; words[to + 2] = z; words[to + 3] = normal; words[to + 4] = color; words[to + 5] = lit;
+          for (let k = MESH_WORDS; k < stride; k++) words[to + k] = words[o + k];
+        }
+        table[CORNER_SLOTS + v] = kept++;
+        table[slot] = kept;
+      }
+      return kept;
+    };
+    const shareCorners = function* (words, indices, stride, slice) {
+      const corners = words.length / stride;
+      let bits = 8;
+      while (bits < CORNER_BITS && 1 << bits < corners * 2) bits++;
+      let table = spareCorners;
+      spareCorners = null;
+      if (!table || table.length < CORNER_SLOTS + corners) {
+        let room = 16384;
+        while (room < corners) room *= 2;
+        table = new Uint32Array(CORNER_SLOTS + (corners > MOVED_LIMIT ? corners : room));
+      }
+      table.fill(0, 0, 1 << bits);
+      let kept = 0;
+      for (let from = 0; from < corners; from += 4096) {
+        if (slice) yield* BL.buildTasks.pause(slice);
+        kept = shareRun(words, stride, table, bits, from, Math.min(corners, from + 4096), kept);
+      }
+      if (kept < corners) moveIndices(indices, table);
+      if (table.length <= CORNER_SLOTS + MOVED_LIMIT && (!spareCorners || spareCorners.length < table.length)) spareCorners = table;
+      return kept;
+    };
+    const moveIndices = (indices, table) => { for (let i = 0; i < indices.length; i++) indices[i] = table[CORNER_SLOTS + indices[i]]; };
+    // A packed mesh vertex (MESH_WORDS, one fewer unless `lit`), and an extra float attribute after it: [location, size].
+    const meshLayout = (extra, lit = true) => {
+      const layout = [[0, 3, gl.FLOAT, false, 0], [1, 4, gl.INT_2_10_10_10_REV, true, 12], [2, 4, gl.UNSIGNED_BYTE, true, 16]];
+      if (lit) layout.push([10, 1, gl.FLOAT, false, 20]);
       if (extra) layout.push([extra[0], extra[1], gl.FLOAT, false, MESH_WORDS * 4]);
       return layout;
     };
@@ -4255,9 +4330,12 @@ void main() {
         }
       }
       if (n !== count || o !== size) return null;
+      const corners = yield* shareCorners(words, indices, MESH_WORDS, slice), used = words.subarray(0, corners * MESH_WORDS);
+      const elements = corners <= 65535 && Index === Uint32Array ? new Uint16Array(indices) : indices;
       return buffer => {
-        const more = far ? distantCostume(geometry, floats, indices) : null;
-        const part = makePart(words, MESH_WORDS * 4, meshLayout(null), buffer, more || indices);
+        const more = far ? distantCostume(geometry, floats.subarray(0, used.length), elements) : null;
+        const part = makePart(cache.lit ? used : dropEmissive(used), (cache.lit ? MESH_WORDS : MESH_WORDS - 1) * 4,
+          meshLayout(null, cache.lit), buffer, more || elements);
         if (more) { part.farCount = more.length - n; part.count = n; }
         part.restore = cache;
         part.voxel = cache.voxel; part.boxes = cache.boxes; part.span = cache.span;
@@ -4267,29 +4345,65 @@ void main() {
       };
     };
     const buildMeshPart = (geometry, ibo, dataOnly = false, cache = false) => meshSteps(geometry, ibo, dataOnly, null, cache).next().value;
+    // The face fields `meshSteps` draws by, corners and colour aside: a packed mesh's other columns stay unread.
+    const MESH_FIELDS = ["water", "lake", "road", "emissive", "matrixCave", "matrixLocalGlyphSurface", "matrixWorldGlyphSurface", "matrixPermanentFallback", "glossScale"];
+    // Positions come as plain, 32-bit and 64-bit arrays. Safari looks up every read afresh on a line that meets more than
+    // one kind, so the builder reads 64-bit ones alone; its copy is kept from mesh to mesh as the staging buffer is.
+    let sparePositions = null;
+    const positionsOf = verts => {
+      if (verts instanceof Float64Array) return verts;
+      let held = sparePositions;
+      sparePositions = null;
+      if (!held || held.length < verts.length) held = new Float64Array(verts.length);
+      held.set(verts);
+      return held;
+    };
+    const length3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z);
+    // Faces `run(from, end)` at a time, a plain function: engines run a hot loop slowly inside a generator.
+    const faceRuns = function* (run, from, end, slice) {
+      for (; from < end; from += 256 - (from & 255)) {
+        if (slice) yield* BL.buildTasks.pause(slice);
+        run(from, Math.min(end, from + 256 - (from & 255)));
+      }
+    };
     // Keep only private CPU data across a pause. A cancelled approach owns no GL objects, and a draw
     // that reaches this geometry meanwhile can build its record normally.
     const meshSteps = function* (geometry, ibo, dataOnly, slice, cache = false) {
-      const { verts, faces } = geometry;
+      const { faces } = geometry, faceCount = faces.length;
       const packed = geometry.compactGeometry && BL.compactGeometry.storageOf(geometry);
-      // A packed mesh gives its corners and colour straight from its arrays (`m` of `ids` from `base`); its
-      // other fields sit in columns, rewritten only where a face differs from the last one read.
-      const fields = packed ? BL.compactGeometry.createFields(packed) : null;
-      const readFace = index => fields ? BL.compactGeometry.readFields(packed, index, fields) : faces[index];
-      let triCount = 0, corners = 0;
-      for (let index = 0; index < faces.length; index++) {
-        if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-        const size = packed ? packed.offsets[index + 1] - packed.offsets[index] : faces[index].i.length;
-        if (size > 2) { triCount += size - 2; corners += size; }
-      }
+      // A packed mesh gives its corners (`readCorners`) and colour straight from its arrays; its other fields sit in
+      // columns, rewritten only where a face differs from the last one read.
+      const fields = packed ? BL.compactGeometry.createFields(packed, MESH_FIELDS) : null;
+      const readFace = index => fields ? BL.compactGeometry.readFields(index, fields) : faces[index];
+      let triCount = 0, corners = 0, widest = 0;
+      yield* faceRuns((from, end) => {
+        for (let index = from; index < end; index++) {
+          const size = packed ? packed.offsets[index + 1] - packed.offsets[index] : faces[index].i.length;
+          if (size > widest) widest = size;
+          if (size > 2) { triCount += size - 2; corners += size; }
+        }
+      }, 0, faceCount, slice);
       if (!triCount) return null;
+      const vertexCount = geometry.verts.length / 3, verts = positionsOf(geometry.verts);
+      // The face being read: its corners' vertices, `readCorners` returning how many.
+      const ids = new Uint32Array(widest);
+      const readCorners = index => {
+        if (packed) {
+          const base = packed.offsets[index], m = packed.offsets[index + 1] - base, all = packed.indices;
+          for (let k = 0; k < m; k++) ids[k] = all[base + k];
+          return m;
+        }
+        const own = faces[index].i, m = own.length;
+        for (let k = 0; k < m; k++) ids[k] = own[k];
+        return m;
+      };
       const source = geometry.mirrorSource, stride = source ? MESH_WORDS + 3 : MESH_WORDS;
       // A voxel geometry names its grid; a face whose corners all sit on it gets block detail, flagged by a doubled
       // normal. Faces moved off the grid after the build (a shift, a scale, a merged prop) simply go without.
       const voxel = geometry.voxel || null;
-      const onGrid = (ids, base, m) => {
+      const onGrid = m => {
         for (let k = 0; k < m; k++) for (let a = 0; a < 3; a++) {
-          const t = (verts[ids[base + k] * 3 + a] - voxel[1 + a]) / voxel[0];
+          const t = (verts[ids[k] * 3 + a] - voxel[1 + a]) / voxel[0];
           if (Math.abs(t - Math.round(t)) > 1e-3) return false;
         }
         return true;
@@ -4307,23 +4421,23 @@ void main() {
       let n = 0;
       // A `smooth` geometry shades with vertex normals: each face's area-weighted Newell normal summed into the
       // vertices it uses, once at upload (cartoon foliage reads as soft round clumps, not facets).
-      const smooth = geometry.smooth ? new Float32Array(verts.length) : null;
+      const smooth = geometry.smooth ? new Float32Array(vertexCount * 3) : null;
       // `normals` (one per vertex, all zeros for "not set") wins over both: foliage cards light as one soft mass by
       // taking the direction out of their canopy instead of their own facing.
       const given = geometry.normals || null;
-      if (smooth) for (let index = 0; index < faces.length; index++) {
-        if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-        const ids = packed ? packed.indices : faces[index].i, base = packed ? packed.offsets[index] : 0;
-        const m = packed ? packed.offsets[index + 1] - base : ids.length;
-        let nx = 0, ny = 0, nz = 0;
-        for (let k = 0; k < m; k++) {
-          const a = ids[base + k] * 3, b = ids[base + (k + 1) % m] * 3;
-          nx += (verts[a + 1] - verts[b + 1]) * (verts[a + 2] + verts[b + 2]);
-          ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
-          nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
+      if (smooth) yield* faceRuns((from, end) => {
+        for (let index = from; index < end; index++) {
+          const m = readCorners(index);
+          let nx = 0, ny = 0, nz = 0;
+          for (let k = 0; k < m; k++) {
+            const a = ids[k] * 3, b = ids[k + 1 < m ? k + 1 : 0] * 3;
+            nx += (verts[a + 1] - verts[b + 1]) * (verts[a + 2] + verts[b + 2]);
+            ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
+            nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
+          }
+          for (let k = 0; k < m; k++) { const at = ids[k] * 3; smooth[at] += nx; smooth[at + 1] += ny; smooth[at + 2] += nz; }
         }
-        for (let k = 0; k < m; k++) { const idx = ids[base + k]; smooth[idx * 3] += nx; smooth[idx * 3 + 1] += ny; smooth[idx * 3 + 2] += nz; }
-      }
+      }, 0, faceCount, slice);
       let o = 0;
       // A `dynamic` geometry (smooth, plain faces) rewrites its vertices in place, bumping `revision`: each corner's vertex
       // is kept so `refreshDynamic` can write new positions and vertex normals into the same buffer.
@@ -4335,8 +4449,8 @@ void main() {
       // A smooth vertex has one shading normal, but can meet several colours and materials.
       // Remember its last written corner (plus one). Sharing only within the same source
       // index also keeps coincident points free to separate on a later dynamic revision.
-      const last = smooth && !glossFaces && !glassFaces && corners > verts.length / 3 ? new Uint32Array(verts.length / 3) : null;
-      let finish = 0;
+      const last = smooth && !glossFaces && !glassFaces && corners > vertexCount ? new Uint32Array(vertexCount) : null;
+      let finish = 0, lit = false;
       const put = (idx, nx, ny, nz, c, ci, e) => {
         const b = idx * 3;
         const prior = last ? last[idx] - 1 : -1;
@@ -4359,10 +4473,10 @@ void main() {
           if (given && (given[b] || given[b + 1] || given[b + 2])) {
             nx = given[b]; ny = given[b + 1]; nz = given[b + 2];
           } else if (smooth) {
-            const l = Math.hypot(smooth[b], smooth[b + 1], smooth[b + 2]) || 1;
+            const l = length3(smooth[b], smooth[b + 1], smooth[b + 2]) || 1;
             nx = smooth[b] / l; ny = smooth[b + 1] / l; nz = smooth[b + 2] / l;
           }
-          const length = Math.hypot(nx, ny, nz), unit = length ? 511 / length : 0;
+          const length = length3(nx, ny, nz), unit = length ? 511 / length : 0;
           words[o + 3] = (Math.round(nx * unit) & 1023) | (Math.round(ny * unit) & 1023) << 10 | (Math.round(nz * unit) & 1023) << 20;
           bytes[at + 3] = finish || length * 32;
         }
@@ -4373,8 +4487,7 @@ void main() {
       };
       const writeFace = (f, index) => {
         finish = index < glassFaces ? 40 : index < glossFaces ? 48 : 0;
-        const ids = packed ? packed.indices : f.i, base = packed ? packed.offsets[index] : 0;
-        const m = packed ? packed.offsets[index + 1] - base : ids.length;
+        const m = readCorners(index);
         const extra = packed ? packed.colorExtras.get(index) : f.color;
         const color = packed && !extra ? packed.colors : extra, ci = packed && !extra ? index * 3 : 0;
         // Newell's method, stable when leading vertices coincide.
@@ -4383,12 +4496,12 @@ void main() {
         // still run below, as gridded faces determine the part's voxel uniform.
         if (!smooth) {
           for (let k = 0; k < m; k++) {
-            const a = ids[base + k] * 3, b = ids[base + (k + 1) % m] * 3;
+            const a = ids[k] * 3, b = ids[k + 1 < m ? k + 1 : 0] * 3;
             nx += (verts[a + 1] - verts[b + 1]) * (verts[a + 2] + verts[b + 2]);
             ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
             nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
           }
-          const len = Math.hypot(nx, ny, nz) || 1;
+          const len = length3(nx, ny, nz) || 1;
           nx /= len;
           ny /= len;
           nz /= len;
@@ -4402,7 +4515,7 @@ void main() {
           nx *= surface;
           ny *= surface;
           nz *= surface;
-        } else if (voxel && onGrid(ids, base, m)) {
+        } else if (voxel && onGrid(m)) {
           nx *= 2;
           ny *= 2;
           nz *= 2;
@@ -4414,12 +4527,13 @@ void main() {
         const first = o / stride;
         // The mirror program reads this material slot as a reflection weight on glossy sheets.
         const material = geometry.gloss ? (f.glossScale ?? 1) : e;
+        if (material) lit = true;
         if (!smooth && !given && !source && !pigment) {
           // Flat corners share the exact packed normal, color and material. Quantize just once per face.
           const start = o;
-          put(ids[base], nx, ny, nz, color, ci, material);
+          put(ids[0], nx, ny, nz, color, ci, material);
           for (let k = 1; k < m; k++) {
-            const b = ids[base + k] * 3;
+            const b = ids[k] * 3;
             floats[o] = verts[b]; floats[o + 1] = verts[b + 1]; floats[o + 2] = verts[b + 2];
             words[o + 3] = words[start + 3]; words[o + 4] = words[start + 4]; words[o + 5] = words[start + 5];
             o += stride;
@@ -4430,12 +4544,12 @@ void main() {
             indices[n++] = first + k + 1;
           }
         } else {
-          const a = put(ids[base], nx, ny, nz, color, ci, material);
-          let b = put(ids[base + 1], nx, ny, nz, color, ci, material);
+          const a = put(ids[0], nx, ny, nz, color, ci, material);
+          let b = put(ids[1], nx, ny, nz, color, ci, material);
           for (let k = 2; k < m; k++) {
             indices[n++] = a;
             indices[n++] = b;
-            b = put(ids[base + k], nx, ny, nz, color, ci, material);
+            b = put(ids[k], nx, ny, nz, color, ci, material);
             indices[n++] = b;
           }
         }
@@ -4444,39 +4558,39 @@ void main() {
       // pass draws that range through it and the rest through the full shader. Blended meshes keep their face order.
       const special = (f) => f.water || f.lake || f.matrixCave || f.matrixLocalGlyphSurface || f.matrixWorldGlyphSurface || f.matrixPermanentFallback;
       const remember = cache && !dynamic && !source && !geometry.imageSurface && !geometry.foliageLods && !geometry.smallDetail &&
-        !geometry.projective && !geometry.reflector && faces.length >= 64;
+        !geometry.projective && !geometry.reflector && faceCount >= 64;
       let split = null;
       let road = false, plainCount = 0, plainGlass = !!geometry.glass;
       if (dataOnly || geometry.glass || geometry.glassOpacity || geometry.matrixGlyph || geometry.matrixRevealBacking) {
-        for (let index = 0; index < faces.length; index++) {
-          if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-          const f = readFace(index); if (plainGlass && special(f)) plainGlass = false; writeFace(f, index);
-        }
+        yield* faceRuns((from, end) => {
+          for (let index = from; index < end; index++) { const f = readFace(index); if (plainGlass && special(f)) plainGlass = false; writeFace(f, index); }
+        }, 0, faceCount, slice);
       } else {
-        let firstSpecial = faces.length;
-        for (let index = 0; index < faces.length; index++) {
-          if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-          const f = readFace(index);
-          if (f.road) road = true;
-          if (!special(f)) writeFace(f, index);
-          else {
-            if (firstSpecial === faces.length) {
-              firstSpecial = index;
-              if (remember) split = new Uint8Array(Math.ceil(faces.length / 8));
+        let firstSpecial = faceCount;
+        yield* faceRuns((from, end) => {
+          for (let index = from; index < end; index++) {
+            const f = readFace(index);
+            if (f.road) road = true;
+            if (!special(f)) writeFace(f, index);
+            else {
+              if (firstSpecial === faceCount) {
+                firstSpecial = index;
+                if (remember) split = new Uint8Array(Math.ceil(faceCount / 8));
+              }
+              if (split) split[index >> 3] |= 1 << (index & 7);
             }
-            if (split) split[index >> 3] |= 1 << (index & 7);
           }
-        }
+        }, 0, faceCount, slice);
         plainCount = n;
-        for (let index = firstSpecial; index < faces.length; index++) {
-          if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-          const f = readFace(index); if (special(f)) writeFace(f, index);
-        }
+        yield* faceRuns((from, end) => {
+          for (let index = from; index < end; index++) { const f = readFace(index); if (special(f)) writeFace(f, index); }
+        }, firstSpecial, faceCount, slice);
       }
+      if (verts !== geometry.verts && verts.byteLength <= STAGING_LIMIT / 2 && (!sparePositions || sparePositions.length < verts.length)) sparePositions = verts;
       corners = o / stride;
-      const used = o === words.length ? words : words.subarray(0, o);
+      let used = o === words.length ? words : words.subarray(0, o);
       if (corners <= 65535 && indices.BYTES_PER_ELEMENT === 4) indices = new Uint16Array(indices);
-      if (dataOnly) return { data: used, indices, voxel: gridded ? voxel : null };
+      if (dataOnly) return { data: used, indices, voxel: gridded ? voxel : null, lit };
       // A large baked mesh can straddle the whole view. Bound consecutive runs
       // of complete triangles in upload order, before a shared page rebases them.
       // No extra GPU storage, triangle sorting or second copy of the geometry.
@@ -4498,27 +4612,35 @@ void main() {
         boxes[at + 3] = x1; boxes[at + 4] = y1; boxes[at + 5] = z1;
       }
       const restore = remember ? yield* rememberUpload(geometry, used, indices, split, slice) : null;
+      if (!dynamic) {
+        corners = yield* shareCorners(used, indices, stride, slice);
+        used = used.subarray(0, corners * stride);
+        if (corners <= 65535 && indices.BYTES_PER_ELEMENT === 4) indices = new Uint16Array(indices);
+      }
       const upload = (buffer) => {
         const ordinary = crowdEnabled && !dynamic && !source && !road && n === plainCount && !geometry.lines.length;
         const far = ordinary && geometry.characterPart && n >= 3000 && !geometry.imageSurface &&
           !geometry.glassOpacity && !geometry.glass && !geometry.meshRig && !geometry.projective && !geometry.depthOffset
-          ? distantCostume(geometry, floats.subarray(0, o), indices) : null;
+          ? distantCostume(geometry, floats.subarray(0, used.length), indices) : null;
         const page = ordinary && !far && !voxel && (geometry.characterPart || geometry.compactGeometry) &&
           Object.keys(geometry).every(crowdField) ? crowdStorage(corners, indices.length) : null;
         // A near chair can still be tiny in the floor. Append the authored low mesh
         // once so either pass can draw the same instance stream with no extra VAO.
         const lod = geometry.smallDetail;
-        let vertices = used, elements = far || indices;
+        let vertices = used, elements = far || indices, emissive = lit;
         if (ordinary && !page && !far && lod?.owner === geometry && lod.floorPixels) {
           const low = buildMeshPart(lod.small, null, true);
           const combined = new Uint32Array(used.length + low.data.length);
           combined.set(used); combined.set(low.data, used.length);
-          vertices = combined.buffer;
+          vertices = combined; emissive ||= low.lit;
           elements = indexArray(combined.length / stride, n + low.indices.length);
           elements.set(indices);
           for (let i = 0; i < low.indices.length; i++) elements[n+i] = corners + low.indices[i];
         }
-        const part = makePart(vertices, stride * 4, meshLayout(source ? [9, 3] : null), buffer, elements, page);
+        // A shared page keeps one vertex size, so its parts still join into one draw.
+        const lean = !emissive && !page && !dynamic && !source;
+        const part = makePart(lean ? dropEmissive(vertices) : vertices, (lean ? stride - 1 : stride) * 4,
+          meshLayout(source ? [9, 3] : null, !lean), buffer, elements, page);
         if (staged && out.byteLength <= STAGING_LIMIT && (!spareMesh || spareMesh.byteLength < out.byteLength)) spareMesh = out;
         if (elements !== indices) { part.farCount = elements.length - n; part.count = n; }
         part.voxel = gridded ? voxel : null;
@@ -4528,7 +4650,7 @@ void main() {
         part.road = road;
         // Glass with no such face: the plain variant can shade it too, whole and in its own order (`drawGlass`).
         part.plainGlass = plainGlass;
-        if (restore && !page) part.restore = Object.assign(restore, { voxel: part.voxel, boxes, span, plainCount, road, plainGlass, far: !!far });
+        if (restore && !page) part.restore = Object.assign(restore, { voxel: part.voxel, boxes, span, plainCount, road, plainGlass, far: !!far, lit });
         if (dynamic) {
           // A clanker's sleeve has four private points per quad. Prove both
           // ownership and upload order once, using the spent normal scratch.
@@ -5675,8 +5797,9 @@ void main() {
       lostFrames = 0;
       destroyInstanceStream();
       atlasRecords = new WeakMap();
+      sharedPictures = new WeakMap();
       imageTextures = rippleBodyTextures = 0;
-      for (const rec of records.values()) { rec.imageTexture = rec.rippleBodyTexture = rec.rippleBodyState = null; rec.imageElement = null; }
+      for (const rec of records.values()) { rec.imageTexture = rec.pictureShare = rec.glazingTexture = rec.glazingShare = rec.rippleBodyTexture = rec.rippleBodyState = null; rec.imageElement = null; }
       forgetMirror();
     };
     const onRestored = () => {
@@ -5968,8 +6091,53 @@ void main() {
         if (surface?.atlas && !surface.canvas) BL.models.paintFoliageAtlas(surface);
       }
     };
+    // The chapel's windows show one painting on several meshes (the vault's is on the nave's ceiling and on every roof
+    // outside), each with the same relief. A finished painting goes up once: `sharePicture` gives the texture its source
+    // (the canvas, or the relief's map) already has, or null for the caller to upload and hand to `keepPicture`.
+    let sharedPictures = new WeakMap();
+    const sharePicture = (source) => {
+      const share = sharedPictures.get(source);
+      if (share) share.uses++;
+      return share || null;
+    };
+    const keepPicture = (source, texture) => {
+      const share = { source, texture, uses: 1 };
+      sharedPictures.set(source, share);
+      return share;
+    };
+    const dropPicture = (texture, share) => {
+      if (share) {
+        if (--share.uses) return;
+        if (sharedPictures.get(share.source) === share) sharedPictures.delete(share.source);
+      }
+      gl.deleteTexture(texture);
+      imageTextures--;
+    };
+    // The painting of a leaded window or of light laid on stone, mipmapped and never repainted once it is up.
+    const uploadPainting = (rec, canvas) => {
+      // Until it has a texture of its own nothing of another surface's stays bound for it.
+      gl.bindTexture(gl.TEXTURE_2D, res.matrixTexture);
+      const version = rec.geometry.imageSurface.version || 0;
+      const share = rec.pictureShare = sharePicture(canvas);
+      if (share) {
+        rec.imageTexture = share.texture;
+        gl.bindTexture(gl.TEXTURE_2D, share.texture);
+        rec.canvasWidth = canvas.width; rec.canvasHeight = canvas.height; rec.canvasVersion = version;
+        return;
+      }
+      if (BL.pictureRest?.resting(canvas, true)) return;
+      uploadCanvas(rec, PAINTING, canvas, version);
+      rec.pictureShare = keepPicture(canvas, rec.imageTexture);
+      if (rec.geometry.imageSurface.rests || BL.pictureRest?.known(canvas)) BL.pictureRest?.rest(canvas, !!rec.geometry.imageSurface.blend);
+    };
+    const PAINTING = { pixelScreen: true, smooth: true };
     // One owned texture per canvas surface. Painting changes its revision; geometry and GPU buffers stay put.
     const uploadCanvas = (rec, surface, canvas, version) => {
+      // A picture put away keeps the texture it has. One without shows the thumbnail until its picture is back.
+      if (surface.rests && rec.canvasVersion === version && BL.pictureRest?.resting(canvas, !rec.imageTexture || rec.canvasWidth === canvas.width) && rec.imageTexture) {
+        gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
+        return;
+      }
       if (!rec.imageTexture) {
         rec.imageTexture = gl.createTexture();
         imageTextures++;
@@ -5993,6 +6161,7 @@ void main() {
       // Pixel screens keep sharp edges up close and stable strokes in the distance, even after a warm upload.
       // So does fine artwork seen from far off (`mips`: the Cursed's sails).
       if (surface.pixelScreen || surface.mips) gl.generateMipmap(gl.TEXTURE_2D);
+      if (surface.rests && !BL.pictureRest?.resting(canvas, true)) BL.pictureRest?.rest(canvas, !!surface.blend);
     };
     const canvasOwner = (rec, surface) => {
       if (surface.sharedAtlas) {
@@ -6092,9 +6261,11 @@ void main() {
     };
     const bindGlazing = (rec, material) => {
       gl.activeTexture(gl.TEXTURE11);
+      if (!rec.glazingTexture && (rec.glazingShare = sharePicture(material.map))) rec.glazingTexture = rec.glazingShare.texture;
       if (!rec.glazingTexture) {
         const map = material.map;
         rec.glazingTexture = gl.createTexture(); imageTextures++;
+        rec.glazingShare = keepPicture(map, rec.glazingTexture);
         gl.bindTexture(gl.TEXTURE_2D,rec.glazingTexture);
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,map.w,map.h,0,gl.RGBA,gl.UNSIGNED_BYTE,map.bytes);
         gl.generateMipmap(gl.TEXTURE_2D);
@@ -6115,14 +6286,14 @@ void main() {
     // Restore the original 3:1 atlas directly on the GPU. The relief shader still
     // samples one texture, with no full-size intermediate canvas or CPU readback.
     const uploadSurvey = (rec, photo, heights) => {
-      const side = Math.min(heights.width, Math.floor(maxTextureSize / 4));
+      const side = Math.min(heights.width, rec.geometry.imageSurface.asset.side(maxTextureSize));
       const target = gl.TEXTURE_2D;
       rec.imageTexture = gl.createTexture();
       imageTextures++;
       gl.bindTexture(target, rec.imageTexture);
       gl.texStorage2D(target, 1 + Math.floor(Math.log2(4 * side)), gl.RGBA8, 4 * side, 3 * side);
       const layer = (image, x, width) => {
-        // Only the HTMLImage fallback may still exceed the hardware limit.
+        // Only the HTMLImage fallback, drawn after a lost context, may still be larger.
         if (image.width !== width || image.height !== 3 * side) {
           const scaled = document.createElement("canvas");
           scaled.width = width; scaled.height = 3 * side;
@@ -6191,6 +6362,7 @@ void main() {
         }
         if (surface.pixelScreen) uploadCanvas(rec, surface, image, surface.version);
         else if (!rec.imageTexture && ready && heights) uploadSurvey(rec, image, heights);
+        else if (!rec.imageTexture && ready && (surface.glazing || surface.bakedLight)) uploadPainting(rec, image);
         else if (!rec.imageTexture && ready) {
           rec.imageTexture = gl.createTexture();
           imageTextures++;
@@ -6586,6 +6758,7 @@ void main() {
           if (g.waterLamps && mesh.waterLamps !== g.waterLamps) {
             gl.uniform4fv(mesh.u.uWaterLamps, g.waterLamps);
             gl.uniform4fv(mesh.u.uWaterShore, g.waterShore);
+            gl.uniform1f(mesh.u.uWaterWarm, g.waterWarm || 0);
             mesh.waterLamps = g.waterLamps;
           }
           const beam = g.lightBeam || 0;
@@ -7387,6 +7560,10 @@ void main() {
       lens[3] = camera.far; lens[4] = mix; lens[5] = h;
     };
     let collectForRender = collect, cullForRender = writeCullSphere, uploadForRender = uploadInstances;
+    const bindBlockSky = (location, pulse) => {
+      if (pulse?.power > 0) gl.uniform4f(location, pulse.power, pulse.calm ? 0 : pulse.age, pulse.seed, pulse.tier === 3 ? 3 : pulse.adjustment);
+      else gl.uniform4f(location, 0, 0, 0, 0);
+    };
     // Rig mode is per-call opt-in: the director passes the scene's choice
     // explicitly every frame, so snapshot callers never inherit a live rig.
     const render = (root, camera, opts = {}, meshRigs = opts.meshRigs === true) => {
@@ -7486,7 +7663,10 @@ void main() {
       }
       if(dsbGPU && dsbGPU.state!==opts.dsbWater){dsbGPU.dispose();dsbGPU=null;}
       if(opts.dsbWater && !dsbGPU)dsbGPU=BL.dsbWater.gpu(gl,opts.dsbWater);
-      if(dsbGPU)dsbGPU.bind(programs.mesh);
+      if (dsbGPU) {
+        dsbGPU.bind(programs.mesh);
+        bindBlockSky(programs.mesh.u.uBlockSky, opts.blockSky);
+      }
       const fogColor = fog || NO_FOG, fogA = fog ? fogNear : FOG_OFF, fogB = fog ? fogFar : FOG_OFF + 1;
       fogVeil = fog && opts.fogVeil > 0 ? Math.min(1, opts.fogVeil) : 0;
       pictureFog = !!fog && opts.pictureFog === true; pictureFogColor = fogColor; pictureFogA = fogA; pictureFogB = fogB;
@@ -7532,8 +7712,7 @@ void main() {
         gl.uniformMatrix3fv(pg.sky.u.uStarMatrix, false, starMatrix);
         gl.uniform1f(pg.sky.u.uStars, stars);
         const aurora = opts.blockSky;
-        if (aurora?.power > 0) gl.uniform4f(pg.sky.u.uBlockSky, aurora.power, aurora.calm ? 0 : aurora.age, aurora.seed, aurora.tier === 3 ? 3 : aurora.adjustment);
-        else gl.uniform4f(pg.sky.u.uBlockSky, 0, 0, 0, 0);
+        bindBlockSky(pg.sky.u.uBlockSky, aurora);
         // The sky's clouds, stars and sea move on the renderer's own clock, so every scene's water is alive.
         gl.uniform1f(pg.sky.u.uTime, performance.now() * 0.001 % 3600);
         gl.uniform1f(pg.sky.u.uClouds, clouds);
@@ -8462,7 +8641,7 @@ void main() {
           if (surface.glazing) glazingProgram();
           if (!rec.imageTexture) {
             gl.activeTexture(gl.TEXTURE6);
-            uploadCanvas(rec, { pixelScreen: true, smooth: true }, surface.canvas || surface.fallback(), 0);
+            uploadPainting(rec, surface.canvas || surface.fallback());
           }
           if (surface.glazing) bindGlazing(rec, surface.glazing);
           else gl.activeTexture(gl.TEXTURE0);

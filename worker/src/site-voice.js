@@ -1,11 +1,14 @@
 // Private Room-to-Room microphone resolution. The roster never sees media references. Public
 // outside listeners share an acoustic space. Other eligible pairs require the island's mutual link.
 import { inVoice, voiceLinked } from "./protocol.js";
+import { accountRoom, splitIsland } from "./socket-home.js";
 import { STUDIO_ZONE, studioCanSpeak, studioHostAllowed } from "./studio-policy.js";
 
 const publicPlayer = p => p && !p.held && !p.travel && !p.suite && !p.suiteEntry && !p.roomLock;
 const outside = p => p.zone === "outside" && !!p.body && !p.blendTo && !p.voice.passive;
-const hears = (p, q, links) => !p.call && (outside(p) && q.outside || voiceLinked(links, p.id, q.id));
+// A paused account's links carry nothing either way (bedroom-privacy.js). Sound outside stays public.
+const hears = (p, q, links) => !p.call && (outside(p) && q.outside ||
+  !p.linksPaused && !q.paused && voiceLinked(links, p.id, q.id));
 const bounded = async call => {
   let timer;
   try {
@@ -34,6 +37,28 @@ export function siteVoice(room) {
   };
   let timer, refreshing, ready = name === "island";
   const subscriptions = new WeakMap();
+
+  // Admission precedes welcome, which normally requests the first roster.
+  // A carried link needs both the listener's new route and this Room's link
+  // snapshot before its first voice plan. Share the normal batched refresh.
+  const arrivals = new Map();
+  function prepareTransfer(p) {
+    if (ready && local(p)) return true;
+    if (arrivals.has(p) || arrivals.size >= room.capacity) return false;
+    return new Promise(resolve => {
+      const timer = setTimeout(() => finish(false), 1200);
+      function finish(ok) {
+        clearTimeout(timer);
+        arrivals.delete(p);
+        resolve(ok);
+      }
+      arrivals.set(p, finish);
+      room.roster.changed();
+    });
+  }
+  function admitTransfers() {
+    for (const [p, finish] of arrivals) if (local(p)) finish(true);
+  }
 
   // MID -> account alone cannot distinguish two consecutive publications from
   // that account. Keep only the current allocations' owner and generation in RAM.
@@ -123,11 +148,11 @@ export function siteVoice(room) {
   function summary(p) {
     if (!publicPlayer(p) || !seated(p)) return null;
     return { audio: 1 | (inVoice(p) ? 2 : 0) | (p.muted ? 4 : 0) | (p.call ? 8 : 0),
-      listener: !!p.voice.sub && !p.call, gen: sourceGen(p), outside: !p.call && outside(p) };
+      listener: !!p.voice.sub && !p.call, gen: sourceGen(p), outside: !p.call && outside(p), paused: !!p.linksPaused };
   }
   function observe(p) {
     const v = summary(p);
-    const tag = v && [v.audio, v.listener, v.gen, v.outside].join("/");
+    const tag = v && [v.audio, v.listener, v.gen, v.outside, v.paused].join("/");
     if (tag !== p.siteVoiceTag) { p.siteVoiceTag = tag; room.roster.changed(); }
   }
   // Indoor listeners can hear remote accounts only by mutual link. Never
@@ -198,7 +223,7 @@ export function siteVoice(room) {
     for (const q of requests) {
       const p = room.players.get(q.id);
       if (!local(p) || !q.gen || sourceGen(p) !== q.gen ||
-          !(receiver.outside && outside(p) || confirmed?.linked.includes(q.id))) continue;
+          !(receiver.outside && outside(p) || !p.linksPaused && !receiver.paused && confirmed?.linked.includes(q.id))) continue;
       const row = { id: q.id, gen: q.gen, session: p.voice.pub, track: p.voice.track };
       if (room.env.VOICE_VERIFY_ROOM === "1" && receiver.outside && outside(p)) {
         const lease = p.roomVoice;
@@ -213,7 +238,7 @@ export function siteVoice(room) {
   function versions() {
     const rows = [];
     for (const p of room.players.values()) if (local(p) && sourceGen(p)) {
-      rows.push({ id: p.id, gen: sourceGen(p), outside: outside(p) });
+      rows.push({ id: p.id, gen: sourceGen(p), outside: outside(p), paused: !!p.linksPaused });
     }
     return rows;
   }
@@ -225,18 +250,27 @@ export function siteVoice(room) {
     try {
       const version = await bounded(island().linkRevision());
       if (seq !== read || poll && ready && known === version) return;
-      await bounded(room.refreshLinks());
-      if (seq !== read) return;
+      // A Commons read shares linkRead. It can supersede the snapshot without
+      // notifying the players. Retry once before treating the read as lost.
+      for (let attempt = 0; ; attempt++) {
+        const pending = room.refreshLinks(), revision = room.linkRead;
+        await bounded(pending);
+        if (seq !== read) return;
+        if (revision === room.linkRead) break;
+        if (attempt) throw new Error("Link refresh superseded");
+      }
       known = version;
       const first = !ready;
       ready = true;
       if (first) room.enforceStudio();
+      admitTransfers();
     } catch {
       if (seq !== read) return;
       room.linkRead++;
       ready = false;
       room.links.clear();
       room.enforceStudio();
+      return false;
     }
   }
   function invalidate() {
@@ -252,9 +286,20 @@ export function siteVoice(room) {
     for (const p of room.players.values()) if (p.voice.sub) retireReplaced(p);
     room.enforceStudio();
     arm();
+    if (ready) admitTransfers();
     if (!ready && !refreshing && room.players.size) {
       refreshing = refresh().finally(() => { refreshing = null; });
       room.background(refreshing);
+    }
+  }
+  // A returning player's roster can be empty or still name the previous Room.
+  // Resolve a withdrawal privately, even when neither player is receiving audio.
+  async function withdraw(id) {
+    const target = await accountRoom(room.env, id, true);
+    if (!target) return invalidate();
+    if (target !== name && target !== "island") {
+      try { if (await bounded(remote(target).siteLinkRefresh()) === false) invalidate(); }
+      catch { invalidate(); }
     }
   }
   async function link(p, msg) {
@@ -262,12 +307,17 @@ export function siteVoice(room) {
     const peers = new Set(room.players.keys());
     if (local(p)) for (const id of routes().keys()) peers.add(id);
     const reply = await bounded(island().applyLink(p.id, msg, [...peers]));
-    const names = new Set();
-    for (const r of routes().values()) if (r.source !== name && r.source !== "island" &&
-        (msg.t === "link-all" || r.id === msg.to)) names.add(r.source);
-    for (const key of names) room.background(bounded(remote(key).siteLinkRefresh()).catch(() => {}));
+    if (reply?.all === "unlinked") invalidate();
+    else if (msg.t === "link" && !msg.on && splitIsland(room.env)) {
+      if (reply) room.background(withdraw(msg.to));
+    } else {
+      const names = new Set();
+      for (const r of routes().values()) if (r.source !== name && r.source !== "island" &&
+          (msg.t === "link-all" || r.id === msg.to)) names.add(r.source);
+      for (const key of names) room.background(bounded(remote(key).siteLinkRefresh()).catch(() => {}));
+    }
     await refresh();
     if (reply && room.players.get(p.id) === p) room.sendLinks(p, reply.refused, reply.all, reply.n);
   }
-  return { summary, observe, plan, listeners, resolve, publications, versions, changed, refresh, link, invalidate, allocated };
+  return { summary, observe, plan, listeners, resolve, publications, versions, changed, refresh, link, invalidate, allocated, prepareTransfer };
 }
