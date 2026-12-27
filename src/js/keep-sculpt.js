@@ -226,5 +226,8 @@
     for (const name of Object.keys(parts)) if (name !== but) for (const g of Object.values(parts[name])) { packed(g); yield* pause(slice); }
     return parts;
   };
-  BL.keepSculpt = { sin, cos, exp, abs, min, max, hypot, floor, sqrt, atan2, asin, acos, PI, TAU, clamp, lerp, ramp, bell, wrap, pause, hash, noise, put, burn, forged, cloth, HORN, COPPER, FIRE, LEATHER, LINK, RGB, mold, sheet, rod, ball, tools, shade, finish, packed, pack };
+  // A picture painted when a renderer first asks for its `canvas`: most visits see few of a fleet's. `look` is that
+  // canvas for a reader, for whom one not seen yet is painted and not kept.
+  const picture = (rect, paint) => { let canvas = null; return { rect, get canvas() { return canvas ||= paint(); }, look: () => canvas || paint() }; };
+  BL.keepSculpt = { picture, sin, cos, exp, abs, min, max, hypot, floor, sqrt, atan2, asin, acos, PI, TAU, clamp, lerp, ramp, bell, wrap, pause, hash, noise, put, burn, forged, cloth, HORN, COPPER, FIRE, LEATHER, LINK, RGB, mold, sheet, rod, ball, tools, shade, finish, packed, pack };
 })();

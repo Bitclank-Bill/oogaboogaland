@@ -3974,7 +3974,9 @@ void main() {
       }
       gl.deleteBuffer(rec.ibo);
       const surface = rec.geometry.imageSurface;
-      if (surface?.sharedAtlas && atlasRecords.get(surface.canvas) === rec) atlasRecords.delete(surface.canvas);
+      // By the canvas it was drawn from: asking a picture nobody saw for its own would paint it.
+      if (rec.atlasCanvas && atlasRecords.get(rec.atlasCanvas) === rec) atlasRecords.delete(rec.atlasCanvas);
+      rec.atlasCanvas = null;
       if (rec.imageTexture) { dropPicture(rec.imageTexture, rec.pictureShare); rec.imageTexture = rec.pictureShare = null; }
       if (rec.glazingTexture) { dropPicture(rec.glazingTexture, rec.glazingShare); rec.glazingTexture = rec.glazingShare = null; }
       rec.imageElement = null; rec.imageBlocked = null;
@@ -6218,7 +6220,7 @@ void main() {
       if (surface.sharedAtlas) {
         const owner = atlasRecords.get(surface.canvas);
         if (owner) return owner;
-        atlasRecords.set(surface.canvas, rec);
+        atlasRecords.set(rec.atlasCanvas = surface.canvas, rec);
       } else if (surface.owner) return recordFor(surface.owner);
       return rec;
     };
