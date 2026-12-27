@@ -447,6 +447,7 @@
   let npcFrame = null, inHub = false, hubCrew = false, hubSent = null, visibleSent = null;
   let sceneReported = false;
   let zone = "outside", body = null, muted = false, call = false, hpSent = 100, koSent = false, hpAt = 0, poseAt = 0, px = NaN, py = NaN, pz = NaN, pyaw = NaN;
+  let retryTurn = false;
   const gSent = new Float64Array(6);
   // With a gorilla's locomotion, the new body's climbing and dragging (`gx`, worker/src/protocol.js GORILLA_EXTRA):
   // each place's least and most, and what this page last sent.
@@ -852,7 +853,10 @@
           Number.isSafeInteger(msg.revision) && msg.revision > state.correctionRevision &&
           Number.isFinite(msg.x) && Number.isFinite(msg.y) && Number.isFinite(msg.z) && Number.isFinite(msg.yaw)) {
         state.correctionRevision = msg.revision;
-        state.outsideCorrection = msg;
+        // Reversing W/S can take the Room several samples. Keep walking
+        // and send the latest heading at the usual rate, even at rest.
+        retryTurn = msg.turnOnly === true;
+        if (!retryTurn) state.outsideCorrection = msg;
       }
     } else if (msg.t === "place") {
       if (typeof msg.note === "string" && msg.note.length <= 200) placeNote = msg.note;
@@ -1051,6 +1055,7 @@
       state.movementAuthority = Array.isArray(msg.features) && msg.features.includes("movement-authority-v1");
       state.outsideCorrection = null;
       state.correctionRevision = 0;
+      retryTurn = false;
       state.selfId = msg.you.id;
       state.interiors = msg.interiors === true && !!BL.bedroomUse;
       state.bedReporter = msg.bedReporter || 0;
@@ -2116,7 +2121,8 @@
     if (gx && !changed) for (let i = 0; i < 5; i++) if (gx[i] !== gxSent[i]) { changed = true; break; }
     // Even when the complete pose is unchanged, remember that its cached locomotion is valid for reconnect.
     if (g) poseHasG = true;
-    if (!landing && !changed && Math.abs(x - px) < 0.005 && Math.abs(y - py) < 0.005 && Math.abs(z - pz) < 0.005 && Math.abs(yaw - pyaw) < 0.01) return;
+    if (!landing && !retryTurn && !changed && Math.abs(x - px) < 0.005 && Math.abs(y - py) < 0.005 && Math.abs(z - pz) < 0.005 && Math.abs(yaw - pyaw) < 0.01) return;
+    retryTurn = false;
     poseAt = now;
     px = x; py = y; pz = z; pyaw = yaw;
     poseHasG = !!g;
