@@ -1281,6 +1281,11 @@ button.keep-level-card:focus-visible {
   display: none;
 }
 
+/* It makes way for the weapons' row, which opens over it. */
+#keep-arms:has(#keep-arms-fan[data-open="true"]) ~ #keep-dice .keep-dice-cue {
+  visibility: hidden;
+}
+
 .keep-dice-cue b {
   display: block;
   color: #ffb45e;

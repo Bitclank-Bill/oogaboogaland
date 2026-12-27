@@ -54435,7 +54435,7 @@ const pokerEveningChecks = (BL) => {
     BL.glRenderer.POINT_LIGHT_CAPACITY >= 26, JSON.stringify({ count: P.HALL_SLOTS + P.CLUB_LIGHTS.length / 8, colonnade: P.COLONNADE.length / 8, lounges: P.LOUNGE_LIGHTS.length / 8 }));
   {
     const source = readFileSync(join(root, "src/js/poker-basement.js"), "utf8");
-    const from = source.indexOf("  const fleck="), to = source.indexOf("  const buildSteps=", from);
+    const from = source.indexOf("  const airCurrent="), to = source.indexOf("  const buildSteps=", from);
     const env = { BL, M: BL.models, S: BL.scene, tau: 2 * Math.PI, west: -35.8, east: 23.8, rear: -34, front: 46, cx: -6, lower: BL.pokerGalleryLifts.lower };
     const airCurrent = runInNewContext(source.slice(from, to) + "\nairCurrent", env);
     const gallery = BL.scene.createNode(), lights = new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8);
@@ -64137,12 +64137,25 @@ const raceRigChecks = async () => {
   // 44c7dcdd); removing just its block must recover every previous byte.
   // Pin the whole shared fragment including DSB water. Removing exactly the
   // shared curtain function and the reflected ray must recover the old fragment.
-  const [vertex, seaFragment] = context.window.__ordinaryRigProof;
+  const [vertex, wholeFragment] = context.window.__ordinaryRigProof;
+  // Valhodl's brew (uWaterWarm) and the Citadel Dice's amber ice are opt-in: the whole fragment is pinned with them, and
+  // taking just them out must recover every previous byte.
+  const seaFragment = wholeFragment
+    .replace(/\/\/ The same water as a brew in a pot[^\n]*\nuniform float uWaterWarm;\n/, "")
+    .replace("vWorld.xz*(1.+2.4*uWaterWarm), footprint", "vWorld.xz, footprint")
+    .replace(/  if \(uWaterWarm>0\.\) \{\n[\s\S]*?\n  \}\n/, "")
+    .replace(/      \/\/ Orange faces \(the Citadel Dice\)[^\n]*\n[\s\S]*?(?=    \}\n    if \(uFrostSkin\.w > 0\.\))/,
+      `      vec3 blue=mix(vec3(.012,.18,.54),vec3(.21,.70,1.),smoothstep(.19,.86,cloud));
+      litIce=blue*light+vec3(.35,.52,.55)*vein;
+      litIce+=vec3(.23,.38,.49)*(.10*sky+.68*grazing*grazing+.09*relief);
+      litIce+=vec3(.77,.94,1.)*(.52*key+.18*line);
+`);
   const curtains = rendererSource.split("  const BLOCK_SKY_GLSL = `")[1].split("`;")[0];
   const glassFragment = seaFragment.replace(curtains + "\n", "")
     .replace(/  \/\/ Continue the sky pass across the FFT tile\.[^\n]*\n  \/\/ the same folds[^\n]*\n  if\(uBlockSky\.x>0\.0 && r\.y>0\.0 && r\.y<\.94\)reflection\+=blockCurtains\(r\)\*\.64;\n/, "");
   record("DSB sea reflects the same curtain shader as the sky", seaFragment.includes(curtains)
-    && ordinaryHashes[1] === "bebcc031db930c8dd9e1e1e443a540884483a785c32dd22f20f55094a6307b21");
+    && ordinaryHashes[1] === "e1536a12e3f57d456118c6d5d086f14e301484ea091a766411582fc8303eb868"
+    && createHash("sha256").update(seaFragment).digest("hex") === "bebcc031db930c8dd9e1e1e443a540884483a785c32dd22f20f55094a6307b21");
   const fragment = glassFragment.replace(/  \/\/ Glass, packed normal length 1\.25\.[^\n]*\n  \/\/ Even a glowing lens[^\n]*\n  if \(nl > 1\.15 && nl < 1\.65 && uDirectStrength > 0\.26\) \{\n[\s\S]*?\n  \}\n/, "");
   // Pin the projective correction and recover the previous affine shader byte for byte.
   const affineVertex = vertex.replace("uViewProj * vec4(fromEye(m, pos) + (w.xyz - rest) + uEye * (1.0 - w.w), w.w)",

@@ -3238,12 +3238,6 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
   height: 44px;
   border-color: #b07a45;
 }
-.keep-shop-note {
-  margin: 8px 0;
-  font-size: 11px;
-  color: var(--accent-text);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
-}
 @media (pointer: coarse) {
   .keep-level-face { width: 40px; height: 40px; }
   .keep-level-bar { width: 44px; }
@@ -3372,8 +3366,6 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 @media (prefers-reduced-motion: reduce) {
   .keep-life[data-low="true"] .keep-side-icon { animation: none; }
 }
-.keep-hull-track { fill: none; stroke-width: 7; stroke-linecap: round; }
-
 @keyframes keep-health-hit {
   0% { transform: scale(1.18); filter: brightness(1.8); }
   100% { transform: scale(1); filter: none; }
@@ -12375,15 +12367,6 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
 @media (pointer: coarse) {
   .game-menu-list > button { min-height: 56px; }
   .game-menu-close { width: 44px; height: 44px; }
-}
-
-.keep-map-tools {
-  position: absolute;
-  right: 8px;
-  top: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 
 /* Timechain Sphere · Bitcoin Observatory */
