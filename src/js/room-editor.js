@@ -62,8 +62,10 @@
     // Local previews install their validated art after the shell is built.
     // Keep the same level rock underneath rugs and other floor decoration.
     if (interior || row.previewInterior) {
-      plank(0, -0.1, 0, room.width, 0.2, room.depth, BL.terrain.FLOOR_COLOR);
-      plank(0, -0.1, -4.9, room.corridorWidth, 0.2, 0.8, BL.terrain.FLOOR_COLOR);
+      // Terrain material P.floor. The box builder takes hex colours.
+      const rock = "#" + BL.terrain.PALETTE[9].map(v => v.toString(16).padStart(2, "0")).join("");
+      plank(0, -0.1, 0, room.width, 0.2, room.depth, rock);
+      plank(0, -0.1, -4.9, room.corridorWidth, 0.2, 0.8, rock);
     } else {
       for (let i = 0; i < 18; i++)
         plank(0, -0.1, i * 0.5 - 4.25, 7.5, 0.2, 0.49, ["#936246", "#89593f", "#976647"][i % 3]);
