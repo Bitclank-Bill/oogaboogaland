@@ -23,6 +23,8 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   fits ten lines of text or half the visible screen height, whichever is smaller. Wrapped lines count separately.
   Timed hints and dropout notices share this space with gameplay and Commons messages. If a new entry
   needs more room, the oldest entries leave first. Reload and character setup prompts stay separate.
+  In Valhodl, where the menu runs along the foot of the view with a mouse, the stack stands over that menu and the
+  boat's hull.
 - **Top right**, the rail, left to right:
   - Sign in, a primary button as tall as the others, shown only while signed out where the page has a backend;
     on a phone (720px or narrower) its icon alone

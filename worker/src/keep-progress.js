@@ -21,7 +21,7 @@ import "../../src/js/keep-progress.js";
 import { allowed, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
 
 const P = globalThis.BL.keepProgress;
-const WARES = ["sword", "wand", "axe"], LEVELLED = ["sword", "axe", "wand"], RETIRED = ["staff"], LEVEL_MAX = 3, BANANAS_MAX = 1e9;
+const WARES = ["sword", "wand", "axe", "die", "cdie"], LEVELLED = ["sword", "axe", "wand"], RETIRED = ["staff"], LEVEL_MAX = 3, BANANAS_MAX = 1e9;
 const IMPORT = { xp: P.TOTAL[5], shipXp: P.SHIP_TOTAL[3], bananas: 500, mastery: 100 };
 const QUEST_IDS = /^[a-z]{1,16}$/, STEP = /^[a-z]{1,16}$/;
 
