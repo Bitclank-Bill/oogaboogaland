@@ -4359,8 +4359,8 @@ void main() {
     const meshSteps = function* (geometry, ibo, dataOnly, slice, cache = false) {
       const { faces } = geometry, faceCount = faces.length;
       const packed = geometry.compactGeometry && BL.compactGeometry.storageOf(geometry);
-      // A packed mesh gives its corners and colour straight from its arrays (`m` of `ids` from `base`); its
-      // other fields sit in columns, rewritten only where a face differs from the last one read.
+      // A packed mesh gives its corners (`readCorners`) and colour straight from its arrays; its other fields sit in
+      // columns, rewritten only where a face differs from the last one read.
       const fields = packed ? BL.compactGeometry.createFields(packed, MESH_FIELDS) : null;
       const readFace = index => fields ? BL.compactGeometry.readFields(index, fields) : faces[index];
       let triCount = 0, corners = 0, widest = 0;
