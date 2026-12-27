@@ -188,13 +188,13 @@
         }
       }
       ids[i]=v.length;
-      v.push([x,y,z].map((p,j)=>start+step*(p+mid[j]/hits)));
+      v.push([start+step*(x+mid[0]/hits),start+step*(y+mid[1]/hits),start+step*(z+mid[2]/hits)]);
     }
     // Fair the grid ripples once per cached mesh, keeping the shaft clear.
     const sum=v.map(()=>[0,0,0,0]);
     for(let pass=0;pass<(n<40?2:4);pass++){
       for(const a of sum)a.fill(0);
-      for(const tri of faces)for(let j=0;j<3;j++){
+      for(let i=0;i<faces.length;i++)for(let j=0,tri=faces[i];j<3;j++){
         const a=sum[tri[j]],p=v[tri[(j+1)%3]];
         a[0]+=p[0];a[1]+=p[1];a[2]+=p[2];a[3]++;
       }
