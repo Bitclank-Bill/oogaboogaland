@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { auditCheckout, auditRows, checkLegacy, completion, exportCast, migrationProgress, migrationReview, ownerCast, recoverSource, stageArchive, stageRoom, upgrade, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
+import { auditCheckout, auditRows, checkLegacy, completion, exportCast, migrationProgress, migrationReview, ownerCast, ownerPackage, recoverSource, stageArchive, stageRoom, upgrade, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
 import { restoreArchive } from "../../scripts/character-archive.mjs";
 import { verifyFallbacks } from "../../scripts/character-fallbacks.mjs";
 import { digestOf } from "../src/character-repos.js";
@@ -499,6 +499,33 @@ test("contract: a renamed owner's checked-out body must match the current handle
   const handoff = ownerGuide(published, { handle, checkout: report, candidate: {}, differences: [],
     publication: { handle: former, digest, differences: [] }, status: "review differences" });
   assert.match(handoff, /verify-upgrade Bitclank-Bill[\s\S]*legacy\/fit.json[\s\S]*complete Bitclank-Bill/);
+  // Package only this owner's evidence. A review flag withholds even
+  // missing files. An approved move keeps the former folder spelling.
+  const prepare = (dest, checkout) => ownerPackage(checkouts, dest, {
+    row: published, archived, portrait: ownerArt, candidate: archived, published: ownerArt,
+    record: { handle, checkout, kind: "fresh", candidate: {}, differences: [],
+      publication: { handle: former, digest, differences: [] }, status: "review differences" }
+  });
+  const review = scratch(t);
+  prepare(review, report);
+  assert.deepEqual(readdirSync(join(review, handle)).sort(), [handle + "-fresh.png", handle + "-published.png", "README.md"]);
+  assert.match(text(join(review, handle, "README.md")), /Review only/);
+  assert.throws(() => prepare(checkouts, report), /outside/);
+  cpSync(join(folder, "voxel.js"), join(partial, "voxel.js"));
+  rmSync(join(checkout, "characters", former, "src"), { recursive: true });
+  rmSync(join(checkout, "characters", former, "portrait.png"));
+  const packages = scratch(t), dest = join(packages, handle);
+  assert.throws(() => prepare(packages, report), /Recheck/);
+  assert.ok(!existsSync(dest));
+  const current = check();
+  prepare(packages, current);
+  assert.match(text(join(dest, "README.md")), /verify-upgrade Bitclank-Bill.*"\$package\/move"/);
+  const additions = join(dest, "additions", "character", former);
+  assert.deepEqual(readdirSync(additions).sort(), ["legacy", "portrait.png"]);
+  assert.deepEqual(readdirSync(join(additions, "legacy")), ["fit.json"]);
+  assert.equal(text(join(additions, "portrait.png")), "owner portrait");
+  assert.equal(text(join(checkout, "characters", former, "character.json")), original);
+  assert.throws(() => prepare(packages, current), /EEXIST/);
   writeFileSync(join(checkout, "characters", former, "character.json"), JSON.stringify({ ...data, made: { ...data.made, source: "1".repeat(64) } }));
   assert.deepEqual(check(), { status: "check publication" });
   const renamed = guide(handle, "review differences", { handle: former, digest, differences: ["voice"] });
