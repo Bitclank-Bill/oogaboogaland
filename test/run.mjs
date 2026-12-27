@@ -42008,7 +42008,7 @@ const keepPictures = { name: "keep pictures", why: "regression: every ship's pai
   })()`);
   record("keep pictures: a ship's picture is painted for its texture, its canvas let go, and not painted again", r.pictures > 10 && r.first > 0 && r.again === 0 && r.kept === 0, JSON.stringify(r));
 } };
-const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebuilt and sent to the GPU every frame the visitor could not see it, a third of a phone's frame in Valhodl; and back from the halls it was measured where she had stood before, so she had no cloak", run: async b => {
+const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebuilt and sent to the GPU every frame the visitor could not see it, a third of a phone's frame in Valhodl; and back from the halls it was measured where she had stood before, so she had no cloak; and the rest of her, six hundred thousand triangles, was still drawn into the shadows of views her shadow could not reach", run: async b => {
   const r = await b.evaluate(`(() => {
     const s = BL.scenes.keep, o = __ooga, frey = s.debug.keep.scene.frey, P = WebGL2RenderingContext.prototype, up = P.bufferSubData;
     const now = performance.now, date = Date.now, at = performance.now(), day = Date.now();
@@ -42019,17 +42019,18 @@ const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebui
       o.advance(1 / 60, 1 / 60);
       // Ten metres before her, about where a phone's visitor lands.
       const away = 10, base = 0, eye = { x: frey.at.x, y: 2, z: frey.at.z - away };
-      const draw = turn => { sent = 0; o.renderer.render(s.root, { ...s.camera, position: eye, target: { x: eye.x + Math.sin(base + turn) * 5, y: eye.y - 1.2, z: eye.z + Math.cos(base + turn) * 5 } }, s.renderOpts); return sent; };
+      const draw = (turn, opts = s.renderOpts) => { sent = 0; o.renderer.render(s.root, { ...s.camera, position: eye, target: { x: eye.x + Math.sin(base + turn) * 5, y: eye.y - 1.2, z: eye.z + Math.cos(base + turn) * 5 } }, opts); return sent; };
       const shot = () => { const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
       const rows = [];
       for (let k = 0; k < 12; k++) {
         const turn = k / 12 * Math.PI * 2;
         for (let i = 0; i < 3; i++) { frey.update(1 / 60, away); draw(Math.PI); }
         frey.update(1 / 60, away);
-        const uploads = draw(turn), first = shot();
-        draw(0); draw(turn);
+        const uploads = draw(turn), first = shot(), cast = o.renderer.stats.shadowDraws;
+        // A sample to be held for later views draws every caster.
+        draw(0); draw(turn, { ...s.renderOpts, shadowSample: k });
         const whole = shot();
-        rows.push({ uploads, same: first.every((v, i) => Math.abs(v - whole[i]) < 2) });
+        rows.push({ uploads, cast, all: o.renderer.stats.shadowDraws, same: first.every((v, i) => Math.abs(v - whole[i]) < 2) });
       }
       // Moved to another post, her first frame may have no length: her cloth is still measured on her.
       const moved = BL.keepFrey.create(false);
@@ -42052,8 +42053,8 @@ const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebui
       return { near: frey.node.children.some(n => n.geometry?.dynamic && n.geometry.faces.length > 40000), rows, stale, far };
     } finally { P.bufferSubData = up; performance.now = now; Date.now = date; }
   })()`);
-  record("keep cloth: Frey's cloth goes to the GPU in the frames that show it or its shadow, every view and shadow is the same as with it always sent, and it hangs on her at a new post",
-    r.near && r.rows[0].uploads > 0 && r.rows.filter(v => !v.uploads).length >= 4 && r.rows.every(v => v.same) && r.stale === 0 && r.far > 0 && r.far < 10, JSON.stringify(r));
+  record("keep cloth: Frey's cloth goes to the GPU in the frames that show it or its shadow, every view and shadow is the same as with it always sent and every shadow drawn, a view no shadow of hers reaches draws fewer, and it hangs on her at a new post",
+    r.near && r.rows[0].uploads > 0 && r.rows.filter(v => !v.uploads).length >= 4 && r.rows.filter(v => v.cast < v.all).length >= 4 && r.rows.every(v => v.same) && r.stale === 0 && r.far > 0 && r.far < 10, JSON.stringify(r));
 } };
 scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, keepCloth, trip("keep", null, "bifrost")] });
 // A phone lets the old place go before it builds the next, but never between the yard and the halls, whose link would close.
