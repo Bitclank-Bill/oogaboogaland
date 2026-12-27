@@ -1,4 +1,4 @@
-// ShipWars' leaderboard (D1 `shipwars_factions` and `shipwars_captains`, migrations 0021 and 0055): every ranked match the Keep's
+// ShipWars' leaderboard (D1 `shipwars_factions` and `shipwars_captains`, migrations 0021 and 0056): every ranked match the Keep's
 // object ends (worker/src/games/keep.js, src/js/keep-shipwars.js `takeResult`) is recorded once with `record`: a win
 // for the winning faction, a loss for the other, and a win for each player on the winning side as
 // it ended, crew as well as captains. A draw records nothing, nor does a match one side had no players in for half of it.

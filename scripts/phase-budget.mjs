@@ -2,6 +2,7 @@
 // Use integer billing units, including setup, failed runs and teardown. A
 // process crash leaves the whole outstanding job charged and blocks a restart.
 import { closeSync, fsyncSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { MOST } from "../worker/src/fresh-call.js";
 
 const fields = ["http", "rpc", "alarms", "upgrades", "received", "objectMs", "rowsRead", "rowsWritten",
   "byteMonths", "workerRequests", "workerCpuMs", "mediaBytes", "machineMicros", "otherMicros"];
@@ -242,9 +243,9 @@ export function prepaidMeter(job, { run, media, start, maximum, owners }) {
 // Include idle time during startup and final guard and provider readbacks.
 export function phaseReserve(spec, limits) {
   const { players, receivers, machines, minutes } = spec;
-  const { seconds, homes, batches, picks } = limits;
+  const { seconds, homes, batches, picks, links = false } = limits;
   if (![players, receivers, machines, minutes, seconds, homes, batches, picks].every(n => valid(n) && n) ||
-      seconds !== minutes * 60 + 120 || homes < Math.ceil(players / 32) ||
+      typeof links !== "boolean" || seconds !== minutes * 60 + 120 || homes < Math.ceil(players / 32) ||
       machines !== Math.ceil(players / 16) || receivers > 16 || receivers < 4)
     fail("Incomplete case limits");
   const span = seconds + 180, windows = Math.ceil(span / 2);
@@ -260,6 +261,9 @@ export function phaseReserve(spec, limits) {
   const polls = 4 * span;
   // One private ingress per tick, still one DO call per generator.
   const operator = 10 * seconds + 14 * Math.ceil(seconds / 2) + 1000 + minutes;
+  // Inside a request of the hold the service may ask silent objects again.
+  // Prepay one such request a minute, and six for those out at once.
+  const repeats = MOST * (minutes + 6);
   const inputs = homes * batches, selections = homes * picks;
   const membership = players * (Math.ceil(seconds / 3) + 1);
   // Combined checkout with #1485. Keep the full three-second control
@@ -279,11 +283,17 @@ export function phaseReserve(spec, limits) {
   // repeated control and renewal, interaction and cleanup calls separately.
   calls.rpc = 2 * inputs + selections + pulses + 2 * polls + (80 + homes) * windows +
     8 * leases + 3 * membership + 2 * sockets + 30 * moves + 60 * players +
-    Math.ceil(frames / 10) + 10000;
+    Math.ceil(frames / 10) + repeats + 10000;
   calls.alarms = (12 + homes * 2) * span + 2000;
   calls.http = 1000 + players + sessions;
   calls.upgrades = players + 2 * receivers + 1024;
   calls.received = 2 * frames + 32 * inputs + 16 * receivers * windows;
+  // A linked call is a message and a reply: one pair to the node and one to its owner for an
+  // input, one for a selection. Each can open a link or repeat by RPC, so keep those in full.
+  if (links) {
+    calls.received += 4 * inputs + 2 * selections;
+    calls.upgrades += inputs + selections;
+  }
   // Each input reads its motion frame and at most one indexed pose
   // per member. A home selection checks one membership revision. Keep
   // a larger allowance for the other RPCs and inventory scans.
@@ -300,7 +310,7 @@ export function phaseReserve(spec, limits) {
   const bounds = { ms: span * 1000, objects: 177 + machines, tracks, wireKbps: 256,
     machines: 0, hourlyMicros: 0, cpuLimitMs: 30 };
   const maximum = boundWindow({ ...bounds, calls });
-  return { bounds, maximum, frames, operator, pulses, monitors, polls, inputs, selections, membership, extensions, sockets, leases };
+  return { bounds, maximum, frames, operator, pulses, repeats, monitors, polls, inputs, selections, membership, extensions, sockets, leases };
 }
 
 // Aggregate raw units before rounding. Never add 19 independently rounded

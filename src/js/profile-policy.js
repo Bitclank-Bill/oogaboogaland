@@ -9,7 +9,7 @@
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window;
   const BL = scope.BL = scope.BL || {};
-  // The sayings feed the character's idle lines as its file's `voice.idle` does (character-catalog-schema.js: 24 at
+  // The sayings feed the character's idle lines as its file's `voice.idle` does (24 at
   // most, 160 characters each), and a bubble shows them a bubble at a time (fx.say).
   const SAYINGS_MAX = 24, SAYING_MAX = 160, BIO_MAX = 280, LINKS_MAX = 4, LABEL_MAX = 24, URL_MAX = 200;
   // The island's display name rule, shared by every page and both Workers (worker/src/db.js `sanitizeDisplay`): any
@@ -17,8 +17,7 @@
   // spaces; never angle brackets, controls, direction characters, the blank braille cell, nor any character Unicode
   // draws as nothing (Default_Ignorable_Code_Point: Hangul fillers, variation selectors, the grapheme joiner), which
   // would show as an empty name or hide inside a word. Two of those belong to emoji and stay there: the joiner U+200D
-  // only between two emoji (an emoji's skin tone or U+FE0F before it), and U+FE0F only right after an emoji. Ooga
-  // Chat's name field (ooga-chat-panels.js) repeats NAME_REFUSED, since this file reaches it only with its profile chunk.
+  // only between two emoji (an emoji's skin tone or U+FE0F before it), and U+FE0F only right after an emoji.
   const DISPLAY_MIN = 3, DISPLAY_MAX = 24;
   const NAME_REFUSED = /[^\p{L}\p{M}\p{N}\p{P}\p{S} \u200d]|[<>\u2800]|(?![\u200d\ufe0f])\p{Default_Ignorable_Code_Point}|(?<!\p{Extended_Pictographic}[\u{1f3fb}-\u{1f3ff}\ufe0f]?)\u200d|\u200d(?!\p{Extended_Pictographic})|(?<!\p{Emoji})\ufe0f/u, NAME_STRIP = new RegExp(NAME_REFUSED.source, "gu");
   const DISPLAY_RULE = `Use ${DISPLAY_MIN}–${DISPLAY_MAX} letters, digits, spaces, punctuation or symbols like ₿.`;

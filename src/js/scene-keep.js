@@ -1462,8 +1462,9 @@
     // The player's own face, drawn see-through over the card's stone disc, again whenever the Ooga driven changes.
     const face = () => {
       const cave = hooks && hooks.player && hooks.player();
-      if (!head || !cave || cave === faced) return;
-      faced = cave;
+      if (!head || !cave || cave.portraitHead === faced) return;
+      faced = cave.portraitHead;
+      window_.draw();
       try { BL.hud.renderFaceIcon(head, cave, null, 96); } catch { faced = null; }
     };
     const opens = (L) => {
@@ -1824,14 +1825,12 @@
     return out;
   };
   // The weapon selector on the menu (`#keep-arms`): one button showing the weapon last in hand, which a
-  // press opens into the weapons owned laid out on an arc beside it (`#keep-arms-fan`, `FAN`), in the merchant's order;
-  // a press on one takes it and folds the arc away, as does a press anywhere else. Each press clicks and the pointer
+  // press opens into a row of the weapons owned (`#keep-arms-fan`), in the merchant's order;
+  // a press on one takes it and closes the row, as does a press anywhere else. Each press clicks and the pointer
   // coming over a button ticks more softly (keep-audio.js `click`).
   // The dice's own beside it (`#keep-dice`) works the same with two or more owned; with one, a press takes it in hand, and
   // another puts the weapon back. Until it has first been used a pointer stands over it (`#keep-dice-cue`), kept as seen in
   // localStorage `ooga-keep-dice-seen`.
-  // The arc's middle is `ox` right of and `oy` below the selector's, so it stands clear of the screen's edge and low.
-  const FAN = { r: 172, step: 0.6, spread: 2.4, ox: 97, oy: 70, coarse: { r: 124, step: 0.66, spread: 2.0, ox: 40, oy: 40 }, up: { r: 150, step: 0.62, spread: 2.2, ox: 0, oy: -20 } };
   // Each weapon's key, as a hotbar's (1 the sword to 3 the wand, in the merchant's order), in a badge on its button, and the dice's one.
   const DICE_KEY = 4, DICE_SEEN = "ooga-keep-dice-seen";
   const keyBadge = (n) => { const b = document.createElement("b"); b.className = "keep-arm-key"; b.textContent = String(n); b.setAttribute("aria-hidden", "true"); return b; };
@@ -1848,20 +1847,11 @@
       const own = ownedOf(R), id = purse.active;
       return own.find((w) => w.id === id) || own.find((w) => w.id === R.last) || own[own.length - 1] || null;
     };
-    const lay = (R) => {
-      // Beside the column on a touch screen; up over the menu where it runs along the foot of the view (`FAN.up`).
-      const side = document.getElementById("keep-side"), up = !!side && getComputedStyle(side).flexDirection === "row";
-      const items = R.fan.children, n = items.length, F = up ? FAN.up : COARSE ? FAN.coarse : FAN, step = Math.min(F.step, n > 1 ? F.spread / (n - 1) : 0), r = F.r, a0 = (up ? -Math.PI / 2 : 0) - step * (n - 1) / 2;
-      for (let i = 0; i < n; i++) {
-        const a = a0 + step * i, el = items[i];
-        el.style.setProperty("--fx", `${(Math.cos(a) * r + F.ox).toFixed(1)}px`); el.style.setProperty("--fy", `${(Math.sin(a) * r + F.oy).toFixed(1)}px`); el.style.setProperty("--fd", `${i * 35}ms`);
-      }
-    };
     const outside = (e) => { for (const R of racks) if (isOpen(R) && !R.bar.contains(e.target)) shut(R); };
     const unfold = (R) => {
       if (!R.fan || isOpen(R) || !R.fan.children.length) return;
       for (const other of racks) if (other !== R && isOpen(other)) shut(other);
-      lay(R); R.fan.inert = false; R.fan.dataset.open = "true"; R.opener.setAttribute("aria-expanded", "true");
+      R.fan.inert = false; R.fan.dataset.open = "true"; R.opener.setAttribute("aria-expanded", "true");
       document.addEventListener("pointerdown", outside, true);
     };
     const fold = (R) => {
@@ -1903,8 +1893,8 @@
       if (on) dice.bar.dataset.cue = "true"; else delete dice.bar.dataset.cue;
     };
     // The wheel from the keyboard (`wheel`, Tab, pilot.js `tabKey`; the dice's by their key, `key`), the mouse left captured: the
-    // arc unfolds with the focus on the one in hand, and W A S D or the arrows move along it, each highlighted taken in
-    // hand at once; the arc folds itself away `WHEEL_LINGER` seconds after the last of them, back to the fight, or at
+    // row opens with the focus on the one in hand, and W A S D or the arrows move along it, each highlighted taken in
+    // hand at once; the row closes `WHEEL_LINGER` seconds after the last of them, back to the fight, or at
     // once on Enter, Space, E, Tab again, a weapon's number or Escape. The dice's own key moves along theirs too, and
     // theirs folds away though nothing is moved, after `DICE_LINGER`. While it is open the selector (`wheelOn`) is a dialog, so
     // the movement keys reach it and not the Ooga (controls.js `uiKey`).
@@ -1994,7 +1984,7 @@
         R.opener.title = `${w.name}${levelText(w)}${harm(w)} · ${does}`; R.opener.setAttribute("aria-label", `${w.name}${levelText(w)}${held ? ", in hand" : ""}: ${does}`);
         if (R === dice) { R.opener.dataset.active = String(held); R.opener.dataset.one = String(own.length < 2); }
       }
-      // The arc: in the merchant's order, whatever order they were had in.
+      // In the merchant's order, whatever order they were had in.
       let at = 0;
       for (const w of R.wares) {
         let b = R.fan.querySelector(`button[data-arm="${w.id}"]`);
@@ -2012,7 +2002,6 @@
         b.dataset.active = String(on); b.setAttribute("aria-pressed", String(on)); b.title = `${w.name}${levelText(w)}${harm(w)}${on ? " · in hand" : ""}`;
         b.setAttribute("aria-label", `${w.name}${levelText(w)}`);
       }
-      if (isOpen(R)) lay(R);
     };
     const draw = () => {
       if (!guns.bar) return;
@@ -11611,6 +11600,7 @@
       else if (action === "reset-view") pilot.resetCamera();
       else if (action === "act") pilot.action();
       else if (action === "jetpack-toggle") toggleJetpack();
+      else if (action.startsWith("weapon-")) pilot.weaponAction(action);
       else if (action === "mode-preset") return presetView(value);
       else if (!leaving && action.startsWith("mode-")) pilot.modeAction(action);
     });

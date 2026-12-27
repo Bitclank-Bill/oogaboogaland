@@ -22,7 +22,9 @@ The directory carries a publication generation, eligibility and routing hints on
 
 During an island pull the receiving Room asks each relevant source Room for its own publications.
 The source verifies the listener's Room, checks reciprocal consent on the island when needed, and
-checks the current publisher before answering. After allocation the receiver repeats the checks and
+checks the current publisher before answering. A paused account's links carry nothing either way (see
+[bedroom admission](auth-and-presence.md#bedroom-admission)): the private route says that they rest, and the
+source asks its own copy first. Sound outside stays public. After allocation the receiver repeats the checks and
 retires rejected MIDs. A five-second check of active remote subscriptions groups liveness by source
 Room, including recovery from a lost revocation signal. The browser still owns one receive session.
 
@@ -30,6 +32,11 @@ The receiver records the current source Room and generation in memory for each r
 A replacement, crossing or loss of that proof on wake forces the old MID through cleanup before
 reauthorization. Account deletion asks the roster to refresh all occupied Rooms without forwarding
 partner IDs. This also works when the canonical island holds no player sockets.
+
+After a crossing, a numbered home can receive an unlink before its roster arrives.
+It asks the seat directory which Room should refresh the other player's links.
+Withdrawing all requests or losing the directory lookup triggers a refresh in
+occupied Rooms. The roster receives no partner IDs.
 
 The registered public destinations include the casino, Sphere, Studio and Arcade. A linked Studio
 partner can listen remotely. A Studio publication requires current host authorization and the
@@ -87,7 +94,10 @@ movement, destination admission and the #1500 arrival protocol. A compatible pag
 Room socket. For a new venue socket the authenticated source checks its arrival nonce,
 detaches settled receiver and publisher sessions and closes nonlinked tracks. The next
 seat revision with the same private lease key can claim them once. Each retained MID
-requires its publisher's generation and fresh canonical mutual consent. The destination client must call `BL.voice.crossing` at departure to silence
+requires its publisher's generation and fresh canonical mutual consent. Before adopting
+a linked receiver, the destination waits up to 1.2 seconds for its own roster route and
+link snapshot. If either is missing, the page reconnects voice. The destination client
+must call `BL.voice.crossing` at departure to silence
 nonlinked tracks and resume its peer connections only on confirmed adoption.
 The hooks here require the companion travel code to drive that handshake. Local voices require normal destination authorization.
 

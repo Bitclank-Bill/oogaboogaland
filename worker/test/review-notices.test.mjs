@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { createSession, deletePlayer, ensureChatPlayer, upsertPlayerFromGitHub } from "../src/db.js";
 import { retainNoticeStatements } from "../src/review-notices.js";
@@ -16,7 +16,7 @@ const { createWebhookHandler, createReviewsHandler, noticeFrom, mergedFrom, sign
 const database = () => {
   const sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys = ON");
-  for (const name of ["0001_init.sql", "0019_rescue_deletion.sql", "0024_review_notices.sql", "0025_review_notices_merged.sql", "0026_character_update_notices.sql", "0047_room_update_notices.sql"])
+  for (const name of readdirSync(new URL("../migrations/", import.meta.url)).filter(name => name.endsWith(".sql")).sort())
     sql.exec(readFileSync(new URL(`../migrations/${name}`, import.meta.url), "utf8"));
   const statement = (query, args = []) => {
     const execute = (method) => {

@@ -11,6 +11,7 @@ const partitions = Array.from({ length: 32 }, (_, i) => "island:" + (i + 1));
 const destinations = [
   ["DESTINATION_CASINO", "emberden-casino"], ["DESTINATION_SPHERE", "timechain-sphere"],
   ["DESTINATION_STUDIO", "dsb-studio"], ["DESTINATION_ARCADE", "arcade"],
+  ["DESTINATION_HQ", "island-hq"],
 ];
 export function rosterSources(env) {
   if (!multiplayerRuntime(env)) return SOURCES;
@@ -180,6 +181,13 @@ export function roomRoster(room, clock = Date.now) {
       if (frame.revision < revision) return true;
       if (current && frame.revision === revision) {
         if (frame.batch) batch = frame.batch;
+        // A private route can change without any public membership change.
+        // A repair at this same revision replaces the entire private map.
+        if (frame.routes) {
+          if (frame.full) routes.clear();
+          for (const route of frame.routes) routes.set(route.id, route);
+          room.siteVoiceChanged?.();
+        }
         return true;
       }
       if (!frame.full && (!current || frame.revision !== revision + 1)) return false;

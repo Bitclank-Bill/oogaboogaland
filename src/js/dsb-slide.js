@@ -137,7 +137,7 @@
       board.textContent=completed?"Ride Again":"Ride Slide";
       ticket.hidden=false;
     };
-    // Pick the actual spring and first stretch of river, never the concealed course.
+    // Pick the actual spring and first stretch of river, not the overhead course.
     const targets=[olympus.spring,olympus.river,lift.dock,lift.wheel,lift.pod];
     const picker=BL.weaponTargets.create(targets.map(node=>({node,owner:models}))),ray={},hit={};
     const hitTest=(x,y,solids)=>{
@@ -181,7 +181,7 @@
     };
     const finish=(completed=false)=>{
       if(state.phase==="idle")return;
-      models.ride.visible=false;lift.reset();skip.hidden=true;
+      lift.reset();skip.hidden=true;
       audio?.stop();state.phase="idle";panel.hidden=true;document.body.classList.remove("dsb-riding");
       body.quaternion=null;BL.scene.hideFromCamera(parts.head,state,false);boat.visible=spray.root.visible=plume.root.visible=false;
       crew.recoverDragged(avatar);crew.poseWeapon(avatar);
@@ -222,7 +222,7 @@
     const begin=()=>{
       if(state.phase!=="idle"||pilot.player!==avatar)return false;
       const onTop=ticket.hidden?atSpring():direct;
-      dismiss();models.ride.visible=true;
+      dismiss();
       input.reset();pilot.setActive(false);pilot.setExternalControl(true);
       // Clear steering, jump state and articulated walking poses before crew updates pause.
       crew.relocatePlayer(start,start.yaw);
@@ -487,7 +487,6 @@
     };
     const showGuests=(remotes,dt)=>{
       const list=remotes?.actors(),blend=list?.length?1-Math.exp(-10*dt):0;
-      let course=state.phase!=="idle";
       for(let i=0;list&&i<list.length;i++){
         const id=list[i].id,rec=BL.net.remotes.get(id);
         if(!rec?.visualBody||!rec.visual||rec.poseZone!=="dsb-outside"||rec.zone!==rec.poseZone)continue;
@@ -498,7 +497,6 @@
         guests.push(rider);
         const root=rider.root,pos=root.position,g=rider.slidePose??={q:quat.create(),phase:0,value:0};
         root.quaternion=g.q;
-        if(code<PICKING_UP)course=true;
         if(code===LIFT){
           const pod=pods[podCount]??=models.guestPod();podCount++;
           pod.visible=true;pod.rotation.y=root.rotation.y;
@@ -530,7 +528,6 @@
         }
         g.phase=code===LIFT||code>=PICKING_UP?code:code<FLIGHT?CHUTE:FLIGHT;
       }
-      models.ride.visible=course;
     };
     const update=(dt,time)=>{
       models.flow(time,renderer.quality==="low");

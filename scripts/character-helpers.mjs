@@ -1,18 +1,35 @@
-// Local authoring only. The reviewed fallback already holds these shared
-// routines. Refer to exact declarations so re-baking preserves made.source
-// and therefore the wardrobe and head fittings reviewed for that source.
+// Resolve exact declarations before building or baking. Keeping made.source
+// stable preserves the wardrobe and head fittings reviewed for that source.
+import { readFileSync } from "node:fs";
 import { sourceOf } from "./character-bake.mjs";
 
 const helpers = new Set(["b", "onHead", "byH", "arms", "legs", "loft", "plate", "collar", "pl", "snapback", "belt",
-  "legVox", "armVox", "torsoVox", "fingerVox", "handleVox", "freeVox", "pairVox", "flameVox"]);
+  "legVox", "armVox", "torsoVox", "fingerVox", "handleVox", "freeVox", "pairVox", "flameVox",
+  "twins", "modelled", "AXE", "U", "GLYPHS", "CROWN", "SHAPE", "CHUK_PALETTE", "STICK", "CHUK_TRAIL", "CHAIN_Y", "FLAME_GLOW"]);
 const marker = "// OBL helper ";
 
-// Only the outer declarations in the cast's existing layout. Leave any
-// differently written code alone. No parsing or execution of owner code.
-const blocks = source => source.split(/(?=^  (?:const |function |BL\.characters\.add\())/m);
+// Match the existing layout without evaluating any code. Within dress,
+// keep each property's trailing comma and leave the owner's skull in place.
+const blocks = source => source.split(/(?=^  (?:const |function |BL\.characters\.add\())/m).flatMap(block =>
+  block.startsWith("  const dress = {") || (block.startsWith("  BL.characters.add(") && block.includes("\n    dress: {"))
+    ? block.split(/(?=^      \w+[:(]|^    \}|^  \};)/m) : block).flatMap(suitParts);
+
+// The suit colours and upper sleeve belong to the owner. Only the cuff
+// through the shoes can be a reference. Never index a partial gear method.
+const suitParts = block => {
+  if (!block.startsWith("      gear(k) {") && !block.startsWith("  const suitLimbs = ")) return block;
+  const cuff = block.search(/^        sleeve\.fill\([^\n]+, shirt\);$/m);
+  if (cuff < 0) return block;
+  const end = block.search(/^      \},|^  \};/m);
+  return end > cuff ? [block.slice(0, cuff), block.slice(cuff, end), block.slice(end)] : block;
+};
 const keyOf = block => {
+  if (block.startsWith("        sleeve.fill(")) return "suitLimbs " + sourceOf(block);
   const name = /^  const (\w+) = /.exec(block)?.[1];
-  return helpers.has(name) ? name + " " + sourceOf(block) : null;
+  if (helpers.has(name)) return name + " " + sourceOf(block);
+  if (block.startsWith("      gear(k) {") && !/^      \},?$/m.test(block)) return null;
+  const method = /^      (gear|club|tint|extras)(?:\(k\) \{|: \(k[,)])/.exec(block)?.[1];
+  return method ? method + " " + sourceOf(block) : null;
 };
 
 export const sharedHelpers = sources => {
@@ -29,11 +46,14 @@ export const sharedHelpers = sources => {
 
 export const personalSource = (source, shared) => blocks(source).map(block => {
   const key = keyOf(block);
-  return shared.has(key) ? "  " + marker + key + block.slice(block.trimEnd().length) : block;
+  if (!shared.has(key)) return block;
+  return block.match(/^ */)[0] + marker + key + block.slice(block.trimEnd().length);
 }).join("");
 
-// Use only this handle's reviewed fallback. A marker supplies neither a
-// path nor code. Missing, duplicated or edited references stop the preview.
+export class HelperReferenceError extends Error {}
+
+// For personal authoring, pass only this handle's expanded fallback. No
+// paths or code in markers. Missing, duplicated or edited references fail.
 export const expandHelpers = (source, fallback) => {
   if (!source.includes(marker)) return source;
   const available = new Map();
@@ -44,8 +64,20 @@ export const expandHelpers = (source, fallback) => {
   return source.split("\n").map(line => {
     if (!line.includes(marker)) return line;
     const key = line.trim(), block = available.get(key);
-    if (!block) throw new Error("Unknown or changed OBL helper. Check the reviewed cast revision.");
+    if (!block) throw new HelperReferenceError("Unknown or changed OBL helper. Check the reviewed cast revision.");
     available.delete(key);
     return block + (line.endsWith("\r") ? "\r" : "");
   }).join("\n");
 };
+
+// Only checked-in builders and pinned recovery use the full library.
+// Insert text so each declaration closes over the builder's own locals.
+let parts;
+export const expandCast = source => source.includes(marker)
+  ? expandHelpers(source, parts ??= readFileSync(new URL("./character-parts.js", import.meta.url), "utf8"))
+  : source;
+
+// Recovery must still work with every local character mirror absent.
+export const helperKeys = source => source.split("\n").filter(line => line.trim().startsWith(marker))
+  .map(line => line.trim().slice(marker.length));
+export const rebuildCast = (archived, compact) => personalSource(expandCast(archived), new Set(compact));

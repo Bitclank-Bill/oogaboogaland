@@ -268,6 +268,12 @@
     } finally { reader.releaseLock(); }
   };
   const readText = async (reply, limit) => new TextDecoder("utf-8", { fatal: true }).decode(await bounded(reply.body, limit));
+  const sha256 = async (json) => {
+    const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json)));
+    let result = "";
+    for (const byte of bytes) result += byte.toString(16).padStart(2, "0");
+    return result;
+  };
   // The Worker hashes the canonical JSON, never its gzip or wire representation.
   // A former handle belongs here only with its confirmed old or current login.
   const verified = async (data, expected, digest) => {
@@ -281,7 +287,7 @@
       if (!former || c.handle !== former || owner !== login && owner !== former.toLowerCase()) return null;
     }
     const json = JSON.stringify(data);
-    if (await BL.characterCatalogSchema.sha256(json) !== digest) return null;
+    if (await sha256(json) !== digest) return null;
     cost.bytes = new TextEncoder().encode(json).byteLength;
     BL.characterLoads?.measure(data, cost);
     return data;
@@ -418,7 +424,7 @@
   // Parts only some have: one node, with its parent where the page counts on it, or a list of nodes.
   const EXTRA = Object.freeze({ dog: [null, true], jetpack: [null, false], jetFlame: ["jetpack", true], board: [null, true], shield: ["forearmL", true], chuk: ["club", true] });
   const SINGLE = Object.freeze(["sigil", "shinR", "shinL", "footR", "footL", "toesR", "toesL", "fringeR", "fringeL", "fringeBack", "loin"]);
-  const LISTS = Object.freeze(["gunBananas", "nativeHat", "nativeHeadgear", "chukTrail", "boardWheels", "hangers", "torch", "sigilVeil", "kneeR", "kneeL"]);
+  const LISTS = Object.freeze(["gunBananas", "nativeHat", "nativeHeadgear", "chukTrail", "boardWheels", "hangers", "torch", "sigilVeil", "gills", "kneeR", "kneeL"]);
   // The parts whose rotation the page writes as a quaternion in place, where any other node is given one when it needs it.
   const TURNED = Object.freeze(["gun", "fingersR", "fingersL"]);
   // The smallest a part may be drawn: the page divides by a part's scale (a pet's stride, what an arm holds). The cast's
@@ -440,6 +446,8 @@
     }
     for (const k of [...Object.keys(RIG), "gunBananas"]) if (P[k] === undefined) return k;
     for (const k of TURNED) if (N[P[k]].quaternion === undefined) return k;
+    // The page turns gills by their rotation, which a node with a quaternion does not draw.
+    if (P.gills?.some((id) => N[id].quaternion !== undefined)) return "gills has a node with a quaternion: give it a rotation instead";
     // What one part, or a trait read beside it, needs of another.
     if ((P.jetpack === undefined) !== (P.jetFlame === undefined) || look.footRockets && P.jetpack === undefined) return "jetFlame";
     if (look.nunchaku && P.chuk === undefined || (P.chuk === undefined) !== (P.chukTrail === undefined) || P.chukTrail && !(P.chukTrail.length && P.chukTrail.every((id) => N[id].parent === P.armR))) return "chukTrail";
@@ -866,5 +874,5 @@
       .catch(retry);
   };
 
-  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, pack, unpack, read, readText, entry, visualLook, reproducible, publishDeferred });
+  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, pack, unpack, read, readText, sha256, entry, visualLook, reproducible, publishDeferred });
 })();
