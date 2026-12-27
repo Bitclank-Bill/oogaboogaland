@@ -46243,10 +46243,18 @@ scene("poker", { label: "den pictures", query: "character=portlandhodl", opts: {
     visit(root);
     for (const g of resters.keys()) { R.prepareGeometry(g, true); const c = g.imageSurface.canvas; resters.set(g, { canvas: c, width: c.width, height: c.height }); }
     const large = [...resters.values()].filter(p => Math.max(p.width, p.height) > 128);
-    const awake = () => large.filter(p => p.canvas.width === p.width).length;
-    await until(() => !awake());
+    // The founder's cloth has its own atlas, which prepareGeometry deliberately does not warm.
+    // Show it from the table's aisle, so the real draw uploads it and restores it after context loss.
+    const D = BL.scenes.poker.debug, M = BL.pokerModels, table = M.TABLES[0];
+    const clothSurface = D.poker.room.tables[0].felt.geometry.imageSurface, cloth = clothSurface.canvas;
     const width = canvas => { let w = 0; for (const t of live.values()) if (t.source === canvas) w = Math.max(w, t.width); return w; };
-    const rested = { pictures: large.length, awake: awake(), short: large.filter(p => width(p.canvas) < p.width).length };
+    const clothWidth = Math.max(cloth.width, width(cloth));
+    D.pilot.navigate({ position: { x: table.x, y: 0, z: table.z + M.WALK_B + 1 }, yaw: 0, pitch: 0.4, dist: 3 });
+    large.push({ canvas: cloth, width: clothWidth });
+    const awake = () => large.filter(p => p.canvas.width === p.width).length;
+    await until(() => !awake() && width(cloth) >= clothWidth);
+    const rested = { pictures: large.length, awake: awake(), short: large.filter(p => width(p.canvas) < p.width).length,
+      cloth: clothSurface.atlas && !clothSurface.sharedAtlas && clothSurface.rests && clothWidth > 128 && cloth.width < clothWidth && width(cloth) === clothWidth };
     // A lost context takes the textures: each picture comes back at its own size, not as its thumbnail.
     const gl = document.getElementById("scene").getContext("webgl2"), lose = gl.getExtension("WEBGL_lose_context");
     lose.loseContext(); await new Promise(done => setTimeout(done, 100)); live.clear(); lose.restoreContext();
@@ -46256,7 +46264,7 @@ scene("poker", { label: "den pictures", query: "character=portlandhodl", opts: {
   })()`);
   record("Ember Den on a phone: a picture nobody has seen is not painted yet", result.unseen < 35, JSON.stringify(result));
   record("Ember Den on a phone: a finished picture gives up its canvas once it is on the GPU, none of them see-through, and comes back whole after a lost context",
-    result.rested.pictures >= 25 && !result.rested.awake && !result.rested.short && !result.again && !result.clear.length && !result.error, JSON.stringify(result));
+    result.rested.pictures >= 25 && result.rested.cloth && !result.rested.awake && !result.rested.short && !result.again && !result.clear.length && !result.error, JSON.stringify(result));
 } }] });
 // ₿IFRÖST fetches DSB Land ahead of its window, so its script can run before its styles arrive.
 scene("hub", { label: "DSB styles", query: "character=portlandhodl", opts: { hosted: true }, steps: [{ name: "DSB Land waits for its styles", why: "regression: once DSB Land's script had run nothing waited for its stylesheet, so crossing early entered it without its layout", run: async b => {
