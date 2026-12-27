@@ -4157,43 +4157,54 @@ void main() {
     // the rest close up over it, in place. Returns how many corners are left. The table remembers recent corners only
     // (a later one takes its slot), so a large mesh needs no large table. Its scratch is kept from mesh to mesh and, like
     // the staging buffer, is private across a pause: `moved` holds where each corner went, after the table's slots.
-    const CORNER_BITS = 16, MOVED_LIMIT = 262144;
+    const CORNER_BITS = 16, CORNER_SLOTS = 1 << CORNER_BITS, MOVED_LIMIT = 262144;
     let spareCorners = null;
+    // Corners `from` to `end`, a plain function: engines run a hot loop slowly inside a generator.
+    const shareRun = (words, stride, table, bits, from, end, kept) => {
+      for (let v = from, o = from * stride; v < end; v++, o += stride) {
+        const x = words[o], y = words[o + 1], z = words[o + 2], normal = words[o + 3], color = words[o + 4], lit = words[o + 5];
+        const hash = Math.imul(x ^ color, 0x9E3779B1) + Math.imul(y ^ normal, 0x85EBCA77) + Math.imul(z ^ lit, 0xC2B2AE3D);
+        const slot = Math.imul(hash ^ hash >>> 15, 0x27D4EB2F) >>> 32 - bits, first = table[slot];
+        if (first) {
+          const at = (first - 1) * stride;
+          if (words[at] === x && words[at + 1] === y && words[at + 2] === z && words[at + 3] === normal && words[at + 4] === color && words[at + 5] === lit) {
+            let k = MESH_WORDS;
+            while (k < stride && words[at + k] === words[o + k]) k++;
+            if (k === stride) { table[CORNER_SLOTS + v] = first - 1; continue; }
+          }
+        }
+        const to = kept * stride;
+        if (to !== o) {
+          words[to] = x; words[to + 1] = y; words[to + 2] = z; words[to + 3] = normal; words[to + 4] = color; words[to + 5] = lit;
+          for (let k = MESH_WORDS; k < stride; k++) words[to + k] = words[o + k];
+        }
+        table[CORNER_SLOTS + v] = kept++;
+        table[slot] = kept;
+      }
+      return kept;
+    };
     const shareCorners = function* (words, indices, stride, slice) {
-      const corners = words.length / stride, slots = 1 << CORNER_BITS;
+      const corners = words.length / stride;
       let bits = 8;
       while (bits < CORNER_BITS && 1 << bits < corners * 2) bits++;
       let table = spareCorners;
       spareCorners = null;
-      if (!table || table.length < slots + corners) {
+      if (!table || table.length < CORNER_SLOTS + corners) {
         let room = 16384;
         while (room < corners) room *= 2;
-        table = new Uint32Array(slots + (corners > MOVED_LIMIT ? corners : room));
+        table = new Uint32Array(CORNER_SLOTS + (corners > MOVED_LIMIT ? corners : room));
       }
       table.fill(0, 0, 1 << bits);
       let kept = 0;
-      for (let v = 0, o = 0, to = 0; v < corners; v++, o += stride) {
-        if (slice && !(v & 4095)) yield* BL.buildTasks.pause(slice);
-        const x = words[o], y = words[o + 1], z = words[o + 2], normal = words[o + 3], color = words[o + 4];
-        const hash = Math.imul(x ^ color, 0x9E3779B1) + Math.imul(y ^ normal, 0x85EBCA77) + Math.imul(z ^ words[o + 5], 0xC2B2AE3D);
-        const slot = Math.imul(hash ^ hash >>> 15, 0x27D4EB2F) >>> 32 - bits, first = table[slot];
-        if (first) {
-          const at = (first - 1) * stride;
-          if (words[at] === x && words[at + 1] === y && words[at + 2] === z && words[at + 3] === normal && words[at + 4] === color) {
-            let k = 5;
-            while (k < stride && words[at + k] === words[o + k]) k++;
-            if (k === stride) { table[slots + v] = first - 1; continue; }
-          }
-        }
-        if (to !== o) for (let k = 0; k < stride; k++) words[to + k] = words[o + k];
-        to += stride;
-        table[slots + v] = kept++;
-        table[slot] = kept;
+      for (let from = 0; from < corners; from += 4096) {
+        if (slice) yield* BL.buildTasks.pause(slice);
+        kept = shareRun(words, stride, table, bits, from, Math.min(corners, from + 4096), kept);
       }
-      if (kept < corners) for (let i = 0; i < indices.length; i++) indices[i] = table[slots + indices[i]];
-      if (table.length <= slots + MOVED_LIMIT && (!spareCorners || spareCorners.length < table.length)) spareCorners = table;
+      if (kept < corners) moveIndices(indices, table);
+      if (table.length <= CORNER_SLOTS + MOVED_LIMIT && (!spareCorners || spareCorners.length < table.length)) spareCorners = table;
       return kept;
     };
+    const moveIndices = (indices, table) => { for (let i = 0; i < indices.length; i++) indices[i] = table[CORNER_SLOTS + indices[i]]; };
     // A packed mesh vertex (MESH_WORDS, one fewer unless `lit`), and an extra float attribute after it: [location, size].
     const meshLayout = (extra, lit = true) => {
       const layout = [[0, 3, gl.FLOAT, false, 0], [1, 4, gl.INT_2_10_10_10_REV, true, 12], [2, 4, gl.UNSIGNED_BYTE, true, 16]];
