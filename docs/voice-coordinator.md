@@ -20,6 +20,11 @@ with active outside players from other partitions and mutually linked partners i
 Rooms. The island keeps the existing durable link graph. Link changes notify affected Rooms.
 The directory carries a publication generation, eligibility and routing hints only.
 
+For a visible outside player on another partition, the nameplate and Online Oogas
+take mic, mute and call status from the matching public roster row. Movement
+updates carry no audio status. Losing the row or changing zones clears those
+marks. Players on the same home keep their Room's own voice status.
+
 During an island pull the receiving Room asks each relevant source Room for its own publications.
 The source verifies the listener's Room, checks reciprocal consent on the island when needed, and
 checks the current publisher before answering. A paused account's links carry nothing either way (see

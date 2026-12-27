@@ -692,6 +692,15 @@
     rec.handTone = BL.reactionPolicy.tone(p.handTone) ? p.handTone : 0;
     rec.handEmoji = BL.reactionPolicy.valid(p.handEmoji) ? p.handEmoji : "";
   };
+  // An outside pose from another home carries no voice fields. Both the
+  // nameplate and Online Oogas read this body while it is in view.
+  const outsideAudio = rec => {
+    const row = state.siteRoster?.rows?.get(rec.id);
+    const audio = row?.zone === rec.zone ? row.audio : 0;
+    rec.voice = !!(audio & 2);
+    rec.muted = !!(audio & 4);
+    rec.call = !!(audio & 8);
+  };
   const upsert = (p) => {
     if (!p || !Number.isSafeInteger(p.id) || p.id === state.selfId) return;
     const rec = remotes.get(p.id) || { id: p.id, login: "", display: "", body: null, bodyKind: null, bodyName: null, zone: "outside", voice: false, muted: false, hand: false, handTone: 0, handEmoji: "", hp: 100, ko: false, x: 0, y: 0, z: 0, yaw: 0, poseZone: null, g: null, gData: null, gx: null, gxData: null, jet: 0, weapon: 0 };
@@ -917,6 +926,7 @@
           const rec = remotes.get(p.id);
           rec.outsidePeer = true;
           rec.outsideGeneration = p.generation;
+          outsideAudio(rec);
           if (!old) for (const fn of presenceSubscribers) fn(rec, true, false);
           membership = true;
         }
@@ -1157,6 +1167,7 @@
       else { poseAt = 0; px = NaN; gKnown = poseHasG = gxHas = false; }
     } else if (msg.t === "site-roster") {
       if (state.siteRoster && state.me && state.room === "live" && state.siteRoster.apply(msg)) {
+        for (const rec of remotes.values()) if (rec.outsidePeer) outsideAudio(rec);
         state.online = (state.siteRoster.rows || remotes).size + 1;
         emit();
       }
