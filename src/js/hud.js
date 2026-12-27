@@ -24,17 +24,13 @@
     donationStats = stats;
     if (liveDonors) liveDonors(true);
   };
-  const currentDonationRate = () => {
-    const live = BL.donationRate.current, saved = BL.donations.state.tally?.rate;
-    return live && (!saved || live.at >= saved.at) ? live : saved;
-  };
   let valuedSats, valuedPrice, donatedValueText = "";
   // The panel and pile label share today's value, including precision and
   // missing-price handling. Cache formatting for the pile's overlay loop.
   const donationValueText = () => {
     const tally = BL.donations.real ? BL.donations.state.tally : donationStats;
     const sats = tally ? BL.donations.real ? tally.sats : tally.totalSats : null;
-    const price = currentDonationRate()?.usdPerBtc;
+    const price = BL.donationRate.current?.usdPerBtc;
     if (!donatedValueText || sats !== valuedSats || price !== valuedPrice) {
       valuedSats = sats; valuedPrice = price;
       donatedValueText = BL.bananaPanel.valueText(sats, price);
@@ -589,7 +585,7 @@
     showVoices();
     // The Bananas panel and pile watch the shared chain price while visible. The panel uses
     // the demo tally while donations are simulated.
-    const bananas = BL.bananaPanel.create(el.bananaPanel, { demo: () => donationStats, rate: currentDonationRate,
+    const bananas = BL.bananaPanel.create(el.bananaPanel, { demo: () => donationStats, rate: () => BL.donationRate.current,
       visible: () => BL.sheet.visible(el.bananaPanel) });
     let stopBananaRate = null, pileValueVisible = false;
     const watchBananaRate = () => {

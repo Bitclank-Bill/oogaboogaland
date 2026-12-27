@@ -21401,18 +21401,21 @@ const donationResumeCheck = async () => {
     JSON.stringify({ paying, recovered, switched, listening, returned, caughtUp, online, played, seen, timers: timers.size }));
 };
 // Regression: the donation popup, kiosk and Bananas panel used to open a second BTC-USD socket.
-const donationRateChecks = async (BL, popup, factoryCreate) => {
-  let now = 100000, id = 0, subscriptions = 0;
+const donationRateChecks = async (BL, popup, factoryCreate, popupFlow) => {
+  let now = 1000000, id = 0, subscriptions = 0;
   const timers = new Map(), events = new Map(), subscribers = new Set(), requests = [], notices = [];
-  const snapshot = { priceUsd: 85000, priceAt: 0, priceSource: null };
-  const chain = { snapshot, subscribe(fn) { subscriptions++; subscribers.add(fn); return () => subscribers.delete(fn); } };
+  const context = { window: { BL: { math: {} } } };
+  runInNewContext(await readFile(new URL("../src/js/chain.js", import.meta.url), "utf8"), context);
+  const chain = context.window.BL.chain, { snapshot, PRICE_STALE_MS } = chain;
+  snapshot.priceUsd = 85000;
+  chain.subscribe = fn => { subscriptions++; subscribers.add(fn); return () => subscribers.delete(fn); };
   const publish = fields => {
     Object.assign(snapshot, fields);
     for (const fn of subscribers) fn(snapshot);
   };
   const network = { WebSocket: class { constructor(url) { requests.push(url); } }, fetch: async url => { requests.push(url); } };
   const document = { hidden: false, addEventListener: (name, fn) => events.set(name, fn), removeEventListener: name => events.delete(name) };
-  const window = { ...network, BL: { chain }, setTimeout(fn, ms) { timers.set(++id, { fn, ms }); return id; }, clearTimeout: key => timers.delete(key) };
+  const window = { ...network, BL: { chain, donations: BL.donations }, setTimeout(fn, ms) { timers.set(++id, { fn, ms }); return id; }, clearTimeout: key => timers.delete(key) };
   runInNewContext(await readFile(new URL("../src/js/donation-rate.js", import.meta.url), "utf8"), { ...network, window, document, Date: { now: () => now } });
   const rates = BL.donationRate = window.BL.donationRate;
   const kiosk = factoryCreate({ real: true, link: () => "/lightning", bananasFor: () => 1,
@@ -21422,21 +21425,31 @@ const donationRateChecks = async (BL, popup, factoryCreate) => {
   popup.close();
   const released = !subscribers.size && !events.size;
   publish({ priceUsd: 90000.126, priceAt: now - 5000, priceSource: "coinbase live" });
+  const saved = { usdPerBtc: 88000, at: now - 1000 };
+  BL.donations.state.tally = { rate: saved };
   popup.open();
+  kiosk.start(); kiosk.key({ key: "Enter" });
+  const flow = popupFlow();
+  flow.update(0.1); kiosk.update(0.1);
+  const newerTally = flow.rate === saved && kiosk.rate === saved && rates.current === saved && timers.get(id)?.ms === PRICE_STALE_MS - 5000;
+  publish({ priceAt: now });
+  flow.update(0.1); kiosk.update(0.1);
+  const newerChain = flow.rate === rates.current && kiosk.rate === rates.current && rates.current !== saved;
+  delete BL.donations.state.tally;
+  now += 5000;
   const initial = rates.current?.usdPerBtc === 90000.13 && rates.current.source === "coinbase" && rates.current.live
     && rates.current.satsPerBanana > 1111 && rates.current.satsPerBanana < 1112 && rates.current.at === now - 5000;
-  kiosk.start(); kiosk.key({ key: "Enter" }); kiosk.update(0.1);
   const closePanel = rates.watch(value => notices.push(value && { ...value }));
-  const shared = subscriptions === 2 && subscribers.size === 1 && timers.size === 1 && timers.get(id)?.ms === 25000
+  const shared = subscriptions === 2 && subscribers.size === 1 && timers.size === 1 && timers.get(id)?.ms === PRICE_STALE_MS && PRICE_STALE_MS > 120000
     && kiosk.rate === rates.current && notices.length === 1 && notices[0]?.usdPerBtc === 90000.13;
   popup.close();
   const deadline = id;
-  now += 20000;
+  now += 120000;
   publish({ height: 900001, heightAt: now, at: now });
   publish({ priceUsd: -1, priceAt: now });
   publish({ priceUsd: Infinity, priceAt: now });
   const unchanged = notices.length === 1 && timers.has(deadline) && !rates.current?.stale;
-  now += 5000;
+  now = notices[0].at + PRICE_STALE_MS;
   const timeout = timers.get(deadline);
   timers.delete(deadline); timeout?.fn();
   const stale = notices.length === 2 && notices.at(-1)?.stale && !notices.at(-1).live && !timers.size;
@@ -21445,11 +21458,11 @@ const donationRateChecks = async (BL, popup, factoryCreate) => {
   const recovered = kiosk.rate?.usdPerBtc === 91000 && kiosk.rate.source === "kraken" && !kiosk.rate.stale && notices.at(-1)?.live;
   document.hidden = true; events.get("visibilitychange")();
   const hidden = !subscribers.size && !timers.size && notices.at(-1)?.stale;
-  now += 31000;
+  now += PRICE_STALE_MS + 1000;
   document.hidden = false; events.get("visibilitychange")();
   const old = subscribers.size === 1 && rates.current?.stale && !timers.size;
   publish({ priceAt: now });
-  const refreshed = rates.current?.live && rates.current.at === now && timers.get(id)?.ms === 30000;
+  const refreshed = rates.current?.live && rates.current.at === now && timers.get(id)?.ms === PRICE_STALE_MS;
   closePanel(); closePanel();
   const count = notices.length;
   publish({ priceUsd: 92000, priceAt: ++now });
@@ -21461,9 +21474,9 @@ const donationRateChecks = async (BL, popup, factoryCreate) => {
   const disabled = !subscribers.size && !timers.size && !events.size;
   unwatch();
   delete BL.donationRate;
-  record("donation rate: popup, kiosk and panel watchers reuse the chain snapshot without network requests, age only from the price observation, follow REST recovery and release their subscription when hidden, unused or disabled",
-    cold && released && initial && shared && unchanged && stale && recovered && hidden && old && refreshed && retained && stopped && disabled && !requests.length,
-    JSON.stringify({ cold, released, initial, shared, unchanged, stale, recovered, hidden, old, refreshed, retained, stopped, disabled, requests }));
+  record("donation rate: popup, kiosk and panel watchers prefer the newer tally or chain price without network requests, allow time for REST and age only from the price observation, follow REST recovery and release their subscription when hidden, unused or disabled",
+    cold && released && newerTally && newerChain && initial && shared && unchanged && stale && recovered && hidden && old && refreshed && retained && stopped && disabled && !requests.length,
+    JSON.stringify({ cold, released, newerTally, newerChain, initial, shared, unchanged, stale, recovered, hidden, old, refreshed, retained, stopped, disabled, requests }));
 };
 const donationClientChecks = async () => {
   const sockets = [], timers = [], received = [], seen = [], requests = [];
@@ -21660,25 +21673,34 @@ const donationClientChecks = async () => {
     first && qrFloating && chainFloating && frozen && credited && watching === 0, JSON.stringify({ first, qrFloating, chainFloating, frozen, credited, watching }));
 
   // Regression: the pile showed whole gameplay stock (79) beside a panel valued at 77.97.
-  const valueBL = { game: {}, scene: {}, signGlyphs: { lettering() {}, letter() {} }, nativeIcons: { fill() {}, voice: () => ({ cloneNode: () => ({}) }) }, donationRate: { current: null }, donations: { real: true,
+  const valueBL = { game: {}, scene: {}, signGlyphs: { lettering() {}, letter() {} }, nativeIcons: { fill() {}, voice: () => ({ cloneNode: () => ({}) }) }, donations: { real: true,
     state: { tally: { sats: 96458, rate: { usdPerBtc: 80832.63, at: 10 } } } } };
-  const valueContext = { window: { BL: valueBL, matchMedia: () => ({ matches: false }) },
-    document: { querySelectorAll: () => [], createElementNS: () => ({ setAttribute() {}, append() {} }) } };
+  let observePrice;
+  valueBL.chain = { PRICE_STALE_MS: 180000, snapshot: {}, subscribe(fn) { observePrice = fn; return () => {}; } };
+  const valueContext = { window: { BL: valueBL, matchMedia: () => ({ matches: false }), clearTimeout() {} },
+    document: { addEventListener() {}, removeEventListener() {}, querySelectorAll: () => [], createElementNS: () => ({ setAttribute() {}, append() {} }) } };
+  const rateSource = await readFile(new URL("../src/js/donation-rate.js", import.meta.url), "utf8");
+  runInNewContext(rateSource, valueContext);
+  const stopValueRate = valueBL.donationRate.watch();
   runInNewContext(await readFile(new URL("../src/js/banana-panel.js", import.meta.url), "utf8"), valueContext);
   runInNewContext(await readFile(new URL("../src/js/roster-panel.js", import.meta.url), "utf8"), valueContext);
   runInNewContext(await readFile(new URL("../src/js/character-portrait.js", import.meta.url), "utf8"), valueContext);
   runInNewContext(await readFile(new URL("../src/js/hud.js", import.meta.url), "utf8"), valueContext);
   const valueText = valueBL.hud.donationValueText, values = [valueText()];
-  valueBL.donationRate.current = { usdPerBtc: 100000, at: 9 }; values.push(valueText());
-  valueBL.donationRate.current.at = 11; values.push(valueText());
+  observePrice({ priceUsd: 100000, priceAt: 9 }); values.push(valueText());
+  observePrice({ priceUsd: 100000, priceAt: 11 }); values.push(valueText());
   valueBL.donations.state.tally.sats = 100000; values.push(valueText());
-  valueBL.donationRate.current = null; valueBL.donations.state.tally.rate = null; values.push(valueText());
+  stopValueRate();
+  runInNewContext(rateSource, valueContext);
+  const stopDemoRate = valueBL.donationRate.watch();
+  valueBL.donations.state.tally.rate = null; values.push(valueText());
   valueBL.donations.state.tally.sats = 0; values.push(valueText());
   valueBL.donations.state.tally = null; values.push(valueText());
   valueBL.donations.real = false;
   valueBL.hud.setDonationStats({ totalSats: 250 });
-  valueBL.donationRate.current = { usdPerBtc: 100000, at: 12 }; values.push(valueText());
+  observePrice({ priceUsd: 100000, priceAt: 12 }); values.push(valueText());
   valueBL.hud.setDonationStats({ totalSats: 1250000 }); values.push(valueText());
+  stopDemoRate();
   record("donation display: the shared pile/panel value keeps two decimals, prefers the newest price, follows changed sats, distinguishes zero from unavailable and uses demo totals locally",
     values.join("|") === "77.97|77.97|96.46|100.00|—|0.00|—|0.25|1,250.00", JSON.stringify(values));
 
@@ -21745,7 +21767,7 @@ const donationClientChecks = async () => {
   const popupGame = { state: { handle: "", message: "hello", recentHandles: ["Ooga-Dev"] }, rememberHandle() {}, setIdentity(value) { identityWrites++; Object.assign(this.state, value); } };
   const popup = K.donationPopup.create(popupGame, undefined, { login: () => K.net.state.me?.login, bananasFor: (sats) => K.game.bananasFor(sats),
     price: () => K.chain.snapshot.priceUsd, link: () => `${kioskContext.location.origin}/donate` }), dialog = elements.get("donation-popup");
-  await donationRateChecks(K, popup, factoryCreate);
+  await donationRateChecks(K, popup, factoryCreate, () => popupFlow);
   let closedCount = 0;
   popup.onClose(() => closedCount++);
   const popupQuote = async () => { popup.open(); for (const key of ["1", "0", "0", "0", "Enter"]) popupFlow.key({ key }); await Promise.resolve(); };

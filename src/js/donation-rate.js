@@ -4,9 +4,13 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  const STALE_MS = 30000;
   const listeners = new Set();
   let users = 0, unsubscribe = null, timer = 0, rate = null, off = false;
+  // A first watch can restore an older chain reading than the server has already sent.
+  const current = () => {
+    const saved = BL.donations.state.tally?.rate;
+    return rate && (!saved || rate.at >= saved.at) ? rate : saved || null;
+  };
   const emit = () => { for (const listener of listeners) listener(); };
   const expire = () => {
     if (!rate || rate.stale) return;
@@ -20,7 +24,7 @@
     if (!(priceAt > 0 && priceAt <= now && priceUsd > 0 && priceUsd < 1e12)) return;
     const cents = Math.round(priceUsd * 100);
     if (!cents) return;
-    const remaining = STALE_MS - (now - priceAt), stale = remaining <= 0;
+    const remaining = BL.chain.PRICE_STALE_MS - (now - priceAt), stale = remaining <= 0;
     const source = priceSource === "coinbase live" ? "coinbase" : priceSource;
     if (rate && rate.at === priceAt && rate.usdPerBtc === cents / 100 && rate.source === source && rate.stale === stale) return;
     window.clearTimeout(timer);
@@ -48,7 +52,7 @@
       document.addEventListener("visibilitychange", visibility);
       visibility();
     }
-    const listener = typeof onRate === "function" ? () => onRate(rate) : null;
+    const listener = typeof onRate === "function" ? () => onRate(current()) : null;
     if (listener) { listeners.add(listener); listener(); }
     let active = true;
     return () => {
@@ -60,5 +64,5 @@
   };
   // The director disables these estimates under nosim and rate=0. The chain belongs to the page.
   const stop = () => { off = true; release(); };
-  BL.donationRate = { watch, stop, get current() { return rate; } };
+  BL.donationRate = { watch, stop, get current() { return current(); } };
 })();
