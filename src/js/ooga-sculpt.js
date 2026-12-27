@@ -4,7 +4,7 @@
   "use strict";
   const {sin,cos,sqrt,PI,abs,max,min,hypot} = Math, TAU = 2*PI;
   // Written out, for vectors of three: a sculpt runs these hundreds of thousands of times, and a closure, an iterator or
-  // a spread in each left a phone some 180 MB to clear away for the first Ooga of a page.
+  // a spread in each is that much more for a phone to clear away.
   const sum = (a,b) => [a[0]+b[0],a[1]+b[1],a[2]+b[2]], sub = (a,b) => [a[0]-b[0],a[1]-b[1],a[2]-b[2]];
   const mul = (a,k) => [a[0]*k,a[1]*k,a[2]*k], unit = a => mul(a,1/(hypot(a[0],a[1],a[2])||1));
   const cross = (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
