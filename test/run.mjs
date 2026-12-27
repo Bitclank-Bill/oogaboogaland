@@ -32330,6 +32330,21 @@ const factoryWalking = { name: "factory walking", why: "regression: Factory move
   record("factory rebalancer: walk onto and off the low drum; a shallow console overlap allows walking out while deeper movement stays blocked", rebalancer.onto > 0.5 && Math.abs(rebalancer.peak - (rebalancer.height + 0.56)) < 1e-5 && Math.abs(rebalancer.off - rebalancer.height) < 1e-5 && rebalancer.overlapped && rebalancer.inwardBlocked && rebalancer.escaped > 0.5 && rebalancer.clear && rebalancer.grounded, JSON.stringify(rebalancer));
 } };
 const factoryGreeter = { name: "factory greeter", why: "rule: the guide notices a visitor on the balcony and flies over to offer tours, only to places the hall's clearance passes, and once per visit; Escape or a decline sends her back to work; a visitor can walk up to her at a station; the four tours complete and send her back to work; her flight clears the hall; and device detail respects quality and visit ownership", run: async (b) => {
+  const mobile = await b.evaluate("matchMedia('(pointer: coarse)').matches");
+  // The phone layout check leaves focus on Menu, where Space belongs to the button.
+  // Touch the controls at their current positions, including after a new visit.
+  const touch = (type, touchPoints = []) => b.send("Input.dispatchTouchEvent", { type, touchPoints });
+  const press = async (selector, height = 0.5) => {
+    const point = await b.evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)}), r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height * ${height};
+      return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`);
+    if (!point) throw Error(`Cannot touch ${selector} in the Factory`);
+    await touch("touchStart", [point]);
+  };
+  const tap = async selector => { await press(selector); await touch("touchEnd"); };
+  const talk = () => mobile ? tap("#act") : b.key(" ");
   // A fresh visit: an earlier step may already have had her notice the visitor, so come back in once if so.
   // Keep the visitor released until the observing evaluate possesses them;
   // browser frames between commands must not consume her notice phase.
@@ -32384,23 +32399,33 @@ const factoryGreeter = { name: "factory greeter", why: "rule: the guide notices 
     const p = a.root.position, q = g.root.position, feet = p.y - a.baseY;
     return { phase: s.phase, gap: Math.hypot(q.x - p.x, q.z - p.z), clear: F.clearAt(q.x, q.z, feet, 0.4, q.y + 0.4 - feet) };
   })()`);
-  await b.key(" ");
+  await talk();
   const menu = await b.evaluate(`(() => ({ open: !document.querySelector(".greeter-menu").hidden,
     choices: document.querySelectorAll(".greeter-choice").length, phase: __ooga.factory.greeter.state.phase,
     fits: [...document.querySelectorAll(".greeter-choice")].every(button => {
       const r = button.getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
     }) }))()`);
-  await b.key("ArrowDown");
-  const selected = await b.evaluate(`__ooga.factory.greeter.state.selection`);
-  await b.key("Escape");
-  // Declined, she goes back to work and stays at it while the visitor stands on the balcony.
+  // On touch, pressing a choice highlights it and lifting would start the tour.
+  // Cancel the press, then walk away with the stick to decline the invitation.
+  if (mobile) {
+    await press(".greeter-choice + .greeter-choice");
+    await touch("touchCancel");
+  } else await b.key("ArrowDown");
+  const selected = await b.evaluate(`__ooga.factory.greeter.state.phase === "menu" && __ooga.factory.greeter.state.selection`);
+  if (mobile) {
+    await press("#joy-move", 0.15);
+    try { await b.evaluate("__ooga.advance(1, 1 / 30)"); }
+    finally { await touch("touchEnd"); }
+  } else await b.key("Escape");
+  // Declined, she goes back to work and stays at it.
   const declined = await b.evaluate(`(() => {
     const B = __ooga, g = B.factory.greeter, s = g.state, seen = new Set();
     const first = { scene: B.scene, hidden: document.querySelector(".greeter-menu").hidden, phase: s.phase, said: s.spoken };
     for (let t = 0; t < 25; t += 0.1) { g.update(0.1, 100 + t); seen.add(s.phase); }
     return { ...first, seen: [...seen] };
   })()`);
-  record("factory greeter: she notices the visitor on the balcony and flies over to offer tours, over their head where neither side has room and beside them where it does, only through places the hall's clearance passes; Space opens four, arrows select, and Escape declines and she keeps to her work",
+  record(mobile ? "factory greeter phone: tapping TALK TO TESS on the balcony opens four tours, a press highlights the second choice and walking away declines" :
+    "factory greeter: she notices the visitor on the balcony and flies over to offer tours, over their head where neither side has room and beside them where it does, only through places the hall's clearance passes; Space opens four, arrows select, and Escape declines and she keeps to her work",
     !!arrival.pose && arrival.blocked && arrival.scene === "factory" && ["notice", "approach", "offer"].every(p => arrival.phases.includes(p))
       && arrival.label === "TALK TO TESS" && arrival.near > 0 && arrival.struck === 0 && arrival.clear && arrival.over && arrival.lift > 1.2
       && beside.phase === "offer" && beside.gap > 1.5 && beside.clear
@@ -32454,18 +32479,21 @@ const factoryGreeter = { name: "factory greeter", why: "rule: the guide notices 
     B.advance(0.1, 1 / 30);
     return { site: names[s.site], phase: s.phase, label: document.getElementById("act").textContent };
   })()`);
-  await b.key(" ");
+  await talk();
   const opened = await b.evaluate(`__ooga.factory.greeter.state.phase`);
-  await b.key("Enter");
+  if (mobile) await tap(".greeter-choice");
+  else await b.key("Enter");
   const started = await b.evaluate(`(() => { const s = __ooga.factory.greeter.state;
     return { phase: s.phase, tour: s.tour, said: s.spoken, stop: !document.querySelector(".greeter-stop").hidden }; })()`);
+  if (mobile) await tap(".greeter-stop");
+  else await b.evaluate('document.querySelector(".greeter-stop").click()');
   const ended = await b.evaluate(`(() => {
     const B = __ooga, g = B.factory.greeter, s = g.state;
-    document.querySelector(".greeter-stop").click();
     for (let t = 0; t < 40 && s.phase !== "work"; t += 0.1) g.update(0.1, 300 + t);
     return { phase: s.phase, scene: B.scene, said: s.spoken, stop: document.querySelector(".greeter-stop").hidden };
   })()`);
-  record("factory greeter: walked up to at a station, she opens the menu on Space, starts a tour on Enter, and End tour sends her back to work",
+  record(mobile ? "factory greeter phone: tap TALK TO TESS at a station, start Payments and tap End tour to send her back to work" :
+    "factory greeter: walked up to at a station, she opens the menu on Space, starts a tour on Enter, and End tour sends her back to work",
     met.label === "TALK TO TESS" && opened === "menu" && started.phase === "gather" && started.tour === "payments"
       && started.said === "gather" && started.stop && ended.phase === "work" && ended.scene === "factory" && ended.stop,
     JSON.stringify({ met, opened, started, ended }));
