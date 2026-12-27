@@ -587,8 +587,8 @@
     }));
     liveOnline = showOnline;
     showVoices();
-    // The Bananas panel (banana-panel.js, shared with the Ooga Chat app) fills from donations.js; here its price is the
-    // 2140data socket's while it or the pile's value shows, and the demo's tally stands in while donations are simulated.
+    // The Bananas panel and pile watch the shared chain price while visible. The panel uses
+    // the demo tally while donations are simulated.
     const bananas = BL.bananaPanel.create(el.bananaPanel, { demo: () => donationStats, rate: currentDonationRate,
       visible: () => BL.sheet.visible(el.bananaPanel) });
     let stopBananaRate = null, pileValueVisible = false;
