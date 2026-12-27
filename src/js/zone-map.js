@@ -98,13 +98,13 @@
   const FRAME_SPAN = 300, FRAME_HOLD = 4;
   const FRAME_SETS = (() => {
     const yard = [];
-    for (let c = 0; c < 9; c++) for (let r = 0; r < 4; r++) {
-      const x = (c - 5) * FRAME_SPAN, z = (r - 1) * FRAME_SPAN;
-      yard.push(Object.freeze({ zone: x === 0 && z === 0 ? "byzantine-keep" : `byzantine-keep.y${c}r${r}`, x, z }));
+    // Over all of its sea (keep-layout.js `BOUNDS`), ShipWars' arena in its south-east with it: each row by its name, from
+    // the north, `r1` the castle island's.
+    const rows = [["r3", 2], ["r2", 1], ["r1", 0], ["r0", -1], ["s", -2], ["t", -3], ["u", -4], ["v", -5], ["w", -6]];
+    for (let c = 0; c < 12; c++) for (const [name, r] of rows) {
+      const x = (c - 5) * FRAME_SPAN, z = r * FRAME_SPAN;
+      yard.push(Object.freeze({ zone: x === 0 && z === 0 ? "byzantine-keep" : `byzantine-keep.y${c}${name}`, x, z }));
     }
-    // Two rows south of those, for the water behind the castle island.
-    for (let c = 0; c < 9; c++) yard.push(Object.freeze({ zone: `byzantine-keep.y${c}s`, x: (c - 5) * FRAME_SPAN, z: -2 * FRAME_SPAN }));
-    for (let c = 0; c < 9; c++) yard.push(Object.freeze({ zone: `byzantine-keep.y${c}t`, x: (c - 5) * FRAME_SPAN, z: -3 * FRAME_SPAN }));
     const halls = [Object.freeze({ zone: "byzantine-keep.halls", x: 0, z: 0 })];
     for (let i = 0; i < 6; i++) halls.push(Object.freeze({ zone: `byzantine-keep.h${i}`, x: 200 + i * 160, z: 0 }));
     halls.push(Object.freeze({ zone: "byzantine-keep.hcave", x: 1195, z: 0 }));

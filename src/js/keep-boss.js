@@ -93,10 +93,13 @@
       return best;
     };
     boss.safe = guard.still = true; boss.rest = 1;
+    const seen = { p: 0, t: 0, n: 0, max: 0, hall: 0, dice, owed, who };
     return { step, take, reset, get phase() { return phase; }, get busy() { return phase !== PHASE.waiting; }, get sealed() { return sealed; },
       /** As a page is told it: the phase, how long it has lasted, how many he fights and his full health, whether the hallway is shut behind him (`hall`), each die's taker
        *  (0 while it floats there), who has yet to take one, and who was in as he fell. */
       state: () => ({ p: phase, t: Math.round(t * 10) / 10, n, max: most, hall: sealed ? 1 : 0, dice: dice.slice(), owed: owed.slice(), who: who.slice() }),
+      /** The same for a page that runs it itself, each frame: one object, filled in place, its lists the rules' own. */
+      look() { seen.p = phase; seen.t = t; seen.n = n; seen.max = most; seen.hall = sealed ? 1 : 0; seen.dice = dice; seen.owed = owed; seen.who = who; return seen; },
       /** A page's own look at it before anyone has come: he lies beaten, and `ids` are owed a die (`?castle=die`). */
       win: (ids) => { go(PHASE.won); sealed = true; who = ids.slice(); owed = ids.slice(); dice = ids.map(() => 0); } };
   };

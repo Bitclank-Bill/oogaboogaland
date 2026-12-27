@@ -9,7 +9,7 @@
 //
 // `bind({ toast, menu, click })` as a scene comes and `unbind()` as it goes, `step(dt, near)` each frame (`near`: the
 // visitor by the dock or the arena), `open(side)` the window, joining side `side` with it where there is a place for them (a ring's own), `openBoard(board)` the leaderboard's (keep-shipwars-models.js `board`), `state()` the match as last heard or null, `me()` the visitor's
-// id in it, `send(t, fields)` a word to it, `called` whether a match under way has a place for them, `solo` whether it is
+// id in it, `send(t, fields)` a word to it, `due()` what the last one owes them, `called` whether a match under way has a place for them, `solo` whether it is
 // a practice match.
 (() => {
   "use strict";
@@ -25,6 +25,7 @@
     if (t === "swjoin") sim.join(ID, f.f, "You"); else if (t === "swleave") sim.leave(ID); else if (t === "swready") sim.ready(ID, !!f.on);
     else if (t === "swhere") sim.here(ID); else if (t === "swship") sim.move(ID, f.s, f.x, f.z, f.yaw, f.v); else if (t === "swhit") sim.hit(ID, f.s, f.n, f.f, f.i);
     else if (t === "swmend") sim.mend(ID, f.s, f.n); else if (t === "swfit") sim.fit(ID, f.s, f.h, f.g, f.v); else if (t === "swact") sim.act(ID, f.s, f.a); else if (t === "swram") sim.ram(ID, f.s, f.o);
+    else if (t === "swpaid") sim.paid(ID, f.n);
     else if (t === "swgun") { if (f.off) sim.ungun(ID); else sim.gun(ID, f.s, f.g); }
     // What they asked shows at once.
     if (t === "swjoin" || t === "swleave" || t === "swready") refresh();
@@ -34,7 +35,8 @@
     if (!sim) return;
     if (!solo()) { sim = own = null; return; }
     for (acc += Math.min(dt, 0.25); acc >= TICK; acc -= TICK) { sim.step(TICK); if (++ticks % 2 === 0) refresh(); }
-    if (sim.phase === P.idle) sim = own = null;
+    // Kept, unseen, while it still owes them its pay.
+    if (sim.phase === P.idle) { own = null; if (!sim.due(ID)) sim = null; }
   };
   const state = () => solo() ? own : BL.keepLink.sw;
   const me = () => { if (solo()) return ID; const m = BL.net.state.me; return m ? m.id : 0; };
@@ -180,6 +182,8 @@
 
   BL.keepShipWarsHud = {
     state, me, send, open, openBoard,
+    /** What the last match owes the visitor, until `swpaid` is sent (keep-shipwars.js `due`), or null. */
+    due: () => solo() ? sim && sim.due(ID) : BL.keepLink.swDue,
     get solo() { return solo(); },
     get called() { const st = state(); return !!st && st.phase === P.battle && !!rowOf(st.who, me()); },
     bind(e) {

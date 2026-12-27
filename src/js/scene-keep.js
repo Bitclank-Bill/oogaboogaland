@@ -9030,7 +9030,7 @@
     return { health: "a quarter of your hull repaired.", shield: `nothing can damage you for ${K.shield.for} s.`, fire: `your hits burn for ${K.fire.for} s.`, sail: `much faster for ${K.sail.for} s.`, reload: `guns load twice as fast for ${K.reload.for} s.`, ink: `enemies in the cloud can't fire for ${K.ink.for} s.`,
       ghost: `off their map, and nothing can damage you for ${K.ghost.for} s. You can't fire.`, mines: `${K.mines.n} dropped behind you.`, thor: "lightning on the nearest enemy." };
   })();
-  const sw = { seq: 0, primed: false, phase: 0, joined: false, f: -1, s: -1, helm: 0, send: 0, here: 0, boardKey: 0, frame: 0, st: null, shut: false, fought: false };
+  const sw = { seq: 0, primed: false, phase: 0, joined: false, f: -1, s: -1, helm: 0, send: 0, here: 0, boardKey: 0, frame: 0, st: null, shut: false, fought: false, paid: 0 };
   const swReset = () => { sw.seq = 0; sw.primed = false; sw.phase = 0; sw.joined = false; sw.f = -1; sw.s = -1; sw.helm = 0; sw.send = 0; sw.here = 0; sw.boardKey = 0; sw.st = null; sw.shut = sw.fought = false; clearView = 0; };
   // The arena is closed to every ship but the match's from the countdown until the battle is over (`sw.shut`): the raiders
   // are off it from the first (`raidStep`), a visitor's own ship and boat from the battle's start (`sw.fought`), as from a
@@ -9330,18 +9330,21 @@
     s.lastDock = { x: S.land.x, y: S.y, z: S.land.z };
     toLastDock(s, cave);
   };
-  // The match over (or this page out of reach of it): everyone here back on the dock, the rigs put away, the result told.
-  const swLeave = (s, st) => {
-    const was = sw.joined, f = sw.f;
+  // The match over (or this page out of reach of it): everyone here back on the dock, the rigs put away.
+  const swLeave = (s) => {
     swAshore(s);
     for (const w of s.swRigs) if (w.inst.on) swPark(w);
-    const r = st && st.result;
-    if (!r || !was) return;
-    const won = r.winner === f, mine = st.who.find((q) => q[0] === SWH.me());
+  };
+  // What a match owes this visitor (keep-shipwars.js `due`), told and paid once, however long after its end this page
+  // hears of it; said again to be paid for as long as it is still owed.
+  const swPay = (r) => {
+    SWH.send("swpaid", { n: r.n });
+    if (r.n === sw.paid) return;
+    sw.paid = r.n;
+    const won = r.winner === r.f, { sinks, takes, part } = r;
     banner(r.winner < 0 ? "ShipWars" : `${SW.NAMES[r.winner]} wins`, r.winner < 0 ? "A draw" : `${r.score[0]} · ${r.score[1]}`);
     if (audio) audio.quest();
-    if (!mine) return;
-    const [sinks, takes, part] = [mine[4], mine[7], mine[8]], pay = PROG.shipwarsPay({ won, ranked: r.ranked, part, sinks, takes }), n = (v) => v.toLocaleString("en-US");
+    const pay = PROG.shipwarsPay({ won, ranked: r.ranked, part, sinks, takes }), n = (v) => v.toLocaleString("en-US");
     progress.shipwars(pay);
     BL.keepPurse.add(pay.bananas);
     const did = [sinks && `${sinks} ${sinks === 1 ? "ship" : "ships"} sunk`, takes && `${takes} ${takes === 1 ? "island" : "islands"} taken`].filter(Boolean).join(", ");
@@ -9391,7 +9394,7 @@
   const SW_FX_ORDER = ["shield", "ghost", "fire", "sail", "reload"];
   // A match ship's row onto her rig: put out when first seen, her hull and her effects the match's word.
   const swRow = (s, row, dt, k, me) => {
-    const [i, f, , cap, x, z, yaw, v, hp, max, sink, fxRow, crew, gunRows, , , , fit, waits] = row;
+    const [i, f, , cap, x, z, yaw, v, hp, max, sink, fxRow, crew, gunRows, , adrift, , fit, waits] = row;
     let w = swRigOf(s, i);
     if (!w) {
       for (const q of s.swRigs) if (!q.inst.on && q.at.sw === f) { w = q; break; }
@@ -9416,9 +9419,10 @@
     if (S.sink < 0 && down) { S.v = S.w = 0; w.boom = 0; w.boomN = 0; audio.plunge(g.x, L.SEA, g.z); }
     S.sink = down ? sink : -1;
     const ox = g.x, oz = g.z, oyaw = g.yaw;
-    if (steers && !back) S.remote = null;
+    if (steers && !back && !adrift) S.remote = null;
     else {
-      // Another captain's, a computer's, or this one's just put back afloat: where the match says she lies.
+      // Another captain's, a computer's, or this one's just put back afloat, or sailed by a computer while this page slept
+      // (`adrift`, until the match hears she is where it has her): where the match says she lies.
       const t = back || I.fresh || Math.hypot(x - g.x, z - g.z) > REMOTE_SAIL.far ? 1 : k;
       g.x += (x - g.x) * t; g.z += (z - g.z) * t; g.yaw += Math.atan2(Math.sin(yaw - g.yaw), Math.cos(yaw - g.yaw)) * t;
       if (own) { S.remote = null; S.v = steers ? 0 : v; S.w = 0; } else { S.remote = cap || -1; S.v = v; S.away = true; }
@@ -9458,6 +9462,7 @@
     SWH.step(dt, nearDock || nearArena);
     const st = SWH.state();
     sw.frame++; sw.st = st;
+    { const due = SWH.due(); if (due) swPay(due); }
     sw.shut = !!st && SW.closed(st.phase); sw.fought = !!st && st.phase === P.battle;
     if ((sw.send -= dt) < -SWV.send) sw.send = 0;
     if (link.swBoardVersion !== sw.boardKey) { sw.boardKey = link.swBoardVersion; s.swBoard.board.paint(link.swBoard); }
@@ -9468,7 +9473,7 @@
     // Each ring's ship hangs low, and lifts clear over the visitor's head, its words with it, as they step in under it.
     for (let i = 0; i < s.swMarks.length; i++) { const M = s.swMarks[i], J = M.at, V = SWV.holo, H = M.holo; H.up = cave ? V.high + (V.low - V.high) * L.smooth((Math.hypot(p.x - J.x, p.z - J.z) - J.r) / V.near) : V.low; H.word.position.y = H.up + V.word; M.node.visible = Math.hypot(camera.position.x - J.x, camera.position.z - J.z) < BOARD_MARK.seen; if (M.node.visible) turnMark(M.node, J.x, J.z, 0, elapsed); holoTurn(M.holo, M.node.visible, J.x, J.z, 0, elapsed); }
     if (!st) {
-      if (sw.phase === P.battle || sw.joined) swLeave(s, null);
+      if (sw.phase === P.battle || sw.joined) swLeave(s);
       sw.phase = 0; sw.primed = false;
       for (const n of s.swStorm) n.visible = false;
       for (const o of s.swShards) { o.node.visible = o.glow.visible = o.word.visible = false; o.id = 0; }
@@ -9502,7 +9507,7 @@
     }
     // Nobody but her faction's match players stands on a match ship.
     if (battle && cave && !cave.camp.seat) { const on = deckOf(s, p.x, p.z, p.y - cave.baseY); if (on && on.sw && (!sw.joined || on.sw.f !== sw.f)) { if (sw.joined) swRescue(s, cave); else { s.lastDock = s.lastDock || { x: S.land.x, y: S.y, z: S.land.z }; toLastDock(s, cave); hud.toast("Only a match's own crews may be aboard. Join at the ShipWars dock."); } } }
-    if (!battle && sw.phase === P.battle) swLeave(s, st);
+    if (!battle && sw.phase === P.battle) swLeave(s);
     sw.phase = st.phase;
     // The wall of light at its edge, and the shards.
     const wall = battle && nearArena, r = S.arena.r;
@@ -11791,7 +11796,7 @@
       for (const e of c.ev) { if (!Array.isArray(e) || !(e[0] > caveSeq)) continue; caveSeq = e[0]; if (!first && onCave) onCave(e); }
     };
     // ShipWars as the object last sent it (`sw`, src/js/keep-shipwars.js `state`) and its leaderboard (`swb`).
-    let swState = null, swAt = 0, swBoard = null, swBoardKey = "", swBoardV = 0;
+    let swState = null, swAt = 0, swBoard = null, swBoardKey = "", swBoardV = 0, swDue = null;
     const landHeard = (land) => {
       if (!land || !Array.isArray(land.rows)) return;
       landRows.clear();
@@ -11844,6 +11849,8 @@
       if (!s) return;
       roster(s);
       if (s.sw && typeof s.sw === "object" && Array.isArray(s.sw.ships) && Array.isArray(s.sw.lobby) && Array.isArray(s.sw.who) && Array.isArray(s.sw.ev) && Array.isArray(s.sw.shards) && Array.isArray(s.sw.isles) && Array.isArray(s.sw.clouds) && Array.isArray(s.sw.mines) && Array.isArray(s.sw.boost)) { swState = s.sw; swAt = performance.now(); }
+      // And what its last match owes this visitor (`due`), for as long as it does.
+      { const d = s.swdue; swDue = d && typeof d === "object" && Number.isSafeInteger(d.n) && Array.isArray(d.score) && [d.f, d.winner, d.sinks, d.takes, d.part].every(Number.isFinite) ? d : null; }
       // The leaderboard compared as it arrives, so the frame only reads its version.
       if (s.swb && typeof s.swb === "object") { const key = JSON.stringify(s.swb); if (key !== swBoardKey) { swBoardKey = key; swBoard = s.swb; swBoardV++; } }
       seaHeard(s.sea);
@@ -11870,7 +11877,7 @@
       return net;
     };
     const here = (dt) => { if (!net || net.state !== "live" || (since += dt) < 240) return; since = 0; net.send({ t: "here" }); sendLevel(); sendArm(); };
-    const drop = () => { if (net) net.close(); net = null; levels.clear(); ups.clear(); ships.clear(); guns.clear(); shipsHeard = false; arms.clear(); told = false; seaRows = null; seaSeq = 0; seaPrimed = false; caveRows.clear(); caveAt = -Infinity; caveSeq = 0; cavePrimed = false; caveOn = false; caveBoss = null; swState = null; landRows.clear(); landAt = 0; landSeq = 0; landPrimed = false; standing = false; };
+    const drop = () => { if (net) net.close(); net = null; levels.clear(); ups.clear(); ships.clear(); guns.clear(); shipsHeard = false; arms.clear(); told = false; seaRows = null; seaSeq = 0; seaPrimed = false; caveRows.clear(); caveAt = -Infinity; caveSeq = 0; cavePrimed = false; caveOn = false; caveBoss = null; swState = null; swDue = null; landRows.clear(); landAt = 0; landSeq = 0; landPrimed = false; standing = false; };
     const handoff = () => { if (net) handing = true; };
     const leave = () => {
       onState = null;
@@ -11880,7 +11887,7 @@
     };
     return { open, here, drop, handoff, leave, level: sendLevel, levelOf: (id) => levels.get(id) || 0, eachLevel: (fn) => levels.forEach(fn), set onLevelUp(fn) { onLevelUp = fn; }, get net() { return net; },
       /** Sends `fields` as a message of type `t` to the land, for the other pages: false while not open. */
-      send: (t, fields) => !!net && net.state === "live" && net.send({ t, ...fields }),
+      send: (t, fields) => { const sent = !!net && net.state === "live" && net.send({ t, ...fields }); if (sent && t === "swpaid") swDue = null; return sent; },
       /** The weapon in this visitor's hand (`{ id, level }`, null for none), told to the land now and on each join. */
       arm(a) { armed = a ? { id: a.id, level: a.level } : { id: null, level: 1 }; sendArm(); },
       /** Hears each message another player's page sends (`fn(id, m)`); returns the way to stop. */
@@ -11896,6 +11903,8 @@
        *  leaderboard as last heard. */
       get sw() { return swState && net && net.state === "live" && performance.now() - swAt < 2000 ? swState : null; },
       get swBoard() { return swBoard; },
+      /** What its last match owes this visitor, until this page says it is paid (`swpaid`), or null. */
+      get swDue() { return swDue; },
       get swBoardVersion() { return swBoardV; },
       /** Hears each new sea event (`fn([seq, kind, ...])`). */
       set onSea(fn) { onSea = fn; },

@@ -2,6 +2,8 @@
 // checks, sinks and respawns, the Halvings, the shards and the result the leaderboard keeps.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import "../../src/js/keep-layout.js";
 import "../../src/js/keep-shipwars.js";
 import "../../src/js/keep-progress.js";
@@ -747,5 +749,67 @@ test("regression: no side is ever dealt more ships than a page builds, so none s
   for (let a = 1; a <= SW.MAX_SIDE; a++) for (const b of [0, 1, SW.MAX_SIDE]) {
     const m = battle(a, b, 5, false);
     for (const f of [0, 1]) assert.ok(shipsOf(m, f).length <= SW.FLEET_MAX, `${a} against ${b}: ${shipsOf(m, f).length}`);
+  }
+});
+
+// A Keep object with a D1 of saved progress: `saved` by account, read by the object.
+const hosted = (saved) => {
+  const db = { reads: 0, prepare: () => ({ bind: (id) => ({ first: async () => { db.reads++; return saved[id] ? { data: JSON.stringify({ p: saved[id], purse: { v: 2, bananas: 0, owned: [], active: null, levels: {}, use: {} }, quests: {} }), revision: 1, updated_at: 0, credit: null } : null; }, all: async () => ({ results: [] }) }), all: async () => ({ results: [] }) }), batch: async () => [] };
+  const game = keep.create(Date.now(), { DB: db }), a = { id: 1, login: "ann" }, b = { id: 2, login: "bob" }, clock = { now: 1e12 };
+  const send = (p, m) => game.message(p, keep.parse(m), clock.now), tick = (seconds) => { for (let i = 0; i < seconds * 10; i++) { clock.now += 100; hold(game.debug.sw); game.step(clock.now); } };
+  game.join(a, clock.now); game.join(b, clock.now);
+  send(a, { t: "swjoin", f: 0 }); send(b, { t: "swjoin", f: 1 }); send(a, { t: "swready", on: 1 }); send(b, { t: "swready", on: 1 });
+  tick(T.countdown + 1);
+  assert.equal(game.debug.sw.phase, P.battle);
+  return { game, a, b, db, clock, send, tick, mine: (p) => game.debug.sw.ships[game.debug.sw.shipOf(p.id)], heard: () => new Promise((r) => setTimeout(r, 5)) };
+};
+const PROG = globalThis.BL.keepProgress;
+
+test("regression: a page's word alone fitted a ranked ship with upgrades never bought and called down Thor's Light; both are now held to the saved progress", async () => {
+  const poor = PROG.fresh(), rich = { ...PROG.fresh(), xp: PROG.MAX_XP, shipXp: PROG.MAX_SHIP_XP, ships: ["small"], upgrades: { small: { hull: 2, guns: 1 } }, gear: ["thor"] };
+  const h = hosted({ 1: poor, 2: rich });
+  h.clock.now += 20000;
+  h.send(h.a, { t: "swfit", s: h.mine(h.a).s, h: 3, g: 3, v: 3 }); h.send(h.b, { t: "swfit", s: h.mine(h.b).s, h: 3, g: 1, v: 0 });
+  await h.heard();
+  assert.equal(h.mine(h.a).fit, 0, "nothing bought, nothing fitted");
+  assert.equal(h.mine(h.b).fit, 210, "and no more than was bought");
+  const sw = h.game.debug.sw, near = () => { sail(sw, h.mine(h.a), A.x + 150, A.z + 330); sail(sw, h.mine(h.b), A.x + 230, A.z + 330); };
+  near(); h.send(h.a, { t: "swact", s: h.mine(h.a).s, a: "thor" }); h.send(h.a, { t: "swact", s: h.mine(h.a).s, a: "sail" }); await h.heard();
+  assert.ok(!sw.events.some((e) => e[1] === "thor") && !(h.mine(h.a).fx.sail > 0), "at ship level 1 the helm has none of them");
+  near(); h.send(h.b, { t: "swact", s: h.mine(h.b).s, a: "thor" }); await h.heard();
+  assert.ok(sw.events.some((e) => e[1] === "thor"), "its buyer has it");
+});
+
+test("regression: a page asleep or cut off as a match ended was never paid; what it is owed now waits for it, its own alone, once", async () => {
+  const h = hosted({}), sw = h.game.debug.sw, of = (p) => h.game.stateFor(p, h.clock.now).swdue;
+  assert.equal(of(h.a), undefined);
+  sw.debug.score[0] = 1;
+  for (let i = 0; i < T.battle + 2 && sw.phase === P.battle; i++) { sw.debug.score[0] = 1; sw.debug.score[1] = 0; h.tick(1); }
+  h.game.leave(h.a);
+  h.tick(T.results + 1);
+  assert.equal(sw.phase, P.idle);
+  h.game.join(h.a, h.clock.now);
+  const due = of(h.a);
+  assert.ok(due && due.f === 0 && due.winner === 0 && due.part > 0.9, "still owed after the results are gone");
+  assert.equal(of(h.b).f, 1, "each their own");
+  h.send(h.a, { t: "swpaid", n: due.n + 1 }); assert.ok(of(h.a), "another match's is no answer");
+  h.send(h.a, { t: "swpaid", n: due.n }); assert.equal(of(h.a), undefined, "paid once");
+});
+
+test("regression: a heading was clamped at 10 rad, so a ship turned twice about was judged at the wrong bow; now it is wrapped", () => {
+  for (const [t, more] of [["swship", { s: 0, x: 0, z: 0, v: 0 }], ["ship", { k: "large", x: 0, z: 0, v: 0, hp: 5, sink: -1 }], ["deck", { s: 1, a: 0, c: 0, y: 0 }]]) {
+    const f = t === "deck" ? "ry" : "yaw", m = keep.parse({ t, ...more, [f]: 14 });
+    assert.ok(Math.abs(Math.sin(m[f]) - Math.sin(14)) < 0.01 && Math.abs(Math.cos(m[f]) - Math.cos(14)) < 0.01, t);
+    assert.equal(keep.parse({ t, ...more, [f]: "north" }), null);
+  }
+});
+
+test("regression: the arena lay past the yard's reporting areas, so others drew its players hundreds of metres off", () => {
+  const context = { window: { BL: {} } };
+  runInNewContext(readFileSync(new URL("../../src/js/zone-map.js", import.meta.url), "utf8"), context);
+  const Z = context.window.BL.zoneMap, B = L.BOUNDS;
+  for (let x = B.x0; x <= B.x; x += 40) for (let z = B.z0; z <= B.z1; z += 40) {
+    const o = Z.originOf(Z.frameZone("keep-yard", x, z, ""));
+    assert.ok(Math.abs(x - o.x) <= 200 && Math.abs(z - o.z) <= 200, `${x}, ${z} is reported from ${o.x}, ${o.z}`);
   }
 });

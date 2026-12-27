@@ -41886,6 +41886,11 @@ const keepPieces = { name: "keep pieces", why: "rule: Valhodl's crates and barre
     return { kinds: kinds.map(([k, c]) => [k, !!c && c.picks.length / 6, !!c && c.geometry.faces.length > 0]) }; })()`);
   record("keep pieces: the crates, casks and barrels are built from the set-dressing kit with a pick sphere for every piece", r.kinds.every(([, n, faces]) => n >= 1 && faces), JSON.stringify(r));
 } };
+const keepSpeech = { name: "keep speech", why: "regression: a chat line of two long words evened its rows for ever and froze every Valhodl page that drew it", run: async (b) => {
+  const r = await b.evaluate(`(() => { const overlay = document.createElement("canvas"), who = {}, fx = BL.fx.create({ root: BL.scene.createNode(), camera: BL.scene.createCamera(), overlay, speech: BL.keepSpeech, renderer: { size: { width: 100, height: 100 }, project: (x, y, z, out) => out } });
+    try { return ["look https://github.com/OogaBoogaX/oogaboogaland", "well met, friend, and welcome to the citadel"].map((line) => { fx.say(who, line); const s = fx.speech(who); return [line, s.beats.flat().join(" "), s.beats.length, s.rows.length]; }); } finally { fx.dispose(); } })()`);
+  record("keep speech: a line of two long words is shown whole, a row each, and a short one keeps its rows", r.every(([line, said]) => said === line) && r[0][2] === 1 && r[0][3] === 2 && r[1][3] === 2, JSON.stringify(r));
+} };
 // Leave through Valhodl's actual exit (scene-keep.js leaveKeep) on the link check and both round trips.
 const deepLessonControls = { name: "deep lesson controls", why: "regression: releasing one swim control lost the other, the first silent caption skipped its bar, and a full Printer never reset", run: async (b) => {
   const r = await b.evaluate(`(() => {
@@ -41946,7 +41951,7 @@ const deepBridgeWait = { name: "deep bridge wait", why: "regression: released hu
     r.stages === 2 && r.visible && r.ride && r.hidden && r.centered, JSON.stringify(r));
 } };
 scene("deep", { label: "deep release return", query: "character=portlandhodl&pos=0&hubcache=release&terrainworker=0", steps: [trip("deep"), deepBridgeWait] });
-scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, trip("keep", null, "bifrost")] });
+scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, trip("keep", null, "bifrost")] });
 // A phone lets the old place go before it builds the next, but never between the yard and the halls, whose link would close.
 scene("keep", { label: "keep link on a phone", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&hubcache=release`, steps: [keepLink] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.

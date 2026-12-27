@@ -47,8 +47,8 @@
 // page joins the next match or the one under way with `swjoin { f }` (0 or 1, or -1 for either side), wherever in the
 // land it is, gives its place up with `swleave`, and sends `swready { on }` to start sooner; in a match `swhere` (its
 // player is aboard, every few seconds), `swship { s, x, z, yaw, v }` (a captain's ship, while they have her helm), `swhit { s, n, f }` (a ball of theirs that met an enemy ship, `f` the ship it left from, checked
-// and taken off her hull here; `{ i, n, f }` one that met the fort of island `i`), `swmend { s, n }` `swfit { s, h, g, v }` (a captain's ranks of hull, guns and sails),
-// `swact { s, a }` (one of the helm's five), `swram { s, o }` (her bow against enemy ship `o`) and `swgun { s, g }` / `{ off }`. The state carries the match as
+// and taken off her hull here; `{ i, n, f }` one that met the fort of island `i`), `swmend { s, n }` `swfit { s, h, g, v }` (a captain's ranks of hull, guns and sails, no higher than their saved progress has),
+// `swact { s, a }` (one of the helm's five, if their saved progress has it), `swram { s, o }` (her bow against enemy ship `o`), `swpaid { n }` (this page has paid its player what match `n` owed them, `swdue` in their state till then) and `swgun { s, g }` / `{ off }`. The state carries the match as
 // `sw` (to a page whose visitor is neither in it nor near its arena or its dock, only its phase, clock, score, islands and lobby:
 // `brief`) and the leaderboard as `swb` (worker/src/shipwars.js: each faction's wins and losses and its top players),
 // read from D1 as anybody first comes by the dock and after each match, whose result, if both factions had a player for
@@ -81,9 +81,10 @@ import "../../../src/js/keep-halls-layout.js";
 import "../../../src/js/keep-beneath-foes.js";
 
 import "../../../src/js/keep-boss.js";
+import { savedProgress } from "../keep-progress.js";
 import { record as recordMatch, board as readBoard } from "../shipwars.js";
 
-const CAP = globalThis.BL.keepProgress.CAP, SEA = globalThis.BL.keepSeaSim, SEA_LEVEL = globalThis.BL.keepLayout.SEA, LAND = globalThis.BL.keepFoesSim, SW = globalThis.BL.keepShipWars, { arena: ARENA, clear: ARENA_CLEAR } = globalThis.BL.keepLayout.SHIPWARS;
+const PROG = globalThis.BL.keepProgress, CAP = PROG.CAP, SEA = globalThis.BL.keepSeaSim, SEA_LEVEL = globalThis.BL.keepLayout.SEA, LAND = globalThis.BL.keepFoesSim, SW = globalThis.BL.keepShipWars, { arena: ARENA, clear: ARENA_CLEAR } = globalThis.BL.keepLayout.SHIPWARS;
 // ShipWars' arena and `clear` m round it, which the raiders keep out of while it is closed; and how long either way a
 // player's ship may be, whatever its kind, as one left in it is moved out.
 const SHUN = { x: ARENA.x, z: ARENA.z, r: ARENA.r + ARENA_CLEAR }, OWN_REACH = { row: 3, small: 6.5, large: 25, galleon: 37.5 }, CLEAR_AT = { x: 0, z: 0 };
@@ -96,6 +97,8 @@ const RAIDERS = SEA.SHARED().length, FOES = LAND.posts().length;
 const CAVES = globalThis.BL.keepBeneathFoes, CAVE_FOES = CAVES.posts().length, CAVE_BOX = CAVES.BOX, CAVES_UNDER = globalThis.BL.keepHallsLayout.BENEATH.under, BOSS = globalThis.BL.keepBoss;
 // The Frost Warden's arena: which enemy he is and which waits in it before him, the hallway he comes out of, and the caves' own frame.
 const { inArena, ARENA: { hall: HALLWAY } } = globalThis.BL.keepBeneathLayout, WARDEN = CAVES.posts().findIndex((q) => q.kind === "frostwarden"), GUARD = CAVES.posts().findIndex((q) => q.guard), { x: CAVE_X, z: CAVE_Z } = globalThis.BL.keepHallsLayout.BENEATH;
+// How long a player's saved progress, once read, is gone by without another look, where it falls short of what they ask.
+const SAVED_MS = 10000;
 // A stand's word lasts this long without another (a page gone quiet is no mark).
 const STAND_MS = 3000;
 // What a relayed message may carry: the land's bounds (with room to spare), the kinds of ship, the most guns one
@@ -105,6 +108,8 @@ const MOVES = ["cut", "release", "cast", "charge", "blast", "cancel", "hold", "u
 // A ship unused this long goes; at most this many in the land at once (one ship and one rowboat a player).
 const TTL = 60 * 60000, SHIPS_MAX = 80;
 const num = (v, lo, hi) => typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v * 100) / 100)) : null;
+// A heading, however many times round a page has counted it.
+const turn = (v) => typeof v === "number" && Number.isFinite(v) ? num(Math.atan2(Math.sin(v), Math.cos(v)), -4, 4) : null;
 // A ship's mending rings (`dm`), where she was struck and how much she lost there: [along, across, points] each, in her
 // own frame, at most `RINGS` of them; anything else is no rings at all.
 const RINGS = 8, REACH = 80;
@@ -121,7 +126,7 @@ const ringsOf = (dm) => {
 const shipOf = (m) => {
   if (!KINDS.includes(m.k)) return null;
   if (m.off) return { t: "ship", k: m.k, off: true };
-  const x = num(m.x, -SPAN, SPAN), z = num(m.z, -SPAN, SPAN), yaw = num(m.yaw, -10, 10), v = num(m.v, -40, 40), hp = Number.isInteger(m.hp) && m.hp >= 0 && m.hp <= 30 ? m.hp : null, sink = num(m.sink, -1, 30);
+  const x = num(m.x, -SPAN, SPAN), z = num(m.z, -SPAN, SPAN), yaw = turn(m.yaw), v = num(m.v, -40, 40), hp = Number.isInteger(m.hp) && m.hp >= 0 && m.hp <= 30 ? m.hp : null, sink = num(m.sink, -1, 30);
   return x === null || z === null || yaw === null || v === null || hp === null || sink === null ? null : { t: "ship", k: m.k, x, z, yaw, v, hp, sink, helm: m.helm === true || m.helm === 1, use: m.use === true || m.use === 1, ...((num(m.sm ?? 0, 0, 30) ?? 0) > 0 ? { sm: num(m.sm, 0, 30) } : {}), ...(ringsOf(m.dm) ? { dm: ringsOf(m.dm) } : {}), max: Number.isInteger(m.max) && m.max >= 1 && m.max <= 30 ? m.max : 30 };
 };
 const mendOf = (m) => Number.isSafeInteger(m.o) && m.o > 0 && KINDS.includes(m.k) && m.k !== "row" && Number.isInteger(m.n) && m.n >= 1 && m.n <= 3 ? { t: "mend", o: m.o, k: m.k, n: m.n, ...(Number.isInteger(m.i) && m.i >= 0 && m.i < RINGS ? { i: m.i } : {}) } : null;
@@ -134,7 +139,7 @@ const gunOf = (m) => {
 // deck as it draws her.
 const deckOf = (m) => {
   if (m.off) return { t: "deck", off: true };
-  const a = num(m.a, -REACH, REACH), c = num(m.c, -REACH, REACH), y = num(m.y, -REACH, REACH), ry = num(m.ry, -10, 10);
+  const a = num(m.a, -REACH, REACH), c = num(m.c, -REACH, REACH), y = num(m.y, -REACH, REACH), ry = turn(m.ry);
   if (a === null || c === null || y === null || ry === null) return null;
   if (Number.isInteger(m.s) && m.s >= 0 && m.s < 64) return { t: "deck", s: m.s, a, c, y, ry };
   return Number.isSafeInteger(m.o) && m.o > 0 && KINDS.includes(m.k) && m.k !== "row" ? { t: "deck", o: m.o, k: m.k, a, c, y, ry } : null;
@@ -148,7 +153,7 @@ const atkOf = (m) => {
   // A portal, open where it says and shut early, is the dice's alone (the ice die's and the Citadel Dice's).
   if (!MOVES.includes(m.k) || m.k.startsWith("portal") && m.w !== "die" && m.w !== "cdie") return null;
   // The halls' coordinates run out past the land's, to the caves beneath Cold Storj.
-  const x = num(m.x, -SPAN, HALLS_X), y = num(m.y, -200, 400), z = num(m.z, -SPAN, SPAN), yaw = num(m.yaw, -10, 10);
+  const x = num(m.x, -SPAN, HALLS_X), y = num(m.y, -200, 400), z = num(m.z, -SPAN, SPAN), yaw = turn(m.yaw);
   if (x === null || y === null || z === null || yaw === null) return null;
   const out = { t: "atk", k: m.k, x, y, z, yaw, step: Number.isInteger(m.step) && m.step >= -1 && m.step <= 7 ? m.step : 0, charge: num(m.charge, 0, 1) ?? 0, held: num(m.held, 0, 30) ?? 0 };
   if (m.dx !== undefined) { const dx = num(m.dx, -1, 1), dy = num(m.dy, -1, 1), dz = num(m.dz, -1, 1); if (dx === null || dy === null || dz === null) return null; out.dx = dx; out.dy = dy; out.dz = dz; }
@@ -192,7 +197,7 @@ const parse = (m) => {
   if (m.t === "swleave" || m.t === "swhere") return { t: m.t };
   if (m.t === "swready") return { t: "swready", on: m.on === true || m.on === 1 };
   if (m.t === "swship") {
-    const x = num(m.x, -SPAN, SPAN), z = num(m.z, -SPAN, SPAN), yaw = num(m.yaw, -10, 10), v = num(m.v, -40, 40);
+    const x = num(m.x, -SPAN, SPAN), z = num(m.z, -SPAN, SPAN), yaw = turn(m.yaw), v = num(m.v, -40, 40);
     return !swShip(m.s) || x === null || z === null || yaw === null || v === null ? null : { t: "swship", s: m.s, x, z, yaw, v };
   }
   if (m.t === "swhit" && m.i !== undefined) return Number.isInteger(m.i) && m.i >= 0 && m.i < SW_ISLES && m.n === 1 && (m.f === undefined || swShip(m.f)) ? { t: "swhit", i: m.i, n: 1, f: m.f } : null;
@@ -200,6 +205,7 @@ const parse = (m) => {
   if (m.t === "swmend") return swShip(m.s) && Number.isInteger(m.n) && m.n >= 1 && m.n <= 3 ? { t: "swmend", s: m.s, n: m.n } : null;
   if (m.t === "swfit") return swShip(m.s) && [m.h, m.g, m.v].every((n) => Number.isInteger(n) && n >= 0 && n <= 3) ? { t: "swfit", s: m.s, h: m.h, g: m.g, v: m.v } : null;
   if (m.t === "swact") return swShip(m.s) && SW.ACT_IDS.includes(m.a) ? { t: "swact", s: m.s, a: m.a } : null;
+  if (m.t === "swpaid") return Number.isSafeInteger(m.n) && m.n > 0 ? { t: "swpaid", n: m.n } : null;
   if (m.t === "swram") return swShip(m.s) && swShip(m.o) ? { t: "swram", s: m.s, o: m.o } : null;
   if (m.t === "swgun") return m.off ? { t: "swgun", off: true } : swShip(m.s) && Number.isInteger(m.g) && m.g >= 0 && m.g < GUNS ? { t: "swgun", s: m.s, g: m.g } : null;
   if (m.t === "hit") return Number.isInteger(m.r) && m.r >= 0 && m.r < RAIDERS && typeof m.n === "number" && m.n > 0 && m.n <= 20 ? { t: "hit", r: m.r, n: m.n, mine: m.mine === true } : null;
@@ -217,6 +223,22 @@ const create = (at, env) => {
     const r = sw.takeResult();
     if (r && r.winner && db) recordMatch(db, r).then(loadBoard, () => {});
   };
+  // Each player's progress as their account has it saved (D1 `keep_progress`), which their ship's upgrades and the helm's
+  // abilities in a match are held to: `use(p)` at once with what was last read, if it is `enough` for what they ask or
+  // was read just now, else once it is read again. Never, while it cannot be read; with no database, as one who has nothing.
+  const saves = new Map();
+  const withSaved = (id, now, enough, use) => {
+    const k = saves.get(id);
+    if (k && k.p && !k.load && (enough(k.p) || now - k.at < SAVED_MS)) { use(k.p); return; }
+    const rec = k && k.load ? k : { at: now, p: null, load: null };
+    if (!rec.load) {
+      saves.set(id, rec);
+      rec.load = (db ? savedProgress(db, id) : Promise.resolve(PROG.fresh())).then((p) => { rec.p = p; rec.load = null; return p; }, () => { if (saves.get(id) === rec) saves.delete(id); return null; });
+    }
+    rec.load.then((p) => { if (p) { shared = null; use(p); } });
+  };
+  const RANKED = [["h", "hull"], ["g", "guns"], ["v", "sails"]];
+  const mayAct = (p, a) => PROG.shipLevelOf(p.shipXp) >= PROG.ACT_LEVEL[a] && (!Object.hasOwn(PROG.GEAR, a) || p.gear.includes(a));
   // `owner:kind` → { owner, name, k, x, z, yaw, v, hp, sink, helm, at }; `owner:kind:gun` → the account manning it.
   const ships = new Map(), guns = new Map();
   // The raiders' seed is fixed, so one put somewhere at random lies in the same place after every restart.
@@ -315,7 +337,7 @@ const create = (at, env) => {
     leave: (p) => {
       shared = null;
       stands.delete(p.id); levels.delete(p.id); arms.delete(p.id); here.delete(p.id); freeGuns(p.id);
-      caveStands.delete(p.id);
+      caveStands.delete(p.id); saves.delete(p.id);
       sw.gone(p.id); sw.ungun(p.id);
       // Their ships stay where they lie for whoever comes back for them, steered by nobody.
       for (const s of ships.values()) if (s.owner === p.id) { s.helm = false; s.use = false; }
@@ -329,15 +351,16 @@ const create = (at, env) => {
       shared = null;
       names.set(p.id, p.display || p.login || "");
       sw.back(p.id);
-      if (m.t === "swjoin") { sw.join(p.id, m.f, names.get(p.id)); return false; }
+      if (m.t === "swjoin") { withSaved(p.id, now, () => true, () => {}); sw.join(p.id, m.f, names.get(p.id)); return false; }
       if (m.t === "swleave") { sw.leave(p.id); return false; }
       if (m.t === "swhere") { sw.here(p.id); return false; }
       if (m.t === "swready") { sw.ready(p.id, m.on); return false; }
       if (m.t === "swship") { sw.move(p.id, m.s, m.x, m.z, m.yaw, m.v, now / 1000); return false; }
       if (m.t === "swhit") { sw.hit(p.id, m.s, m.n, m.f, m.i); settle(); return false; }
       if (m.t === "swmend") { sw.mend(p.id, m.s, m.n); return false; }
-      if (m.t === "swfit") { sw.fit(p.id, m.s, m.h, m.g, m.v); return false; }
-      if (m.t === "swact") { sw.act(p.id, m.s, m.a); return false; }
+      if (m.t === "swfit") { withSaved(p.id, now, (q) => RANKED.every(([f, id]) => m[f] <= PROG.bestRank(q, id)), (q) => { const [h, g, v] = RANKED.map(([f, id]) => Math.min(m[f], PROG.bestRank(q, id))); sw.fit(p.id, m.s, h, g, v); }); return false; }
+      if (m.t === "swact") { withSaved(p.id, now, (q) => mayAct(q, m.a), (q) => { if (mayAct(q, m.a)) sw.act(p.id, m.s, m.a); }); return false; }
+      if (m.t === "swpaid") { sw.paid(p.id, m.n); return false; }
       if (m.t === "swram") { sw.ram(p.id, m.s, m.o); settle(); return false; }
       if (m.t === "swgun") { if (m.off) sw.ungun(p.id); else sw.gun(p.id, m.s, m.g); return false; }
       if (m.t === "ship") return ship(p, m, now);
@@ -390,10 +413,10 @@ const create = (at, env) => {
     /** The land as everyone gets it. */
     state,
     /** The land as one page gets it: the same, and the caves'
-     *  enemies while they are down there. */
+     *  enemies while they are down there, and what the last match of ShipWars owes its player until that is paid. */
     stateFor: (p, now = Date.now()) => {
       if (!shared || now !== sharedAt) { shared = state(); sharedBrief = sw.brief(shared.sw); sharedCave = caveStands.size ? { rows: cave.rows(), ev: cave.events.slice(-24), boss: bossLook() } : null; sharedAt = now; }
-      return { ...shared, ...(p && shared.sw.phase === SW.PHASE.battle && !watches(p.id) ? { sw: sharedBrief } : {}), ...(p && caveStands.has(p.id) ? { cave: sharedCave } : {}) };
+      return { ...shared, ...(p && shared.sw.phase === SW.PHASE.battle && !watches(p.id) ? { sw: sharedBrief } : {}), ...(p && caveStands.has(p.id) ? { cave: sharedCave } : {}), ...(p && sw.due(p.id) ? { swdue: sw.due(p.id) } : {}) };
     },
     motion: () => false,
     /** What a restart picks up, or null while no ship lies anywhere and no raider has stirred. */
@@ -420,7 +443,7 @@ export const keep = {
   // A record outlasts its players this long, for the ships left lying about.
   keepMs: TTL,
   limits: { sockets: 40, chars: 320 },
-  buckets: { here: { rate: 0.1, burst: 2 }, lv: { rate: 0.2, burst: 4 }, ship: { rate: 24, burst: 24 }, gun: { rate: 2, burst: 4 }, mend: { rate: 1, burst: 3 }, shot: { rate: 12, burst: 20 }, deck: { rate: 12, burst: 16 }, arm: { rate: 1, burst: 4 }, atk: { rate: 10, burst: 10 }, hit: { rate: 10, burst: 10 }, pos: { rate: 6, burst: 8 }, fhit: { rate: 20, burst: 30 }, cavepos: { rate: 6, burst: 8 }, cavehit: { rate: 20, burst: 30 }, cavedie: { rate: 2, burst: 4 }, swready: { rate: 2, burst: 6 }, swjoin: { rate: 1, burst: 4 }, swleave: { rate: 1, burst: 4 }, swhere: { rate: 0.5, burst: 3 }, swship: { rate: 24, burst: 24 }, swhit: { rate: 16, burst: 24 }, swmend: { rate: 1, burst: 3 }, swgun: { rate: 2, burst: 4 }, swfit: { rate: 1, burst: 3 }, swact: { rate: 2, burst: 5 }, swram: { rate: 2, burst: 4 } },
-  bucketOf: (t) => t === "here" || t === "lv" || t === "ship" || t === "gun" || t === "mend" || t === "shot" || t === "deck" || t === "arm" || t === "atk" || t === "hit" || t === "pos" || t === "fhit" || t === "cavepos" || t === "cavehit" || t === "cavedie" || t === "swready" || t === "swjoin" || t === "swleave" || t === "swhere" || t === "swship" || t === "swhit" || t === "swmend" || t === "swgun" || t === "swfit" || t === "swact" || t === "swram" ? t : "here",
+  buckets: { here: { rate: 0.1, burst: 2 }, lv: { rate: 0.2, burst: 4 }, ship: { rate: 24, burst: 24 }, gun: { rate: 2, burst: 4 }, mend: { rate: 1, burst: 3 }, shot: { rate: 12, burst: 20 }, deck: { rate: 12, burst: 16 }, arm: { rate: 1, burst: 4 }, atk: { rate: 10, burst: 10 }, hit: { rate: 10, burst: 10 }, pos: { rate: 6, burst: 8 }, fhit: { rate: 20, burst: 30 }, cavepos: { rate: 6, burst: 8 }, cavehit: { rate: 20, burst: 30 }, cavedie: { rate: 2, burst: 4 }, swready: { rate: 2, burst: 6 }, swjoin: { rate: 1, burst: 4 }, swleave: { rate: 1, burst: 4 }, swhere: { rate: 0.5, burst: 3 }, swship: { rate: 24, burst: 24 }, swhit: { rate: 16, burst: 24 }, swmend: { rate: 1, burst: 3 }, swgun: { rate: 2, burst: 4 }, swfit: { rate: 1, burst: 3 }, swact: { rate: 2, burst: 5 }, swram: { rate: 2, burst: 4 }, swpaid: { rate: 2, burst: 4 } },
+  bucketOf: (t) => t === "here" || t === "lv" || t === "ship" || t === "gun" || t === "mend" || t === "shot" || t === "deck" || t === "arm" || t === "atk" || t === "hit" || t === "pos" || t === "fhit" || t === "cavepos" || t === "cavehit" || t === "cavedie" || t === "swready" || t === "swjoin" || t === "swleave" || t === "swhere" || t === "swship" || t === "swhit" || t === "swmend" || t === "swgun" || t === "swfit" || t === "swact" || t === "swram" || t === "swpaid" ? t : "here",
   parse, create
 };

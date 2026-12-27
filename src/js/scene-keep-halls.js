@@ -287,7 +287,7 @@
     if (A.was && !linked) A.rules.reset();
     if (A.again) { A.again = false; if (!linked) { k.dead = 10; k.landed = true; k.hp = 0; k.root.visible = false; A.guard.dead = 10; A.guard.landed = true; A.guard.hp = 0; A.guard.root.visible = false; A.rules.win([1]); } }
     A.was = linked;
-    if (!linked) { A.inside[0].own = own; A.rules.step(dt, inside ? A.inside : A.none); if (A.rules.phase !== A.phase || A.rules.busy) A.look = A.rules.state(); }
+    if (!linked) { A.inside[0].own = own; A.rules.step(dt, inside ? A.inside : A.none); A.look = A.rules.look(); }
     const B = linked ? link.caveBoss : A.look, was = A.phase, P = BOSS.PHASE;
     A.phase = B.p; k.most = B.max;
     if (linked) {
@@ -330,7 +330,7 @@
     if (inside && owed && !own && A.ask <= 0) {
       let by = late;
       for (let i = 0; i < B.dice.length && !by; i++) if (!B.dice[i]) { LOW.dieAt(i, B.dice.length, DIE_AT); by = Math.hypot(lx - DIE_AT.x, lz - DIE_AT.z) < ARENA.near && Math.abs(feet - LOW.Y.base) < 2.5; }
-      if (by) { if (linked) { A.ask = 0.6; link.askDie(); } else if (A.rules.take(1, lx, lz) >= 0) A.look = A.rules.state(); }
+      if (by) { if (linked) { A.ask = 0.6; link.askDie(); } else if (A.rules.take(1, lx, lz) >= 0) A.look = A.rules.look(); }
     }
     const mine = (linked ? B : A.look).dice.indexOf(me);
     if (mine >= 0 && !own) dieTaken(driven, B.who, me, mine);

@@ -45,14 +45,16 @@
 // A match is `ranked` if both factions had a player for at least half of it. The result, once (`takeResult`): a ranked
 // match's winning faction and its players as it ended, for the leaderboard; a draw names nobody, an unranked match
 // gives none. Each player's row (`who`) then says the share of it they were in (`part`, 0 till it ends), which with
-// their sinkings and the islands they took is what it pays them (keep-progress.js `shipwarsPay`).
+// their sinkings and the islands they took is what it pays them (keep-progress.js `shipwarsPay`). What each is owed is kept
+// (`due(id)`) until their page says it has paid them (`paid(id, n)`) or the next match ends, so a page asleep or out of
+// reach as it ended pays them once it is back.
 //
 // While the arena is `closed` (the countdown and the battle) no other ship may be in it; `clearOf` is where one is moved to.
 //
 // `create({ seed, seq })` (`seq`, the number its events count on from), `step(dt)`, `join(id, f, name)`, `leave(id)`,
 // `ready(id, on)`, `move(id, s, x, z, yaw, v)`, `fit(id, s, hull, guns, sails)`, `act(id, s, kind)`, `ram(id, s, o)`, `hit(id, s, n, f, i)`, `mend(id, s, n)`, `gun(id, s, g)` / `ungun(id)`,
 // `here(id)` (heard from, once they are aboard), `gone(id)` / `back(id)`, `factionOf(id)`, `inMatch(id)`, `active()` (a match under
-// way), `state()` (what the pages get), `takeResult()`, `events`.
+// way), `state()` (what the pages get), `takeResult()`, `due(id)` / `paid(id, n)`, `events`.
 (() => {
   "use strict";
   const scope = typeof window !== "undefined" ? window : globalThis;
@@ -132,6 +134,8 @@
     const lobby = new Map(), players = new Map(), ships = [], score = [0, 0], shards = [], bolts = [], balls = [], isles = [], clouds = [], mines = [];
     // Each side's hash boost, until when; and whether its next island is to be kept cold.
     const boost = [0, 0], owed = [false, false];
+    // What the last match owes each player who was in it to the end: id → { n, f, winner, ranked, score, sinks, takes, part }.
+    const dues = new Map();
     const clear = () => { shards.length = 0; bolts.length = 0; balls.length = 0; isles.length = 0; clouds.length = 0; mines.length = 0; boost[0] = boost[1] = 0; owed[0] = owed[1] = false; };
     const say = (e) => { e.unshift(++seq); events.push(e); stamps.push(clock); if (events.length > EVENTS) { events.shift(); stamps.shift(); } };
     const NEAR = [0, 0], afloat = (w) => !!w && w.sink < 0;
@@ -236,6 +240,8 @@
       result = { winner, ranked, captains: won.map((c) => c.name), score: [score[0], score[1]] };
       pending = ranked ? { winner: winner < 0 ? null : FACTIONS[winner], loser: winner < 0 ? null : FACTIONS[1 - winner], captains: won } : null;
       say(["end", winner]);
+      dues.clear();
+      for (const p of players.values()) dues.set(p.id, { n: seq, f: p.f, winner, ranked, score: result.score, sinks: p.sinks, takes: p.takes, part: r2(p.part) });
     };
     const sinkShip = (w, byShip, byId) => {
       w.hp = 0; w.sink = 0; w.back = T.respawn; w.v = w.w = 0; w.burn = 0; w.rip = -1; w.guns.clear();
@@ -719,7 +725,10 @@
       brief: (st) => ({ phase: st.phase, t: st.t, lobby: st.lobby, who: [], ships: [], score: st.score, target: TARGET, isles: st.isles, epoch: st.epoch, every: st.every, halvingIn: st.halvingIn, shards: [], clouds: [], mines: [], boost: st.boost, ev: [], result: st.result }),
       debug: { shards, score, balls, isles, clouds, mines, boost, take },
       /** The match's result for the leaderboard, once. */
-      takeResult() { const r = pending; pending = null; return r; }
+      takeResult() { const r = pending; pending = null; return r; },
+      /** What the last match owes player `id`, or null; and their page's word that it has paid them match `n`'s. */
+      due: (id) => dues.get(id) || null,
+      paid(id, n) { const d = dues.get(id); return !!d && d.n === n && dues.delete(id); }
     };
   };
 

@@ -262,8 +262,10 @@
     const beatsFor = (text) => {
       if (!speech) return beatsOf(text);
       let most = speech.fit(cssW), beats = beatsOf(text, most, speech.rows);
-      // A line of one beat has its rows evened out, so no word is left alone on the last.
-      if (beats.length === 1 && beats[0].length > 1) for (;;) { const next = beatsOf(text, --most, speech.rows); if (next.length > 1 || next[0].length > beats[0].length) break; beats = next; }
+      // A line of one beat has its rows evened out, so no word is left alone on the last; narrower than its longest word
+      // (and the "..."'s room), no row could change.
+      const least = Math.max(...String(text).split(/\s/).map((word) => word.length));
+      if (beats.length === 1 && beats[0].length > 1) while (most > least) { const next = beatsOf(text, --most, speech.rows); if (next.length > 1 || next[0].length > beats[0].length) break; beats = next; }
       return beats;
     };
     const bubbleOf = (cave) => bubbles.find((b) => b.cave === cave);

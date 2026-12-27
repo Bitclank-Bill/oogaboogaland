@@ -875,3 +875,13 @@ test("regression: a quest step another device moved back made a saved write look
   const merged = P.merge(sent, { ...sent, p: { ...sent.p, xp: 155 } }, stored, order);
   assert.equal(merged.p.xp, 175, "the write's 50 XP counted once, with what was played after it");
 });
+
+test("regression: a tab from before the dice saved a purse without them and lost them for good; the account keeps them", async () => {
+  const { call, wait } = setup(), won = record(10); won.purse.owned = ["sword", "die", "cdie"];
+  const one = await (await call("PUT", { revision: 0, data: won })).json();
+  wait(5);
+  const old = record(20); old.purse.owned = ["sword"];
+  const two = await (await call("PUT", { revision: one.revision, data: old })).json();
+  assert.deepEqual([...two.data.purse.owned].sort(), ["cdie", "die", "sword"]);
+  assert.equal(two.cut, true, "and the page is told");
+});

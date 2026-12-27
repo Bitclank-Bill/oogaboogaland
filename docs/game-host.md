@@ -268,8 +268,11 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   is its own page's to move. Nothing of a match is
   saved with the record: a restart mid-match ends it.
   A captain's page also says their ranks (`swfit`), once a captaincy, and asks for the helm's abilities (`swact`, and
-  `swram` as her bow meets an enemy). The ranks are its word, as the rest of a player's progress is, held to those
-  there are; the waits, reaches and harm are the match's.
+  `swram` as her bow meets an enemy). Both are held to the player's saved progress (D1 `keep_progress`, read as they join
+  and again when it falls short of what they ask): no rank above their best, no ability before its ship level or, for
+  Thor's Light, its purchase. The waits, reaches and harm are the match's.
+  What a match owes each player still in it as it ends goes to their page alone as `swdue` until the page answers
+  `swpaid { n }`, or the next match ends, so a dropped link or a sleeping tab at the end costs nobody their pay.
 - **One link for the whole land.** The yard and the keep's halls share the page's link to the object
   (scene-keep.js `BL.keepLink`): it stays open across the switch between them and both send `here`, so what has
   been opened is kept however long a visitor stays inside.
