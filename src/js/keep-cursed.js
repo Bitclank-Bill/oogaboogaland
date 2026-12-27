@@ -16,7 +16,7 @@
   const BL = window.BL, L = BL.keepLayout, KM = BL.keepModels, G = L.CURSED;
   const { geometry, pushVert, box, bevelBox, lathe, merge, moved, turnedX, turnedY, turnedZ, torus, noShadow, cached, cachedSteps, shaded, turn, beam } = BL.models;
   const { cord, ribbon, tone, faceN, quadN } = KM.shipKit, { hexToRgb, mulberry32 } = BL.math;
-  const { sin, cos, abs, min, max, hypot, sqrt, atan2, floor, PI, TAU, clamp, lerp, ramp, pause, picture } = BL.keepSculpt, { round, pow } = Math;
+  const { sin, cos, abs, min, max, hypot, sqrt, atan2, floor, PI, TAU, clamp, lerp, ramp, pause, picture, pictured } = BL.keepSculpt, { round, pow } = Math;
 
   // Her masts, from the bow aft: where each stands along her, its head, its fighting top, and its sails (head and foot,
   // half breadth at each, and what is drawn on it).
@@ -223,7 +223,7 @@
     for (let i = 0; i < 46; i++) { const x = rand() * w, y = rand() * h, r = (0.1 + 0.4 * rand() * rand()) * px; g.fillStyle = `rgba(24,21,17,${0.6 + 0.35 * rand()})`; g.beginPath(); for (let k = 0; k < 8; k++) { const a = k / 8 * TAU, d = r * (0.4 + rand()); g.lineTo(x + cos(a) * d * 2.4, y + sin(a) * d * 0.7); } g.fill(); }
     return c;
   };
-  const surfaceOf = (P, back) => ({ get canvas() { return P.canvas; }, look: P.look, rect: P.rect, smooth: true, mips: true, sharedAtlas: true, version: 1, background: back });
+  const surfaceOf = (P, back) => pictured(P, P.rect, back);
 
   // ---------- her shape ----------
   const END = -24, step = (a, z, w) => ramp(z - w, z + w, a);
@@ -411,9 +411,9 @@
   const deckAt = (a) => a >= G.fore.z0 ? G.fore.top : a <= G.poop.z1 ? G.poop.top : a <= G.quarter.z1 ? G.quarter.top : G.deck;
   // Her papers and sails without pictures: each face in its picture's own colour at its middle, torn places left out.
   const plain = cached(() => {
-    const S = ship(), read = new Map(S.pictures.map((P) => { const c = P.look(), w = c.width, h = c.height; return [P.look, { P, w, h, d: c.getContext("2d").getImageData(0, 0, w, h).data }]; }));
+    const S = ship(), read = new Map(S.pictures.map((P) => [P, P.read()]));
     const of = (part) => {
-      const g = part.geometry, { P, w, h, d } = read.get(g.imageSurface.look), [x0, y0, rw, rh] = P.rect, faces = [];
+      const g = part.geometry, P = g.imageSurface.picture, { width: w, height: h, data: d } = read.get(P), [x0, y0, rw, rh] = P.rect, faces = [];
       for (const f of g.faces) {
         let x = 0, y = 0; for (const i of f.i) { x += g.verts[i * 3] / f.i.length; y += g.verts[i * 3 + 1] / f.i.length; }
         const o = (clamp(floor((1 - (y - y0) / rh) * h), 0, h - 1) * w + clamp(floor((x - x0) / rw * w), 0, w - 1)) * 4;

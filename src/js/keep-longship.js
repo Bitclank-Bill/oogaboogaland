@@ -17,7 +17,7 @@
   const BL = window.BL, L = BL.keepLayout, KM = BL.keepModels, DATA = BL.keepLongshipData, W = L.LONGSHIP;
   const { geometry, pushVert, face, box, bevelBox, lathe, merge, moved, turnedX, turnedY, turnedZ, torus, noShadow, cached, cachedSteps, shaded, turn, beam } = BL.models;
   const { cord, ribbon, tone, faceN, quadN, BIG_BTC_MARK, BITCOIN_MARK, LOGO_MARK } = KM.shipKit, { hexToRgb, mulberry32 } = BL.math;
-  const { sin, cos, abs, min, max, hypot, floor, PI, TAU, clamp, lerp, pause, picture } = BL.keepSculpt, { round, pow } = Math;
+  const { sin, cos, abs, min, max, hypot, floor, PI, TAU, clamp, lerp, pause, picture, pictured } = BL.keepSculpt, { round, pow } = Math;
 
   const BLACK = [21, 18, 18], WOOD = [34, 28, 25], ORANGE = [228, 92, 20], EMBER = [255, 138, 40], IRON = "#26262a", IRON_D = "#17171a", TIMBER = "#1d1815", TIMBER_L = "#2c241e", ROPE = "#6d5233", TAR = "#15110f", PAINT = "#c9551a", GLOW = "#ffa53a";
   // Her masts, from the bow aft, and the sail on each: its head and foot, half breadth at each, how far round it is
@@ -153,7 +153,7 @@
     if (!tint) return P;
     return picture(P.rect, () => {
       // Read here to tint it and again for its plain colours (`plainly`).
-      const own = P.look(), c = canvasOf(own.width, own.height), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(own, 0, 0); recolour(g, c, tint); return c;
+      const own = P.paint(), c = canvasOf(own.width, own.height), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(own, 0, 0); own.width = own.height = 0; recolour(g, c, tint); return c;
     });
   };
   const recolour = (g, c, tint) => { const d = g.getImageData(0, 0, c.width, c.height), v = d.data, q = [0, 0, 0]; for (let i = 0; i < v.length; i += 4) { q[0] = v[i]; q[1] = v[i + 1]; q[2] = v[i + 2]; tint(q); v[i] = q[0]; v[i + 1] = q[1]; v[i + 2] = q[2]; } g.putImageData(d, 0, 0); };
@@ -304,19 +304,19 @@
     const wet = g.createLinearGradient(0, Y(2.6), 0, Y(-1.4)); wet.addColorStop(0, "rgba(5,7,9,0)"); wet.addColorStop(1, "rgba(5,9,11,.78)"); g.fillStyle = wet; g.fillRect(0, 0, w, h);
     return c;
   };
-  const surfaceOf = (P, back, flip = false) => ({ get canvas() { return P.canvas; }, look: P.look, rect: flip ? [-P.rect[0], P.rect[1], -P.rect[2], P.rect[3]] : P.rect, smooth: true, mips: true, sharedAtlas: true, version: 1, background: back });
+  const surfaceOf = (P, back, flip = false) => pictured(P, flip ? [-P.rect[0], P.rect[1], -P.rect[2], P.rect[3]] : P.rect, back);
   // ---------- the dragon ----------
   const bytes = (s) => { const t = atob(s), out = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) out[i] = t.charCodeAt(i); return out.buffer; };
   const hideImage = cached(() => { const image = new Image(); image.src = DATA.side.src; return image; });
   // The hide as the picture has it, black until the picture is read (at once, but not in the same breath), in a tint.
   const paintHide = (tint) => {
     const image = hideImage(), P = picture(DATA.side.rect, () => {
-      const c = canvasOf(784, 1296), g = c.getContext("2d", { willReadFrequently: true }), draw = () => { g.drawImage(image, 0, 0, c.width, c.height); if (tint) recolour(g, c, tint.hide); };
+      const c = canvasOf(784, 1296), g = c.getContext("2d", { willReadFrequently: true });
       g.fillStyle = "#1c1715"; g.fillRect(0, 0, c.width, c.height);
-      if (image.complete) draw(); else image.addEventListener("load", () => { draw(); for (const surface of P.users) surface.version++; }, { once: true });
+      if (image.complete) { g.drawImage(image, 0, 0, c.width, c.height); if (tint) recolour(g, c, tint.hide); }
       return c;
     });
-    P.users = [];
+    if (!image.complete) image.addEventListener("load", () => { P.version++; }, { once: true });
     return P;
   };
   // The bake's points and faces; "tiny", for a view from off, is its lesser size with its points gathered `CELL` apart.
@@ -598,7 +598,7 @@
     let by = looks.dressed.get(p.geometry); if (!by) looks.dressed.set(p.geometry, by = {});
     if (!by[name]) {
       const P = p.cloth !== undefined ? clothOf(p.cloth, side) : p.paint && sheet[p.paint];
-      if (P) { by[name] = { ...p.geometry, imageSurface: surfaceOf(P, p.cloth !== undefined ? SIDES[side].cloth[2] : p.back, p.flip) }; if (P.users) P.users.push(by[name].imageSurface); }
+      if (P) by[name] = { ...p.geometry, imageSurface: surfaceOf(P, p.cloth !== undefined ? SIDES[side].cloth[2] : p.back, p.flip) };
       else if (!T) by[name] = p.geometry;
       // Fire stays fire, but in a stone dragon's throat.
       else by[name] = { ...p.geometry, faces: p.geometry.faces.map((f) => { if (f.emissive >= 0.5 && !p.dragon) return f; const c = [...f.color]; if (p.dragon && tint === "bone" && f.emissive > 0.2 && warm(c) > 0.5) toward(c, c[0] * 0.3, c[0] * 0.86, c[0] * 0.45, 1); else T.paint(c); return { ...f, color: c.map(round) }; }) };
@@ -618,8 +618,8 @@
     return list.map((p) => {
       const g = p.geometry, surface = g.imageSurface; if (!surface) return p;
       if (!done.has(g)) {
-        const { look } = surface; if (p.paint !== "hide" && !read.has(look)) { const c = look(); read.set(look, c.getContext("2d").getImageData(0, 0, c.width, c.height)); }
-        const d = read.get(look), [x0, y0, rw, rh] = surface.rect;
+        const P = surface.picture; if (p.paint !== "hide" && !read.has(P)) read.set(P, P.read());
+        const d = read.get(P), [x0, y0, rw, rh] = surface.rect;
         done.set(g, { ...g, imageSurface: undefined, faces: g.faces.map((f) => {
           if (p.paint === "hide") return { ...f, color: p.plain || [58, 34, 24] };
           // A hull's broad panel takes the mean of its paint, or one with a line across its middle would be all line.
