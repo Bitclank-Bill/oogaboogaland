@@ -4710,7 +4710,7 @@ void main() {
       }
       staleMeshes.length = 0;
     };
-    // A dynamic geometry whose `revision` moved: its positions and vertex normals rewritten into its buffer, nothing allocated.
+    // A dynamic geometry whose `revision` moved: its positions and vertex normals rewritten into its buffer, nothing allocated after the first.
     const refreshDynamic = (rec) => {
       const part = rec.mesh, dyn = part && part.dynamic, geometry = rec.geometry;
       if (!dyn || dyn.revision === geometry.revision) return;
