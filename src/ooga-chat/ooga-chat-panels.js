@@ -198,7 +198,7 @@
     chip.setAttribute("aria-controls", online.id);
     chip.setAttribute("aria-expanded", "false");
     const header = make("header", "panel-title", make("h2", "oc-room-title", "The Commons"), chip);
-    const scope = make("p", "oc-scope", "Island-wide text chat");
+    const scope = make("p", "oc-scope", "Global text chat");
     const returnFocus = () => document.querySelector(".oc-docked .oc-shortcut, .oc-back:not([hidden])")?.focus({ preventScroll: true });
     const local = button("", "Room chat"), island = button("", "The Commons");
     local.prepend(BL.oogaChatMenu.icon("wave"));
@@ -211,7 +211,8 @@
     const roomScope = make("p", "oc-scope", "Only people in this room can see messages.");
     let room = null, inRoom = null, last = null, request = 0, retry = "", shown = "", connection = "";
     const account = accountRow(ctx);
-    const town = stream(ctx, "The Commons", "Say something to everyone on the island", {
+    const prompt = "Say something to everyone";
+    const town = stream(ctx, "The Commons", prompt, {
       send: (text, clientId) => !inRoom && ctx.commons.send({ t: "chat", text, clientId }),
       unicode: () => model.state.unicode, escape: returnFocus
     });
@@ -347,7 +348,7 @@
       chip.textContent = live ? count + " online" : socket === "closed" ? "Closed" : "Offline";
       chip.dataset.tone = live ? "live" : socket === "closed" ? "closed" : "idle";
       town.setLive({ live: live && model.state.send, me: model.state.you?.login || "", words });
-      if (!town.input.disabled) town.input.placeholder = "Message The Commons";
+      if (!town.input.disabled) town.input.placeholder = prompt;
     };
     const dispose = () => {
       watch.dispose();

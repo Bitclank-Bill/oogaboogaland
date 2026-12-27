@@ -21400,6 +21400,84 @@ const donationResumeCheck = async () => {
     paying && recovered && switched && listening && returned && caughtUp && online && sockets.length === count && fourth.closed && sockets.at(-1).closed && !timers.size,
     JSON.stringify({ paying, recovered, switched, listening, returned, caughtUp, online, played, seen, timers: timers.size }));
 };
+// Regression: the donation popup, kiosk and Bananas panel used to open a second BTC-USD socket.
+const donationRateChecks = async (BL, popup, factoryCreate, popupFlow) => {
+  let now = 1000000, id = 0, subscriptions = 0;
+  const timers = new Map(), events = new Map(), subscribers = new Set(), requests = [], notices = [];
+  const context = { window: { BL: { math: {} } } };
+  runInNewContext(await readFile(new URL("../src/js/chain.js", import.meta.url), "utf8"), context);
+  const chain = context.window.BL.chain, { snapshot, PRICE_STALE_MS } = chain;
+  snapshot.priceUsd = 85000;
+  chain.subscribe = fn => { subscriptions++; subscribers.add(fn); return () => subscribers.delete(fn); };
+  const publish = fields => {
+    Object.assign(snapshot, fields);
+    for (const fn of subscribers) fn(snapshot);
+  };
+  const network = { WebSocket: class { constructor(url) { requests.push(url); } }, fetch: async url => { requests.push(url); } };
+  const document = { hidden: false, addEventListener: (name, fn) => events.set(name, fn), removeEventListener: name => events.delete(name) };
+  const window = { ...network, BL: { chain, donations: BL.donations }, setTimeout(fn, ms) { timers.set(++id, { fn, ms }); return id; }, clearTimeout: key => timers.delete(key) };
+  runInNewContext(await readFile(new URL("../src/js/donation-rate.js", import.meta.url), "utf8"), { ...network, window, document, Date: { now: () => now } });
+  const rates = BL.donationRate = window.BL.donationRate;
+  const kiosk = factoryCreate({ real: true, link: () => "/lightning", bananasFor: () => 1,
+    open: () => true, testNetwork: () => "", rate: () => rates.current, watchRate: () => rates.watch() });
+  popup.open();
+  const cold = subscribers.size === 1 && !rates.current && !timers.size;
+  popup.close();
+  const released = !subscribers.size && !events.size;
+  publish({ priceUsd: 90000.126, priceAt: now - 5000, priceSource: "coinbase live" });
+  const saved = { usdPerBtc: 88000, at: now - 1000 };
+  BL.donations.state.tally = { rate: saved };
+  popup.open();
+  kiosk.start(); kiosk.key({ key: "Enter" });
+  const flow = popupFlow();
+  flow.update(0.1); kiosk.update(0.1);
+  const newerTally = flow.rate === saved && kiosk.rate === saved && rates.current === saved && timers.get(id)?.ms === PRICE_STALE_MS - 5000;
+  publish({ priceAt: now });
+  flow.update(0.1); kiosk.update(0.1);
+  const newerChain = flow.rate === rates.current && kiosk.rate === rates.current && rates.current !== saved;
+  delete BL.donations.state.tally;
+  now += 5000;
+  const initial = rates.current?.usdPerBtc === 90000.13 && rates.current.source === "coinbase" && rates.current.live
+    && rates.current.satsPerBanana > 1111 && rates.current.satsPerBanana < 1112 && rates.current.at === now - 5000;
+  const closePanel = rates.watch(value => notices.push(value && { ...value }));
+  const shared = subscriptions === 2 && subscribers.size === 1 && timers.size === 1 && timers.get(id)?.ms === PRICE_STALE_MS && PRICE_STALE_MS > 120000
+    && kiosk.rate === rates.current && notices.length === 1 && notices[0]?.usdPerBtc === 90000.13;
+  popup.close();
+  const deadline = id;
+  now += 120000;
+  publish({ height: 900001, heightAt: now, at: now });
+  publish({ priceUsd: -1, priceAt: now });
+  publish({ priceUsd: Infinity, priceAt: now });
+  const unchanged = notices.length === 1 && timers.has(deadline) && !rates.current?.stale;
+  now = notices[0].at + PRICE_STALE_MS;
+  const timeout = timers.get(deadline);
+  timers.delete(deadline); timeout?.fn();
+  const stale = notices.length === 2 && notices.at(-1)?.stale && !notices.at(-1).live && !timers.size;
+  publish({ priceUsd: 91000, priceAt: now, priceSource: "kraken" });
+  kiosk.update(0.1);
+  const recovered = kiosk.rate?.usdPerBtc === 91000 && kiosk.rate.source === "kraken" && !kiosk.rate.stale && notices.at(-1)?.live;
+  document.hidden = true; events.get("visibilitychange")();
+  const hidden = !subscribers.size && !timers.size && notices.at(-1)?.stale;
+  now += PRICE_STALE_MS + 1000;
+  document.hidden = false; events.get("visibilitychange")();
+  const old = subscribers.size === 1 && rates.current?.stale && !timers.size;
+  publish({ priceAt: now });
+  const refreshed = rates.current?.live && rates.current.at === now && timers.get(id)?.ms === PRICE_STALE_MS;
+  closePanel(); closePanel();
+  const count = notices.length;
+  publish({ priceUsd: 92000, priceAt: ++now });
+  const retained = rates.current?.usdPerBtc === 92000 && notices.length === count && subscribers.size === 1;
+  kiosk.stop();
+  const stopped = !subscribers.size && !timers.size && !events.size;
+  rates.stop();
+  const unwatch = rates.watch();
+  const disabled = !subscribers.size && !timers.size && !events.size;
+  unwatch();
+  delete BL.donationRate;
+  record("donation rate: popup, kiosk and panel watchers prefer the newer tally or chain price without network requests, allow time for REST and age only from the price observation, follow REST recovery and release their subscription when hidden, unused or disabled",
+    cold && released && newerTally && newerChain && initial && shared && unchanged && stale && recovered && hidden && old && refreshed && retained && stopped && disabled && !requests.length,
+    JSON.stringify({ cold, released, newerTally, newerChain, initial, shared, unchanged, stale, recovered, hidden, old, refreshed, retained, stopped, disabled, requests }));
+};
 const donationClientChecks = async () => {
   const sockets = [], timers = [], received = [], seen = [], requests = [];
   const context = { document: new EventTarget(), window: Object.assign(new EventTarget(), { setTimeout: fn => { const t = { fn }; timers.push(t); return t; }, clearTimeout: () => {} }),
@@ -21594,93 +21672,35 @@ const donationClientChecks = async () => {
   record("donation pricing: estimates float on both QR screens without replacing either payment code, full receipt freezes even from the quote, settlement keeps its recorded bananas, and closing releases the rate feed",
     first && qrFloating && chainFloating && frozen && credited && watching === 0, JSON.stringify({ first, qrFloating, chainFloating, frozen, credited, watching }));
 
-  const priceSockets = [], priceTimers = new Map(), priceListeners = new Map();
-  let priceClock = 1000, nextPriceTimer = 0;
-  const rateContext = { window: { BL: {}, setTimeout: fn => { const id = ++nextPriceTimer; priceTimers.set(id, fn); return id; }, clearTimeout: id => priceTimers.delete(id) },
-    document: { hidden: false, addEventListener: (name, fn) => priceListeners.set(name, fn), removeEventListener: name => priceListeners.delete(name) },
-    Date: { now: () => priceClock }, WebSocket: class { constructor(url) { this.url = url; this.readyState = 0; priceSockets.push(this); } send(text) { this.sent = text; } close() { this.closed = true; this.readyState = 3; } } };
-  runInNewContext(await readFile(new URL("../src/js/donation-rate.js", import.meta.url), "utf8"), rateContext);
-  const COINBASE = "wss://ws-feed.exchange.coinbase.com", ticker = (ws, price, product = "BTC-USD") => ws.onmessage({ data: JSON.stringify({ type: "ticker", product_id: product, price }) });
-  const fireRetry = () => { const [id, fn] = [...priceTimers].at(-1); priceTimers.delete(id); fn(); };
-  const rateNotices = [];
-  const rates = rateContext.window.BL.donationRate, offOne = rates.watch(value => rateNotices.push(value && { ...value })), offTwo = rates.watch();
-  priceSockets[0].readyState = 1; priceSockets[0].onopen();
-  const hello = JSON.parse(priceSockets[0].sent || "null");
-  const subscribed = priceSockets[0].url === COINBASE && hello?.type === "subscribe" && hello.product_ids.join() === "BTC-USD" && hello.channels.join() === "ticker_batch";
-  priceSockets[0].onmessage({ data: JSON.stringify({ type: "subscriptions", channels: [{ name: "ticker_batch", product_ids: ["BTC-USD"] }] }) });
-  ticker(priceSockets[0], "90000.12");
-  const sharedRate = priceSockets.length === 1 && rates.current.usdPerBtc === 90000.12 && !rates.current.stale
-    && rates.current.live && rates.current.source === "coinbase" && rates.current.satsPerBanana > 1111 && rates.current.satsPerBanana < 1112
-    && rateNotices.at(-1)?.usdPerBtc === 90000.12;
-  ticker(priceSockets[0], "-1"); ticker(priceSockets[0], "3000", "ETH-USD");
-  priceSockets[0].onmessage({ data: JSON.stringify({ weightedPrice: "80000" }) });
-  const validRate = rates.current.usdPerBtc === 90000.12;
-  rateContext.document.hidden = true; priceListeners.get("visibilitychange")();
-  const hiddenRate = priceSockets[0].closed && rates.current.stale && priceTimers.size === 0 && rateNotices.at(-1)?.stale;
-  rateContext.document.hidden = false; priceListeners.get("visibilitychange")();
-  priceSockets[1].readyState = 1; priceSockets[1].onopen();
-  priceClock++; ticker(priceSockets[1], "91000");
-  const noticeCount = rateNotices.length;
-  offOne(); priceClock++; ticker(priceSockets[1], "92000");
-  const retainedRate = !priceSockets[1].closed && rateNotices.length === noticeCount;
-  offTwo(); offTwo();
-  // A quick panel close must not abort CONNECTING; reopening reuses that one
-  // handshake, and its eventual open closes it if the panel has gone away again.
-  const offPending = rates.watch(), pending = priceSockets.at(-1);
-  offPending();
-  const waiting = !pending.closed && priceTimers.size === 0;
-  const count = priceSockets.length, offAgain = rates.watch();
-  const reused = priceSockets.length === count && priceTimers.size === 1;
-  offAgain(); pending.readyState = 1; pending.onopen();
-  const pendingClosed = pending.closed && pending.onopen === null && pending.onmessage === null;
-  // Coinbase refusing its subscription hands over to 2140data at once; a 2140data drop goes back to
-  // Coinbase after a wait, and a Coinbase drop after it delivered asks Coinbase again.
-  const offFallback = rates.watch(), refusing = priceSockets.at(-1);
-  refusing.readyState = 1; refusing.onopen();
-  refusing.onmessage({ data: JSON.stringify({ type: "subscriptions", channels: [] }) });
-  const rateFallback = priceSockets.at(-1);
-  rateFallback.readyState = 1; rateFallback.onopen();
-  priceClock++; rateFallback.onmessage({ data: JSON.stringify({ weightedPrice: "93000.5" }) });
-  const fellBack = refusing.url === COINBASE && refusing.closed && rateFallback.url === "wss://2140data.io/" && rateFallback.sent === undefined
-    && rates.current.usdPerBtc === 93000.5 && rates.current.source === "2140data" && !rates.current.stale;
-  const before = priceSockets.length;
-  rateFallback.onclose();
-  const rateWaited = rates.current.stale && priceSockets.length === before && priceTimers.size === 1;
-  fireRetry();
-  const rateBack = priceSockets.at(-1);
-  rateBack.readyState = 1; rateBack.onopen(); priceClock++; ticker(rateBack, "94000");
-  const preferred = rateBack.url === COINBASE && rates.current.usdPerBtc === 94000 && rates.current.source === "coinbase";
-  rateBack.onclose();
-  const held = priceSockets.length === before + 1 && priceTimers.size === 1;
-  fireRetry();
-  const again = priceSockets.at(-1), retried = again !== rateBack && again.url === COINBASE;
-  offFallback(); again.readyState = 1; again.onopen();
-  const fallbackClosed = again.closed && priceListeners.size === 0 && priceTimers.size === 0;
-  record("donation rate: watchers share one Coinbase BTC-USD ticker_batch socket, receive live and stale updates until released, reject invalid prices and other products, pause while hidden, reconnect when visible, fall back to 2140data only while Coinbase is not delivering, and close the last socket and its timers exactly once",
-    subscribed && sharedRate && validRate && hiddenRate && retainedRate && waiting && reused && pendingClosed && priceSockets[1].closed
-      && fellBack && rateWaited && preferred && held && retried && fallbackClosed && priceListeners.size === 0 && priceTimers.size === 0,
-    JSON.stringify({ subscribed, sharedRate, validRate, hiddenRate, retainedRate, waiting, reused, pendingClosed, fellBack, rateWaited, preferred, held, retried, fallbackClosed, listeners: priceListeners.size, timers: priceTimers.size }));
-
   // Regression: the pile showed whole gameplay stock (79) beside a panel valued at 77.97.
-  const valueBL = { game: {}, scene: {}, signGlyphs: { lettering() {}, letter() {} }, nativeIcons: { fill() {}, voice: () => ({ cloneNode: () => ({}) }) }, donationRate: { current: null }, donations: { real: true,
+  const valueBL = { game: {}, scene: {}, signGlyphs: { lettering() {}, letter() {} }, nativeIcons: { fill() {}, voice: () => ({ cloneNode: () => ({}) }) }, donations: { real: true,
     state: { tally: { sats: 96458, rate: { usdPerBtc: 80832.63, at: 10 } } } } };
-  const valueContext = { window: { BL: valueBL, matchMedia: () => ({ matches: false }) },
-    document: { querySelectorAll: () => [], createElementNS: () => ({ setAttribute() {}, append() {} }) } };
+  let observePrice;
+  valueBL.chain = { PRICE_STALE_MS: 180000, snapshot: {}, subscribe(fn) { observePrice = fn; return () => {}; } };
+  const valueContext = { window: { BL: valueBL, matchMedia: () => ({ matches: false }), clearTimeout() {} },
+    document: { addEventListener() {}, removeEventListener() {}, querySelectorAll: () => [], createElementNS: () => ({ setAttribute() {}, append() {} }) } };
+  const rateSource = await readFile(new URL("../src/js/donation-rate.js", import.meta.url), "utf8");
+  runInNewContext(rateSource, valueContext);
+  const stopValueRate = valueBL.donationRate.watch();
   runInNewContext(await readFile(new URL("../src/js/banana-panel.js", import.meta.url), "utf8"), valueContext);
   runInNewContext(await readFile(new URL("../src/js/roster-panel.js", import.meta.url), "utf8"), valueContext);
   runInNewContext(await readFile(new URL("../src/js/character-portrait.js", import.meta.url), "utf8"), valueContext);
   runInNewContext(await readFile(new URL("../src/js/hud.js", import.meta.url), "utf8"), valueContext);
   const valueText = valueBL.hud.donationValueText, values = [valueText()];
-  valueBL.donationRate.current = { usdPerBtc: 100000, at: 9 }; values.push(valueText());
-  valueBL.donationRate.current.at = 11; values.push(valueText());
+  observePrice({ priceUsd: 100000, priceAt: 9 }); values.push(valueText());
+  observePrice({ priceUsd: 100000, priceAt: 11 }); values.push(valueText());
   valueBL.donations.state.tally.sats = 100000; values.push(valueText());
-  valueBL.donationRate.current = null; valueBL.donations.state.tally.rate = null; values.push(valueText());
+  stopValueRate();
+  runInNewContext(rateSource, valueContext);
+  const stopDemoRate = valueBL.donationRate.watch();
+  valueBL.donations.state.tally.rate = null; values.push(valueText());
   valueBL.donations.state.tally.sats = 0; values.push(valueText());
   valueBL.donations.state.tally = null; values.push(valueText());
   valueBL.donations.real = false;
   valueBL.hud.setDonationStats({ totalSats: 250 });
-  valueBL.donationRate.current = { usdPerBtc: 100000, at: 12 }; values.push(valueText());
+  observePrice({ priceUsd: 100000, priceAt: 12 }); values.push(valueText());
   valueBL.hud.setDonationStats({ totalSats: 1250000 }); values.push(valueText());
+  stopDemoRate();
   record("donation display: the shared pile/panel value keeps two decimals, prefers the newest price, follows changed sats, distinguishes zero from unavailable and uses demo totals locally",
     values.join("|") === "77.97|77.97|96.46|100.00|—|0.00|—|0.25|1,250.00", JSON.stringify(values));
 
@@ -21747,6 +21767,7 @@ const donationClientChecks = async () => {
   const popupGame = { state: { handle: "", message: "hello", recentHandles: ["Ooga-Dev"] }, rememberHandle() {}, setIdentity(value) { identityWrites++; Object.assign(this.state, value); } };
   const popup = K.donationPopup.create(popupGame, undefined, { login: () => K.net.state.me?.login, bananasFor: (sats) => K.game.bananasFor(sats),
     price: () => K.chain.snapshot.priceUsd, link: () => `${kioskContext.location.origin}/donate` }), dialog = elements.get("donation-popup");
+  await donationRateChecks(K, popup, factoryCreate, () => popupFlow);
   let closedCount = 0;
   popup.onClose(() => closedCount++);
   const popupQuote = async () => { popup.open(); for (const key of ["1", "0", "0", "0", "Enter"]) popupFlow.key({ key }); await Promise.resolve(); };
@@ -41995,9 +42016,105 @@ const deepBridgeWait = { name: "deep bridge wait", why: "regression: released hu
     r.stages === 2 && r.visible && r.ride && r.hidden && r.centered, JSON.stringify(r));
 } };
 scene("deep", { label: "deep release return", query: "character=portlandhodl&pos=0&hubcache=release&terrainworker=0", steps: [trip("deep"), deepBridgeWait] });
-scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, trip("keep", null, "bifrost")] });
+// Frey's cloth is sixty-nine thousand faces rebuilt as they move. Off view, her shadow with her, none of it is.
+const keepPictures = { name: "keep pictures", why: "regression: every ship's painted sides and sails stayed on canvases for the page's life, 167 MB of them, most never drawn", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const seen = new Set(), made = [], visit = (n) => { const p = n.geometry && n.geometry.imageSurface && n.geometry.imageSurface.picture; if (p) seen.add(p); for (const c of n.children) visit(c); };
+    visit(__ooga.scene.root || BL.scenes.keep.root);
+    // Whatever was painted before this is let go already, so each is asked for anew.
+    for (const p of seen) { const paint = p.paint; p.paint = () => { const c = paint(); made.push(c); return c; }; p.version++; }
+    const step = (n) => { for (let i = 0; i < n; i++) __ooga.advance(1 / 60, 1 / 60); };
+    step(10); const first = made.length; step(10);
+    return { pictures: seen.size, first, again: made.length - first, kept: made.filter((c) => c.width || c.height).length };
+  })()`);
+  record("keep pictures: a ship's picture is painted for its texture, its canvas let go, and not painted again", r.pictures > 10 && r.first > 0 && r.again === 0 && r.kept === 0, JSON.stringify(r));
+  // Each view is drawn with every picture whole (a new version has it painted again), then once the levels it cannot show
+  // are gone; then from close by, straight after, where they are needed again.
+  const v = await b.evaluate(`(() => {
+    const s = BL.scenes.keep, o = __ooga, P = WebGL2RenderingContext.prototype, copy = P.copyTexSubImage2D, now = performance.now, date = Date.now, at = performance.now(), day = Date.now();
+    let gl = null, whole = 0, kept = 0, ship = null, off = 0;
+    const eye = { ...s.camera.position }, seen = new Set();
+    const visit = (n) => {
+      const g = n.geometry, p = g && g.imageSurface && g.imageSurface.picture;
+      if (p) {
+        const c = BL.scene.boundsOf(g).center, w = n.world, at = { x: w[0] * c[0] + w[4] * c[1] + w[8] * c[2] + w[12], y: w[1] * c[0] + w[5] * c[1] + w[9] * c[2] + w[13], z: w[2] * c[0] + w[6] * c[1] + w[10] * c[2] + w[14] };
+        const d = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
+        seen.add(p); if (d > off && d < 400) { off = d; ship = at; }
+      }
+      for (const c of n.children) visit(c);
+    };
+    visit(s.root);
+    P.copyTexSubImage2D = function (...a) { gl = this; if (a[1] === 0) kept += a[6] * a[7]; return copy.apply(this, a); };
+    performance.now = () => at; Date.now = () => day;
+    try {
+      const draw = (position, target) => o.renderer.render(s.root, { ...s.camera, position, target }, s.renderOpts);
+      const shot = () => { const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+      const renew = () => { for (const p of seen) p.version++; };
+      const apart = (a, c) => { let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - c[i]) > 2) n++; return n; };
+      for (let i = 0; i < 60; i++) draw(eye, ship);
+      renew(); draw(eye, ship); const far = shot();
+      kept = 0; for (let i = 0; i < 100; i++) draw(eye, ship);
+      const copies = kept, trimmed = apart(far, shot());
+      for (const p of seen) { const paint = p.paint; p.paint = () => { const c = paint(); whole++; return c; }; }
+      const k = 1 - 20 / off, close = { x: eye.x + (ship.x - eye.x) * k, y: eye.y + (ship.y - eye.y) * k, z: eye.z + (ship.z - eye.z) * k };
+      draw(close, ship); const back = whole, arrived = shot();
+      renew(); draw(close, ship);
+      return { copies, trimmed, back, close: apart(arrived, shot()), off };
+    } finally { P.copyTexSubImage2D = copy; performance.now = now; Date.now = date; }
+  })()`);
+  record("keep pictures: a far ship keeps only the sizes of its picture the view can show, looks the same for it, and is whole again in the first frame from close by",
+    v.copies > 0 && v.trimmed === 0 && v.back > 0 && v.close === 0, JSON.stringify(v));
+} };
+const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebuilt and sent to the GPU every frame the visitor could not see it, a third of a phone's frame in Valhodl; and back from the halls it was measured where she had stood before, so she had no cloak", run: async b => {
+  const r = await b.evaluate(`(() => {
+    const s = BL.scenes.keep, o = __ooga, frey = s.debug.keep.scene.frey, P = WebGL2RenderingContext.prototype, up = P.bufferSubData;
+    const now = performance.now, date = Date.now, at = performance.now(), day = Date.now();
+    let gl = null, sent = 0;
+    P.bufferSubData = function (...a) { gl = this; if (a[2]?.byteLength > 1e5) sent++; return up.apply(this, a); };
+    performance.now = () => at; Date.now = () => day;
+    try {
+      o.advance(1 / 60, 1 / 60);
+      // Ten metres before her, about where a phone's visitor lands.
+      const away = 10, base = 0, eye = { x: frey.at.x, y: 2, z: frey.at.z - away };
+      const draw = turn => { sent = 0; o.renderer.render(s.root, { ...s.camera, position: eye, target: { x: eye.x + Math.sin(base + turn) * 5, y: eye.y - 1.2, z: eye.z + Math.cos(base + turn) * 5 } }, s.renderOpts); return sent; };
+      const shot = () => { const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+      const rows = [];
+      for (let k = 0; k < 12; k++) {
+        const turn = k / 12 * Math.PI * 2;
+        for (let i = 0; i < 3; i++) { frey.update(1 / 60, away); draw(Math.PI); }
+        frey.update(1 / 60, away);
+        const uploads = draw(turn), first = shot();
+        draw(0); draw(turn);
+        const whole = shot();
+        rows.push({ uploads, same: first.every((v, i) => Math.abs(v - whole[i]) < 2) });
+      }
+      // Moved to another post, her first frame may have no length: her cloth is still measured on her.
+      const moved = BL.keepFrey.create(false);
+      moved.stand("islet"); moved.update(0, away);
+      const far = Math.max(...moved.node.children.filter(n => n.geometry?.dynamic).map(({ geometry }) => { geometry.settle(); const { min, max } = BL.scene.boundsOf(geometry); return Math.max(...min.map(Math.abs), ...max.map(Math.abs)); }));
+      // A mesh alone over a floor: it moves unseen, then holds until its shadow is baked. Turned to, it casts the shape it has.
+      const quad = (y, r) => ({ verts: Float64Array.of(...[0, 0].flatMap(() => [-r, y, -r, -r, y, r, r, y, r, r, y, -r])), faces: [[0, 1, 2, 3], [7, 6, 5, 4]].map(i => ({ i, color: [200, 200, 200], emissive: 0 })), smooth: true });
+      const slab = { ...quad(2, 1), dynamic: true, revision: 1 }, floor = quad(0, 12), root = BL.scene.createNode();
+      for (const geometry of [floor, slab]) BL.scene.addChild(root, BL.scene.createNode({ geometry }));
+      BL.scene.updateWorld(root);
+      const look = z => { o.renderer.render(root, { ...s.camera, position: { x: 0, y: 9, z: 14 }, target: { x: 0, y: z < 0 ? 0 : 9, z: 14 + z } }, { ...s.renderOpts, shadowCenter: { x: 0, y: 0, z: 0 }, shadowExtent: 20 }); return shot(); };
+      look(-14);
+      for (let i = 0; i < slab.verts.length; i += 3) slab.verts[i] += 4;
+      slab.revision++;
+      for (let i = 0; i < 80; i++) look(14);
+      const turned = look(-14);
+      slab.revision++;
+      const cast = look(-14), stale = turned.reduce((n, v, i) => n + (Math.abs(v - cast[i]) > 2), 0);
+      for (const geometry of [floor, slab]) o.renderer.releaseGeometry(geometry);
+      return { near: frey.node.children.some(n => n.geometry?.dynamic && n.geometry.faces.length > 40000), rows, stale, far };
+    } finally { P.bufferSubData = up; performance.now = now; Date.now = date; }
+  })()`);
+  record("keep cloth: Frey's cloth goes to the GPU in the frames that show it or its shadow, every view and shadow is the same as with it always sent, and it hangs on her at a new post",
+    r.near && r.rows[0].uploads > 0 && r.rows.filter(v => !v.uploads).length >= 4 && r.rows.every(v => v.same) && r.stale === 0 && r.far > 0 && r.far < 10, JSON.stringify(r));
+} };
+scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, keepCloth, trip("keep", null, "bifrost")] });
 // A phone lets the old place go before it builds the next, but never between the yard and the halls, whose link would close.
-scene("keep", { label: "keep link on a phone", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&hubcache=release`, steps: [keepLink, keepFigures] });
+scene("keep", { label: "keep link on a phone", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&hubcache=release`, steps: [keepLink, keepPictures, keepFigures] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
 scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {
@@ -67074,7 +67191,7 @@ const oogaChatChecks = async () => {
     Object.values(marks).every(Boolean), JSON.stringify(marks));
 
   const slots = [...islandHtml.matchAll(/data-native-icon="([a-z]+)"/g)].map((m) => m[1]);
-  record("shared native icons: Menu has a matching icon for each panel in order", slots.join() === "bananas,roster,players,chat,offbeat,poker"
+  record("shared native icons: Menu has sliders for the microphone picker and a matching icon for each panel in order", slots.join() === "sliders,bananas,roster,players,chat,offbeat,poker"
     && slots.every((name) => icons.names.includes(name)), JSON.stringify(slots));
   // Voice (ooga-chat-media.js, #654) against a fake broker, fake WebRTC and a fake feed: a listener never asks for a
   // microphone; Join voice captures muted before anything carries it, takes the server's lease and becomes a speaker only

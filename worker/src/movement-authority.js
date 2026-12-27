@@ -9,6 +9,8 @@ const TURN = Math.PI * 4;
 const STEP = .6; // pilot.js WALK.step
 const THRUST = 7; // crew.js JET_RISE
 const RADIUS = .3; // scene-hub.js PLAYER_RADIUS
+const STRIDE = .25; // one terrain cell, the shallowest tread
+const SLOPE = .12; // the rise of an HQ ramp across RADIUS, as in prop-ground.js opening()
 const GRAVITY = 9.8; // pilot.js WALK.gravity
 // Two ordinary 4.8 m/s jumps, allowing a second launch near the end
 // of the first descent plus two network samples.
@@ -42,7 +44,7 @@ export function movementAuthority(room, surface) {
   }
   // Start a new connection at a place this server accepted before, unless the island has since changed around it.
   function place(p, spot, kept) {
-    if (inHQ(spot) || !surface.sweep(spot.x, spot.y, spot.z, spot.x, spot.y + .01, spot.z, RADIUS, 1.55)) return;
+    if (inHQ(spot) || !fits(spot.x, lifted(spot), spot.z)) return;
     p.outsideAnchor = null;
     Object.assign(anchor(p, spot), kept);
   }
@@ -81,19 +83,50 @@ export function movementAuthority(room, surface) {
   }
   function supported(x, y, z) {
     // A heel may still be on the higher tread after the centre steps off.
-    if (Math.abs(surface.ground(x, z, y) - y) <= .08 ||
+    if (Math.abs(surface.ground(x, z, y, RADIUS) - y) <= .08 ||
         !surface.sweep(x, y, z, x, y - .08, z, RADIUS, 1.55)) return 1;
     return Math.abs(liveFloor(x, y, z) - y) <= .08 ? 2 : 0;
   }
+  function fits(x, y, z) {
+    return surface.sweep(x, y, z, x, y + .01, z, RADIUS, 1.55);
+  }
+  // The page rests a body's centre on a ramp, so the uphill edge of an
+  // upright cylinder dips into the slope. Sweep it from just above.
+  function lifted({ x, y, z }) {
+    return !fits(x, y, z) && fits(x, y + SLOPE, z) ? y + SLOPE : y;
+  }
   function clear(a, p, grounded) {
     if (surface.sweep(a.x, a.y, a.z, p.x, p.y, p.z, RADIUS, 1.55)) return true;
-    // A straight chord through a stair riser is not a walking path. Only
-    // grounded steps may try the lift, traverse and settle sequence.
-    if (Math.abs(p.y - a.y) > STEP || !grounded || !supported(p.x, p.y, p.z)) return false;
-    const top = Math.max(a.y, p.y);
-    return surface.sweep(a.x, a.y, a.z, a.x, top, a.z, RADIUS, 1.55) &&
+    // A straight chord through a stair riser is not a walking path. A
+    // grounded step tries the lift, traverse and settle sequence first.
+    const from = lifted(a), to = lifted(p), top = Math.max(from, to);
+    return Math.abs(to - from) <= STEP && grounded && supported(p.x, p.y, p.z) &&
+      surface.sweep(a.x, from, a.z, a.x, top, a.z, RADIUS, 1.55) &&
       surface.sweep(a.x, top, a.z, p.x, top, p.z, RADIUS, 1.55) &&
-      surface.sweep(p.x, top, p.z, p.x, p.y, p.z, RADIUS, 1.55);
+      surface.sweep(p.x, top, p.z, p.x, to, p.z, RADIUS, 1.55) || climb(a, p, from, to);
+  }
+  // One pose at a walk or run spans several treads of a flight, and a jump
+  // up it lands on one. Retrace the chord a stride at a time, lifting over
+  // at most one step in each, so anything taller still stops the body.
+  function climb(a, p, from, to) {
+    const strides = Math.ceil(Math.hypot(p.x - a.x, p.z - a.z) / STRIDE);
+    let x = a.x, y = from, z = a.z;
+    for (let i = 1; i <= strides; i++) {
+      const t = i / strides, nx = a.x + (p.x - a.x) * t, nz = a.z + (p.z - a.z) * t;
+      const top = y + STEP, chord = from + (to - from) * t;
+      if (chord > top || !surface.sweep(x, y, z, x, top, z, RADIUS, 1.55) ||
+          !surface.sweep(x, top, z, nx, top, nz, RADIUS, 1.55)) return false;
+      let safe = top, low = chord;
+      if (surface.sweep(nx, top, nz, nx, chord, nz, RADIUS, 1.55)) safe = chord;
+      else if (i === strides) return false;
+      else for (let j = 0; j < 6; j++) {
+        const mid = (safe + low) / 2;
+        if (surface.sweep(nx, top, nz, nx, mid, nz, RADIUS, 1.55)) safe = mid;
+        else low = mid;
+      }
+      x = nx; y = safe; z = nz;
+    }
+    return strides > 0;
   }
   // An idle player may fall while a crossing is pending. Stop at the
   // public side of the boundary even when there is no solid floor.
@@ -115,7 +148,7 @@ export function movementAuthority(room, surface) {
     }
     if (!a.airUntil || now <= a.airUntil) return false;
     const seconds = (now - a.airUntil) / 1000;
-    const floor = Math.max(surface.ground(a.x, a.z, a.y), liveFloor(a.x, a.y, a.z));
+    const floor = Math.max(surface.ground(a.x, a.z, a.y, RADIUS), liveFloor(a.x, a.y, a.z));
     const end = Math.max(floor, a.airTop - GRAVITY * seconds * seconds / 2, a.y - 9);
     if (end >= a.y - .005) {
       if (floor >= a.y - .005) {
@@ -201,11 +234,14 @@ export function movementAuthority(room, surface) {
     const dx = p.x - a.x, dz = p.z - a.z, dy = p.y - a.y;
     const distance = Math.hypot(dx, dz);
     const moved = distance || dy;
-    const blocked = moved && (inHQ(p) || distance > a.walk || dy > a.rise || -dy > a.fall || p.y > a.ceiling ||
+    // A flight as steep as 45 degrees lifts a runner faster than a jet. The
+    // walk budget already bounds it, so only flight and jumps spend rise.
+    const tread = grounded && dy > 0 && dy <= distance + STRIDE && supported(p.x, p.y, p.z);
+    const blocked = moved && (inHQ(p) || distance > a.walk || dy > a.rise && !tread || -dy > a.fall || p.y > a.ceiling ||
       !clear(a, p, grounded));
     if (!blocked) {
       a.walk -= distance;
-      if (dy > 0) a.rise -= dy;
+      if (dy > 0) a.rise -= tread ? 0 : dy;
       else a.fall += dy;
       a.x = p.x; a.y = p.y; a.z = p.z;
     }

@@ -3355,7 +3355,7 @@ void main() {
     // without. Each picture takes it as a mesh does, less its fogPierce (`fogKeep` and the veil as `uFogPierce` has them).
     let pictureFog = false, pictureFogColor = null, pictureFogA = 0, pictureFogB = 1;
     let canvasSurfaceSerial = 0;
-    const res = { programs: {}, fbo: null, stencil: false, shadow: null, bloom: null, quadVao: null, matrixTexture: null };
+    const res = { programs: {}, fbo: null, stencil: false, shadow: null, bloom: null, quadVao: null, matrixTexture: null, pictureFb: null };
     const mirror = { node: null, record: null, geometry: null, program: null, programReady: false, fb: null, tex: null, depth: null, width: 0, height: 0, renderWidth: 0, renderHeight: 0, capturedWidth: 0, capturedHeight: 0, portal: false, reveal: 0, frontFacing: false, walkThrough: false, captureValid: false, readable: false, bodyTex: null, bodyState: null, bodyVersion: -1, shards: 0, query: null, queryPending: false, occluded: false, frame: 0, cadence: 1 };
     const environment = { program: null, ready: false, fb: null, tex: null, depth: null, size: 0, next: 0, valid: 0, frame: 0, origin: new Float32Array(3) };
     // Reflectors: plain planar mirrors a scene may hold several of (the factory's peer shields), each with a capture
@@ -3974,7 +3974,7 @@ void main() {
       }
       gl.deleteBuffer(rec.ibo);
       const surface = rec.geometry.imageSurface;
-      if (surface?.sharedAtlas && atlasRecords.get(surface.canvas) === rec) atlasRecords.delete(surface.canvas);
+      if (surface?.sharedAtlas && atlasRecords.get(surface.picture || surface.canvas) === rec) atlasRecords.delete(surface.picture || surface.canvas);
       if (rec.imageTexture) { dropPicture(rec.imageTexture, rec.pictureShare); rec.imageTexture = rec.pictureShare = null; }
       if (rec.glazingTexture) { dropPicture(rec.glazingTexture, rec.glazingShare); rec.glazingTexture = rec.glazingShare = null; }
       rec.imageElement = null; rec.imageBlocked = null;
@@ -4413,6 +4413,7 @@ void main() {
       // Rig sources are read later and dynamic parts retain their vertices.
       // Static uploads overwrite every corner and index, even after page rebasing.
       const dynamic = !dataOnly && geometry.dynamic === true, staged = !dataOnly && !dynamic;
+      if (dynamic && geometry.settle) geometry.settle();
       const size = corners * stride, indexCount = triCount * 3;
       const Index = corners <= 65535 ? Uint16Array : Uint32Array;
       const out = staged ? takeMeshBuffer(size * 4 + indexCount * Index.BYTES_PER_ELEMENT) : new ArrayBuffer(size * 4);
@@ -4666,24 +4667,73 @@ void main() {
             }
           }
           part.dynamic = { floats: floats.subarray(0, o), words: used, cornerOf: cornerOf.subarray(0, corners),
-            smooth: privateQuads ? null : smooth, stride, revision: geometry.revision };
+            smooth: privateQuads ? null : smooth, stride, revision: geometry.revision, noted: geometry.revision };
         }
         return part;
       };
       return slice ? upload : upload(ibo);
     };
     const packDynamic = (x, y, z) => {
-      const unit = 511 / (Math.hypot(x, y, z) || 1);
+      const unit = 511 / (Math.sqrt(x * x + y * y + z * z) || 1);
       return (Math.round(x * unit) & 1023) | (Math.round(y * unit) & 1023) << 10 | (Math.round(z * unit) & 1023) << 20;
     };
-    // A dynamic geometry whose `revision` moved: its positions and vertex normals rewritten into its buffer, nothing allocated.
+    // The dynamic geometries this frame whose buffers lag their `revision`: `collect` lists them, `refreshSeen` writes
+    // those a pass will show, and the rest wait for a frame that shows them.
+    const staleMeshes = [];
+    const noteDynamic = (rec) => {
+      const dyn = rec.mesh && rec.mesh.dynamic, revision = rec.geometry.revision;
+      if (!dyn) return;
+      // Moving, written or not: it never settles into the baked shadows.
+      if (dyn.noted !== revision) { dyn.noted = revision; rec.shadowChanged = shadowFrame; }
+      if (dyn.revision !== revision) staleMeshes.push(rec);
+    };
+    // Whether the shadow of anything `rec` draws can fall in view: each sphere swept down the light through the shadow
+    // map's depth, against the camera's planes.
+    const shadowInView = (rec) => {
+      if (rec.batch) return true;
+      const m = lightViewProj, k = 1 / Math.hypot(m[2], m[6], m[10]), deep = 2 * k * k, s = rec.spheres;
+      for (let i = 0; i < rec.viewCount * 4; i += 4) {
+        let out = false;
+        for (let p = 0; p < 24 && !out; p += 4) {
+          const x = FRUSTUM[p], y = FRUSTUM[p + 1], z = FRUSTUM[p + 2];
+          out = x * s[i] + y * s[i + 1] + z * s[i + 2] + FRUSTUM[p + 3] + Math.max(0, (x * m[2] + y * m[6] + z * m[10]) * deep) < -s[i + 3];
+        }
+        if (!out) return true;
+      }
+      return false;
+    };
+    // `everywhere` where another view may show what this camera does not: a mirror, a reflection, a feed or a held shadow.
+    const refreshSeen = (everywhere) => {
+      for (let i = 0; i < staleMeshes.length; i++) {
+        const rec = staleMeshes[i];
+        if (everywhere || rec.drawCount && !rec.offscreen || rec.geometry.castShadow !== false && shadowInView(rec)) refreshDynamic(rec);
+      }
+      staleMeshes.length = 0;
+    };
+    // A dynamic geometry whose `revision` moved: its positions and vertex normals rewritten into its buffer, nothing allocated after the first.
     const refreshDynamic = (rec) => {
       const part = rec.mesh, dyn = part && part.dynamic, geometry = rec.geometry;
       if (!dyn || dyn.revision === geometry.revision) return;
       dyn.revision = geometry.revision;
+      if (geometry.settle) geometry.settle();
       const verts = geometry.verts, faces = geometry.faces, smooth = dyn.smooth, floats = dyn.floats, words = dyn.words, cornerOf = dyn.cornerOf, stride = dyn.stride;
       if (smooth) smooth.fill(0);
-      for (let index = 0; index < faces.length; index++) {
+      // All quads, as every cloth and hide is: their corners read from one flat list, summed in the same order.
+      if (smooth && dyn.quads === undefined) {
+        dyn.quads = faces.every(f => f.i.length === 4) ? new (verts.length > 65535 * 3 ? Uint32Array : Uint16Array)(faces.length * 4) : null;
+        if (dyn.quads) for (let i = 0; i < faces.length; i++) dyn.quads.set(faces[i].i, i * 4);
+      }
+      const quads = smooth && dyn.quads;
+      if (quads) for (let q = 0; q < quads.length; q += 4) {
+        const a = quads[q] * 3, b = quads[q + 1] * 3, c = quads[q + 2] * 3, d = quads[q + 3] * 3;
+        const ax = verts[a], ay = verts[a + 1], az = verts[a + 2], bx = verts[b], by = verts[b + 1], bz = verts[b + 2];
+        const cx = verts[c], cy = verts[c + 1], cz = verts[c + 2], dx = verts[d], dy = verts[d + 1], dz = verts[d + 2];
+        const nx = (ay - by) * (az + bz) + (by - cy) * (bz + cz) + (cy - dy) * (cz + dz) + (dy - ay) * (dz + az);
+        const ny = (az - bz) * (ax + bx) + (bz - cz) * (bx + cx) + (cz - dz) * (cx + dx) + (dz - az) * (dx + ax);
+        const nz = (ax - bx) * (ay + by) + (bx - cx) * (by + cy) + (cx - dx) * (cy + dy) + (dx - ax) * (dy + ay);
+        smooth[a] += nx; smooth[a + 1] += ny; smooth[a + 2] += nz; smooth[b] += nx; smooth[b + 1] += ny; smooth[b + 2] += nz;
+        smooth[c] += nx; smooth[c + 1] += ny; smooth[c + 2] += nz; smooth[d] += nx; smooth[d + 1] += ny; smooth[d + 2] += nz;
+      } else for (let index = 0; index < faces.length; index++) {
         const f = faces[index].i;
         let nx = 0, ny = 0, nz = 0;
         for (let k = 0, m = f.length; k < m; k++) {
@@ -4709,6 +4759,7 @@ void main() {
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, floats);
+      // A shadow baked while the buffer lagged is of the old shape.
       rec.shadowChanged = shadowFrame;
     };
     const buildRigPart = (rig, ibo) => {
@@ -4763,7 +4814,7 @@ void main() {
       if (!rec) {
         const ibo = gl.createBuffer();
         try {
-          rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: upload ? upload(ibo) : geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo, false, cacheUploads?.()), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, floorHiddenCount: 0, offscreen: false, instanceClip: false, livingClear: false, trimShadow: false, lightMask: null, shadowMobile: false, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
+          rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: upload ? upload(ibo) : geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo, false, cacheUploads?.()), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, floorHiddenCount: 0, offscreen: false, instanceClip: false, livingClear: false, trimShadow: false, lightMask: null, shadowMobile: false, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, pictureLevel: 0, pictureSpare: 1, pictureLod: NaN, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
         } catch (error) {
           gl.deleteBuffer(ibo);
           if (!geometry.personalBody) throw error;
@@ -5197,7 +5248,8 @@ void main() {
         rec.cameraHiddenCount = 0;
         rec.floorHiddenCount = 0;
         activeRecords[activeCount++] = rec;
-        if (rec.geometry.dynamic) refreshDynamic(rec);
+        if (rec.geometry.dynamic) noteDynamic(rec);
+        if (rec.geometry.imageSurface?.picture) pictureRecords.push(rec);
       }
       if (node.instanceData) {
         rec.batch = node;
@@ -5811,6 +5863,7 @@ void main() {
       res.fbo = null;
       res.shadow = null;
       res.matrixTexture = null;
+      res.pictureFb = null;
       init();
       glStats?.reset();
       lost = false;
@@ -6165,16 +6218,96 @@ void main() {
     };
     const canvasOwner = (rec, surface) => {
       if (surface.sharedAtlas) {
-        const owner = atlasRecords.get(surface.canvas);
+        const key = surface.picture || surface.canvas, owner = atlasRecords.get(key);
         if (owner) return owner;
-        atlasRecords.set(surface.canvas, rec);
+        atlasRecords.set(key, rec);
       } else if (surface.owner) return recordFor(surface.owner);
       return rec;
     };
+    // A picture its owner can paint again (`surface.picture`, keep-sculpt.js) is painted for its texture and let go: when a
+    // mesh wearing it is drawn, or before that (`paintAhead`, one a frame, for a mesh no further off than the view's end),
+    // so that turning round never waits for several at once. Of a painted one only the mip levels the view can ask for stay
+    // (`trimPicture`): it is painted whole again before a nearer view needs more.
+    const pictureRecords = [];
+    const PICTURE_NEAR = 0.5, PICTURE_AHEAD = 0.75;
+    const paintPicture = (owner, surface) => {
+      if (owner.pictureLevel) { gl.deleteTexture(owner.imageTexture); imageTextures--; owner.imageTexture = null; owner.pictureLevel = 0; owner.pictureSpare = 2; }
+      const canvas = surface.picture.paint();
+      uploadCanvas(owner, surface, canvas, surface.version);
+      canvas.width = canvas.height = 0;
+    };
+    const bindPicture = (rec, surface) => {
+      const owner = canvasOwner(rec, surface);
+      if (owner.imageTexture && owner.canvasVersion === surface.version && !coarse(owner, PICTURE_NEAR)) gl.bindTexture(gl.TEXTURE_2D, owner.imageTexture);
+      else paintPicture(owner, surface);
+    };
+    // The finest mip level any pixel of `rec`'s picture could ask for: its texels to a world unit, against the most pixels
+    // one covers at the nearest point of its spheres, in a corner of the view, where the lens stretches most. A texel lies
+    // no closer than that whichever way the mesh turns, but a level is chosen by the longer of the two screen steps, up to
+    // half a level finer, hence PICTURE_NEAR.
+    const pictureLod = (rec, owner, camera, pixels) => {
+      if (rec.batch || !owner.canvasWidth) return 0;
+      const rect = rec.geometry.imageSurface.rect, across = Math.abs(owner.canvasWidth / rect[2]), up = Math.abs(owner.canvasHeight / rect[3]), s = rec.spheres, eye = camera.position;
+      let least = Infinity;
+      for (let i = 0; i < rec.viewCount; i++) {
+        const w = rec.nodes[i].world, o = i * 4, depth = Math.max(camera.near, Math.hypot(s[o] - eye.x, s[o + 1] - eye.y, s[o + 2] - eye.z) - s[o + 3]);
+        const texels = Math.min(across / Math.hypot(w[0], w[1], w[2]), up / Math.hypot(w[4], w[5], w[6]));
+        least = Math.min(least, texels * mat4.projectionDepth(depth, camera.fov, camera.orthoMix, camera.orthoHeight));
+      }
+      return Math.log2(least / pixels);
+    };
+    const coarse = (owner, spare) => owner.pictureLevel > 0 && owner.pictureLod < owner.pictureLevel + spare;
+    // The levels from `level` down, copied as they are to a texture of their own, and the whole one let go.
+    const trimPicture = (owner, level) => {
+      const drop = level - owner.pictureLevel, whole = owner.imageTexture;
+      let w = Math.max(1, owner.canvasWidth >> level), h = Math.max(1, owner.canvasHeight >> level);
+      const levels = 32 - Math.clz32(Math.max(w, h));
+      if (!res.pictureFb) res.pictureFb = gl.createFramebuffer();
+      const texture = owner.imageTexture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, res.pictureFb);
+      for (let i = 0; i < levels; i++) {
+        gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, whole, i + drop);
+        gl.copyTexSubImage2D(gl.TEXTURE_2D, i, 0, 0, 0, 0, w, h);
+        w = Math.max(1, w >> 1); h = Math.max(1, h >> 1);
+      }
+      gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      gl.deleteTexture(whole);
+      owner.pictureLevel = level;
+    };
+    const reached = (rec, eye, far) => {
+      const s = rec.spheres;
+      for (let i = 0; i < rec.viewCount * 4; i += 4) if (Math.hypot(s[i] - eye.x, s[i + 1] - eye.y, s[i + 2] - eye.z) - s[i + 3] < far) return true;
+      return false;
+    };
+    const paintAhead = (camera) => {
+      const slope = Math.tan(camera.fov / 2), aspect = width / height, pixels = ph / 2 / slope * (1 + slope * slope * (1 + aspect * aspect));
+      for (let i = 0; i < pictureRecords.length; i++) canvasOwner(pictureRecords[i], pictureRecords[i].geometry.imageSurface).pictureLod = Infinity;
+      for (let i = 0; i < pictureRecords.length; i++) {
+        const rec = pictureRecords[i], owner = canvasOwner(rec, rec.geometry.imageSurface);
+        owner.pictureLod = Math.min(owner.pictureLod, pictureLod(rec, owner, camera, pixels));
+      }
+      let painted = false, trimmed = false;
+      for (let i = 0; i < pictureRecords.length && !(painted && trimmed); i++) {
+        const rec = pictureRecords[i], surface = rec.geometry.imageSurface, owner = canvasOwner(rec, surface);
+        const paint = owner.imageTexture ? coarse(owner, PICTURE_AHEAD) : reached(rec, camera.position, camera.far);
+        const level = paint || !owner.imageTexture || owner.canvasVersion !== surface.version ? 0 : Math.min(Math.floor(owner.pictureLod - owner.pictureSpare), 31 - Math.clz32(Math.max(owner.canvasWidth, owner.canvasHeight)));
+        if (paint ? painted : trimmed || level <= owner.pictureLevel) continue;
+        gl.activeTexture(gl.TEXTURE6);
+        if (paint) { paintPicture(owner, surface); painted = true; } else { trimPicture(owner, level); trimmed = true; }
+        gl.activeTexture(gl.TEXTURE0);
+      }
+    };
     const bindCanvasSurface = (rec, program) => {
-      const surface = rec.geometry.imageSurface;
+      const surface = rec.geometry.imageSurface, picture = surface?.picture;
       if (surface?.atlas && !surface.canvas) BL.models.paintFoliageAtlas(surface);
-      const canvas = surface?.canvas;
+      const canvas = picture || surface?.canvas;
       const feed = cameraFeedRoom && surface?.seedFeed && surface.feed.pending ? surface.seedFeed : surface?.feed;
       const version = feed ? feed.geometry.imageSurface.version : surface?.version;
       // A face capture sees the clean prewarm image in its background TVs. That image was taken
@@ -6206,7 +6339,8 @@ void main() {
           gl.uniform1f(program.u.uCanvasAtlas, surface.atlasCells || (surface.atlas ? 1 : 0));
           if (surface.atlasMin) { gl.uniform3fv(program.u.uCanvasAtlasMin, surface.atlasMin); gl.uniform3fv(program.u.uCanvasAtlasMax, surface.atlasMax); }
           gl.uniform4fv(program.u.uCanvasRect, surface.rect);
-          gl.uniform2f(program.u.uCanvasScale, (surface.width || canvas.width) / canvas.width, (surface.height || canvas.height) / canvas.height);
+          if (picture) gl.uniform2f(program.u.uCanvasScale, 1, 1);
+          else gl.uniform2f(program.u.uCanvasScale, (surface.width || canvas.width) / canvas.width, (surface.height || canvas.height) / canvas.height);
           const bg = surface.background;
           gl.uniform3f(program.u.uCanvasBackground, bg ? bg[0] / 255 : 0, bg ? bg[1] / 255 : 0, bg ? bg[2] / 255 : 0);
           if(surface.rain)gl.uniform3f(program.u.uCanvasCurve,filterRows?-3:-2,0,0);
@@ -6224,8 +6358,9 @@ void main() {
         if(!rain.frost)gl.uniform4fv(program.u.uRainContact,rain.contacts);
         program.rainId=identity;program.rainRevision=rain.revision;
       }
-      rec = canvasOwner(rec, surface);
       gl.activeTexture(gl.TEXTURE6);
+      if (picture) { bindPicture(rec, surface); gl.activeTexture(gl.TEXTURE0); return; }
+      rec = canvasOwner(rec, surface);
       if (feedReady) { gl.bindTexture(gl.TEXTURE_2D, feedTarget.tex); gl.activeTexture(gl.TEXTURE0); return; }
       // Tile UVs are independent, but the fallback and live textures belong to the feed alone.
       if (feed) rec = recordFor(feed.geometry);
@@ -6792,7 +6927,7 @@ void main() {
           continue;
         }
         if (kind === "mesh" && meshPass) {
-          if (g.imageSurface && (g.imageSurface.pixelScreen || g.imageSurface.glazing || !g.imageSurface.canvas && !g.imageSurface.atlas)) { drawImageSurface(rec, n, cull, program); continue; }
+          if (g.imageSurface && (g.imageSurface.pixelScreen || g.imageSurface.glazing || !g.imageSurface.picture && !g.imageSurface.canvas && !g.imageSurface.atlas)) { drawImageSurface(rec, n, cull, program); continue; }
           if (blendPass) gl.blendFunc(gl.SRC_ALPHA, g.imageSurface.blend === "add" ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
           bindCanvasSurface(rec, program);
           const mesh = program, glyph = stage === 1 ? 3 : stage === 2 ? 1 : g.matrixLocalGlyphSurface ? 2 : 0, cave = g.matrixCave || 0;
@@ -7754,6 +7889,7 @@ void main() {
       tightStaticBounds=opts.tightStaticBounds===true;
       trimPassInstances = opts.trimPassInstances === true;
       fogCull = opts.fogCull === true && fog && fogFar > fogNear && !projection ? fogFar : Infinity;
+      pictureRecords.length = 0;
       fogEye[0] = camera.position.x; fogEye[1] = camera.position.y; fogEye[2] = camera.position.z;
       streaming = opts.streaming;
       scopedView = !!opts.viewRoots;
@@ -7774,6 +7910,7 @@ void main() {
       } else { updateWorld(root, null); traverseVisible(root, collectForRender); }
       streaming = null;
       for (let i = 0; i < activeCount; i++) activeRecords[i].viewCount = activeRecords[i].count;
+      if (pictureRecords.length) paintAhead(camera);
       // Decide the one capture before collecting observer graphs. Every other camera keeps its texture
       // without walking, transforming or uploading its source world this frame.
       const cameraFeeds = opts.cameraFeeds, stamp = (cameraFeeds?.length || reflectorTargets.size) ? performance.now() : 0;
@@ -7942,6 +8079,7 @@ void main() {
         rec.livingClear = rec.living && livingClear(rec, matrix);
       }
       flushInstanceStream();
+      if (staleMeshes.length) refreshSeen(!!(mirror.node || reflectorNodes.length || captureFeed) || opts.shadowSample !== undefined);
       // A matrix that moved since last frame (a following shadow centre) draws everything as before; a steady one
       // bakes the static casters once, then each frame copies them in and draws only the moving ones.
       let steady = true, baked = shadowStaticValid;
@@ -8189,6 +8327,7 @@ void main() {
               if (rec.nodes[i] !== node) continue;
               rec.spheres.set(CULL, i * 4);
               drawSlot(rec, i);
+              if (rec.geometry.dynamic) refreshDynamic(rec);
               break;
             }
           }
@@ -8541,6 +8680,7 @@ void main() {
         rigPrograms = null; rigProgramsReady = false;
       }
       if (res.quadVao) gl.deleteVertexArray(res.quadVao);
+      if (res.pictureFb) gl.deleteFramebuffer(res.pictureFb);
       res.programs = {}; programs = res.programs; rigMode = false;
       const ext = gl.getExtension("WEBGL_lose_context");
       if (ext) ext.loseContext();
@@ -8645,7 +8785,7 @@ void main() {
           }
           if (surface.glazing) bindGlazing(rec, surface.glazing);
           else gl.activeTexture(gl.TEXTURE0);
-        } else if (warmCanvas === true && surface?.canvas && !surface.feed && !surface.owner && (!surface.atlas || surface.sharedAtlas)) {
+        } else if (warmCanvas === true && !surface?.picture && surface?.canvas && !surface.feed && !surface.owner && (!surface.atlas || surface.sharedAtlas)) {
           gl.activeTexture(gl.TEXTURE6);
           uploadCanvas(canvasOwner(rec, surface), surface, surface.canvas, surface.version);
           gl.activeTexture(gl.TEXTURE0);

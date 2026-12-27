@@ -2,7 +2,7 @@
 
 [Issue #1485](https://github.com/OogaBoogaX/oogaboogaland/issues/1485) starts with two movement owners serving the same
 `outside` coordinate frame. The logical zone stays the same when a player changes owner. One SQLite authority
-decides which owner can write for each account. No new island socket or live server currently uses this pilot.
+decides which owner can write for each account. The partitioned multiplayer profile enables this path.
 
 ## Outside movement and aiming
 
@@ -12,8 +12,13 @@ or from the player's signed note of their last spot (below), and keeps a private
 a move and turn. Allowances refill by server time at 12 m/s horizontally, 7 m/s climbing, 64 m/s
 falling and two turns per second. At most 2.4 m, 2.4 m, 9 m and a quarter turn can be saved.
 The 30 cm radius swept body checks static cover. A downward sweep finds support at a heel on the
-edge of a tread. Only a grounded step of at most 60 cm can try a second route
-over a riser, with separate clearance for lift, traverse and settling.
+edge of a tread. A grounded step of at most 60 cm can try a second route
+over a riser, with separate clearance for lift, traverse and settling. One pose at a walk or run
+spans several treads, so a move that still fails is retraced a quarter metre at a time, lifting over at
+most 60 cm in each stride. Anything taller stops it. The page rests a body's centre on an HQ ramp, so
+the uphill edge of its upright cylinder dips into the slope. Such a body, on a pose or in a place note, is
+checked from 12 cm higher, and only where it stands clear there. Walking up a flight spends the horizontal
+allowance only. Jumps and flight spend the climbing one.
 
 The outside pose's jet bits request thrust and steering. The server ignores client-reported fuel.
 The standard pack permits eight seconds of sustained thrust or sixteen seconds of steering,
@@ -278,9 +283,16 @@ The generated combined staging profile sets `SERVER_PROPS=1`. With the
 #1487 terrain installed, a private Room named `island-props` owns all ten
 loose pieces. No browser connects to it. The NPC election is independent.
 The server runs the same fixed-step solver and binary encoder as the page.
-After a hub layout change, build and run `node scripts/prop-catalog.mjs`
-to capture the ordered boxes. Use `--check` to compare a fresh offline
-capture and the solver signature with the committed catalog.
+After a hub layout or collision change, build and run `node scripts/prop-catalog.mjs`.
+Use `--check` to compare a fresh offline capture with both committed catalogs.
+The loose pieces need the same order, starting transforms and solver signature as the page.
+The scenery catalog records upward faces from the mainland's walking meshes,
+including leaf tips and open spaces under crowns, plus the permanent part of the
+pile platform. The server checks these under the player's footprint both on a pose
+and when gravity settles a silent player. They add no projectile cover and do not
+affect landmark arrivals or the loose prop solver. The catalog uses the empty
+pile layout. The movement home does not track the expanding platform edge or
+changes to meadow palms and lantern positions as the ring grows.
 
 Numbered homes coalesce inputs over 35 ms. A current movement assignment
 and socket seat are required to affect a piece. A batch holds at most 64

@@ -1,4 +1,4 @@
-// Pixel icons shared by the island menu and Ooga Chat (src/ooga-chat/), so
+// Icons shared by the island menu and Ooga Chat (src/ooga-chat/), so
 // neither redraws them. `svg(name)` returns a fresh element; an element carrying `data-native-icon="<name>"` gets one
 // prepended by `fill(root)` (hud.js fills the island's menu at load). `offbeat` is Ooga Chat's mark, which its build also
 // draws as the app's favicons and icons (scripts/ooga-chat.mjs), and `dsb` DSB Land's destination mark; `voice()` is the roster's voice mark (the microphone, `mic`, and `drawMic` on a canvas), which hud.js and Ooga Chat both draw, and `link()` with `LINK_WORDS` the voice link's.
@@ -11,6 +11,9 @@
   const mask = (name, svg) => window.document?.documentElement?.style?.setProperty?.(name, `url("data:image/svg+xml,${encodeURIComponent(svg)}")`);
   mask("--dropdown-caret", `<svg xmlns="${NS}" viewBox="0 0 10 5"><path fill="#f3efe4" d="M0 0h10L5 5Z"/></svg>`);
   const action = (name, d) => mask(`--voice-${name}`, `<svg xmlns="${NS}" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`);
+  // Sliders open the device picker. The microphone stays on actions that start or mute speech.
+  const SLIDERS = "M3 5h3M10 5h11M6 5a2 2 0 1 1 4 0 2 2 0 1 1-4 0zM3 12h11M18 12h3M14 12a2 2 0 1 1 4 0 2 2 0 1 1-4 0zM3 19h3M10 19h11M6 19a2 2 0 1 1 4 0 2 2 0 1 1-4 0z";
+  action("picker", SLIDERS);
   action("input", "M9 5.5a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6");
   action("join", "M13 3h7v18h-7M3 12h12m-5-5 5 5-5 5");
   action("listen", "M3 15v-3a9 9 0 0 1 18 0v3M3 14h4v7H5q-2 0-2-2zM21 14h-4v7h2q2 0 2-2z");
@@ -38,7 +41,7 @@
     // Offbeat, Ooga Chat's five purple bars. The 16px grid includes the favicon's padding.
     offbeat: ["offbeat-icon", "0 0 16 16", true, [
       ["#b18aff", "M1 6h2v4H1zM4 2h2v12H4zM7 5h2v6H7zM10 3h2v10H10zM13 6h2v4H13z"]]],
-    // The cloud marks voice-only rooms and people in a call.
+    // The cloud marks people in a call.
     cloud: ["cloud-icon", "0 0 11 11", true, [
       ["#2b1b10", "M5 1h1v1H5zM4 2h1v1H4zM6 2h1v1H6zM5 3h1v1H5zM4 5h3v1H4zM2 6h2v1H2zM7 6h2v1H7zM1 7h1v2H1zM9 7h1v2H9zM2 9h7v1H2z"],
       ["#2b1b10", "M1 2h1v1H1zM0 3h1v1H0zM2 3h1v1H2zM1 4h1v1H1zM9 2h1v1H9zM8 3h1v1H8zM10 3h1v1H10zM9 4h1v1H9z"],
@@ -104,7 +107,21 @@
     }
     ctx.restore();
   };
+  const part = (tag, attrs) => { const el = document.createElementNS(NS, tag); for (const k in attrs) el.setAttribute(k, attrs[k]); return el; };
+  // Line icons shared by the island and Ooga Chat.
+  const LINES = {
+    sliders: [SLIDERS],
+    wave: ["M2 10v4M7 6v12M12 2v20M17 7v10M22 10v4"],
+    stream: ["M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM10 8l5 3-5 3zM8 21h8"]
+  };
+  const line = (paths) => {
+    const el = part("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", fill: "none", stroke: "currentColor",
+      "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" });
+    for (const d of paths) el.append(part("path", { d }));
+    return el;
+  };
   const svg = (name) => {
+    if (LINES[name]) return line(LINES[name]);
     const icon = ICONS[name];
     if (!icon) throw new Error(`No native icon "${name}"`);
     const [cls, viewBox, crisp, parts] = icon, el = document.createElementNS(NS, "svg");
@@ -149,7 +166,6 @@
   // through a mask of its own, so it is clean on any background) and `mic-slash` cross it out. A stylesheet shows the
   // parts each state needs. Every icon names its own mask and clip, so any number stand on a page.
   let micIds = 0;
-  const part = (tag, attrs) => { const el = document.createElementNS(NS, tag); for (const k in attrs) el.setAttribute(k, attrs[k]); return el; };
   const MIC_HEAD = { x: "9", y: "2.5", width: "6", height: "11", rx: "3" };
   const mic = () => {
     const n = ++micIds, el = part("svg", { class: "mic-icon", viewBox: "0 0 24 24", "aria-hidden": "true" });
@@ -190,5 +206,5 @@
     const raw = Math.min(1, rms / LEVEL_FULL), next = raw >= shown ? raw : shown + (raw - shown) * LEVEL_FALL;
     return next < 0.01 ? 0 : next;
   };
-  BL.nativeIcons = { svg, fill, voice, link, mic, label, drawMic, setVoiceLook, shapeLevel, LINK_WORDS, names: Object.keys(ICONS), ICONS };
+  BL.nativeIcons = { svg, line, fill, voice, link, mic, label, drawMic, setVoiceLook, shapeLevel, LINK_WORDS, names: Object.keys(ICONS).concat(Object.keys(LINES)), ICONS };
 })();
