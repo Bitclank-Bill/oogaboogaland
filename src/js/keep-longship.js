@@ -151,7 +151,8 @@
   };
   const remap = (P, tint) => {
     if (!tint) return P;
-    const c = canvasOf(P.canvas.width, P.canvas.height), g = c.getContext("2d"); g.drawImage(P.canvas, 0, 0); recolour(g, c, tint); return { canvas: c, rect: P.rect };
+    // Read here to tint it and again for its plain colours (`plainly`).
+    const c = canvasOf(P.canvas.width, P.canvas.height), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(P.canvas, 0, 0); recolour(g, c, tint); return { canvas: c, rect: P.rect };
   };
   const recolour = (g, c, tint) => { const d = g.getImageData(0, 0, c.width, c.height), v = d.data, q = [0, 0, 0]; for (let i = 0; i < v.length; i += 4) { q[0] = v[i]; q[1] = v[i + 1]; q[2] = v[i + 2]; tint(q); v[i] = q[0]; v[i + 1] = q[1]; v[i + 2] = q[2]; } g.putImageData(d, 0, 0); };
 
@@ -302,7 +303,7 @@
   const bytes = (s) => { const t = atob(s), out = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) out[i] = t.charCodeAt(i); return out.buffer; };
   // The hide as the picture has it, black until the picture is read (at once, but not in the same breath), in a tint.
   const paintHide = (tint) => {
-    const c = canvasOf(784, 1296), g = c.getContext("2d"), P = { canvas: c, rect: DATA.side.rect, users: [] };
+    const c = canvasOf(784, 1296), g = c.getContext("2d", { willReadFrequently: true }), P = { canvas: c, rect: DATA.side.rect, users: [] };
     g.fillStyle = "#1c1715"; g.fillRect(0, 0, c.width, c.height);
     const image = new Image(); image.onload = () => { g.drawImage(image, 0, 0, c.width, c.height); if (tint) recolour(g, c, tint.hide); for (const surface of P.users) surface.version++; }; image.src = DATA.side.src;
     return P;
