@@ -439,6 +439,29 @@ quoted names in top-level JS files under `src/js`, `src/ooga-chat` and
 credits or artwork and miss indirect dependencies. No result authorizes
 removing a fallback, transferring permissions or changing the Chat atlas.
 
+### Prepare private owner packages
+
+Use the current public snapshot and complete checkouts from the same review.
+Keep the output separate from the checkouts.
+
+```sh
+node scripts/personal-ooga.mjs audit untracked/review untracked/public untracked/owners --packages
+```
+
+After the whole cast passes, open `packages/<handle>/README.md` for a
+listed owner whose checkout matches the publication and needs attention.
+Each folder contains only that owner's guide and two comparisons. Existing
+differences in checked files or a pinned fallback allow guidance only.
+Otherwise `move/` holds the standard 1 upgrade plan when needed. Verify
+the complete folder move before considering anything under `additions/`.
+Only missing portraits and historical backups can appear there. Keep
+original source recovery separate. No body or editable source is staged.
+
+Confirm the linked repository and current revision with the owner. Check
+for alternate paths and unpublished edits. Regenerate after changes, never
+overwrite files and rerun `verify-migration` before considering publication.
+Keep the audit private and share only an individual package on request.
+
 ### Compare two cast audits
 
 Keep both local directories, including their PNGs. Use the same machine,
