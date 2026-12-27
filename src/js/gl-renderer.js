@@ -7946,7 +7946,7 @@ void main() {
       trimPassInstances = opts.trimPassInstances === true;
       fogCull = opts.fogCull === true && fog && fogFar > fogNear && !projection ? fogFar : Infinity;
       fogRise = opts.fogRise ?? Infinity;
-      shineCount = 0;
+      shineCount = veiledCount = 0;
       pictureRecords.length = 0;
       fogEye[0] = camera.position.x; fogEye[1] = camera.position.y; fogEye[2] = camera.position.z;
       streaming = opts.streaming;
