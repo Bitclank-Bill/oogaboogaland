@@ -9,6 +9,23 @@ A land is a place in the Ooga Booga Land world that a visitor explores, running
 on its own site. A project website, landing page, dashboard, or download or
 donation page is out of scope, and so is a page that mainly links on to one.
 
+## Proposal
+
+Use the [land proposal standard](../cave-connections.md#proposing-a-land)
+before requesting an OBL integration. Either show meaningful prior contributions
+to OBL beyond this land, or make the case for an exceptional, well-developed
+concept. Both paths require the same finished-land review. A concept approval
+is not yet a Map listing; a physical portal is not part of a first listing.
+
+- Proposal issue and maintainer's concept decision (if made):
+- Contribution history with links, or why the proposal is exceptional:
+- Larger purpose and intended visitors; what they will learn or gain:
+- What is distinct from existing lands, and why it merits its own place:
+- Why visitors would return or complete a meaningful experience:
+- Planned evolution, maintenance and bug support:
+- Demonstration of the playable release and desktop/phone accessibility:
+- Any promotional placements or outbound links, and maintainer decisions:
+
 ## Project
 
 - Name and one-sentence description:
@@ -18,7 +35,7 @@ donation page is out of scope, and so is a page that mainly links on to one.
 - Production origin, entry URL and one representative deep link:
 - Run/build instructions and deployment owner:
 - Mode: independent land (separate origin) or integrated OBL scene:
-- Requested parent/placement; leave physical slot unassigned until agreed:
+- Requested placement (Map listing first; separate physical portal proposal only after the land proves lasting value):
 - Proposed existing OBL return route:
 - Draws OBL players' Oogas? If so, its body versions (`oldest`, `newest`) and its `older` and `newer` choices ([Body versions and lands](../character-repos.md#body-versions-and-lands)):
 
@@ -117,7 +134,9 @@ in the directory. Do not add visitor data, API keys or deployment secrets.
 
 ## Submission evidence
 
+- [ ] A maintainer has reviewed the purpose, contribution history or exceptional proposal, coherent playable experience, and stewardship, and approved the Map listing.
 - [ ] The destination is an explorable land as the contract defines one, not a project website or a page of links.
+- [ ] Disclose promotion and remove any placements not explicitly approved.
 - [ ] The OBL PR identifies the external boundary, directory placement and fixed return link.
 - [ ] Repository, operator, release revision and destination match this record.
 - [ ] Direct entry, deep link and reload work independently of OBL.

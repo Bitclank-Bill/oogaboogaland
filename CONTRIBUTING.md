@@ -94,8 +94,11 @@ contributor's thumbs-up, or a comment from an automated reviewer.
   content-policy change, a live feed, a real payment flow.
 - **Another contributor's character**, or a likeness of any real person.
 - **A repository on Merge Rock** (below).
-- **An independent land**, which follows
-  [docs/cave-connections.md](docs/cave-connections.md).
+- **An independent land.** ₿IFRÖST is a curated collection of places, not an
+  open directory of games. Show a meaningful OBL contribution history or
+  an exceptional, well-developed proposal, and meet the same quality bar
+  either way. Follow the [land proposal and review standard](docs/cave-connections.md#proposing-a-land).
+  A Map listing is the first step; a physical portal is a separate decision.
 - **Large refactors and renames.**
 
 New ideas land most easily where the game was built to take them: an arcade

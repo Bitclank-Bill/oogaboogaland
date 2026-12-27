@@ -41,8 +41,59 @@ a presence without building a land has other homes: a totem on Merge Rock
 (`src/js/repo-island-data.js`) or a sign's repository link.
 
 The EntropyLab entry is Team Ooga Booga's own project site, kept from the lab
-display's existing link. It is not a precedent for third-party listings. When
-unsure whether an idea is a land, describe it in an issue before building it.
+display's existing link. It is not a precedent for third-party listings.
+
+## Proposing a land
+
+₿IFRÖST is a curated collection of worlds with a purpose beyond one-off
+experiments. A land should contribute to OBL's mission of teaching Bitcoin, AI
+or open-source contribution, or meaningfully enrich the experience of exploring
+and playing together. Being able to build a game is not on its own a reason to
+connect it. A small, thoughtful world can be more valuable than a large
+collection of shallow activities.
+
+There are two ways to make a strong proposal:
+
+- **Build a track record.** Make meaningful contributions to OBL beyond your
+  proposed land: useful features, fixes, design, art, documentation or tests.
+  Show work that has helped the community and a willingness to maintain it.
+  There is no minimum PR count or membership requirement; quality and
+  follow-through matter, not how many commits or approvals you collect.
+- **Bring an exceptional proposal.** A new contributor can make a case without
+  an established track record if the idea is especially well thought out:
+  what it adds to OBL, why it deserves its own land, what visitors do and learn,
+  and how it will develop and be maintained. Present the proposal early rather
+  than building a whole world on the assumption it will be listed.
+
+Neither route guarantees a listing. Both have the same review standard:
+
+- **Purpose and lasting value.** Explain who it serves, what is distinct from
+  existing lands, and what makes it worth returning to or completing a
+  meaningful experience. A pile of unrelated minigames or a proof of concept
+  is not enough on its own.
+- **Coherent, playable design.** Show a polished, accessible experience on
+  desktop and phones, with a clear arrival, activities and return route.
+  Review actual playable release evidence, not just screenshots or a promise.
+- **Stewardship.** Name the person responsible for the land, source and releases,
+  and how they plan to maintain it, respond to bugs and evolve the experience.
+  A land does not need endless new content, but it needs an owner who will keep
+  it working.
+- **Respect the world.** Follow the connection contract, disclose outside links
+  and services, and respect [the contribution rules on promotion and rights](../CONTRIBUTING.md#promotion).
+  Remove promotional placements unless a maintainer explicitly allows them
+  as an exception. An independent origin does not turn promotion into a
+  qualifying reason to list a land.
+
+Open an issue with the concept, the applicable contribution history or
+exceptional-proposal case, and the planned experience and stewardship. Wait for
+a maintainer's written yes before building any OBL integration. You can
+experiment in your own repository; that is not an approval to connect it.
+An in-principle concept decision is not approval to publish a listing. The
+finished land, source, actual release and navigation review must pass before a
+maintainer approves a Map entry. Start with a Map listing only; physical
+portals are earned by lands that prove their lasting value, and need a
+separate maintainer decision and placement review. Existing integrated worlds
+and links are not automatically reclassified by this standard.
 
 **Independent-land contract:** ordinary same-tab navigation with
 no player-state transfer. This avoids running two active worlds by default and
@@ -73,8 +124,10 @@ Current physical entries, from `src/js/caves.js` and `bifrost-models.js`:
 Independent lands appear under **Independent sites** in ₿IFRÖST's Map before
 adding more geometry. Each listing shows its name, site hostname or status, and,
 chosen, its description, a **Source** link to its repository and a **Visit** action. A dedicated
-cave/window is optional and requires a separate footprint and approach review.
-Listing an external site never fetches its code or builds a remote preview.
+cave/window is optional only after a land has demonstrated lasting value
+through its Map listing; it requires a separate maintainer decision and
+footprint and approach review. Listing an external site never fetches its
+code or builds a remote preview.
 
 For a physical entrance, the submission names its parent area and requested slot;
 maintainers assign the stable slot ID, position, facing and safe return point.
@@ -205,11 +258,12 @@ preview. No remote page, renderer, scene graph or audio runs to draw the listing
 
 ## 7. Adding and validating a connection
 
-1. Copy the [template](templates/cave-connection.md), build the land (see
-   **What counts as an independent land**; a project website does not qualify)
-   and establish its real HTTPS destination. Document its operator, source,
+1. Discuss the concept in an issue under [Proposing a land](#proposing-a-land).
+   Copy the [template](templates/cave-connection.md), complete the playable land
+   and establish its real HTTPS destination, then document the operator, source,
    network use and return link. A different origin owns its own data and services.
-2. In an OBL PR, add one reviewed row to `registry.entries` in
+2. After the maintainer approves the land for a Map listing, in an OBL PR add
+   one reviewed row to `registry.entries` in
    `src/js/cave-directory.js`. No scene, character, terrain or NPC work-site change
    is necessary. Use the next free stable ID, not an index-based placement.
 3. Run the build and syntax checks. Under an authorized test scope, run the unit
