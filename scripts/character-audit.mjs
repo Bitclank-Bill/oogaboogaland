@@ -148,13 +148,6 @@ export const auditCast = async (rows, out, snapshot, inspect, prepare) => {
     if (differences.length) process.exitCode = 1;
     console.log(handle, kind, differences.length ? differences.join(", ") : "matches", status);
   });
-  // A failed comparison anywhere withholds all handoffs. Never build a
-  // package from a saved report or unverified checkout inventory.
-  if (packages.length && records.every(r => r.candidate && !r.differences.length)) {
-    const root = join(out, "packages");
-    mkdirSync(root, { mode: 0o700 });
-    for (const entry of packages) prepare(root, entry);
-  }
   const counts = new Map();
   for (const record of records) {
     const stage = !record.candidate || record.differences.length ? "review cast" :
@@ -165,4 +158,12 @@ export const auditCast = async (rows, out, snapshot, inspect, prepare) => {
     "", "Open the owner guide in the first column. An unlisted character was absent from this snapshot. Confirm the repository with its owner.", "");
   write("audit.json", JSON.stringify(records, null, 2) + "\n");
   write("README.md", lines.join("\n") + "\n");
+  // Keep the audit available even if a later move plan needs owner review.
+  // A failed comparison anywhere withholds all handoffs. Never build a
+  // package from a saved report or unverified checkout inventory.
+  if (packages.length && records.every(r => r.candidate && !r.differences.length)) {
+    const root = join(out, "packages");
+    mkdirSync(root, { mode: 0o700 });
+    for (const entry of packages) prepare(root, entry);
+  }
 };
