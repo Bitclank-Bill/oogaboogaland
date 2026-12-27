@@ -3,7 +3,7 @@
 // These surfaces never turn into walls, ceilings or projectile cover.
 import "../../src/js/math.js";
 import "../../src/js/solid-props.js";
-import { meshes, placements } from "./scenery-catalog.gen.js";
+import { meshes, placements, platform } from "./scenery-catalog.gen.js";
 
 const { triangleTop } = globalThis.BL.solidProps;
 const triangle = new Float64Array(9);
@@ -35,6 +35,8 @@ function place(p) {
 
 export function scenerySupport(x, z, y, radius, floor) {
   const reach = radius + ROUNDING, limit = y + ROUNDING;
+  if (platform.height <= limit && platform.height > floor &&
+      Math.hypot(x, z) < platform.radius + (y <= platform.height + ROUNDING ? reach : radius)) floor = platform.height;
   for (let i = 0; i < placements.length; i++) {
     const p = placements[i], b = p.box;
     if (b[0] > x + reach || b[3] < x - reach || b[2] > z + reach || b[5] < z - reach ||

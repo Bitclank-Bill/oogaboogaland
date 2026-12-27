@@ -284,10 +284,13 @@ The server runs the same fixed-step solver and binary encoder as the page.
 After a hub layout or collision change, build and run `node scripts/prop-catalog.mjs`.
 Use `--check` to compare a fresh offline capture with both committed catalogs.
 The loose pieces need the same order, starting transforms and solver signature as the page.
-The fixed scenery catalog records upward faces from the mainland's walking meshes,
-including leaf tips and open spaces under crowns. The server checks these under
-the player's footprint both on a pose and when gravity settles a silent player.
-They add no projectile cover and do not affect landmark arrivals or the loose prop solver.
+The scenery catalog records upward faces from the mainland's walking meshes,
+including leaf tips and open spaces under crowns, plus the permanent part of the
+pile platform. The server checks these under the player's footprint both on a pose
+and when gravity settles a silent player. They add no projectile cover and do not
+affect landmark arrivals or the loose prop solver. The catalog uses the empty
+pile layout. The movement home does not track the expanding platform edge or
+changes to meadow palms and lantern positions as the ring grows.
 
 Numbered homes coalesce inputs over 35 ms. A current movement assignment
 and socket seat are required to affect a piece. A batch holds at most 64

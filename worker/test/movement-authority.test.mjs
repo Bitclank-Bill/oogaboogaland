@@ -53,11 +53,12 @@ test("rule: only cast tank capacity and elapsed recharge can restart a spent pac
 test("regression: standing still on mainland props never drops the player through them", t => {
   const { room, p, sent } = fixture(t);
   const authority = movementAuthority(room, { ground, sweep, ray: rockClear });
-  // Browser supportAt samples rounded as in sendPose, including a steep leaf edge.
+  // Browser footing samples rounded as in sendPose, including a steep leaf edge.
   for (const [name, x, y, z] of [
     ["tree", -24.73, 9.392, 24.093], ["leaf", -25.803, 8.91, 23.741],
     ["palm", 15.56, 5.182, 4.14], ["gate", 0, 12.26, -43],
-    ["fire pit", 11.059, .349, 7.743], ["Oogatron", 0, 10.781, 43.5]
+    ["fire pit", 11.059, .349, 7.743], ["Oogatron", 0, 10.781, 43.5],
+    ["pile platform", .6, .34, 0]
   ]) {
     authority.place(p, { x, y: y + .5, z, yaw: 0 }, {});
     Object.assign(p, { x, y, z, yaw: 0 });
