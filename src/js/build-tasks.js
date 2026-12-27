@@ -18,10 +18,10 @@
     slice.until = performance.now() + slice.budget;
   };
   const later = () => {
-    if (typeof scheduler !== "undefined" && typeof scheduler.postTask === "function" && !(typeof document !== "undefined" && document.hidden)) {
-      return scheduler.postTask(() => {}, { priority: "user-visible" });
-    }
-    // Safari has no `postTask`, and its timers come milliseconds late after every slice; a hidden tab clamps them further.
+    // Hidden tabs clamp idle callbacks and timers; there is no visible frame to yield for while the page is hidden.
+    const hidden = typeof document !== "undefined" && document.hidden;
+    if (!hidden && globalThis.scheduler && typeof scheduler.postTask === "function") return scheduler.postTask(() => {}, { priority: "user-visible" });
+    // Safari has no `postTask` either, and its timers come milliseconds late after every slice.
     // A macrotask, never a microtask: a build run in microtasks alone would starve sockets, timers and events until it ends.
     return new Promise(resolve => {
       const { port1, port2 } = new MessageChannel();

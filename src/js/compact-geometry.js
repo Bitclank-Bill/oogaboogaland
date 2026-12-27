@@ -303,7 +303,7 @@
       for (let k = 0; k < 3 && k < color.length; k++) colors[index * 3 + k] = color[k];
       // Some authored Matrix colours have a fourth, negative marker; preserve non-byte colours exactly.
       if (!bytes) colorExtras.set(index, Float64Array.from(color));
-      const keys = Reflect.ownKeys(face);
+      const keys = Object.keys(face);
       let plain = true;
       for (let k = 0; k < keys.length; k++) {
         const key = keys[k];
@@ -311,7 +311,7 @@
         if (key !== "emissive") plain = false;
         let column = byKey.get(key);
         if (!column) {
-          if (typeof key !== "string" || !own.call(Object.getOwnPropertyDescriptor(face, key), "value")) throw new TypeError("Compact geometry needs data face fields");
+          if (!own.call(Object.getOwnPropertyDescriptor(face, key), "value")) throw new TypeError("Compact geometry needs data face fields");
           column = { key, codes: new Uint32Array(count), values: [], ids: new Map(), last: undefined, code: 0 }; byKey.set(key, column); columns.push(column);
         }
         const value = face[key];
