@@ -1170,10 +1170,10 @@ button.keep-level-card:focus-visible {
 }
 
 /* Where the music bar (keep-now.js) has no room in the header's row it stands under it, and these make way. */
-body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76px + var(--safe-top, 0px), var(--banner-controls-bottom, 0px) + 44px); }
+body:has(#keep-now[data-row="below"][data-shown="music"]) .keep-shipwars { top: max(76px + var(--safe-top, 0px), var(--banner-controls-bottom, 0px) + 44px); }
 @media (max-width: 720px) {
-  body:has(#keep-now[data-row="below"]:not([hidden])) .keep-area { top: max(132px + var(--safe-top, 0px), var(--banner-controls-bottom, 0px) + 88px); }
-  body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(168px + var(--safe-top, 0px), var(--banner-controls-bottom, 0px) + 132px); }
+  body:has(#keep-now[data-row="below"][data-shown="music"]) .keep-area { top: max(132px + var(--safe-top, 0px), var(--banner-controls-bottom, 0px) + 88px); }
+  body:has(#keep-now[data-row="below"][data-shown="music"]) .keep-shipwars { top: max(168px + var(--safe-top, 0px), var(--banner-controls-bottom, 0px) + 132px); }
 }
 
 .keep-area[data-show] {
@@ -1468,7 +1468,7 @@ body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76
 
 @media (pointer: coarse) {
   .keep-status { bottom: auto; top: calc(96px + var(--safe-top, 0px)); }
-  body:has(#keep-now[data-row="below"]:not([hidden])) .keep-status { top: max(96px + var(--safe-top, 0px), var(--banner-controls-bottom, 0px) + 44px); }
+  body:has(#keep-now[data-row="below"][data-shown="music"]) .keep-status { top: max(96px + var(--safe-top, 0px), var(--banner-controls-bottom, 0px) + 44px); }
   .keep-health i { width: 12px; height: 11px; }
 }
 .keep-cannon-leave {
@@ -1609,7 +1609,7 @@ body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .toast {
    action, the boat's hull and the helm) stands over it rather than under it: while that menu shows, on foot or at a
    helm (the sailing column at the right, the other `.keep-side`, is always hidden while it shows, so it is no test). */
 @media (min-width: 721px) {
-  body:is([data-active-scene="keep"], [data-active-scene="keephalls"]):has(.keep-side:not(.keep-sail-side):not([hidden])) .bottom-hud {
+  body:is([data-active-scene="keep"], [data-active-scene="keephalls"]):has(.keep-side:not(.keep-sail-side)[data-shown="vitals"]) .bottom-hud {
     bottom: calc(132px + var(--safe-bottom));
   }
 }
