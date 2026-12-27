@@ -200,6 +200,9 @@ test("contract: shared head shells and soles preserve exact inline backups and s
     references.add(selected[0]);
     const original = expandCast(compact);
     assert.equal(createHash("sha256").update(original).digest("hex"), hash);
+    // Even if another builder repeats the entire leg, keep the upper local.
+    if (part === "shoeSole")
+      assert.deepEqual([...sharedHelpers([original, original])].filter(key => key.startsWith("shoeSole ")), selected);
     const prior = rebuildCast(compact, keys.filter(key => key !== selected[0]));
     assert.equal(expandHelpers(compact, original), expandCast(prior));
     for (const version of [compact, prior]) {
