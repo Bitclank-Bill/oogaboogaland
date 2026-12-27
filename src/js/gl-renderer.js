@@ -4155,36 +4155,43 @@ void main() {
     };
     // Neighbouring faces of one colour and facing write the same corner again: every index moves to the first copy and
     // the rest close up over it, in place. Returns how many corners are left. The table remembers recent corners only
-    // (a later one takes its slot), so a large mesh needs no large table, and like the staging buffer it is private
-    // across a pause.
-    const CORNER_SLOTS = 65536;
+    // (a later one takes its slot), so a large mesh needs no large table. Its scratch is kept from mesh to mesh and, like
+    // the staging buffer, is private across a pause: `moved` holds where each corner went, after the table's slots.
+    const CORNER_BITS = 16, MOVED_LIMIT = 262144;
     let spareCorners = null;
     const shareCorners = function* (words, indices, stride, slice) {
-      const corners = words.length / stride, table = spareCorners || new Int32Array(CORNER_SLOTS);
+      const corners = words.length / stride, slots = 1 << CORNER_BITS;
+      let bits = 8;
+      while (bits < CORNER_BITS && 1 << bits < corners * 2) bits++;
+      let table = spareCorners;
       spareCorners = null;
-      let slots = 256;
-      while (slots < corners * 2 && slots < CORNER_SLOTS) slots *= 2;
-      table.fill(0, 0, slots);
-      const moved = new indices.constructor(corners);
+      if (!table || table.length < slots + corners) {
+        let room = 16384;
+        while (room < corners) room *= 2;
+        table = new Uint32Array(slots + (corners > MOVED_LIMIT ? corners : room));
+      }
+      table.fill(0, 0, 1 << bits);
       let kept = 0;
       for (let v = 0, o = 0, to = 0; v < corners; v++, o += stride) {
         if (slice && !(v & 4095)) yield* BL.buildTasks.pause(slice);
-        let hash = 0;
-        for (let k = 0; k < stride; k++) { hash = Math.imul(hash ^ words[o + k], 0x9E3779B1); hash ^= hash >>> 15; }
-        const slot = hash & (slots - 1), first = table[slot] - 1;
-        if (first >= 0) {
-          const at = first * stride;
-          let k = 0;
-          while (k < stride && words[at + k] === words[o + k]) k++;
-          if (k === stride) { moved[v] = first; continue; }
+        const x = words[o], y = words[o + 1], z = words[o + 2], normal = words[o + 3], color = words[o + 4];
+        const hash = Math.imul(x ^ color, 0x9E3779B1) + Math.imul(y ^ normal, 0x85EBCA77) + Math.imul(z ^ words[o + 5], 0xC2B2AE3D);
+        const slot = Math.imul(hash ^ hash >>> 15, 0x27D4EB2F) >>> 32 - bits, first = table[slot];
+        if (first) {
+          const at = (first - 1) * stride;
+          if (words[at] === x && words[at + 1] === y && words[at + 2] === z && words[at + 3] === normal && words[at + 4] === color) {
+            let k = 5;
+            while (k < stride && words[at + k] === words[o + k]) k++;
+            if (k === stride) { table[slots + v] = first - 1; continue; }
+          }
         }
         if (to !== o) for (let k = 0; k < stride; k++) words[to + k] = words[o + k];
         to += stride;
-        moved[v] = kept++;
+        table[slots + v] = kept++;
         table[slot] = kept;
       }
-      spareCorners = table;
-      if (kept < corners) for (let i = 0; i < indices.length; i++) indices[i] = moved[indices[i]];
+      if (kept < corners) for (let i = 0; i < indices.length; i++) indices[i] = table[slots + indices[i]];
+      if (table.length <= slots + MOVED_LIMIT && (!spareCorners || spareCorners.length < table.length)) spareCorners = table;
       return kept;
     };
     // A packed mesh vertex (MESH_WORDS, one fewer unless `lit`), and an extra float attribute after it: [location, size].
