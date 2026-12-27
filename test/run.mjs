@@ -64015,11 +64015,12 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
   const sheets = [[sheet, 20], [litSheet, 24]].map(([g, bytes]) => {
     const raw = writers.buildMeshPart(g, null, true), first = writers.buildMeshPart(g, null, false, true);
     const again = writers.replaySteps(g, first.restore, null).next().value(null), want = cornersOf(raw.data, raw.indices, 6);
-    return { bytes: first.stride, kept: first.data.length / first.stride, of: raw.data.length / 6,
+    const distinct = new Set(Array.from({ length: raw.data.length / 6 }, (_, v) => raw.data.subarray(v * 6, v * 6 + 6).join())).size;
+    return { bytes: first.stride, kept: first.data.length / first.stride, distinct, of: raw.data.length / 6,
       exact: [first, again].every(part => part.stride === bytes && cornersOf(part.data, part.indices, bytes / 4) === want) };
   });
   record("mesh corners: a repeated corner is uploaded once and an unlit mesh carries no glow, with every triangle's corners exact",
-    sheets.every(row => row.exact && row.kept < row.of * 0.7), JSON.stringify(sheets));
+    sheets.every(row => row.exact && row.kept <= row.distinct * 1.01), JSON.stringify(sheets));
   // A parked mesh reuses corners across colour seams and separates the special
   // pass, even when another upload runs while the restore is suspended.
   const mixed = { ...fan, faces: Array.from({ length: 96 }, (_, i) => i % 5 ? fan.faces[i % 4] : { ...triangle, water: true }) };
