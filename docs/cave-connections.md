@@ -45,61 +45,62 @@ display's existing link. It is not a precedent for third-party listings.
 
 ## Proposing a land
 
-₿IFRÖST is a curated collection of worlds with a purpose beyond one-off
-experiments. A land should contribute to OBL's mission of teaching Bitcoin, AI
-or open-source contribution, or meaningfully enrich the experience of exploring
-and playing together. Being able to build a game is not on its own a reason to
-connect it. A small, thoughtful world can be more valuable than a large
-collection of shallow activities.
+₿IFRÖST is a curated collection of worlds. What makes yours worth a journey
+of its own? It might teach Bitcoin, AI or open-source contribution, or offer
+an exceptional place to gather, experience art or play together. A small
+world with a clear purpose can qualify. A game needs a reason to have its
+own world. Unrelated minigames and promotional displays do not qualify.
 
-There are two ways to make a strong proposal:
+Build and play-test as much as you like in your own repository, including
+the full crossing [in a local fork of OBL](../CONTRIBUTING.md#build-in-your-own-fork).
+You can bring an idea early or show a finished unofficial demo. Keep
+experiments independent of live OBL services unless explicitly authorized.
 
-- **Build a track record.** Make meaningful contributions to OBL beyond your
-  proposed land: useful features, fixes, design, art, documentation or tests.
-  Show work that has helped the community and a willingness to maintain it.
-  There is no minimum PR count or membership requirement; quality and
-  follow-through matter, not how many commits or approvals you collect.
-- **Bring an exceptional proposal.** A new contributor can make a case without
-  an established track record if the idea is especially well thought out:
-  what it adds to OBL, why it deserves its own land, what visitors do and learn,
-  and how it will develop and be maintained. Present the proposal early rather
-  than building a whole world on the assumption it will be listed.
+### Concept
 
-Neither route guarantees a listing. Both have the same review standard:
+Open a proposal issue describing who the land serves, what visitors do,
+why it needs its own world and who will maintain it. Make one of these cases.
 
-- **Purpose and lasting value.** Explain who it serves, what is distinct from
-  existing lands, and what makes it worth returning to or completing a
-  meaningful experience. A pile of unrelated minigames or a proof of concept
-  is not enough on its own.
-- **Coherent, playable design.** Show a polished, accessible experience on
-  desktop and phones, with a clear arrival, activities and return route.
-  Review actual playable release evidence, not just screenshots or a promise.
-- **Stewardship.** Name the person responsible for the land, source and releases,
-  and how they plan to maintain it, respond to bugs and evolve the experience.
-  A land does not need endless new content, but it needs an owner who will keep
-  it working.
-- **Respect the world.** Follow the connection contract, disclose outside links
-  and services, and respect [the contribution rules on promotion and rights](../CONTRIBUTING.md#promotion).
-  Remove promotional placements unless a maintainer explicitly allows them
-  as an exception. An independent origin does not turn promotion into a
-  qualifying reason to list a land.
+- **Meaningful contributions to OBL.** Link work beyond this land that helped
+  the community, such as fixes, design, art, documentation or testing. Explain
+  what you did and how you followed through.
+- **An exceptional concept.** Anyone can take this route, including a first-time
+  contributor. Walk us through a visit, what ties the experience together,
+  what makes it distinct and how you will deliver and care for it.
 
-Open an issue with the concept, the applicable contribution history or
-exceptional-proposal case, and the planned experience and stewardship. Wait for
-a maintainer's written yes before building any OBL integration. You can
-experiment in your own repository; that is not an approval to connect it.
-An in-principle concept decision is not approval to publish a listing. The
-finished land, source, actual release and navigation review must pass before a
-maintainer approves a Map entry. Start with a Map listing only; physical
-portals are earned by lands that prove their lasting value, and need a
-separate maintainer decision and placement review. Existing integrated worlds
-and links are not automatically reclassified by this standard.
+There is no PR quota or team membership requirement. A maintainer's written
+agreement on the concept means the land can move to release review. It
+reserves no space on the Map or in the chamber.
+
+### Finished land and Map listing
+
+Both routes have the same standard. Link the [release details](templates/cave-connection.md#project-and-playable-release)
+and playable release on the issue so a maintainer can check the following.
+
+- **Lasting value.** What will visitors come back for, or take away from
+  a single visit? A self-contained journey with a memorable ending can
+  qualify without repeat visits or endless new content.
+- **Playable design.** The activities form a coherent whole. Visitors can
+  arrive, find their way, play and return on desktop and phone. Review the
+  actual release for accessibility and performance.
+- **Stewardship.** A named operator looks after the source and releases,
+  responds to bugs and has a plan to keep the land working.
+- **Connection and trust.** Check that the source matches the release and
+  the services, data practices and navigation meet this contract. Disclose outbound
+  links and follow the rules on [rights](../CONTRIBUTING.md#rights-to-what-you-submit)
+  and [promotion](../CONTRIBUTING.md#promotion). Remove promotional placements
+  unless a maintainer explicitly allows an exception.
+
+Wait for a maintainer's written **Map listing** approval on the issue before
+submitting even a draft OBL PR. The first submission covers only the Map
+entry. A physical portal needs a [later decision](#1-placement-and-discovery).
+Existing integrated worlds and links keep their current status.
 
 **Independent-land contract:** ordinary same-tab navigation with
 no player-state transfer. This avoids running two active worlds by default and
 needs neither an iframe nor a cross-origin message protocol. It gives up seamless
 avatar/voice continuity. If that continuity is required, agree a separate,
-server-authorized handoff before implementing it.
+server-authorized handoff before submitting a change to shared OBL.
 
 ## 1. Placement and discovery
 
@@ -121,16 +122,20 @@ Current physical entries, from `src/js/caves.js` and `bifrost-models.js`:
 | ₿IFRÖST `dsb`, `poker` windows | Integrated DSB Land and The Ember Den |
 | ₿IFRÖST `west`, `east` windows | Mirrors; no new destination is assigned here |
 
-Independent lands appear under **Independent sites** in ₿IFRÖST's Map before
-adding more geometry. Each listing shows its name, site hostname or status, and,
-chosen, its description, a **Source** link to its repository and a **Visit** action. A dedicated
-cave/window is optional only after a land has demonstrated lasting value
-through its Map listing; it requires a separate maintainer decision and
-footprint and approach review. Listing an external site never fetches its
-code or builds a remote preview.
+Independent lands appear under **Independent sites** in ₿IFRÖST's Map. Each
+listing shows its name and hostname or status. Selecting it shows a description,
+a **Source** link and, for an open land, a **Visit** action. Listing an external
+site never fetches its code or builds a remote preview.
 
-For a physical entrance, the submission names its parent area and requested slot;
-maintainers assign the stable slot ID, position, facing and safe return point.
+**Physical portals are optional.** Once a listed land has shown lasting value,
+open a separate proposal. Show sustained quality, responsive maintenance and
+what visitors appreciate, using examples such as feedback and resolved
+problems. Explain what a physical entrance adds to the journey beyond the Map.
+There is no minimum waiting period or traffic target. Do not add tracking.
+
+A maintainer must approve the portal and review its footprint and approach
+before an OBL PR. Propose a parent area and slot. Maintainers assign the
+stable slot ID, position, facing and safe return point.
 Check walking clearance, existing NPC work lanes, camera visibility and both
 renderers. Never move another entrance or replace a mirror automatically. If no
 slot is agreed, use the Map listing without reserving a physical slot.
@@ -150,11 +155,23 @@ reviewed directory entry and mainland entrance, if one is approved.
 
 Record source/release review in the connection PR, separately from the runtime
 link. The existing EntropyLab entry reuses a current link, not a newly audited
-release. A live independent site can change after review; listing it means linking
-to an independently operated site, not certifying its code. Ownership or
-destination-origin changes need another OBL review.
+release. The operator can update the independent site. A listing does not
+certify its code.
 
-An integrated scene instead follows **Adding things** and **Scenes and the
+### Keeping a listing
+
+The review standard continues after launch. Tell maintainers on the issue
+about material changes to purpose, services, privacy or promotion. Changes
+of owner or destination origin require fresh OBL review.
+Maintainers can revisit the listing or portal if the land changes direction,
+adds unapproved promotion, compromises privacy, breaks the connection contract
+or falls out of maintenance. Record the reason and what would address it.
+Use the existing [unavailable or retired statuses](#4-what-obl-stores) to
+disable travel when needed.
+
+### Integrated scenes
+
+An integrated scene follows [Adding things](adding-things.md) and **Scenes and the
 director** in [AGENTS.md](../AGENTS.md). Keep a new scene WIP until approved. Use
 the existing `prepare`/`enter`/`leave` contract, same-origin deferred groups and
 bounded scene resources. Do not import a remote script or relax CSP to make a
@@ -205,8 +222,9 @@ frozen. The template gives the exact shape and limits. Text is rendered through
 Statuses are **open**, **unavailable** and **retired**. The last two keep the
 listing and source link, but omit its travel action. Do not reuse a retired ID
 for a different operator. These are reviewed statuses, not claims that an
-unpolled remote site is currently healthy. Keep unapproved proposals out of the
-runtime registry. A physical entrance later needs its own reviewed assignment.
+unpolled remote site is currently healthy. Keep unapproved proposals out of
+shared OBL's runtime registry. A physical entrance later needs its own
+reviewed assignment.
 
 ## 5. Addresses, navigation and return
 
@@ -258,12 +276,11 @@ preview. No remote page, renderer, scene graph or audio runs to draw the listing
 
 ## 7. Adding and validating a connection
 
-1. Discuss the concept in an issue under [Proposing a land](#proposing-a-land).
-   Copy the [template](templates/cave-connection.md), complete the playable land
-   and establish its real HTTPS destination, then document the operator, source,
-   network use and return link. A different origin owns its own data and services.
-2. After the maintainer approves the land for a Map listing, in an OBL PR add
-   one reviewed row to `registry.entries` in
+1. Follow [Proposing a land](#proposing-a-land). For release review, supply the
+   [record](templates/cave-connection.md), real HTTPS destination, operator,
+   source, network use and return link. The land owns its data and services.
+2. Link the written Map approval and release review in the OBL draft PR.
+   Add one reviewed row to `registry.entries` in
    `src/js/cave-directory.js`. No scene, character, terrain or NPC work-site change
    is necessary. Use the next free stable ID, not an index-based placement.
 3. Run the build and syntax checks. Under an authorized test scope, run the unit
@@ -291,8 +308,10 @@ independent land reading the public published files) follows Body versions and l
 
 - **Declare** the body versions it draws (`oldest`, `newest`) and its two choices for a
   character outside them (`older`: `upgrade` or `default`; `newer`: `previous` or `default`).
-  An integrated scene sets `bodies` on its scene object; an independent land puts it in its
-  `cave-connection.json` and its directory row.
+  An integrated scene sets `bodies` on its scene object. For an independent land,
+  include the declaration in the [release details](templates/cave-connection.md#project-and-playable-release).
+  The planned declaration in `cave-connection.json` and its directory row needs
+  schema support. Today's [schema 1](#4-what-obl-stores) rejects extra fields.
 - **Resolve** every Ooga through the shared `resolve(shelf, land)` and draw what it returns.
   Never pick a revision, a fallback or a default look any other way, so a player looks the
   same in every land whose range is the same.
