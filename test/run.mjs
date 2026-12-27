@@ -4603,7 +4603,7 @@ const DEFER_SCENES = [
   [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^deep-scene$/, ["deep"]], [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", "raid", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
-  [/^terrain-cache$|^hq-den$|^hq-office$|^hq-bedroom$|^hq-hearth$|^hq-stone$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]], [/^character-preview$/, ["hub"]]
+  [/^terrain-cache$|^hq-den$|^hq-office$|^hq-bedroom$|^hq-hearth$|^hq-stone$|^chats-fixture$|^new-year$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]], [/^character-preview$/, ["hub"]]
 ];
 // The eager scripts that belong to some scenes, from docs/testing.md's table; a file matching several takes them all.
 const SCENE_FILES = [
@@ -34998,7 +34998,35 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
       && animation.host.ooga >= 58 && animation.host.gorilla >= 58 && animation.network && animation.controlled >= 58, JSON.stringify(animation));
 } };
 // This exercises the browser host's npcSync and the crew's sleep override. The island world owns both otherwise.
-scene("hub", { label: "distant effects", query: "pos=0&islandworld=0", steps: [hubDistantEffects] });
+// NEW YEAR 2027 (new-year.js), over the island's own Sphere with the visitor's clock moved by hand.
+const hubNewYear = { name: "hub new year", why: "rule: the block, the count and the confetti follow the visitor's own midnight, reduced motion gets neither movement nor confetti, and nothing is left on 2 January", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const N=BL.newYear, site=BL.scenes.hub.debug.timechainIsland.site, clock=Date.now;
+    const night=(matches)=>{
+      const root=BL.scene.createNode(), seen={thrown:0,toasts:0,notices:0,board:null};
+      const show=N.create({root,site,reduced:{matches},pieces:()=>60,hud:{toast(){seen.toasts++;}},
+        fx:{spawnParticle(){seen.thrown++;}},jumbotron:{setNotice(paint){seen.board=paint;seen.notices++;}}});
+      const at=(s)=>{Date.now=()=>N.MIDNIGHT+s*1000;const on=show.update();return {on,y:show.node.position.y,board:!!seen.board,thrown:seen.thrown,kids:root.children.length};};
+      return {seen,at};
+    };
+    try {
+      Date.now=()=>N.MIDNIGHT-3600000;
+      const a=night(false), hang=a.at(-3600), half=a.at(-30), sameSecond=a.seen.notices, again=a.at(-29.9).on&&a.seen.notices-sameSecond, last=a.at(-.1), land=a.at(.1), shower=[a.at(1),a.at(2),a.at(3)].pop(), day=a.at(43200), over=a.at(86400);
+      Date.now=()=>N.MIDNIGHT-3600000;
+      const c=night(true), still=[c.at(-3600).y,c.at(-30).y,c.at(-1).y], stood=c.at(.1), calm=c.at(5).thrown;
+      Date.now=()=>N.MIDNIGHT+3600000;
+      const late=night(false), missed=late.at(3601);
+      return {hang,half,again,last,land,shower,day,over,toasts:a.seen.toasts,still,stood,calm,missed};
+    } finally { Date.now=clock; }
+  })()`);
+  record("hub new year: the block hangs, comes down through the last minute and stays landed, with the board's line, until 2 January clears it",
+    !r.hang.board && r.half.board && r.again <= 1 && r.hang.y > r.half.y && r.half.y > r.last.y && r.last.y >= r.day.y && r.day.on && !r.day.board && r.toasts === 1
+      && !r.over.on && !r.over.board && r.over.kids === 0, JSON.stringify(r));
+  record("hub new year: only a page that saw midnight throws confetti, capped, and reduced motion neither moves nor throws",
+    r.last.thrown === 0 && r.shower.thrown === 60 && r.missed.on && r.missed.thrown === 0 && r.missed.y === r.day.y
+      && r.still.every(y => y === r.still[0]) && r.stood.y === r.day.y && r.calm === 0, JSON.stringify(r));
+} };
+scene("hub", { label: "distant effects", query: "pos=0&islandworld=0", steps: [hubDistantEffects, hubNewYear] });
 // A page that adds a guest likeness and a server-vouched contributor beside the bundled cast (as a real arrival does,
 // GUEST_LIKENESS_INIT) lays the island out as the bake and the Worker do: from the bundled cast alone.
 scene("hub", { label: "island layout guest cast", query: "pos=0&net=0", opts: { initScript: GUEST_LIKENESS_INIT }, steps: [{
