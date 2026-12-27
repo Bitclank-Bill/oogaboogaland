@@ -104,7 +104,10 @@ a linked receiver, the destination waits up to 1.2 seconds for its own roster ro
 link snapshot. If either is missing, the page reconnects voice. The destination client
 must call `BL.voice.crossing` at departure to silence
 nonlinked tracks and resume its peer connections only on confirmed adoption.
-The hooks here require the companion travel code to drive that handshake. Local voices require normal destination authorization.
+The welcome confirms whether the microphone travelled and lists the receiver's
+retained MIDs. A missing microphone goes through normal recovery. The page
+requests closed tracks again when the destination authorizes them, even if
+the speaker crossed with the same publication generation.
 
 A live microphone can travel once publication succeeds. A receiver awaiting an answer stays in its Room until the provider accepts the answer, even if the Room sleeps in the meantime.
 
