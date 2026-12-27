@@ -23031,33 +23031,36 @@ const hubOutdoorTravel = { name: "hub outdoor travel", why: "rule: passive Hub N
     JSON.stringify({ rows: state.rows, migration: state.migration, missingFixtures: state.missingFixtures }));
 } };
 // Every element a stylesheet looks for by `data-shown` (shown.js) carries that name while it is not `hidden`, and none
-// while it is: each one on the page is flipped and put back between two frames. Returns those whose mark did not follow.
-const shownMarks = async () => {
-  const wanted = new Map(), wrong = [];
-  const parts = (text, seps) => { const out = []; let depth = 0, from = 0; for (let i = 0; i < text.length; i++) { if ("([".includes(text[i])) depth++; else if (")]".includes(text[i])) depth--; else if (!depth && seps.includes(text[i])) { out.push(text.slice(from, i)); from = i + 1; } } return [...out, text.slice(from)].map((part) => part.trim()).filter(Boolean); };
-  // The compound the mark stands on, with the parent it hangs from when it names nothing itself, and without any state.
-  const read = (selector) => {
-    if (!selector.includes("[data-shown=")) return;
-    const list = parts(selector.replace(/\s*([>+~])\s*/g, " $1 "), " ");
-    list.forEach((part, i) => {
-      for (const [, inner] of part.matchAll(/:(?:has|not|is|where)\((.*)\)/g)) for (const one of parts(inner, ",")) read(one);
-      const own = part.replace(/:[\w-]+\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, ""), name = own.match(/\[data-shown="?([\w-]+)"?\]/);
-      if (!name) return;
-      const bare = own.replace(/\[[^\]]*\]/g, "") || `${list[i - 2]} > *`;
-      wanted.set(`${name[1]} ${bare}`, [name[1], bare]);
-    });
+// while it is. `shownTargets` reads the names from the stylesheets, each with the way to its element once every state is
+// off it, leaving out a way that is only a tag; `shownMarks` flips each one the page has and puts it back between two
+// frames, and returns those whose mark did not follow.
+const shownTargets = () => {
+  const wanted = new Map(), state = /\[(?:open|hidden|data-(?:shown|open|dock|sized|space|row|look)[^\]]*)\]/g;
+  const read = (text) => {
+    for (let at = text.indexOf(":has("); at >= 0; at = text.indexOf(":has(", at + 1)) {
+      let depth = 1, end = at + 5; while (depth) { if (text[end] === "(") depth++; else if (text[end] === ")") depth--; end++; }
+      for (const one of text.slice(at + 5, end - 1).split(/,(?![^(]*\))/)) for (const mark of one.matchAll(/\[data-shown="([\w-]+)"\]/g)) {
+        const way = one.slice(0, mark.index).replace(state, "").replace(/^\s*[>+~]/, "").replace(/>\s*$/, "> *").trim();
+        if (!/^[a-z]+$/.test(way)) wanted.set(`${mark[1]} ${way}`, [mark[1], way]);
+      }
+    }
   };
-  const walk = (rules) => { for (const rule of rules) { if (rule.selectorText) for (const one of parts(rule.selectorText, ",")) read(one); if (rule.cssRules) walk(rule.cssRules); } };
-  for (const sheet of document.styleSheets) walk(sheet.cssRules);
-  let seen = 0;
-  for (const [name, bare] of wanted.values()) for (const el of document.querySelectorAll(bare)) {
+  for (const file of readdirSync(new URL("../src/", import.meta.url)).filter((name) => name.endsWith(".css"))) {
+    const text = readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8").replace(/\/\*[^]*?\*\//g, "");
+    for (const [, selector] of text.matchAll(/([^{};]+)\{/g)) if (selector.includes("[data-shown=")) read(selector.replace(/:not\((\[[^\]]*\])\)/g, "$1"));
+  }
+  return [...wanted.values()];
+};
+const shownMarks = async (targets) => {
+  const wrong = [], names = new Set();
+  for (const [name, selector] of targets) for (const el of document.querySelectorAll(selector)) {
     const was = el.hidden, right = () => el.getAttribute("data-shown") === (el.hidden ? null : name);
     let ok = right();
     for (const hidden of [!was, was]) { el.hidden = hidden; await Promise.resolve(); await Promise.resolve(); ok = ok && right(); }
-    seen++;
+    names.add(name);
     if (!ok) wrong.push(`${name}: ${el.id || el.className || el.tagName}`);
   }
-  return { rules: wanted.size, seen, wrong };
+  return { names: [...names].sort(), wrong };
 };
 // Away and back twice. The director's ?debug=1 leave contract throws inside advance on a broken leave,
 // and the second visit may hold no more GPU records, nodes, input targets or DOM than the first.
@@ -23077,8 +23080,8 @@ const trip = (id, settle = null, awayTo = null) => ({ name: `${id} round trip`, 
   // A payment can arrive in any scene: the director hands it to the active one exactly like this.
   const donated = await b.evaluate(`(() => { const B = window.__ooga, g = B.game.state, before = { donations: g.donations, sats: g.totalSats, bananas: g.bananas }; window.BL.scenes[B.scene].onDonation({ id: "trip-${id}", sats: 2100, handle: "tester", message: "ooga", at: Date.now() }, { exact: 1.25, rounded: 1 }); B.advance(1, 1 / 30); return { scene: B.scene, donations: g.donations - before.donations, sats: g.totalSats - before.sats, bananas: g.bananas - before.bananas }; })()`);
   record(`${id} round trip: leaving and entering twice keeps the leave contract and holds nothing the first visit did not, and a donation mid-visit is taken`, grew.length === 0 && laps.every(l => !l.settled || l.settled.ok) && beds.every(state => !state.failures.length) && donated.scene === id && donated.donations === 1 && donated.sats === 2100 && donated.bananas === 1.25, JSON.stringify({ grew, beds, donated, first: laps[0], second: laps[1] }));
-  const marks = await b.evaluate(`(${shownMarks.toString()})()`);
-  record(`${id} round trip: everything the stylesheets look for by data-shown carries its name only while it is shown`, marks.rules > 10 && marks.seen > 10 && !marks.wrong.length, JSON.stringify(marks));
+  const marks = await b.evaluate(`(${shownMarks.toString()})(${JSON.stringify(shownTargets())})`);
+  record(`${id} round trip: everything the stylesheets look for by data-shown carries its name only while it is shown`, marks.names.length > 10 && !marks.wrong.length, JSON.stringify(marks));
 } });
 // A focused local playthrough: entering, bounded resting view, standing and removal.
 const hubHammock = { name: "hub hammock", why: "rule: one face-up Ooga rests off the path, with bed head-turn limits and complete stand-up cleanup", run: async (b) => {

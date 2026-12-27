@@ -20,7 +20,7 @@
     attack: "#attack-hud", blackjack: "#blackjack-panel", card: ".race-results", dsb: "#dsb-context, #dsb-ticket", duel: "#duel-stack > *",
     gear: "#weapon-hud, #magazine-hud, #jetpack-hud, #gorilla-smash-hud", mic: "#mic-note", music: "#keep-now", occasion: "#block-occasion",
     paint: "#block-paint", panel: "#players-panel, #chat-panel, #cloud-panel, #poker-panel", reload: "#reload-notice",
-    tables: '#poker-panel [data-den-page="tables"], #blackjack-list', views: ".topbar > .presets", vitals: "#keep-side"
+    tables: '#poker-panel [data-den-page="tables"], #blackjack-list', views: ".presets", vitals: "#keep-side"
   };
   for (const name in PAGE) watch(name, ...document.querySelectorAll(PAGE[name]));
   BL.shown = { watch };
