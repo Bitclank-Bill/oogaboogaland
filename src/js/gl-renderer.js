@@ -4666,7 +4666,7 @@ void main() {
             }
           }
           part.dynamic = { floats: floats.subarray(0, o), words: used, cornerOf: cornerOf.subarray(0, corners),
-            smooth: privateQuads ? null : smooth, stride, revision: geometry.revision };
+            smooth: privateQuads ? null : smooth, stride, revision: geometry.revision, noted: geometry.revision };
         }
         return part;
       };
@@ -4675,6 +4675,39 @@ void main() {
     const packDynamic = (x, y, z) => {
       const unit = 511 / (Math.hypot(x, y, z) || 1);
       return (Math.round(x * unit) & 1023) | (Math.round(y * unit) & 1023) << 10 | (Math.round(z * unit) & 1023) << 20;
+    };
+    // The dynamic geometries this frame whose buffers lag their `revision`: `collect` lists them, `refreshSeen` writes
+    // those a pass will show, and the rest wait for a frame that shows them.
+    const staleMeshes = [];
+    const noteDynamic = (rec) => {
+      const dyn = rec.mesh && rec.mesh.dynamic, revision = rec.geometry.revision;
+      if (!dyn) return;
+      // Moving, written or not: it never settles into the baked shadows.
+      if (dyn.noted !== revision) { dyn.noted = revision; rec.shadowChanged = shadowFrame; }
+      if (dyn.revision !== revision) staleMeshes.push(rec);
+    };
+    // Whether the shadow of anything `rec` draws can fall in view: each sphere swept down the light through the shadow
+    // map's depth, against the camera's planes.
+    const shadowInView = (rec) => {
+      if (rec.batch) return true;
+      const m = lightViewProj, k = 1 / Math.hypot(m[2], m[6], m[10]), deep = 2 * k * k, s = rec.spheres;
+      for (let i = 0; i < rec.viewCount * 4; i += 4) {
+        let out = false;
+        for (let p = 0; p < 24 && !out; p += 4) {
+          const x = FRUSTUM[p], y = FRUSTUM[p + 1], z = FRUSTUM[p + 2];
+          out = x * s[i] + y * s[i + 1] + z * s[i + 2] + FRUSTUM[p + 3] + Math.max(0, (x * m[2] + y * m[6] + z * m[10]) * deep) < -s[i + 3];
+        }
+        if (!out) return true;
+      }
+      return false;
+    };
+    // `everywhere` where another view may show what this camera does not: a mirror, a reflection, a feed or a held shadow.
+    const refreshSeen = (everywhere) => {
+      for (let i = 0; i < staleMeshes.length; i++) {
+        const rec = staleMeshes[i];
+        if (everywhere || rec.drawCount && !rec.offscreen || rec.geometry.castShadow !== false && shadowInView(rec)) refreshDynamic(rec);
+      }
+      staleMeshes.length = 0;
     };
     // A dynamic geometry whose `revision` moved: its positions and vertex normals rewritten into its buffer, nothing allocated.
     const refreshDynamic = (rec) => {
@@ -4709,7 +4742,6 @@ void main() {
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, floats);
-      rec.shadowChanged = shadowFrame;
     };
     const buildRigPart = (rig, ibo) => {
       const parts = rig.sources.map(geometry => buildMeshPart(geometry, ibo, true));
@@ -5197,7 +5229,7 @@ void main() {
         rec.cameraHiddenCount = 0;
         rec.floorHiddenCount = 0;
         activeRecords[activeCount++] = rec;
-        if (rec.geometry.dynamic) refreshDynamic(rec);
+        if (rec.geometry.dynamic) noteDynamic(rec);
       }
       if (node.instanceData) {
         rec.batch = node;
@@ -7942,6 +7974,7 @@ void main() {
         rec.livingClear = rec.living && livingClear(rec, matrix);
       }
       flushInstanceStream();
+      if (staleMeshes.length) refreshSeen(!!(mirror.node || reflectorNodes.length || captureFeed) || opts.shadowSample !== undefined);
       // A matrix that moved since last frame (a following shadow centre) draws everything as before; a steady one
       // bakes the static casters once, then each frame copies them in and draws only the moving ones.
       let steady = true, baked = shadowStaticValid;
@@ -8189,6 +8222,7 @@ void main() {
               if (rec.nodes[i] !== node) continue;
               rec.spheres.set(CULL, i * 4);
               drawSlot(rec, i);
+              if (rec.geometry.dynamic) refreshDynamic(rec);
               break;
             }
           }
