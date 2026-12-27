@@ -41985,7 +41985,37 @@ const deepBridgeWait = { name: "deep bridge wait", why: "regression: released hu
     r.stages === 2 && r.visible && r.ride && r.hidden && r.centered, JSON.stringify(r));
 } };
 scene("deep", { label: "deep release return", query: "character=portlandhodl&pos=0&hubcache=release&terrainworker=0", steps: [trip("deep"), deepBridgeWait] });
-scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, trip("keep", null, "bifrost")] });
+// Frey's cloth is sixty-nine thousand faces rebuilt as they move. Off view, her shadow with her, none of it is.
+const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebuilt and sent to the GPU every frame the visitor could not see it, half of a phone's frame in Valhodl; and back from the halls it was measured where she had stood before, so she had no cloak", run: async b => {
+  const r = await b.evaluate(`(() => {
+    const s = BL.scenes.keep, o = __ooga, frey = s.debug.keep.scene.frey, P = WebGL2RenderingContext.prototype, up = P.bufferSubData;
+    const now = performance.now, date = Date.now, at = performance.now(), day = Date.now();
+    let gl = null, sent = 0;
+    P.bufferSubData = function (...a) { gl = this; if (a[2]?.byteLength > 1e5) sent++; return up.apply(this, a); };
+    performance.now = () => at; Date.now = () => day;
+    try {
+      o.advance(1 / 60, 1 / 60);
+      // Ten metres before her, about where a phone's visitor lands.
+      const away = 10, base = 0, eye = { x: frey.at.x, y: 2, z: frey.at.z - away };
+      const draw = turn => { sent = 0; o.renderer.render(s.root, { ...s.camera, position: eye, target: { x: eye.x + Math.sin(base + turn) * 5, y: eye.y - 1.2, z: eye.z + Math.cos(base + turn) * 5 } }, s.renderOpts); return sent; };
+      const shot = () => { const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+      const rows = [];
+      for (let k = 0; k < 12; k++) {
+        const turn = k / 12 * Math.PI * 2;
+        for (let i = 0; i < 3; i++) { frey.update(1 / 60, away); draw(Math.PI); }
+        frey.update(1 / 60, away);
+        const uploads = draw(turn), first = shot();
+        draw(0); draw(turn);
+        const whole = shot();
+        rows.push({ uploads, same: first.every((v, i) => Math.abs(v - whole[i]) < 2) });
+      }
+      return { near: frey.node.children.some(n => n.geometry?.dynamic && n.geometry.faces.length > 40000), rows };
+    } finally { P.bufferSubData = up; performance.now = now; Date.now = date; }
+  })()`);
+  record("keep cloth: Frey's cloth goes to the GPU in the frames that show it or its shadow, and every view is the same as with it always sent",
+    r.near && r.rows[0].uploads > 0 && r.rows.filter(v => !v.uploads).length >= 4 && r.rows.every(v => v.same), JSON.stringify(r));
+} };
+scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, keepCloth, trip("keep", null, "bifrost")] });
 // A phone lets the old place go before it builds the next, but never between the yard and the halls, whose link would close.
 scene("keep", { label: "keep link on a phone", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&hubcache=release`, steps: [keepLink] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.

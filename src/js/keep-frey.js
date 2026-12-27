@@ -805,7 +805,9 @@
       const moves = away < STILL;
       // Even steps, so a slow frame moves her as a quick one does.
       if (dt > 1e-4) { const t = min(0.12, dt), n = Math.ceil(t * 60 - 0.05), h = t / n; for (let i = 0; i < n; i++) { step(h); if (moves) flow(h); } }
-      if (moves) draw(); else hung = false;
+      // Not yet hung where she now stands (a first frame of no length), her cloth keeps the shape it had: drawn, it would
+      // be measured from her last place and never seen again.
+      if (!moves) hung = false; else if (hung) draw();
       greet.seen = false; next.rec = gaze.who = null; blocked = company = false; guest.gap = 99;
       return word;
     };
