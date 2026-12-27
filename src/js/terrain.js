@@ -359,7 +359,8 @@
   const POOL_X = -TIMECHAIN_X, POOL_Z = TIMECHAIN_Z;
   const BLUFF_LEN = 8, SIDE_OUT = 2.5, APRON = 3, TRAIL_LEAN = 1.2;
   const P = { grass: 1, grassLight: 2, grassDark: 3, path: 4, stone: 5, stoneDark: 6, inner: 7, dirt: 8, floor: 9, whiteFloor: 10 };
-  const PALETTE = [null, "#6f7d3e", "#7b8945", "#65733a", "#a3874f", "#877869", "#5e5449", "#2f2824", "#6a4e39", "#3a302a", "#f4f4f0"].map((hex) => hex && hexToRgb(hex));
+  const FLOOR_COLOR = "#3a302a";
+  const PALETTE = [null, "#6f7d3e", "#7b8945", "#65733a", "#a3874f", "#877869", "#5e5449", "#2f2824", "#6a4e39", FLOOR_COLOR, "#f4f4f0"].map((hex) => hex && hexToRgb(hex));
   // EntropyLab's cave: the whole of its cut floor is white, out to the edge of the grass and the path.
   const WHITE_FLOOR_CAVE = "c11";
   const PATH_TILE = {
@@ -2696,5 +2697,5 @@
     return rememberIsland(cacheKey, BL.terrainSnapshot.create(snapshot));
   };
   const island = (options) => finishBuild(islandSteps(options, null));
-  BL.terrain = { RADIUS, MEADOW, caveClocks, SNAPSHOT, valueNoise, makeGrid, gridGeometry, gridGeometrySteps, compactVertices, compactVerticesSteps, island, islandSteps, islandSnapshotSteps, finishIsland, hasIsland, restoreIslandSnapshot, segmentBoxClear, segmentBoxQueryClear, cutawaySourceFromVox, PALETTE, MAX_HEIGHT, TIMECHAIN, POOL_APPROACH };
+  BL.terrain = { RADIUS, MEADOW, caveClocks, SNAPSHOT, valueNoise, makeGrid, gridGeometry, gridGeometrySteps, compactVertices, compactVerticesSteps, island, islandSteps, islandSnapshotSteps, finishIsland, hasIsland, restoreIslandSnapshot, segmentBoxClear, segmentBoxQueryClear, cutawaySourceFromVox, PALETTE, FLOOR_COLOR, MAX_HEIGHT, TIMECHAIN, POOL_APPROACH };
 })();
