@@ -42028,6 +42028,42 @@ const keepPictures = { name: "keep pictures", why: "regression: every ship's pai
     return { pictures: seen.size, first, again: made.length - first, kept: made.filter((c) => c.width || c.height).length };
   })()`);
   record("keep pictures: a ship's picture is painted for its texture, its canvas let go, and not painted again", r.pictures > 10 && r.first > 0 && r.again === 0 && r.kept === 0, JSON.stringify(r));
+  // Each view is drawn with every picture whole (a new version has it painted again), then once the levels it cannot show
+  // are gone; then from close by, straight after, where they are needed again.
+  const v = await b.evaluate(`(() => {
+    const s = BL.scenes.keep, o = __ooga, P = WebGL2RenderingContext.prototype, copy = P.copyTexSubImage2D, now = performance.now, date = Date.now, at = performance.now(), day = Date.now();
+    let gl = null, whole = 0, kept = 0, ship = null, off = 0;
+    const eye = { ...s.camera.position }, seen = new Set();
+    const visit = (n) => {
+      const g = n.geometry, p = g && g.imageSurface && g.imageSurface.picture;
+      if (p) {
+        const c = BL.scene.boundsOf(g).center, w = n.world, at = { x: w[0] * c[0] + w[4] * c[1] + w[8] * c[2] + w[12], y: w[1] * c[0] + w[5] * c[1] + w[9] * c[2] + w[13], z: w[2] * c[0] + w[6] * c[1] + w[10] * c[2] + w[14] };
+        const d = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
+        seen.add(p); if (d > off && d < 400) { off = d; ship = at; }
+      }
+      for (const c of n.children) visit(c);
+    };
+    visit(s.root);
+    P.copyTexSubImage2D = function (...a) { gl = this; if (a[1] === 0) kept += a[6] * a[7]; return copy.apply(this, a); };
+    performance.now = () => at; Date.now = () => day;
+    try {
+      const draw = (position, target) => o.renderer.render(s.root, { ...s.camera, position, target }, s.renderOpts);
+      const shot = () => { const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+      const renew = () => { for (const p of seen) p.version++; };
+      const apart = (a, c) => { let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - c[i]) > 2) n++; return n; };
+      for (let i = 0; i < 60; i++) draw(eye, ship);
+      renew(); draw(eye, ship); const far = shot();
+      kept = 0; for (let i = 0; i < 100; i++) draw(eye, ship);
+      const copies = kept, trimmed = apart(far, shot());
+      for (const p of seen) { const paint = p.paint; p.paint = () => { const c = paint(); whole++; return c; }; }
+      const k = 1 - 20 / off, close = { x: eye.x + (ship.x - eye.x) * k, y: eye.y + (ship.y - eye.y) * k, z: eye.z + (ship.z - eye.z) * k };
+      draw(close, ship); const back = whole, arrived = shot();
+      renew(); draw(close, ship);
+      return { copies, trimmed, back, close: apart(arrived, shot()), off };
+    } finally { P.copyTexSubImage2D = copy; performance.now = now; Date.now = date; }
+  })()`);
+  record("keep pictures: a far ship keeps only the sizes of its picture the view can show, looks the same for it, and is whole again in the first frame from close by",
+    v.copies > 0 && v.trimmed === 0 && v.back > 0 && v.close === 0, JSON.stringify(v));
 } };
 const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebuilt and sent to the GPU every frame the visitor could not see it, a third of a phone's frame in Valhodl; and back from the halls it was measured where she had stood before, so she had no cloak", run: async b => {
   const r = await b.evaluate(`(() => {
