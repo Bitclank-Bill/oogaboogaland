@@ -34,7 +34,9 @@ who will care for it. The first possible placement is a Map listing only. -->
 ## What it needs
 
 <!-- Who will maintain it? Mention services, costs, network origins, data use,
-outside links, promotion and any art, music, fonts or voices with their licence. -->
+outside links, promotion and any art, music, fonts or voices with their licence.
+For live data such as block height or price, which existing feed will you reuse?
+If it lacks something, explain the gap and any extra requests or sockets needed. -->
 
 ## How it lands
 

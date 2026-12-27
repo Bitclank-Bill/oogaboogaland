@@ -44,6 +44,10 @@ A later physical portal needs its own decision and placement review. -->
 
 <!-- For UI changes, name the shared controls reused and what you verified on the shared desktop and phone HUD. List play-tests still needed below. -->
 
+<!-- For live data, name the shared feed. Compare requests and open sockets
+before entry, during use and after repeated visits. Link approval for any
+new network activity and say what happens when data is stale or unavailable. -->
+
 <!-- What you ran or played, and what you did not. For backend, multiplayer,
 voice, privacy, identity, payments or infrastructure, include agreed review
 and test results, compatibility, data protection and rollout or rollback plans.

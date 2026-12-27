@@ -131,6 +131,8 @@ in the directory. Do not add visitor data, API keys or deployment secrets.
 ## Data and operation review
 
 - List every network origin, purpose, data sent and activation condition:
+- For [live data](../cave-connections.md#live-data), which features share each feed?
+  Describe its endpoints, sockets, polling, retries and behaviour during outages.
 - List local/server storage, retention and deletion behavior:
 - Confirm no OBL identity, cookies, credentials, pose, inventory, chat or voice is imported:
 - Explain sign-in, microphone or payment flows if the independent land has them:
@@ -147,6 +149,8 @@ in the directory. Do not add visitor data, API keys or deployment secrets.
 - [ ] The return link works without an opener, passed token or dynamic return URL.
 - [ ] Navigation does not add OBL state to the destination URL or send a referrer.
 - [ ] No remote code or live preview is fetched by OBL before an explicit visit.
+- [ ] Browsing the Map adds no traffic for this land. Show that revisiting
+  attractions leaves no duplicate sockets or polling loops on the land's own page.
 - [ ] Keyboard, phone/touch, cancel, repeated activation, Back/Forward and failed loads are covered.
 - [ ] Leaving stops the previous client's active work, voice and connections; cached restoration is checked.
 - [ ] Measured boot/runtime cost and repeated-visit results are attached with revisions and conditions.

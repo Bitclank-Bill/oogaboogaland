@@ -177,6 +177,15 @@ the existing `prepare`/`enter`/`leave` contract, same-origin deferred groups and
 bounded scene resources. Do not import a remote script or relax CSP to make a
 separate repository look like a plugin.
 
+### Live data
+
+Integrated scenes [reuse OBL's live feeds](../CONTRIBUTING.md#reuse-live-data).
+An independent land runs on a separate page and manages its own connections.
+Share each feed across that land. For example, a train and a street sign
+that react to new blocks should use the same connection. A Map listing or
+portal must add no requests, sockets or background polling in OBL for the
+destination's data. No live feed crosses the navigation boundary.
+
 ## 3. Data permitted across the boundary
 
 The first contract transfers **no application payload**. OBL uses only an

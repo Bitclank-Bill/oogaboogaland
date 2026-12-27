@@ -144,8 +144,10 @@ For a security problem, skip the public issue and PR. Follow
   compatible, how to protect data, who will review it, what tests will
   prove it works and how to roll it out or back. Deployment, enabling a
   feature and live load tests each need separate permission.
-- **Anything that reaches outside the page:** a new network origin, a
-  content-policy change, a live feed, a real payment flow.
+- **New network access.** This includes a new origin, endpoint, live feed,
+  socket, polling loop or fallback, even on a host OBL already uses.
+  Increasing the request rate, changing the content policy or adding a
+  real payment flow also needs approval.
 - **Another contributor's character**, or a likeness of any real person.
 - **A repository on Merge Rock** (below).
 - **Listing an independent land in ₿IFRÖST.** Show meaningful past work in
@@ -157,6 +159,18 @@ For a security problem, skip the public issue and PR. Follow
 New ideas land most easily where the game was built to take them: an arcade
 cabinet, a Sphere room, your own character file. If you are unsure where an
 idea belongs, say so in the issue.
+
+### Reuse live data
+
+If OBL already knows the block height, BTC price, fees or another live
+value, read it from the shared feed. A new sign, room or game must add
+**no extra requests or sockets** for that data. Opening a second
+connection to the same endpoint still duplicates traffic.
+
+Check the [existing sources](docs/external-sources.md) first. If something
+is missing, propose extending the shared feed. Explain what extra traffic
+it needs, when it stops and what visitors see if the feed goes quiet.
+Get agreement on that scope before submitting it to OBL.
 
 ### What makes a good proposal
 
