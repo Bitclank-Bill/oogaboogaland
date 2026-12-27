@@ -11,7 +11,7 @@ import { expandCast, expandHelpers, HelperReferenceError, helperKeys, personalSo
 import { digest, outside, read, stageMirror } from "./character-archive.mjs";
 import { archiveTile, checkArchiveOrigin } from "./character-fallbacks.mjs";
 import { compareCast } from "./character-migration.mjs";
-import { auditCast } from "./character-audit.mjs";
+import { auditCast, ownerGuide } from "./character-audit.mjs";
 import fallbackPins from "../src/character-fallbacks.json" with { type: "json" };
 import offlineSources from "../src/characters-baked/sources.json" with { type: "json" };
 import { checkCharacter, digestOf } from "../worker/src/character-repos.js";
@@ -436,6 +436,42 @@ export const auditCheckout = (root, row, archived, portrait) => {
   return { status, standard: owner.standard, named: owner.named, missing, review };
 };
 
+// Keep each handoff self-contained. Never copy a checkout, offer an
+// editable builder or substitute an island portrait for a published one.
+export const ownerPackage = (root, out, { row, record, archived, portrait, candidate, published }) => {
+  const { handle, checkout } = record, login = row.github_login || handle;
+  const repo = join(root, login), dest = join(out, handle);
+  outside(root, dest);
+  if (!checkout?.standard || !isDeepStrictEqual(checkout, auditCheckout(root, row, archived, portrait)))
+    throw new Error("Recheck the current publication and checkout for " + handle);
+  const notes = [ownerGuide(row, record), "## Private review", "",
+    "Keep this folder outside your repository. Confirm the branch, alternate paths and local edits before using it."];
+  mkdirSync(dest, { mode: 0o700 });
+  const write = (path, data) => writeFileSync(join(dest, path), data, { flag: "wx", mode: 0o600 });
+  write(handle + "-" + record.kind + ".png", png(candidate));
+  write(handle + "-published.png", png(published));
+  if (checkout.review.length || row.offline) {
+    notes.push("", "Review only. No additions or layout changes prepared. Preserve the existing files.");
+  } else {
+    if (checkout.standard === 1) {
+      const move = upgrade(login, repo, join(dest, "move"));
+      notes.push("", "Start with the local plan in `move/`. " + move,
+        "Use this plan as the last argument to `verify-upgrade`. Verify the move before considering additions.");
+    }
+    const files = migrationFiles(row, builderFor(castSource(handle)), archived, portrait);
+    const parent = dirname(characterPath(2, checkout.named));
+    for (const [name, bytes] of files) {
+      if (!checkout.missing.includes(name)) continue;
+      const path = join("additions", parent, name);
+      mkdirSync(join(dest, dirname(path)), { recursive: true });
+      write(path, bytes);
+      notes.push("- Proposed `" + path + "`");
+    }
+    notes.push("", "Check every proposed path again. Never overwrite a file. Rebuild the package if anything changed.");
+  }
+  write("README.md", notes.join("\n") + "\n");
+};
+
 // The live body, historical backup and editable files have different
 // references. Never mark a backup verified from a publication alone.
 export const migrationReview = (handle, standard, checks) => {
@@ -792,10 +828,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   else if (command === "recover-source" && (args.length === 5 || args.length === 6) && args.every(Boolean)) console.log(await recoverSource(...args));
   else if (command === "verify" && args.length === 3) console.log(await verifyBody(...args));
   else if (command === "verify-migration" && args.length >= 3 && args.length <= 5 && args.every(Boolean)) await verifyMigration(...args);
-  else if (command === "audit" && args.length >= 1 && args.length <= 3) {
+  else if (command === "audit" && (args.length >= 1 && args.length <= 3 || args.length === 4 && args[3] === "--packages")) {
+    const packages = args.at(-1) === "--packages";
+    if (packages && args.length !== 4) throw new Error("Packages require a snapshot and owner checkouts");
     const [out, snapshot, root] = args;
     if (root) outside(root, out);
-    await auditCast(await auditRows(snapshot), out, !!snapshot, root && auditCheckout.bind(null, root));
+    await auditCast(await auditRows(snapshot), out, !!snapshot, root && auditCheckout.bind(null, root),
+      packages && ownerPackage.bind(null, root));
   }
   else if (command === "check" && args.length) {
     const all = args.length === 1 && args[0] === "--all";
@@ -825,5 +864,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
       exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text, result.portrait, result.archived);
     }, exact);
-  } else throw new Error("Expected archive <login> <checkout> <new-dir> <origin.json>, upgrade <login> <checkout> <new-plan>, verify-upgrade <login> <checkout> <plan>, complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir [checkouts-dir]], migrate <login> <--new | checkout> <new-dir>, recover-source <login> <checkout> <published.json> <source.js> <new-dir> [fresh.json], verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json> [new-dir [previous-report.json]], room <checkout> [<layout.json> <new-dir>], room-interior <checkout> <name> <room-data.json> <new-dir> or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
+  } else throw new Error("Expected archive <login> <checkout> <new-dir> <origin.json>, upgrade <login> <checkout> <new-plan>, verify-upgrade <login> <checkout> <plan>, complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir [checkouts-dir [--packages]]], migrate <login> <--new | checkout> <new-dir>, recover-source <login> <checkout> <published.json> <source.js> <new-dir> [fresh.json], verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json> [new-dir [previous-report.json]], room <checkout> [<layout.json> <new-dir>], room-interior <checkout> <name> <room-data.json> <new-dir> or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
 }

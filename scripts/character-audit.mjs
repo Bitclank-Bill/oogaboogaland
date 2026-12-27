@@ -88,7 +88,8 @@ export const ownerGuide = (row, record) => {
   return lines.join("\n");
 };
 
-export const auditCast = async (rows, out, snapshot, inspect) => {
+export const auditCast = async (rows, out, snapshot, inspect, prepare) => {
+  const packages = [];
   mkdirSync(out);
   const write = (name, data) => writeFileSync(join(out, name), data, { flag: "wx" });
   const files = references(rows), records = [], byName = new Map(rows.map(row => [row.handle, row]));
@@ -129,6 +130,9 @@ export const auditCast = async (rows, out, snapshot, inspect) => {
       kind, differences, candidate, status, publication };
     if (inspect && publication && !differences.length)
       record.checkout = inspect(row, result.archived, existing.portrait);
+    if (prepare && record.checkout?.standard && record.checkout.status !== "files match")
+      packages.push({ row, record, archived: result.archived, portrait: existing.portrait,
+        candidate: result.sheet, published: existing.sheet });
     records.push(record);
     write(handle + "-review.md", ownerGuide(row, record));
     const link = (label, title) => "[" + title + "](" + handle + "-" + label + ".png)";
@@ -139,6 +143,13 @@ export const auditCast = async (rows, out, snapshot, inspect) => {
     if (differences.length) process.exitCode = 1;
     console.log(handle, kind, differences.length ? differences.join(", ") : "matches", status);
   });
+  // A failed comparison anywhere withholds all handoffs. Never build a
+  // package from a saved report or unverified checkout inventory.
+  if (packages.length && records.every(r => r.candidate && !r.differences.length)) {
+    const root = join(out, "packages");
+    mkdirSync(root, { mode: 0o700 });
+    for (const entry of packages) prepare(root, entry);
+  }
   const counts = new Map();
   for (const record of records) {
     const stage = !record.candidate || record.differences.length ? "review cast" :
