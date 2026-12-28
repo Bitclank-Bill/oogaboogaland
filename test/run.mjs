@@ -36199,6 +36199,29 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
       && resumed.scene === "hub" && resumed.previewQuiet && resumed.live && resumed.actions === 1
       && held.padConnected && held.padReads >= 3 && held.padNeutral && resumed.padNoReplay && resumed.padQuiet, JSON.stringify({ held, pressed, resumed }));
 } };
+const hubCoverRests = { name: "hub cover rests", why: "regression: the seven screen-sized layers that outline a hidden Ooga stayed at full size for the whole visit after one use, 9 MB on a phone and 18 MB on a wide screen", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const canvas = document.createElement("canvas"), made = [], make = document.createElement;
+    canvas.width = 320; canvas.height = 180; canvas.style.cssText = "position:fixed;left:0;top:0;width:320px;height:180px";
+    document.body.appendChild(canvas);
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    document.createElement = function (...a) { const e = make.apply(this, a); if (a[0] === "canvas") made.push(e); return e; };
+    let cover;
+    try { cover = BL.cameraCover.create(canvas); } finally { document.createElement = make; }
+    try {
+      const camera = BL.scene.createCamera(), actor = BL.scene.createNode({ geometry: BL.models.box({ w: 1, h: 1, d: 1, color: "#fff" }) });
+      Object.assign(camera.position, { x: 0, y: 0, z: 4 }); Object.assign(camera.target, { x: 0, y: 0, z: 0 });
+      BL.scene.updateWorld(actor);
+      const full = () => made.filter((c) => c.width === 320 && c.height === 180).length;
+      const hidden = () => { ctx.clearRect(0, 0, 320, 180); cover.draw(camera, actor, false, true, () => false, () => [128, 128, 128]);
+        let ink = 0, sum = 0; const px = ctx.getImageData(0, 0, 320, 180).data; for (let i = 0; i < px.length; i++) { if (px[i]) ink++; sum = Math.imul(sum, 31) + px[i] | 0; } return { ink, sum, full: full() }; };
+      const idle = (seconds) => { for (let i = 0; i < seconds * 60; i++) cover.draw(camera, null, false, false, () => false, () => [128, 128, 128]); return full(); };
+      return { first: hidden(), soon: idle(5), again: hidden(), stillSoon: idle(9), late: idle(3), back: hidden() };
+    } finally { cover.dispose(); canvas.remove(); }
+  })()`);
+  record("hub cover rests: the outline's layers go after ten seconds with nothing hidden and draw the same outline when they come back",
+    r.first.ink > 0 && r.first.full === 7 && r.soon === 7 && r.stillSoon === 7 && r.late === 0 && r.back.full === 7 && r.again.sum === r.first.sum && r.back.sum === r.first.sum, JSON.stringify(r));
+} };
 const hubRockMask = { name: "hub rock mask", why: "regression: changing the rock cut at a fixed camera must expose the right wall and preserve an independently outlined actor", run: async (b) => {
   const r = await b.evaluate(`(() => {
     const canvas = document.createElement("canvas");
@@ -36234,7 +36257,7 @@ const hubRockMask = { name: "hub rock mask", why: "regression: changing the rock
   })()`);
   record("hub rock mask: a stationary camera follows a moving cut and keeps independent actor cues", r.partial && r.actor > 0 && r.independent === r.actor * 2 && r.wall === 2 && r.moved && r.cached, JSON.stringify(r));
 } };
-scene("hub", { label: "release policy", query: "hubcache=release", steps: [hudVisit, hubRockMask, hubEntryHold, hubSlicedReturn, trip("hub")] });
+scene("hub", { label: "release policy", query: "hubcache=release", steps: [hudVisit, hubRockMask, hubCoverRests, hubEntryHold, hubSlicedReturn, trip("hub")] });
 const hubEntryFailure = async (b, stage) => {
   if (stage === "resume") await b.evaluate(`window.__resumeHud = __ooga.hud`);
   await tourGo(b, "lab");
