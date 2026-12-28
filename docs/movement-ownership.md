@@ -30,9 +30,10 @@ Both zones finish turns at rest. Only `outside` gets position corrections, landm
 An islet visit pauses reports to the movement authority. Even an immediate turnaround
 leaves a gap because the page waits for a zone change to hold in each direction.
 For the first return pose, both the last accepted position and the new one must be near
-the same islet to spend the elapsed walking time across the gap. A descent onto fixed
-support can also use the elapsed falling time. The Room still sweeps the whole move
-and keeps the usual limits on saved allowances. An islet pose never sets the anchor.
+the same islet to spend elapsed travel time across the gap, including ascent and descent.
+The Room sweeps the whole move and charges the pack for thrust needed to reach the
+accepted height. Time spent climbing cannot also recharge it. The usual limits on
+saved allowances still apply. An islet pose never sets the anchor.
 When the Sphere has its own socket, the private seat supplies the departure time.
 
 The pose's jet bits request thrust and steering. The server ignores client-reported fuel.
@@ -43,6 +44,8 @@ height at the end of each powered interval. Releasing and immediately requesting
 that reserve. A gorilla needs solid geometry within the 1.2 m wall approach to keep climbing.
 After a 2.2 s allowance for a double jump, the movement pass lowers the maximum unsupported
 height under gravity, sweeping down to the first floor. Powered time extends the allowance.
+When the pilot hovers to fly a pet, idle power spends fuel to hold height without
+adding lift. A quiet socket can hold only until that fuel runs out and the coast expires.
 A weapon request triggers the same check before firing. A silent client gets the correction on
 the existing renewal pass. The server applies shorter tanks from the trusted cast, requires
 more than 20% charge to restart a depleted pack on the ground and publishes corrected power
@@ -87,6 +90,8 @@ correction for the current socket, body and zone before reporting its next pose.
 the turn is limited (`turnOnly`), the Room advances the accepted heading and the page sends
 its current heading again at the normal pose rate. A quick reversal keeps its local facing
 and leaves any pending position correction in place.
+On a bridge the Room also finishes a pending turn with the same allowance on its
+next snapshots, so pages opened before bridge retries still face the right way.
 
 The weapon bucket admits each action once. The new browser sends `{ t: "shot", aim: [yaw, pitch] }`
 with angles only. Yaw shares the body's turn budget. Pitch is limited to ±1.4 radians and two turns
@@ -309,7 +314,8 @@ After a hub layout or collision change, build and run `node scripts/prop-catalog
 Use `--check` to compare a fresh offline capture with both committed catalogs.
 The loose pieces need the same order, starting transforms and solver signature as the page.
 The scenery catalog records the islet approaches and upward faces from the mainland and bridge walking meshes,
-including the sag in the vine bridge, leaf tips and open spaces under crowns, plus the permanent part of the
+including the sag in the vine bridge, the steps onto ₿IFRÖST, Merge Rock's lip, leaf tips
+and open spaces under crowns, plus the permanent part of the
 pile platform. The server checks these under the player's footprint both on a pose
 and when gravity settles a silent player. They add no projectile cover and do not
 affect landmark arrivals or the loose prop solver. The catalog uses the empty

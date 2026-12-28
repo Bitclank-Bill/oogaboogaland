@@ -186,6 +186,43 @@ test("regression: the first cached pose on return from a separate Sphere socket 
   assert.equal(back.x, -47.145);
 });
 
+test("regression: leaving an islet by air checks elapsed climb, fall and fuel on the first pose (#1989)", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear });
+  for (const [y, end, ms, fuel, accepted] of [
+    [2.5, 12, 2000, 1, true], [20, 6, 1000, 1, true],
+    [2.5, 12, 500, 1, false], [2.5, 12, 2000, .01, false],
+    [7, 16.5, 2000, .01, false], [45, 6, 500, 1, false]
+  ]) {
+    const { room, p, ws } = await w.join(1);
+    const send = msg => room.handleMessage(ws, JSON.stringify(msg));
+    room.authority.place(p, { x: 0, y, z: 62.542, yaw: 0 }, { fuel });
+    send({ t: "zone", name: "between" });
+    send({ t: "zone", name: "repos" });
+    t.mock.timers.tick(ms);
+    send({ t: "zone", name: "between" });
+    send({ t: "pose", x: 3, y: end, z: 58, yaw: 0, j: 3, f: 100 });
+    assert.equal(p.y, accepted ? end : y);
+    if (accepted && end > y) assert.ok(p.outsideAnchor.fuel < fuel);
+    assert.ok(p.outsideAnchor.rise <= 2.4 && p.outsideAnchor.fall <= 9);
+  }
+});
+
+test("regression: a page ignoring turn retries still finishes a stopped reversal on a bridge (#1989)", async t => {
+  const w = world(t), { room, p, ws } = await w.join(1);
+  room.motion.deliver = () => false;
+  room.handleMessage(ws, JSON.stringify({ t: "zone", name: "between" }));
+  const start = p.yaw;
+  room.handleMessage(ws, JSON.stringify({ t: "pose", x: p.x, y: p.y, z: p.z, yaw: start + Math.PI }));
+  assert.ok(Math.abs(Math.cos(p.yaw - start)) < .001);
+  t.mock.timers.tick(70);
+  room.snapshot();
+  assert.ok(Math.cos(p.yaw - start) > -.99 && room.dirty);
+  t.mock.timers.tick(70);
+  room.snapshot();
+  assert.ok(Math.cos(p.yaw - start) < -.999);
+  assert.equal(room.dirty, false);
+});
+
 test("regression: a reload, a deploy and a return the same day start a player where the server last had them", async t => {
   const w = world(t), first = await w.join(1), start = first.at();
   // Model a return whose initial welcome could have been lost. The

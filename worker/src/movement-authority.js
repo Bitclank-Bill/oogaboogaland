@@ -54,6 +54,7 @@ export function movementAuthority(room, surface) {
   }
   function restore(p, from) {
     const a = anchor(p);
+    if (from) a.turnTarget = null;
     if (from && from !== "outside") {
       if (from === "rainforest-under") from = "rainforest";
       a.islet = p.zone === "between" && Object.hasOwn(islets, from) ? from : null;
@@ -69,6 +70,22 @@ export function movementAuthority(room, surface) {
   }
   function onDeck(p) {
     return p.zone === "between" && matches(p) && supported(p.x, p.y, p.z) === 1;
+  }
+  // Older pages ignore turn retries off the mainland. Spend the same
+  // turn budget on the Room's snapshots until the last heading is reached.
+  function finishTurn(p, now) {
+    const a = p.outsideAnchor;
+    if (p.zone !== "between" || !p.body || p.held || !matches(p)) {
+      a.turnTarget = null;
+      return;
+    }
+    if (turn(a, a.turnTarget, now)) {
+      room.dirty = true;
+      room.scheduleFlush();
+    } else a.turnTarget = null;
+    p.yaw = a.yaw;
+    p.poseSeq = (p.poseSeq || 0) + 1;
+    room.saveLater(p);
   }
   function correction(p, a, landing = false, turnOnly = false) {
     room.send(p.ws, { t: "outside-correction", body: p.body,
@@ -166,8 +183,11 @@ export function movementAuthority(room, surface) {
       a.airUntil = now - 100;
       a.airTop = a.y;
     }
-    if (!a.airUntil || now <= a.airUntil) return false;
-    const seconds = (now - a.airUntil) / 1000;
+    // A parked pet pilot holds position only as long as the remaining
+    // tank lasts. The next pose charges this interval once.
+    const hover = a.hover ? Math.min(Math.max(0, now - a.at), a.fuel * 16000 * a.tank) : 0;
+    if (!a.airUntil || now <= a.airUntil + hover) return false;
+    const seconds = (now - a.airUntil - hover) / 1000;
     const floor = Math.max(surface.ground(a.x, a.z, a.y, RADIUS), liveFloor(a.x, a.y, a.z));
     const end = Math.max(floor, a.airTop - GRAVITY * seconds * seconds / 2, a.y - 9);
     if (end >= a.y - .005) {
@@ -190,6 +210,8 @@ export function movementAuthority(room, surface) {
       const spawn = spawnPoint(p.id % 8);
       a.x = spawn.x; a.y = 0; a.z = spawn.z; a.yaw = spawn.yaw;
       a.airUntil = a.burn = 0;
+      a.hover = false;
+      a.turnTarget = null;
       a.armed = now + 500;
     } else {
       a.y = safe;
@@ -212,6 +234,7 @@ export function movementAuthority(room, surface) {
     const a = anchor(p), now = Date.now(), dt = Math.max(0, now - a.at) / 1000;
     if (!p.body) return restore(p);
     const limited = turn(a, p.yaw, now);
+    a.turnTarget = limited && p.zone === "between" ? p.yaw : null;
     a.at = Math.max(a.at, now);
     // An islet visit omits poses from the middle of the crossing. Only
     // its first return sample can span that time, and only between two
@@ -219,10 +242,11 @@ export function movementAuthority(room, surface) {
     const site = a.islet && islets[a.islet];
     const crossing = site && nearIslet(a, site) && nearIslet(p, site);
     a.islet = null;
-    const walk = a.walk + 12 * dt, fall = (a.fall ?? 1) + 64 * dt;
-    a.walk = Math.min(2.4, walk);
-    a.rise = Math.min(2.4, a.rise + THRUST * dt);
-    a.fall = Math.min(9, fall);
+    a.walk += 12 * dt;
+    a.rise += THRUST * dt;
+    a.fall = (a.fall ?? 1) + 64 * dt;
+    if (!crossing) capTravel(a);
+    const dx = p.x - a.x, dz = p.z - a.z, dy = p.y - a.y;
     const grounded = supported(a.x, a.y, a.z);
     // Jet power is a control request, never an accepted tank reading.
     // All hub Oogas own a pack. Only the accepted cast can shorten its
@@ -232,10 +256,16 @@ export function movementAuthority(room, surface) {
     const tank = gorilla ? 1 : room.cast.tanks.get(p.body.toLowerCase()) ?? 1;
     const prior = a.burn || 0;
     const seconds = 16 * (a.tank ?? tank);
-    const powered = prior >= 2 && !gorilla ? Math.min(dt, (a.fuel ?? 1) * seconds / prior) : 0;
+    const burning = prior && !gorilla ? Math.min(dt, (a.fuel ?? 1) * seconds / prior) : 0;
+    const powered = prior >= 2 ? burning : 0;
+    const hovering = a.hover ? burning : 0;
     a.fuel = Math.max(0, (a.fuel ?? 1) - prior * dt / seconds);
     if (grounded && a.fuel < .2) a.recovering = true;
-    if (grounded && !prior) a.fuel = Math.min(1, a.fuel + dt / (4 * tank));
+    if (grounded && !prior) {
+      // Time needed to jet up from a deck cannot also recharge the pack.
+      const rest = crossing && dy > 0 ? Math.max(0, dt - dy / THRUST) : dt;
+      a.fuel = Math.min(1, a.fuel + rest / (4 * tank));
+    }
     if (a.fuel > .2) a.recovering = false;
     a.tank = tank;
     // Only the mainland accepts landmarks and consumes position corrections.
@@ -243,11 +273,8 @@ export function movementAuthority(room, surface) {
     const outside = p.zone === "outside";
     const landed = outside && input?.landmark && arrive(p, a, input.landmark, now);
     a.burn = !landed && !a.recovering && a.fuel > 0 ? power : 0;
-    if (input?.j) {
-      input.j = gorilla ? 0 : 1 | (a.burn << 1);
-      input.f = a.fuel < 1 ? Math.round(100 * a.fuel) : undefined;
-    }
-    if (landed) return;
+    a.hover = a.burn === 1 && !!input?.pet;
+    if (landed) return reportFuel(input, a, gorilla);
     if (grounded || a.ceiling === undefined) a.ceiling = a.y + 3;
     // Reserve the ballistic apex of a double jump or released thrust.
     // Without fresh power the reserve cannot compound on successive poses.
@@ -257,31 +284,48 @@ export function movementAuthority(room, surface) {
     const climbing = gorilla && (input?.g?.[0] & 4) &&
       !surface.sweep(a.x, a.y + .45, a.z, a.x, a.y + .45, a.z, 1.2, 1.55);
     if (climbing) a.ceiling = a.y + 3;
-    const dx = p.x - a.x, dz = p.z - a.z, dy = p.y - a.y;
     let distance = Math.hypot(dx, dz);
     const moved = distance || dy;
     // A flight as steep as 45 degrees lifts a runner faster than a jet. The
     // walk budget already bounds it, so only flight and jumps spend rise.
     const tread = grounded && dy > 0 && dy <= distance + STRIDE && supported(p.x, p.y, p.z);
-    const allowance = crossing ? walk : a.walk;
-    // A player who flew in high can walk out on a verified deck.
-    const descent = crossing && -dy > a.fall && supported(p.x, p.y, p.z) === 1 ? fall : a.fall;
-    let blocked = moved && (inHQ(p) || distance > allowance || dy > a.rise && !tread || -dy > descent || p.y > a.ceiling);
+    // A pack can start on the islet. Account for the missing thrust
+    // from observed height and time, never the visitor's fuel gauge.
+    // Don't count the preceding burn twice or charge a rejected move.
+    let lift = 0;
+    if (crossing && !gorilla && !a.recovering && !tread) {
+      // A pack still in flight on return needs its upward coast even if
+      // the first sample is just below the old jump ceiling.
+      const climb = p.y > a.ceiling || power && !a.hover ? Math.max(0, p.y + 3 - a.ceiling) / THRUST : 0;
+      const hold = !grounded && a.airUntil && now > a.airUntil && !supported(p.x, p.y, p.z)
+        ? (now - a.airUntil) / 2000 - powered - hovering / 2 : 0;
+      // Steering may run alongside thrust. A hover occupies the interval.
+      lift = Math.min(dt - powered - hovering, a.fuel * 8 * tank, Math.max(climb, hold));
+    }
+    let blocked = moved && (inHQ(p) || distance > a.walk || dy > a.rise && !tread || -dy > a.fall || p.y > a.ceiling + lift * THRUST);
     if (moved && !blocked && !clear(a, p, grounded)) {
       // Charge the full path around the corner.
       distance = Math.abs(dx) + Math.abs(dz);
-      blocked = outside || !distance || distance > allowance ||
+      blocked = outside || !distance || distance > a.walk ||
         !(slide(a, p, p.x, a.z) || slide(a, p, a.x, p.z));
     }
-    if (!blocked) {
-      a.walk = Math.min(2.4, allowance - distance);
+    if (blocked) lift = 0;
+    else {
+      a.walk -= distance;
       if (dy > 0) a.rise -= tread ? 0 : dy;
-      else a.fall = Math.min(9, descent + dy);
+      else a.fall += dy;
+      if (lift) {
+        a.fuel = Math.max(0, a.fuel - lift / (8 * tank));
+        if (!a.fuel) { a.burn = 0; a.hover = false; }
+        a.ceiling += lift * THRUST;
+      }
       a.x = p.x; a.y = p.y; a.z = p.z;
     }
+    if (crossing) capTravel(a);
+    reportFuel(input, a, gorilla);
     // The preceding burn ends at this accepted height. Capping at the
     // previous sample cuts the last interval off a jet's coasting apex.
-    if (powered) a.ceiling = Math.min(a.y + 3, a.ceiling);
+    if (powered || crossing) a.ceiling = Math.min(a.y + 3, a.ceiling);
     const foot = moved && !blocked ? supported(a.x, a.y, a.z) : grounded;
     a.dynamic = foot === 2;
     if (foot) a.airUntil = 0;
@@ -292,13 +336,23 @@ export function movementAuthority(room, surface) {
       }
       // Thrust accelerates at 20 m/s² against 9.8 m/s² of gravity.
       // Pulsing the control cannot grant another full jump for free.
-      if (powered) a.airUntil = Math.min(now + COAST_MS, a.airUntil + powered * 2000);
+      if (powered || lift || hovering) a.airUntil = Math.min(now + COAST_MS, a.airUntil + (powered + lift) * 2000 + hovering * 1000);
       a.airTop = Math.max(a.airTop, a.y);
     }
     restore(p);
     if (!outside) settle(p, now);
     if (outside && (blocked || input?.landmark)) correction(p, a);
     else if (limited) correction(p, a, false, true);
+  }
+  function capTravel(a) {
+    a.walk = Math.min(2.4, a.walk);
+    a.rise = Math.min(2.4, a.rise);
+    a.fall = Math.min(9, a.fall);
+  }
+  function reportFuel(input, a, gorilla) {
+    if (!input?.j) return;
+    input.j = gorilla ? 0 : 1 | (a.burn << 1);
+    input.f = a.fuel < 1 ? Math.round(100 * a.fuel) : undefined;
   }
   function weapon(p, msg) {
     if (!current(p) || !room.motion.assignment(p) || p.travel || p.ko || p.cabinet || !(p.seat?.until > Date.now()) ||
@@ -352,5 +406,5 @@ export function movementAuthority(room, surface) {
       anchor: [x, y, z, yaw, fuel ?? 1, recovering ? 1 : 0, nextTravel || 0] });
     return result.ok === true;
   }
-  return { anchor, place, restore, pose, current, onDeck, weapon, depart, settle };
+  return { anchor, place, restore, pose, current, onDeck, weapon, depart, settle, finishTurn };
 }

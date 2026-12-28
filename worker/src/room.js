@@ -2824,6 +2824,10 @@ export class Room extends DurableObject {
     this.inspect.count("snapshots");
     this.motion?.tick();
     const all = [...this.players.values()];
+    if (this.authority) {
+      const now = Date.now();
+      for (const p of all) if (p.outsideAnchor?.turnTarget != null) this.authority.finishTurn(p, now);
+    }
     if (this.capacity > MAX_PLAYERS) {
       (this.venueMotion ??= venueMotion(this)).deliver(all);
       return;

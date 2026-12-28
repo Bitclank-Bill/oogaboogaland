@@ -80,8 +80,7 @@ function readScenery() {
     meshes.push({ vertices, indices });
     return ids.get(shape);
   }
-  function add(node) {
-    const m = node.world;
+  function add(node, m = node.world) {
     if (m[1] || m[9] || m[4] || m[6] || !(m[5] > 0)) throw new Error("Tilted mainland prop");
     const id = meshOf(node.geometry), v = meshes[id].vertices;
     if (!v.length) return;
@@ -108,7 +107,12 @@ function readScenery() {
   add(debug.timechainIsland.site.bridge);
   add(debug.poolIsland.site.bridge);
   add(debug.bifrost.site.bridge);
-  add(debug.repoIsland.solids.find(node => node.geometry === BL.repoIslandModels.bridge().stone));
+  const rock = debug.repoIsland.solids, stone = rock.find(node => node.geometry === BL.repoIslandModels.bridge().stone);
+  add(stone);
+  // The zone hold includes the first few steps beyond the deck. The
+  // rotating rock's walking shell is a disc and lip in the bridge frame.
+  add(debug.bifrost.site.islet);
+  add(rock.find(node => node !== stone), stone.world);
   // The public approaches at the far ends, including the Sphere's queue.
   const site = ({ x, z }, radius) => ({ x, z, radius });
   const islets = {

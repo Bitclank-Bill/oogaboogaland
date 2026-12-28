@@ -50,16 +50,21 @@ test("rule: only cast tank capacity and elapsed recharge can restart a spent pac
   assert.deepEqual(flight(), { j: 5, f: 25 });
 });
 
-test("regression: standing still on mainland props never drops the player through them", t => {
+test("regression: standing still on mainland props and bridge ends never drops the player through them", t => {
   const { room, p, sent } = fixture(t);
   const authority = movementAuthority(room, { ground, sweep, ray: rockClear });
   // Browser footing samples rounded as in sendPose, including a steep leaf edge.
-  for (const [name, x, y, z] of [
+  for (const [name, x, y, z, zone = "outside"] of [
     ["tree", -24.73, 9.392, 24.093], ["leaf", -25.803, 8.91, 23.741],
     ["palm", 15.56, 5.182, 4.14], ["gate", 0, 12.26, -43],
     ["fire pit", 11.059, .349, 7.743], ["Oogatron", 0, 10.781, 43.5],
-    ["pile platform", .6, .34, 0]
+    ["pile platform", .6, .34, 0],
+    ["Sphere porch", -50.367, 2.59, 20.863, "between"],
+    ["vine deck", 55.379, 6.255, 22.939, "between"],
+    ["Bifrost steps", 0, 5.79, -65.692, "between"],
+    ["Merge Rock lip", 0, 2.58, 61.4, "between"]
   ]) {
+    p.zone = zone;
     authority.place(p, { x, y: y + .5, z, yaw: 0 }, {});
     Object.assign(p, { x, y, z, yaw: 0 });
     authority.pose(p, {});
@@ -230,7 +235,7 @@ test("regression: flight around the rim sweeps both sides of a corner and pays f
 });
 
 test("regression: coasting from the last powered sample clears the rim without a higher second apex (#1989)", t => {
-  const { authority, p } = fixture(t);
+  const { authority, p, room } = fixture(t);
   p.zone = "between";
   // Heights on the flight north from the Sphere, up to release and then the apex.
   p.y = 5.476;
@@ -247,6 +252,22 @@ test("regression: coasting from the last powered sample clears the rim without a
   p.y = 9.2;
   authority.pose(p, { j: 3 });
   assert.equal(p.y, 8.487);
+
+  // Leaving the rainforest, thrust begins on the islet. The first
+  // bridge sample is still just below the previous jump ceiling.
+  const coast = movementAuthority(room, { ground, sweep, ray: rockClear });
+  coast.place(p, { x: 55.379, y: 6.255, z: 22.939, yaw: 0 }, {});
+  coast.restore(p, "rainforest");
+  for (const [ms, x, y, z, j] of [
+    [1800, 52.547, 9.111, 21.766, 7], [200, 51.365, 10.285, 21.276, 7],
+    [200, 50.182, 11.612, 20.786, 3], [200, 48.999, 12.603, 20.296, 3],
+    [200, 47.817, 13.203, 19.806, 3], [200, 46.634, 13.411, 19.317, 3]
+  ]) {
+    t.mock.timers.tick(ms);
+    Object.assign(p, { x, y, z });
+    coast.pose(p, { j });
+    assert.equal(p.y, y);
+  }
 });
 
 test("rule: a bridge grants neither a teleport nor a landmark, and the next mainland pose is still checked", t => {
@@ -264,6 +285,29 @@ test("rule: a bridge grants neither a teleport nor a landmark, and the next main
   authority.pose(p);
   assert.equal(p.x, 0);
   assert.equal(sent.at(-1).t, "outside-correction");
+});
+
+test("regression: pet flight can hold a pilot off the rim but cannot lift them or outlast the tank (#1989)", t => {
+  const { p, authority } = fixture(t);
+  const hover = { j: 3, pet: [0, 4, 1, 0, 0] };
+  p.zone = "between";
+  p.y = 5;
+  authority.place(p, p, { fuel: .25 });
+  authority.pose(p, hover);
+  const ceiling = p.outsideAnchor.ceiling;
+  for (let i = 0; i < 30; i++) {
+    t.mock.timers.tick(100);
+    authority.pose(p, hover);
+    assert.equal(p.y, 5);
+    assert.equal(p.outsideAnchor.ceiling, ceiling);
+  }
+  assert.ok(p.outsideAnchor.fuel < .07);
+  t.mock.timers.tick(2500);
+  assert.equal(authority.settle(p, Date.now()), false);
+  t.mock.timers.tick(2000);
+  authority.pose(p, hover);
+  assert.equal(hover.j, 1);
+  assert.equal(p.y, 0);
 });
 
 test("rule: a rising jump cannot compound without powered time and a jet cannot refill in mid-air", t => {
