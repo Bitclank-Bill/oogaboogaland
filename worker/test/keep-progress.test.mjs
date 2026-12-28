@@ -186,10 +186,57 @@ test("rule: the Keep hands on each player's ship, weapon and attacks, checked, a
   assert.deepEqual(game.state().arms, [[1, "sword", 3]]);
   game.leave(a);
   assert.deepEqual(game.state().arms, [], "the weapon goes with the player");
-  assert.deepEqual(game.state().ships, [], "the ship goes with her captain");
-  game.message(a, ship);
   game.message(a, keep.parse({ t: "ship", k: "small", off: 1 }));
   assert.deepEqual(game.state().ships, [], "sunk or left, she is gone");
+});
+
+test("rule: a ship whose captain's connection drops waits for them with her crew at her guns, and goes for good if they do not come back", () => {
+  const game = keep.create(), a = { id: 1, display: "Ann" }, b = { id: 2 };
+  let now = 1e9;
+  const tell = (t) => game.message(a, keep.parse({ t: "ship", k: "small", x: 10, z: 0, yaw: 0, v: 5, hp: 3, sink: -1, helm: 1 }), t);
+  game.join(a, now); game.join(b, now);
+  tell(now); game.message(a, keep.parse({ t: "ship", k: "row", x: 30, z: 0, yaw: 0, v: 0, hp: 3, sink: -1 }), now);
+  game.message(b, keep.parse({ t: "gun", o: 1, k: "small", g: 0 }), now);
+  game.leave(a, now);
+  assert.deepEqual(game.state().ships.map((r) => [r[1], r[5], r[8]]), [["small", 0, 0], ["row", 0, 0]], "she lies still, steered by nobody");
+  assert.deepEqual(game.state().guns, [[2, 1, "small", 0]], "her crew keep their guns");
+  // Back within the time, their page tells of her and she is theirs for as long as before.
+  now += 20000; game.join(a, now); tell(now); game.step(now += 60000);
+  assert.equal(game.state().ships.length, 2, "back in time, she stays");
+  // Gone for good: the land ticks until her time is up, then says so and saves, and her guns are let go.
+  game.leave(a, now);
+  assert.equal(game.running(now), true, "ticking for whoever is still here");
+  assert.equal(game.step(now + 29000), false);
+  assert.equal(game.step(now + 30000), true);
+  assert.deepEqual([game.state().ships.map((r) => r[1]), game.state().guns], [["row"], []], "only the rowboat is left");
+  // The last player gone, no tick is left to save: neither the object nor a record written before brings her back later.
+  const last = keep.create();
+  last.join(a, now); last.message(a, keep.parse({ t: "ship", k: "small", x: 10, z: 0, yaw: 0, v: 0, hp: 3, sink: -1, helm: 1 }), now);
+  const saved = last.save(); last.leave(a, now);
+  last.join(b, now + 30000);
+  assert.deepEqual(last.state().ships, []);
+  const early = keep.create(), late = keep.create();
+  early.restore(saved, now + 5000); late.restore(saved, now + 30000);
+  assert.deepEqual([early.state().ships.length, late.state().ships.length], [1, 0], "a restart keeps her only while her captain may still be aboard");
+});
+
+test("rule: a page that knows the land's enemies by another list is sent none of them and strikes none", () => {
+  const F = globalThis.BL.keepFoesSim, f = F.posts().findIndex((p) => p.kind === "green"), q = F.posts()[f].post;
+  const game = keep.create(), a = { id: 1 }, old = { id: 2 }, older = { id: 3 };
+  for (const p of [a, old, older]) game.join(p);
+  game.message(a, keep.parse({ t: "lv", lv: 1, posts: F.posts().length }));
+  game.message(old, keep.parse({ t: "lv", lv: 1, posts: F.posts().length + 15 }));
+  game.message(older, keep.parse({ t: "lv", lv: 1 }));
+  game.message(a, keep.parse({ t: "pos", x: q.x + 6, y: q.y, z: q.z }));
+  game.step(1e6); game.step(1e6 + 100);
+  assert.ok(game.stateFor(a).land.rows.some((r) => r[0] === f), "a page of this list is sent them");
+  for (const p of [old, older]) {
+    assert.equal(JSON.parse(JSON.stringify(game.stateFor(p))).land, undefined, "no word of them at all, so it runs its own");
+    game.message(p, keep.parse({ t: "fhit", f, n: 64, mine: true }));
+  }
+  assert.ok(!game.state().land.ev.some((e) => e[1] === "die"), "nor does its blow land");
+  game.message(a, keep.parse({ t: "fhit", f, n: 64, mine: true }));
+  assert.ok(game.state().land.ev.some((e) => e[1] === "die"));
 });
 
 test("contract: the Keep hands on where each ship was struck and where each player stands aboard her, checked", () => {
@@ -249,7 +296,7 @@ test("rule: one ship and one rowboat a player, kept an hour past their last use 
   // A restart keeps the ship (steered by nobody) and, past the quest's ten minutes, not the quest.
   const data = game.save(), again = keep.create();
   assert.ok(data, "a ship lying about is a record");
-  assert.equal(again.restore(data, now + 20 * 60000, now), true);
+  assert.equal(again.restore(data, JSON.parse(data).ships[0].at + 10000, now), true);
   assert.deepEqual(again.state().ships.map((r) => [r[0], r[1], r[8], r[9]]), [[1, "small", 0, "Ann"]]);
   assert.equal(keep.keepMs, 60 * 60000, "the record outlasts its players an hour");
 });
@@ -317,6 +364,7 @@ test("rule: a hit on a sleeping raider is sent round and saved, and one saved pa
 test("rule: the Keep runs the land's enemies for whoever stands near them, and names whose blow brought one down", () => {
   const game = keep.create(), a = { id: 1 }, b = { id: 2 }, F = globalThis.BL.keepFoesSim;
   game.join(a); game.join(b);
+  for (const p of [a, b]) game.message(p, keep.parse({ t: "lv", lv: 1, posts: F.posts().length }));
   assert.deepEqual(game.state().land.rows, [], "nobody stands near any: none is sent");
   // Player 1 a few metres from Outpost Island's green skeleton, on its ground: it wakes and comes for them.
   const f = F.posts().findIndex((p) => p.kind === "green"), green = game.debug.land.foes[f], q = F.posts()[f].post;

@@ -8622,7 +8622,7 @@
   // mended on this page, its hull this page's to say, and told to the land (`shareShip`); every other player's within
   // `SHOW` m is a copy put out from the page's pool (`POOL` of each kind) and eased to where its owner's page says it
   // lies (`shipsSync`), nobody's helm here but anyone's to walk aboard, ride and man a gun of. One sunk, or whose owner
-  // is off her (`shareShip`; the land's object drops her as they leave it, worker/src/games/keep.js), is gone: another
+  // is off her (`shareShip`; the land's object drops her soon after their page is gone, worker/src/games/keep.js), is gone: another
   // is taken from any dock. A ship's emblem is its owner's head (`shipEmblem`).
   const POOL = { small: 4, large: 3, galleon: 2 }, SHOW = 400, TTL = 60 * 60000, SHIP_USE = 60;
   const REMOTE_SAIL = { ease: 6, every: 0.1, far: 30 };
@@ -8764,6 +8764,9 @@
     if (!w) return;
     const g = w.at, S = w.sail, cave = people && people.player, helm = s.sail === w, use = !helm && (onDeck(w, cave) || (!!s.gunner && s.gunner.w === w));
     if (!helm && !use && S.sink < 0 && cave && offShip(s, w, cave)) { retireShip(s, w); return; }
+    // With the link down she is told of the moment it is back, before the land gives her up.
+    const net = BL.keepLink.net;
+    if (!net || net.state !== "live") { shipSent = null; return; }
     const P = shipSent, moved = !P || Math.abs(g.x - P.x) > 0.05 || Math.abs(g.z - P.z) > 0.05 || Math.abs(g.yaw - P.yaw) > 0.01 || S.hp !== P.hp || (S.sink >= 0) !== (P.sink >= 0) || helm !== P.helm || use !== P.use;
     if (shipWait > 0 || !(helm || use || moved || useWait <= 0)) return;
     // Her rings go with her (`dm`), so her crew and everyone near mend where she was struck.
@@ -11751,7 +11754,7 @@
       if (Array.isArray(s.arms)) { arms.clear(); for (const r of s.arms) if (Array.isArray(r) && r.length === 3) arms.set(r[0], { t: "arm", id: r[1], level: r[2] }); }
     };
     const sendArm = () => { if (net && net.state === "live" && armed) net.send({ t: "arm", ...armed }); };
-    const sendLevel = () => { if (net && net.state === "live") { net.send({ t: "lv", lv: BL.keepProgressStore.progress.level }); told = true; } };
+    const sendLevel = () => { if (net && net.state === "live") { net.send({ t: "lv", lv: BL.keepProgressStore.progress.level, posts: POSTS.length }); told = true; } };
     const heard = (s) => {
       if (!s) return;
       roster(s);

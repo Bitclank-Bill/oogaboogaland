@@ -2276,9 +2276,9 @@
     yield* wall(2).steps(slice);
     yield* wall(3).steps(slice);
     yield* tower(0).steps(slice);
-    yield* tower(1).steps(slice);
     yield* tower(2).steps(slice);
     yield* tower(3).steps(slice);
+    for (const t of [0, 1]) { yield* pause(slice); emberShaft(t); }
     yield* gatehouse.steps(slice);
     yield* keep.steps(slice);
     yield* keepSpire.steps(slice);

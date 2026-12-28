@@ -108,6 +108,8 @@
     const halls = [Object.freeze({ zone: "byzantine-keep.halls", x: 0, z: 0 })];
     for (let i = 0; i < 6; i++) halls.push(Object.freeze({ zone: `byzantine-keep.h${i}`, x: 200 + i * 160, z: 0 }));
     halls.push(Object.freeze({ zone: "byzantine-keep.hcave", x: 1195, z: 0 }));
+    // Shards' caves, gone: a page from before may still report from them.
+    halls.push(Object.freeze({ zone: "byzantine-keep.hshards", x: 1356, z: 0 }));
     // Outpost Island's eight towers' insides, past the caves (keep-halls-layout.js `OUTPOST_X`).
     for (let i = 6; i < 14; i++) halls.push(Object.freeze({ zone: `byzantine-keep.h${i}`, x: 1600 + (i - 6) * 160, z: 0 }));
     // Cold Storj's great cave, past them (keep-halls-layout.js `STORJ_CAVE`), from its middle.
