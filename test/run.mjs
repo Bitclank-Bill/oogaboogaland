@@ -57006,11 +57006,17 @@ const voiceFailureChecks = async () => {
   hq.state.changingZone = false; hq.state.room = "live"; hq.state.zone = "hq";
   const joiningHq = hq.V.restart(true); await settle();
   const early = hq.V.stats.enabled && hq.calls.includes("publish") && !hq.calls.includes("live");
+  hq.V.setPeers([], [], 1);
+  const muted = !hq.track.enabled;
+  hq.V.toggle();
+  const speaking = hq.track.enabled;
+  hq.V.toggle();
+  const obeyed = muted && speaking && !hq.track.enabled;
   allowMic(); await joiningHq; await settle();
   const fresh = hq.pcs.length === before + 2 && hq.V.stats.publishing && hq.V.stats.muted && !hq.track.enabled;
   hq.V.dispose();
   record("regression: HQ prepares fresh connections during admission and restores listening while the muted microphone negotiates",
-    quiet && early && fresh && prepared.every(pc => pc.connectionState === "closed"), JSON.stringify({ quiet, early, fresh }));
+    quiet && early && obeyed && fresh && prepared.every(pc => pc.connectionState === "closed"), JSON.stringify({ quiet, early, obeyed, fresh }));
   for (const why of ["failed", "disconnected"]) {
     const recovery=page(); await recovery.V.enable(); recovery.V.setMuted(true); await settle();
     const pc=recovery.pcs.filter(p=>p.connectionState!=="closed").at(-1);
@@ -57207,7 +57213,7 @@ const voiceHearingChecks = async () => {
     const remotes=new Map([[2,remote("near","factory",3,0)],[3,remote("mid","factory",0,15)],[4,remote("hall","factory.hall",1,0)],[5,remote("new","factory",2,0,false)]]);
     const state={room:"live",connectionToken:"synthetic",me:{id:71,login:"listener"},zone:"factory",self:{x:0,y:0,z:0,zone:"factory"},tableVoices:new Set()};
     const track={enabled:true,stop(){},clone(){return {enabled:true,stop(){}};}},stream={getAudioTracks:()=>[track],getTracks:()=>[track]};
-    class Pc {constructor(){this.connectionState="connected";this.iceGatheringState="complete";this.localDescription={sdp:"v=0\r\na=candidate:1 1 udp 2122260223 127.0.0.1 9 typ host\r\n"};}addTransceiver(){return {mid:"0"};}async createOffer(){return {};}async createAnswer(){return {};}async setLocalDescription(){}async setRemoteDescription(){}addEventListener(k,fn){if(k==="track")onTrack=fn;}removeEventListener(){}getTransceivers(){return [];}close(){}}
+    class Pc {constructor(){this.connectionState="new";this.iceGatheringState="complete";this.localDescription={sdp:"v=0\r\na=candidate:1 1 udp 2122260223 127.0.0.1 9 typ host\r\n"};}addTransceiver(){return {mid:"0"};}async createOffer(){return {};}async createAnswer(){return {};}async setLocalDescription(){}async setRemoteDescription(sdp){this.remoteDescription=sdp;this.connectionState="connected";}addEventListener(k,fn){if(k==="track")onTrack=e=>{this.connectionState="connected";fn(e);};}removeEventListener(){}getTransceivers(){return [];}close(){this.connectionState="closed";}}
     // A real element throws on a volume outside 0..1 or not a number, and iOS's also ignores any it is given.
     const volume=o=>Object.defineProperty(o,"volume",{get(){return o.level;},set(v){if(!(v>=0&&v<=1))throw new TypeError(`volume ${v}`);if(!ios)o.level=v;}});
     class Audio {constructor(){this.muted=false;this.level=1;this.srcObject=null;volume(this);els.push(this);}pause(){}play(){return Promise.resolve();}}
@@ -57369,12 +57375,14 @@ const voiceHearingChecks = async () => {
   solo.linked.add(2);
   solo.remotes.get(2).voice = true;
   await solo.V.enable(); solo.V.setPeers([], [], 1); await settle();
-  const talking = solo.V.crossing(solo.linked) && solo.track.enabled;
-  solo.V.resumed([], true);
+  const talking = solo.V.inspect().receive === "new" && solo.V.crossing(solo.linked) && solo.track.enabled;
+  solo.V.resumed([], true); await settle();
+  const uninterrupted = solo.V.stats.publishing && solo.track.enabled && !solo.V.stats.reconnecting &&
+    solo.ops.filter(op => op === "publish").length === 1 && solo.ops.filter(op => op === "session").length === 2 && !solo.ops.includes("pull");
   solo.V.setPeers([], [], 1); solo.linked.clear();
   const alone = solo.V.crossing(solo.linked) && !solo.track.enabled;
   record("regression: the only speaker keeps sending to a linked listener in the lift and drops unlinked listeners",
-    talking && alone && solo.captures === 1, JSON.stringify({ talking, alone }));
+    talking && uninterrupted && alone && solo.captures === 1, JSON.stringify({ talking, uninterrupted, alone, ops: solo.ops }));
   solo.V.dispose();
   // Overhearing: standing in the main island's public conversation, a page that has not joined voice opens a receive
   // session by itself, marked passive for the room, after a first gesture; it captures nothing, reads as no voice state,

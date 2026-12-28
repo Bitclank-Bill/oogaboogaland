@@ -1374,7 +1374,7 @@
   // The footer's button: join, then mute and unmute. An Unmute while a returning visitor connects waits for that.
   const toggle = () => {
     // While a speaker's voice is coming back the button is still their mute: it sets how they land.
-    if (recover && recover.wanted) { recover.muted = stats.muted = !recover.muted; recover.at = Date.now(); emit(); return; }
+    if (recover && recover.wanted) { recover.muted = stats.muted = !recover.muted; recover.at = Date.now(); gate(); emit(); return; }
     // The Studio room decides who may speak. Show its sound and seat
     // choices before asking for a device or trying to publish.
     if (!stats.publishing && BL.net.state.zone === STUDIO_ZONE) { BL.studioSession?.openAudio(); return; }
@@ -1597,8 +1597,10 @@
     window.clearTimeout(crossingTimer);
     crossingTimer = 0;
     const still = (pc) => !pc || pc.connectionState === "connected";
+    // A speaker with only listen-only partners has never negotiated a receiver.
+    const idle = subPc?.connectionState === "new" && !subPc.remoteDescription && !subs.size;
     if (!up() || recover || stats.joining || passiveOpening || BL.net.state.voiceElsewhere ||
-        !subPc || !still(subPc) || !still(pubPc) || stats.publishing && publishing === false) {
+        !subPc || (!idle && !still(subPc)) || !still(pubPc) || stats.publishing && publishing === false) {
       restart(true);
       return;
     }

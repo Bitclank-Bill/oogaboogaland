@@ -125,8 +125,9 @@ export class Directory {
       // Project each field explicitly. Authorization and provider references never enter this directory.
       const v = !p.until && !p.held && p.voice;
       // Deliver a travel hold only to the opposite floor, with the private
-      // withdrawal of a matching route. No hold or route on the public row.
-      if (same && p.held && p.lift?.until > now && old.route?.gen === p.lift.gen && !old.route.paused) {
+      // withdrawal of a matching route. On wake we have no previous row.
+      // The other floor still checks its own route and subscription.
+      if (p.held && p.lift?.until > now && (!old || same && old.route?.gen === p.lift.gen && !old.route.paused)) {
         const { to, gen, until } = p.lift;
         if (!lifts.has(to)) lifts.set(to, []);
         lifts.get(to).push({ id, from: p.source, to, gen, until });

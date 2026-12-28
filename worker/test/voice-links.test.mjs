@@ -832,7 +832,7 @@ test("contract: two real Rooms resolve outside microphones, require a mutual lin
 
 test("regression: the listener staying on a casino floor keeps the same linked track for a round trip, never a new grant", async t => {
   const casino = "emberden-casino", aquarium = "emberden-aquarium";
-  const returns = ["round trip", "roster first", "liveness first", "listen only", "disconnect"];
+  const returns = ["round trip", "roster first", "cold directory", "liveness first", "listen only", "disconnect"];
   for (const outcome of [...returns, "unlink", "paused", "replaced", "timeout"]) {
     // Each simulated trip owns its clock, including its source's seat expiry.
     t.mock.timers.reset();
@@ -911,7 +911,7 @@ test("regression: the listener staying on a casino floor keeps the same linked t
       returning.seat = { ...speaker.seat, source: aquarium };
       const rooms = new Map([["island", island], [casino, room], [aquarium, floor]]);
       const binding = { getByName: name => rooms.get(name) };
-      const directory = new Directory(binding, 1, [casino, aquarium]);
+      let directory = new Directory(binding, 1, [casino, aquarium]);
       floor.env = room.env = { ...room.env, SITE_ROSTER_ENABLED: "1", DESTINATION_CASINO: "1",
         ROOM: binding, ROSTER: { getByName: () => ({ changed: name => directory.invalidate(name) }) } };
       room.roster = roomRoster(room);
@@ -919,6 +919,7 @@ test("regression: the listener staying on a casino floor keeps the same linked t
       await floor.siteLinkRefresh();
       assert.deepEqual(await directory.flush(), []);
       announced();
+      if (outcome === "cold directory") directory = new Directory(binding, 100000001, [casino, aquarium]);
       floor.hold(returning, { said: outcome === "disconnect" ? "socket" : "travel" });
       if (outcome === "liveness first") {
         assert.deepEqual(floor.siteVersions(), [], "a hold cannot verify a new pull");

@@ -121,12 +121,16 @@ between rosters. Nearby floor audio stops on departure.
 
 The old floor can report the travel hold before the new socket arrives.
 The directory passes the deadline privately to the other floor in the
-same update that withdraws the old route. A liveness check that runs
-first can carry the same notice. The receiving floor matches the old
-route and publication before removing them from the plan for new pulls.
+same update that withdraws the old route, including its first snapshot
+after waking with no previous rows. A liveness check that runs first can
+carry the same notice. The receiving floor matches its own old route and
+publication before removing them from the plan for new pulls.
 An ordinary disconnect gives no such notice. During admission both forms
 of voice announcement wait for welcome so a temporary empty list cannot
-silence transferred tracks.
+silence transferred tracks. A speaker whose partners only listen can
+keep an untouched receiver alongside the connected microphone. With no
+receive tracks, the floors wait for a listener count only if the Commons
+snapshot shows a mutual link.
 
 The HQ boundary still requires fresh media sessions. The browser can gather
 connection candidates during admission without attaching a microphone.
