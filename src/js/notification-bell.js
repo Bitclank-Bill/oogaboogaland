@@ -6,7 +6,8 @@
 // which reads them all (signed out, which has none of them, the list says what signing in brings, with Sign in where
 // the page has a backend): the reviews are marked seen and each counted tab is told it was looked at
 // (`sheet.acknowledge`), as opening it would. An island row opens its tab; a review row opens the review on GitHub in a
-// new tab; × removes a review and Clear all removes every review. A new review rings the bell, chimes softly at the
+// new tab. × removes a review. Clear all clears reviews, read island lines and any optional backup reminder.
+// Publishing problems stay pinned. A new review rings the bell, chimes softly at the
 // game sounds' level and is read out politely; the island's own notices already toast. Other tabs of this browser
 // follow the reviews over a BroadcastChannel. Nothing runs on a timer: reviews are read on sign-in, on each room welcome
 // (a page back from a dropped socket picks up what it missed) and when a tab shown again has not read them for a minute.
@@ -473,14 +474,15 @@
       if (e.target.closest("a.notification-link")) window.setTimeout(() => close(false), 0);
     };
     const onClear = () => {
-      // A backup reminder alone is local. Never delete reviews that the bell hasn't loaded.
+      island = []; unpopAll();
+      // A backup reminder alone is local. Only request deletion when the list includes reviews.
       if (reviews.length) {
-        reviews = []; island = []; unpopAll();
-        paintButton(); render();
+        reviews = [];
         channel?.postMessage({ account, cleared: true });
         if (!fixture) api("/api/reviews", { method: "DELETE" }).catch(() => {});
       }
-      move.dismiss();
+      if (move.dismissible) move.dismiss(); // onChange repaints the bell and list.
+      else { paintButton(); render(); }
       panel.focus({ preventScroll: true });
     };
     // Another tab of this browser, on the same account: a review it heard, saw or removed.

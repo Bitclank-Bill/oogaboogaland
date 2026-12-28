@@ -124,7 +124,7 @@ Folded under it, for a player with no agent, where the Worker can save to reposi
   page, and each one gets an orange dot while the list stays open. Each counted panel hears `sheetview`
   (`sheet.acknowledge`), just as opening the panel would, so `players.js`, `chat.js` and `cloud-panel.js` clear their own
   counts. The island lines that were read move into the list's snapshot, newest first, at most 12, with an "N earlier"
-  line for the rest. They stay there until the next lines arrive or the page closes.
+  line for the rest. The snapshot clears when the bell closes or the owner presses **Clear all**.
 - **Island rows** are buttons. Each shows how long ago its line was heard (a run of messages, its latest), as a review
   row does; the "N earlier" line and the pop-up cards show none. Pressing one closes the list and opens that panel
   (`sheet.selectTab`).
@@ -145,8 +145,8 @@ Folded under it, for a player with no agent, where the Worker can save to reposi
     | Watchtower, anything that mentions malicious code | Possible malicious code | red |
 
   - a × button that removes that review.
-- **Clear all** removes every review and dismisses an optional backup reminder if shown.
-  Clearing only the reminder sends no review deletion request.
+- **Clear all** removes every review, clears read island lines and dismisses an optional
+  backup reminder if shown. With no reviews in the list it sends no deletion request.
 - **A new review** rings the bell (no animation under reduced motion) and plays a soft two-note chime. The chime plays only
   after the page has had a gesture, at the game sounds' level, and never while muted. An `aria-live` line says it
   politely, for example "New review on #1125: 10 required fixes". Island notices do not ring, because they already toast.

@@ -1310,6 +1310,7 @@ test("regression: a page loaded after the message was copied looks for the repos
 
   // A live custom body can have no recoverable source. Dismissal stops the handoff, but a
   // Check now already in flight must still be able to pin a newly discovered error.
+  toasts.length = 0;
   const optional = { ...published, migrationProgress: { live: true },
     migration: { standard: 2, named: "Ooga", source: false, files: { ...files, "portrait.png": true } } };
   reply = optional;
@@ -1328,8 +1329,8 @@ test("regression: a page loaded after the message was copied looks for the repos
   assert.equal(notice.node, null);
   assert.equal(tick, null);
   assert.equal(saved.has("oogaboogaland.move-asked.7"), false);
-  assert.equal(toasts.length, 1, "dismissal never claims a backup was found");
   await checking;
+  assert.deepEqual(toasts, [], "dismissal never claims a backup was found");
   dismiss.click();
   notice.dismiss();
   assert.ok(notice.needed && !notice.dismissible && !button("move-dismiss"));
