@@ -7,11 +7,13 @@ until the pilot is enabled. Existing settings, door assignments and the
 ## Publication pilot
 
 The Worker switch `PERSONAL_ROOM_ART=1` requires bedroom editing, access,
-privacy and interiors. The unified release configurations request it for
-ordinary staged and production deploys. The migration or a merge alone does
-not activate it. Use an isolated staging window and verify the matched Worker,
+privacy and interiors. Staging requests it for the hosted pilot; production remains off until a
+separately verified activation. The migration or a merge alone does not activate it. Use an isolated staging window and verify the matched Worker,
 client and hosted acceptance before the first production rollout. Setting it
 to 0 disables artwork without taking away a bedroom claim or private layouts.
+Imported historical assignments retain their previous tenure until relinquished;
+new claims follow the normal inactivity rule. Existing open tabs retain the
+39-door reading; reload to see all 42 doors.
 For a disposable pilot account on an enabled Worker, use the following steps.
 
 1. Claim a permanent eligible bedroom with the existing standard 2

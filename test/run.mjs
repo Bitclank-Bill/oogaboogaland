@@ -24523,7 +24523,7 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const sleep = bed.sleep, boxes = bed.collisionBoxes, count = H.solids.props.stats.nodes, seats = () => H.seats.filter(s => s.hearthChair);
     const claim = async rooms => {
       const saved = window.fetch;
-      window.fetch = (path, options) => path === "/api/characters/published?rooms=1"
+      window.fetch = (path, options) => path === "/api/characters/published?rooms=1&unified=1"
         ? Promise.resolve(Response.json({ keys: [key], rooms, now: Math.floor(Date.now() / 1000) })) : saved(path, options);
       try { await H.mainRooms.refresh(); } finally { window.fetch = saved; }
       B.advance(.1, 1 / 30);
@@ -24803,7 +24803,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     // would otherwise leave the room and clear focus while a response streams.
     const feed = data => ({ ok: true, json: async () => structuredClone(data) });
     window.fetch = async (path, options) => {
-      if (path === "/api/characters/published?rooms=1") return feed({ keys, now, rooms, denReserved,
+      if (path === "/api/characters/published?rooms=1&unified=1") return feed({ keys, now, rooms, denReserved,
         vacant: vacant.filter(k => !rooms.some(r => r.key === k)) });
       if (path !== "/api/characters/repo/room") return saved(path, options);
       if (!options?.body) return feed({ custom, ...account });
@@ -24969,7 +24969,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const meta = node.geometry.roomLifehashSign, code = meta.hash.slice(0, 8).toUpperCase();
       const beds = H.mattresses.filter((bed) => bed.room === room);
       const hanging = H.hangingSigns.includes(door);
-      const mounted = beds.length === 1 ? !hanging && node.position.y === room.floor + 4 : hanging && meta.lines[0] === code;
+      const mounted = door.originalRoom && !door.unified ? !hanging && node.position.y === room.floor + 4 : hanging && meta.lines[0] === code;
       return { code, sign: meta.lines[0], count: beds.length, mounted, ids: beds.map(bed => bed.restId),
         match: !!room.roomKey && beds.every((bed) => H.bedsById[bed.restId] === bed && bed.roomKey === room.roomKey && bed.sheet.pattern.hash === meta.hash) };
     });
@@ -25030,19 +25030,19 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const dial0 = office.den.dial.rotation.y;
     __ooga.advance(0.25, 1 / 60);
     const poked = { lampOn: office.den.lampOn, glow: office.den.shades[0].glow, ringing: office.den.ringUntil > 0, moved: office.den.dial.rotation.y !== dial0 };
-    return { rooms, doors, bed8: beds(8).length, bed6: beds(6).length, bunks: bunkRooms.size, boxes: before.join() === [...beds(8)[0].collisionBoxes].join(), standAt, bunk: !!beds(8)[0].bunk, solids: solids === H.solids.props.stats.nodes, hidden, picks, lampHit, phoneHit, poked, denKind: den.kind, shown: office.den.shown };
+    return { rooms, doors, bed8: beds(8).filter(b => b.node.visible).length, bed6: beds(6).filter(b => b.node.visible).length, bunks: bunkRooms.size, boxes: before.join() === [...beds(8)[0].collisionBoxes].join(), standAt, bunk: !!beds(8)[0].bunk, solids: solids === H.solids.props.stats.nodes, hidden, picks, lampHit, phoneHit, poked, denKind: den.kind, shown: office.den.shown };
   })()`);
   const office = r.rooms.find((room) => room.kind === "office"), den = r.rooms.find((room) => room.kind === "den");
   // Existing signs must follow their beds across moves and reordering. The three fitted rooms are singles.
   const original = ["9EA934A5", "B0678865", "45431C0C", "AA6A034D", "DEA95991", "449256EA",
     "4B5C768F", "E850EE95", "77296A74", "DD63F472", "462A54F1", "D31899CE", "3D3C7381", "B126710A", "9F6320F3", "45BAAB50"];
-  const singles = ["45431C0C", "3D3C7381", "9F6320F3"], doors = new Map(r.doors.map((d) => [d.code, d]));
+  const doors = new Map(r.doors.map((d) => [d.code, d]));
   // In the original network order, retired rooms leave both slots empty.
   const retired = new Set([6, 7, 42, 43, 44, 45, 62, 63, 64, 65, 80, 81, 90, 91, 92, 93]);
-  const retained = Array.from({ length: 97 }, (_, i) => i + 1).filter(id => !retired.has(id));
+  const retained = Array.from({ length: 97 }, (_, i) => i + 1).filter(id => !retired.has(id)).flatMap(id => ({5:[5,99],26:[26,100],29:[29,101]})[id] || [id]);
   record("hq office: original doors retain their LifeHash and sleeping places on every tier",
     r.doors.flatMap(d => d.ids).join() === retained.join() &&
-    doors.size === 42 && !doors.has("3C857AB8") && doors.size === r.doors.length && r.doors.reduce((n, d) => n + d.count, 0) === 81 && r.doors.every((d) => d.match && d.mounted) && original.every((key) => doors.get(key)?.count === (singles.includes(key) ? 1 : 2)),
+    doors.size === 42 && !doors.has("3C857AB8") && doors.size === r.doors.length && r.doors.reduce((n, d) => n + d.count, 0) === 84 && r.doors.every((d) => d.match && d.mounted) && original.every((key) => doors.get(key)?.count === 2),
     JSON.stringify(r.doors));
   record("hq office: the office and den show their owners and retain their original LifeHashes and single beds",
     office && office.index === 8 && office.code === "9F6320F3" && office.sign === "DickWhitmanBTC" &&
@@ -25184,7 +25184,7 @@ const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHas
     BL.scene.updateWorld(BL.scenes.hub.root);
     const board = along(den.group, (x, y, z) => Math.abs(x - bx) < 0.7 && y > 0.3 && y < 1.05 && z > top + 0.02)[0];
     const gear = [who.parts.club, who.parts.gun, who.jet.node].map((n) => n.parent === who.sleepWeapons && who.sleepWeapons.visible && along(n).map((z) => +z.toFixed(3)));
-    return { index: room.index, basement: room.basement, sign: meta.lines[0], code: meta.hash.slice(0, 8).toUpperCase(), beds: beds.length, bunk: !!beds[0].bunk, standAt: beds[0].standAt || null,
+    return { index: room.index, basement: room.basement, sign: meta.lines[0], code: meta.hash.slice(0, 8).toUpperCase(), beds: beds.filter(b => b.node.visible).length, bunk: !!beds[0].bunk, standAt: beds[0].standAt || null,
       boxes: before.join() === [...beds[0].collisionBoxes].join(), solids: solids === H.solids.props.stats.nodes, hidden, shown, picks,
       tip, news, notice: notice > 0, after, wardrobeHit, portraitHit, opened, againHit, closed, away, again, back, sleep: { asleep: who.state === "sleeping", top: +top.toFixed(3), board: +board.toFixed(3), gear } };
   })()`);
@@ -35344,7 +35344,7 @@ const roomBanner = phone => ({ name: "room banner", why: "regression: the folded
       });
     try {
       net.characterRepos = true;
-      window.fetch = async (path, options) => path === "/api/characters/published?rooms=1"
+      window.fetch = async (path, options) => path === "/api/characters/published?rooms=1&unified=1"
         ? { ok: true, json: async () => ({ rooms: [], keys: [room.roomKey] }) } : saved(path, options);
       await rooms.refresh();
       rooms.step(-1, room.entrance, room.floor);
@@ -49920,7 +49920,7 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
       const feed = BL.bedroomInteriors.fixture(), row = feed.rooms[0], saved = window.fetch;
       row.layout.study = true;
       row.layout.shelf.fill("none");
-      window.fetch = (path, options) => path === "/api/characters/published?rooms=1"
+      window.fetch = (path, options) => path === "/api/characters/published?rooms=1&unified=1"
         ? Promise.resolve(Response.json(feed)) : saved(path, options);
       try { await H.mainRooms.refresh(); } finally { window.fetch = saved; }
       const room = H.rooms.find(r => r.roomKey === row.key), seat = H.mainRooms.sites.get(room).group.interiors.sleepSeat;

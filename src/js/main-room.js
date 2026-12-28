@@ -896,11 +896,11 @@
       try {
         const reporter = BL.net.state.bedReporter;
         readingBeds = reporter;
-        let shared = !fresh && !reporter && await BL.roomFeeds?.read("rooms", 15000);
+        let shared = !fresh && !reporter && await BL.roomFeeds?.read("rooms-v2", 15000);
         if (shared && BL.roomFeeds.at(shared) <= freshAfter) shared = null;
         // The room can take seconds to answer: ask the Worker only for a visitor still here.
         if (stale()) return;
-        const feed = preview ? BL.bedroomInteriors.fixture() : shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
+        const feed = preview ? BL.bedroomInteriors.fixture() : shared || await read("/api/characters/published?rooms=1&unified=1", { "x-ooga-revisions": "1" });
         // `now` is the server's clock when the list was read, which for a shared one was a while ago.
         const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant, feed.denReserved, feed.unifiedBedrooms]);
         let account = user === claimOf ? claim : null;

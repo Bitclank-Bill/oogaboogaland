@@ -1954,3 +1954,19 @@ test("regression: a valid room still allows Studio to repair a malformed charact
   assert.equal(reply.status, 200);
   assert.equal(gh.writes.length, 1);
 });
+
+test("full bedroom feed keeps old 39-door tabs readable and v2 shows all 42", async t => {
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  t.after(() => DB.raw.close());
+  const {roomKeys} = await import("../src/main-room.js");
+  DB.raw.exec("DELETE FROM bedroom_legacy");
+  for (const [i,key] of roomKeys.entries()) {
+    DB.raw.prepare("INSERT INTO players(id,login,created_at,last_login_at) VALUES (?,?,1,1)").run(5000+i,"resident"+i);
+    DB.raw.prepare("INSERT INTO character_repos(player_id,repo_id,checked_at) VALUES (?,?,1)").run(5000+i,6000+i);
+    DB.raw.prepare("INSERT INTO main_room_claims VALUES (?,?,?,?)").run(key,5000+i,6000+i,JSON.stringify({format:1,room:key}));
+  }
+  const env={DB,CHARACTER_REPOS:"1",BEDROOM_EDITOR:"1",SITE_ORIGIN:"https://site.test"};
+  const feed=async suffix=>{const url=new URL("/api/characters/published?rooms=1"+suffix,env.SITE_ORIGIN);return (await handleCharacterRepos(new Request(url),env,url)).json();};
+  assert.equal((await feed("")).rooms.length,39);
+  assert.equal((await feed("&unified=1")).rooms.length,42);
+});

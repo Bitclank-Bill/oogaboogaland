@@ -4487,7 +4487,7 @@
       const homes = new Map(), displaced = [];
       for (const bed of bedrolls) {
         const site = sites.get(bed.room);
-        const privateRoom = !!site || !!bed.originalOwner || Array.isArray(vacant) && !vacant.includes(bed.roomKey);
+        const privateRoom = !!site || !!bed.originalOwner || !!bed.oldFixed || Array.isArray(vacant) && !vacant.includes(bed.roomKey);
         // Keep the two stock anchors private even when the ladder is
         // unfolded. Only the lower one is ever in the NPC home map.
         bed.interior = site?.group?.interiors;

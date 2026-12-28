@@ -79,8 +79,8 @@
     }
     root.visible = true;
     return (c, s) => {
-      walls[0].visible = s > 0;
-      walls[1].visible = s < 0;
+      walls[0].visible = s < 0;
+      walls[1].visible = s > 0;
       walls[2].visible = c >= 0;
       walls[3].visible = c < 0;
     };

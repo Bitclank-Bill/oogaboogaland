@@ -135,6 +135,7 @@ export const inactiveRooms = async (env, key = null, actor = null) => {
     FROM main_room_claims m JOIN players p ON p.id = m.player_id
     WHERE (?1 IS NULL OR m.room_key = ?1) AND p.id <> ?2 AND p.banned_at IS NULL
       AND ${latest} > 0 AND ${latest} < ?3 AND ${full}
+      AND NOT EXISTS (SELECT 1 FROM bedroom_assignment_protection WHERE player_id = p.id)
       AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = m.room_key AND expires_at > unixepoch())`)
     .bind(key, actor || -1, now - inactive).all();
   const available = new Map();
@@ -152,7 +153,8 @@ export const inactiveRooms = async (env, key = null, actor = null) => {
 // Recheck the still-current occupant, capacity and local activity inside
 // the same write that grants exclusive rights, after the external read.
 const mayReplace = (id) => `(${full} AND EXISTS (SELECT 1 FROM players p
-  WHERE p.id = ${id} AND p.banned_at IS NULL AND ${latest} < unixepoch() - ${inactive}))`;
+  WHERE p.id = ${id} AND p.banned_at IS NULL AND ${latest} < unixepoch() - ${inactive}
+    AND NOT EXISTS (SELECT 1 FROM bedroom_assignment_protection WHERE player_id = p.id)))`;
 const expire = db => db.prepare("DELETE FROM main_room_holds WHERE expires_at <= unixepoch()");
 
 // The same delete trigger as expiry settles the first valid backup atomically. Match the
@@ -186,7 +188,15 @@ export const publishRoom = (db, id, repo, layout, replaces = null, generation = 
     (SELECT 1 FROM character_repos WHERE player_id = ${id} AND sync_id = ${token}))`;
   if (layout === null) return [expire(db),
     db.prepare(`DELETE FROM main_room_backups WHERE player_id = ?1 AND ${live("?1", "?2")}`).bind(id, generation),
-    db.prepare(`UPDATE main_room_claims SET layout = NULL WHERE player_id = ?1 AND repo_id = ?2 AND ${live("?1", "?3")}`).bind(id, repo, generation)];
+    db.prepare(`UPDATE bedroom_layouts SET version = lower(hex(randomblob(16))), designs=json_set(designs,'$.retained',1)
+      WHERE player_id = ?1 AND ${live("?1", "?3")} AND EXISTS (
+        SELECT 1 FROM main_room_claims WHERE player_id = ?1 AND repo_id = ?2 AND player_id IN (185141343,85768073,289396684)
+        AND json_extract(layout,'$.builtIn') IS NULL)`).bind(id, repo, generation),
+    db.prepare(`UPDATE main_room_claims SET layout = CASE
+        WHEN player_id IN (185141343,85768073,289396684) THEN json_object('format',1,'room',room_key,'builtIn',
+          CASE player_id WHEN 185141343 THEN 'den' WHEN 85768073 THEN 'office' ELSE 'bedroom' END)
+        ELSE NULL END
+      WHERE player_id = ?1 AND repo_id = ?2 AND json_extract(layout, '$.builtIn') IS NULL AND ${live("?1", "?3")}`).bind(id, repo, generation)];
   const key = layout.room, data = JSON.stringify(layout);
   const eligible = `${live("?2", "?5")} AND EXISTS (SELECT 1 FROM character_repos WHERE player_id = ?2 AND repo_id = ?3)
     AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)

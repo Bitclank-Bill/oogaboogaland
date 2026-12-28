@@ -2448,8 +2448,22 @@
           addTarget(sign.node, { kind: "room-sign", roomSign: sign });
         }
         const mattress = headquarters.mattresses.find(bed => bed.room === sign.room && !bed.bunk);
-        if (mattress) mattress.node.visible = true;
+        if (mattress) {
+          mattress.node.visible = true;
+          const item = headquarters.lazyBeds.find(item => item.bed === mattress);
+          if (item) {
+            item.sign = sign.node;
+            if (item.geometry && !item.stone) item.stone = headquartersModels.roomStone(sign.node, item.geometry.mattress.sheet.pattern);
+            if (item.stone) item.stone.visible = item.near;
+          } else {
+            sign.unifiedStone ||= headquartersModels.roomStone(sign.node, mattress.sheet.pattern);
+            sign.unifiedStone.visible = true;
+          }
+        }
       } else if (sign.legacyGeometry) {
+        const item = headquarters.lazyBeds.find(item => item.bed.room === sign.room);
+        if (item) { item.sign = null; if (item.stone) { item.stone.parent && removeChild(item.stone.parent, item.stone); item.stone = null; } }
+        if (sign.unifiedStone) sign.unifiedStone.visible = false;
         sign.node.geometry = sign.legacyGeometry;
         Object.assign(sign.node.position, sign.legacyPosition);
         drop(headquarters.hangingSigns, sign);
@@ -2471,6 +2485,7 @@
   const assignRooms = (sites, vacant) => {
     const main = headquarters.mainRooms, unified = main.unifiedBedrooms;
     originalSigns(unified);
+    for (const bed of headquarters.mattresses) if (bed.legacyFixedUpper) bed.oldFixed = !unified;
     if (unified) {
       for (const site of headquarters.denSites) moveOriginal(site, main.originalRoom(site.kind) || null);
       for (const bed of headquarters.mattresses) {
@@ -2964,11 +2979,9 @@
       const lower = mattresses[mattresses.length - 1];
       if (LAZY_BEDDING) lazyBeds.push({ bed: lower, top: null, geometry: null, near: false, failed: false, sign: claim ? null : sign, stone: null });
       else if (!claim) headquartersModels.roomStone(sign, lower.sheet.pattern);
-      // The three original bedrooms have a fixed nameplate and a single bed.
-      if (claim) {
-        lower.originalOwner = lower.legacyOriginalOwner = claim.owner;
-        continue;
-      }
+      // Preserve the old owner metadata and every existing rest ID.
+      // The former fixed rooms have ordinary fold-away bunks now as well.
+      if (claim) lower.originalOwner = lower.legacyOriginalOwner = claim.owner;
       // Personal rooms fold the top away at runtime. Its seat number
       // stays in the network table even when the bunk is put away.
       const bunk = headquartersModels.BUNK;
@@ -2982,8 +2995,9 @@
       ladders.push({ x: lower.x + cx * ladder.x - sx * ladder.z, z: lower.z + sx * ladder.x + cx * ladder.z,
         nx: cx, nz: sx, bottom: lower.y, top: top.position.y + dimensions.surface, bunk: frame,
         width: ladder.width, gap: PLAYER_RADIUS - lip + 0.04, inset: lip + PLAYER_RADIUS });
-      mattresses.push({ ...lower, restId: lower.restId + 1, corner: "rear-left-upper", node: top, y: cave.floor + bunk.upper, sleeper: null, bunk: frame,
-        weaponsY: cave.floor, weaponsX: bunk.weaponsX });
+      mattresses.push({ ...lower, restId: ({5:99,26:100,29:101})[lower.restId] ?? lower.restId + 1, corner: "rear-left-upper", node: top, y: cave.floor + bunk.upper, sleeper: null, bunk: frame,
+        weaponsY: cave.floor, weaponsX: bunk.weaponsX, originalOwner: null, legacyOriginalOwner: null, legacyFixedUpper: !!claim, oldFixed: !!claim });
+      if (claim) { top.visible = false; frame.visible = false; }
       // Under the top bed no Ooga stands on the lower one, so it is taken and left from the spot beside it (`standAt`).
       lower.standAt = lower.walkAt;
       if (LAZY_BEDDING) lazyBeds[lazyBeds.length - 1].top = mattresses[mattresses.length - 1];

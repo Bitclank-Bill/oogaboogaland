@@ -1205,7 +1205,7 @@ const roomArt = async (db, row, shown, digest) => {
     return json({ revision: shown.revision, art: result.art }, 200, { "cache-control": "no-store" });
   return json({}, 404, { "cache-control": "no-store" });
 };
-const roomList = async (env, ctx, revisions, requested) => {
+const roomList = async (env, ctx, revisions, requested, unified) => {
   if (requested !== null && (!personalArt(env) || !DIGEST.test(requested)))
     return json({}, 404, { "cache-control": "no-store" });
   const results = await roomRows(env.DB, env);
@@ -1269,7 +1269,10 @@ const roomList = async (env, ctx, revisions, requested) => {
   // Hide the original B1 set for the lifetime of the standard claim,
   // including a hold or detached repository. Never publish saved choices.
   const denReserved = builds && results.some(row => row.claimant === DEN_OWNER);
-  return json({ rooms, now, keys, vacant, unifiedBedrooms: true, ...(denReserved ? { denReserved: true } : {}) }, 200, { "cache-control": "no-store" });
+  // Older open tabs have only 39 door handles. Never send more rows to
+  // their original feed; newer pages request the full 42-door shape.
+  const compatible = !unified && rooms.length > 39 ? rooms.filter(row => !["0,-7,23.25", "10.065472,-12.5,14.922676", "-3.434562,-12.5,17.669289"].includes(row.key)) : rooms;
+  return json({ rooms: compatible, now, keys, vacant, unifiedBedrooms: true, ...(denReserved ? { denReserved: true } : {}) }, 200, { "cache-control": "no-store" });
 };
 
 // Bytes at a digest are immutable, permission to serve them is rechecked.
@@ -1305,7 +1308,7 @@ const handlePublished = async (request, env, url, ctx, spend = () => allowed(env
   }
   if (url.pathname === "/api/characters/published" && url.searchParams.get("rooms") === "1") {
     if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
-    return roomList(env, ctx, revisions || request.headers.get("x-ooga-revisions") === "1", url.searchParams.get("interior"));
+    return roomList(env, ctx, revisions || request.headers.get("x-ooga-revisions") === "1", url.searchParams.get("interior"), url.searchParams.get("unified") === "1");
   }
   // Repository wardrobe owners opt in to showing the currently worn look
   // on the roster track too. Never return account IDs, choices declined or presets.

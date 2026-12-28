@@ -588,3 +588,19 @@ test("contract: The Den and a linked design share one door and only the owner se
   assert.equal((await profile(id)).saved, undefined);
   assert.equal((await feed()).denReserved, undefined);
 });
+
+test("missing room file or repository relink retains an imported original", async t => {
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  t.after(() => DB.raw.close());
+  const id=289396684, room="0,-7,23.25";
+  DB.raw.exec(`INSERT INTO players(id,login,created_at,last_login_at) VALUES(${id},'Cabin',1,1);
+    UPDATE character_repos SET repo_id=101 WHERE player_id=${id}`);
+  const initial = await ownerLayouts(DB,id);
+  assert.equal(initial.slots[initial.active].base.builtIn,"bedroom");
+  await DB.batch(publishRoom(DB,id,101,null));
+  assert.equal(JSON.parse(DB.raw.prepare("SELECT layout FROM main_room_claims WHERE player_id=?").get(id).layout).builtIn,"bedroom");
+  DB.raw.prepare("UPDATE character_repos SET repo_id=102 WHERE player_id=?").run(id);
+  const after=await ownerLayouts(DB,id);
+  assert.equal(after.slots[after.active].base.builtIn,"bedroom");
+  assert.ok(await editLayout(DB,id,{action:"select",room,index:after.active,version:after.version}));
+});

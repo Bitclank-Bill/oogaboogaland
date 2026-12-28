@@ -55,7 +55,7 @@ try {
     const incoming=${JSON.stringify(f)}, library=${JSON.stringify(lib)}, payload=${JSON.stringify(selectedArt)};
     const owner=${JSON.stringify(owner)}, key=${JSON.stringify(key)}, before=window.fetch;
     n.me={id:${id},login:owner}; n.characterRepos=true;
-    window.fetch=async(path,opts)=> path==="/api/characters/published?rooms=1" ? Response.json(incoming)
+    window.fetch=async(path,opts)=> path==="/api/characters/published?rooms=1&unified=1" ? Response.json(incoming)
       : path.startsWith("/api/characters/repo/room") ? Response.json({custom:true,home:key,offers:[],library})
       : path.startsWith("/api/characters/published?rooms=1&interior=") ? Response.json(payload) : before(path,opts);
     try {

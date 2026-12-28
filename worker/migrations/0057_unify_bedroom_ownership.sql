@@ -30,15 +30,15 @@ DROP TRIGGER legacy_backup;
 -- may keep their permanent door just like a detached standard claim.
 INSERT INTO character_repos (player_id)
 SELECT l.player_id FROM bedroom_legacy l JOIN players p ON p.id = l.player_id
-WHERE NOT EXISTS (SELECT 1 FROM character_repos r WHERE r.player_id = l.player_id)
+WHERE p.last_login_at > 0
+  AND NOT EXISTS (SELECT 1 FROM character_repos r WHERE r.player_id = l.player_id)
   AND NOT EXISTS (SELECT 1 FROM character_pending_erasure e WHERE e.player_id = l.player_id)
 ON CONFLICT DO NOTHING;
 
 -- Protect a built-in original as a private named choice, separate from
 -- the repository's Home. A previous private library is never overwritten.
 CREATE TRIGGER bedroom_import_original AFTER INSERT ON main_room_claims
-WHEN EXISTS (SELECT 1 FROM bedroom_legacy l WHERE l.player_id = NEW.player_id AND l.room_key = NEW.room_key)
-  AND json_extract(NEW.layout, '$.builtIn') IS NOT NULL
+WHEN json_extract(NEW.layout, '$.builtIn') IS NOT NULL
 BEGIN
   INSERT OR IGNORE INTO bedroom_layouts(player_id, version, designs)
     VALUES (NEW.player_id, lower(hex(randomblob(16))),
@@ -50,54 +50,78 @@ BEGIN
             'base',json_set(NEW.layout,'$.room',NULL),'placements',json('{}')))));
 END;
 
-INSERT INTO main_room_claims (room_key, player_id, repo_id, layout)
-SELECT l.room_key, l.player_id, r.repo_id, json_object('format',1,'room',l.room_key,'builtIn',
-    CASE l.player_id WHEN 185141343 THEN 'den' WHEN 85768073 THEN 'office' WHEN 289396684 THEN 'bedroom' END)
-FROM bedroom_legacy l JOIN character_repos r USING(player_id)
-WHERE NOT EXISTS (SELECT 1 FROM character_pending_erasure e WHERE e.player_id = l.player_id);
+-- Preserve the tenure of an imported assignment until it is actually
+-- relinquished. All new claims use the ordinary inactivity rule.
+CREATE TABLE bedroom_assignment_protection (
+  player_id INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE
+);
+CREATE TRIGGER bedroom_protection_release AFTER DELETE ON main_room_claims
+WHEN NOT EXISTS (SELECT 1 FROM main_room_transfers WHERE player_id = OLD.player_id)
+BEGIN DELETE FROM bedroom_assignment_protection WHERE player_id = OLD.player_id; END;
 
--- The insert deliberately has no conflict suppression: inconsistent
--- ownership must fail the migration, not move or silently drop a room.
+-- The legacy row itself carries the exact existing door. Its deletion and
+-- insertion of the canonical claim are atomic, including on first login.
+CREATE TRIGGER bedroom_adopt AFTER DELETE ON bedroom_legacy
+WHEN EXISTS (SELECT 1 FROM players WHERE id = OLD.player_id AND last_login_at > 0)
+  AND EXISTS (SELECT 1 FROM character_repos WHERE player_id = OLD.player_id)
+  AND NOT EXISTS (SELECT 1 FROM character_pending_erasure WHERE player_id = OLD.player_id)
+BEGIN
+  INSERT INTO main_room_claims (room_key, player_id, repo_id, layout)
+    SELECT OLD.room_key, OLD.player_id, r.repo_id, json_object('format',1,'room',OLD.room_key,'builtIn',
+    CASE OLD.player_id WHEN 185141343 THEN 'den' WHEN 85768073 THEN 'office' WHEN 289396684 THEN 'bedroom' END)
+    FROM character_repos r WHERE r.player_id = OLD.player_id;
+  INSERT INTO bedroom_assignment_protection VALUES (OLD.player_id);
+END;
+
+-- Reinstate the blanket guard before transfers. Never permit an App-only
+-- account to acquire a pending reservation through the publisher.
+CREATE TRIGGER legacy_claim BEFORE INSERT ON main_room_claims
+WHEN EXISTS (SELECT 1 FROM bedroom_legacy WHERE player_id = NEW.player_id OR room_key = NEW.room_key)
+BEGIN SELECT RAISE(IGNORE); END;
+
 DELETE FROM bedroom_legacy
-WHERE EXISTS (SELECT 1 FROM main_room_claims c
-  WHERE c.player_id = bedroom_legacy.player_id AND c.room_key = bedroom_legacy.room_key);
+WHERE EXISTS (SELECT 1 FROM players p JOIN character_repos r ON r.player_id = p.id
+  WHERE p.id = bedroom_legacy.player_id AND p.last_login_at > 0)
+  AND NOT EXISTS (SELECT 1 FROM character_pending_erasure e WHERE e.player_id = bedroom_legacy.player_id);
 
--- In the rare case that a reserved identity has not signed in, atomically
--- move that reservation into the canonical claims table on real sign-in.
--- Pending historical rows do not support a different publishing path.
 CREATE TRIGGER bedroom_import_after_signin AFTER INSERT ON players
 WHEN NEW.last_login_at > 0
   AND EXISTS (SELECT 1 FROM bedroom_legacy WHERE player_id = NEW.id)
+  AND NOT EXISTS (SELECT 1 FROM character_pending_erasure WHERE player_id = NEW.id)
 BEGIN
   INSERT OR IGNORE INTO character_repos (player_id) VALUES (NEW.id);
-  INSERT INTO main_room_claims (room_key, player_id, repo_id, layout)
-    SELECT l.room_key, l.player_id, r.repo_id, json_object('format',1,'room',l.room_key,'builtIn',
-    CASE l.player_id WHEN 185141343 THEN 'den' WHEN 85768073 THEN 'office' WHEN 289396684 THEN 'bedroom' END)
-    FROM bedroom_legacy l JOIN character_repos r USING(player_id)
-    WHERE l.player_id = NEW.id;
   DELETE FROM bedroom_legacy WHERE player_id = NEW.id;
 END;
 CREATE TRIGGER bedroom_import_after_existing_signin AFTER UPDATE OF last_login_at ON players
 WHEN NEW.last_login_at > 0
   AND EXISTS (SELECT 1 FROM bedroom_legacy WHERE player_id = NEW.id)
+  AND NOT EXISTS (SELECT 1 FROM character_pending_erasure WHERE player_id = NEW.id)
 BEGIN
   INSERT OR IGNORE INTO character_repos (player_id) VALUES (NEW.id);
-  INSERT INTO main_room_claims (room_key, player_id, repo_id, layout)
-    SELECT l.room_key, l.player_id, r.repo_id, json_object('format',1,'room',l.room_key,'builtIn',
-    CASE l.player_id WHEN 185141343 THEN 'den' WHEN 85768073 THEN 'office' WHEN 289396684 THEN 'bedroom' END)
-    FROM bedroom_legacy l JOIN character_repos r USING(player_id)
-    WHERE l.player_id = NEW.id;
   DELETE FROM bedroom_legacy WHERE player_id = NEW.id;
 END;
 
--- Block a normal claim, hold or backup from using a not-yet-adopted legacy
--- identity or door, except for the exact transfer of its own reservation.
--- Re-create protections after imports; the own pair is the ordinary row.
-CREATE TRIGGER legacy_claim BEFORE INSERT ON main_room_claims
-WHEN EXISTS (SELECT 1 FROM bedroom_legacy
-  WHERE (player_id = NEW.player_id OR room_key = NEW.room_key)
-    AND (player_id <> NEW.player_id OR room_key <> NEW.room_key))
+-- Built-in layouts contain no repository content and survive detachment.
+DROP TRIGGER main_room_relink;
+CREATE TRIGGER main_room_relink AFTER UPDATE OF repo_id ON character_repos
+WHEN OLD.repo_id IS NOT NEW.repo_id
+BEGIN
+  UPDATE main_room_claims SET repo_id = NEW.repo_id,
+    layout = CASE WHEN json_extract(layout, '$.builtIn') IS NOT NULL THEN layout
+      WHEN player_id IN (185141343,85768073,289396684) THEN json_object('format',1,'room',room_key,'builtIn',
+        CASE player_id WHEN 185141343 THEN 'den' WHEN 85768073 THEN 'office' ELSE 'bedroom' END)
+      ELSE NULL END
+    WHERE player_id = NEW.player_id;
+  DELETE FROM main_room_backups WHERE player_id = NEW.player_id;
+END;
+
+-- An older Worker completing an empty-manifest read must not clear the
+-- protected active original during the migration/deploy handoff.
+CREATE TRIGGER bedroom_preserve_original BEFORE UPDATE OF layout ON main_room_claims
+WHEN OLD.player_id = NEW.player_id AND OLD.repo_id IS NEW.repo_id
+  AND json_extract(OLD.layout, '$.builtIn') IS NOT NULL AND NEW.layout IS NULL
 BEGIN SELECT RAISE(IGNORE); END;
+
 CREATE TRIGGER legacy_replace BEFORE UPDATE OF player_id, room_key ON main_room_claims
 WHEN EXISTS (SELECT 1 FROM bedroom_legacy WHERE player_id = NEW.player_id OR room_key = NEW.room_key)
 BEGIN SELECT RAISE(ABORT, 'Conflicting bedroom assignment'); END;

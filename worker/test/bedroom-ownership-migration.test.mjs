@@ -36,8 +36,11 @@ test("migration preserves ownership, linked repo, guest, privacy, and existing n
   migrate();
   assert.equal(owner(db,key),id);
   assert.equal(room(db,id).repo_id,20);
+  assert.ok(db.prepare("SELECT 1 FROM bedroom_assignment_protection WHERE player_id=?").get(id));
   assert.deepEqual(JSON.parse(room(db,id).layout),{format:1,room:key,builtIn:'bedroom'});
   assert.deepEqual(room(db,185141343),bill);
+  db.prepare("UPDATE main_room_claims SET layout=NULL WHERE player_id=?").run(id);
+  assert.equal(JSON.parse(room(db,id).layout).builtIn,"bedroom");
   const library = JSON.parse(db.prepare("SELECT designs FROM bedroom_layouts WHERE player_id=?").get(id).designs);
   assert.equal(library.active,1);
   assert.deepEqual(library.slots.map(slot => slot.name),["Home","Original bedroom"]);
@@ -63,6 +66,7 @@ test("an identity without a player stays reserved until verified sign-in, then u
   assert.equal(db.prepare("SELECT count(*) AS n FROM bedroom_legacy WHERE player_id=?").get(id).n,0);
   db.prepare("UPDATE character_repos SET repo_id=40 WHERE player_id=?").run(id);
   assert.equal(room(db,id).repo_id,40);
+  assert.equal(JSON.parse(room(db,id).layout).builtIn,"office");
   assert.equal(owner(db,key),id);
 });
 
@@ -110,4 +114,18 @@ test("a pending room cannot consume an ordinary owner's claim through a move", t
     .run('HQ-13','-3.434562,-12.5,17.669289',185141343,10,old.layout),/Pending bedroom reservation/);
   assert.deepEqual(room(db,185141343),old);
   assert.equal(owner(db,'-3.434562,-12.5,17.669289'),85768073);
+});
+
+test("App-only legacy identities cannot publish the reserved door before real sign-in", t => {
+  const {db,migrate}=before(t),id=85768073,key="-3.434562,-12.5,17.669289";
+  db.prepare("INSERT INTO players(id,login,created_at,last_login_at) VALUES (?,'office',1,0)").run(id);
+  db.prepare("INSERT INTO character_repos(player_id,repo_id) VALUES (?,40)").run(id);
+  migrate();
+  assert.equal(room(db,id),undefined);
+  db.prepare("INSERT INTO main_room_claims VALUES (?,?,40,NULL)").run(key,id);
+  assert.equal(room(db,id),undefined);
+  db.prepare("UPDATE players SET last_login_at=2 WHERE id=?").run(id);
+  assert.equal(room(db,id).room_key,key);
+  assert.equal(JSON.parse(room(db,id).layout).builtIn,"office");
+  assert.equal(owner(db,key),id);
 });
