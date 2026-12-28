@@ -3203,7 +3203,11 @@
       box({ w: 0.037 * h, h: 0.037 * h, d: 0.06 * h, color: "#c78b42", offset: { z: 0.29 * h } }),
       box({ w: 0.04 * h, h: 0.04 * h, d: 0.025 * h, color: "#e35b2d", emissive: 0.7, offset: { z: 0.34 * h } })
     );
-    const energyCanCache = new Map();
+    const energyCanCache = BL.models.scopedMap();
+    const rememberCan = (key, geo) => {
+      if (energyCanCache.size >= 32) energyCanCache.delete(energyCanCache.keys().next().value);
+      energyCanCache.set(key, geo);
+    };
     const energyCanGeometry = (h) => {
       const key = `${h}`;
       let geo = energyCanCache.get(key);
@@ -3217,7 +3221,7 @@
           lathe({ profile: [[0.072 * h, 0.18 * h], [0.065 * h, 0.195 * h], [0, 0.195 * h]], segments: 10, color: "#c9ccd2" }),
           box({ w: 0.055 * h, h: 0.008 * h, d: 0.025 * h, color: "#5f6670", offset: { y: 0.202 * h } })
         );
-        energyCanCache.set(key, geo);
+        rememberCan(key, geo);
       }
       return geo;
     };
@@ -3242,7 +3246,7 @@
       H.poly(geo, Array.from({ length: N }, (_, i) => at(i, last[1], last[0])), rim, [0, 1, 0]);
       H.poly(geo, Array.from({ length: N }, (_, i) => at(i, first[1], first[0])), rim, [0, -1, 0]);
       geo = merge(geo, box({ w: 0.05 * h, h: 0.008 * h, d: 0.024 * h, color: "#5f6670", offset: { x: IN * h, y: 0.196 * h, z: 0.02 * h } }));
-      energyCanCache.set(key, geo);
+      rememberCan(key, geo);
       return geo;
     };
     const modelled = () => BL.models.STYLE === "R";
