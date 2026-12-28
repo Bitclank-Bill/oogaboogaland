@@ -18,7 +18,7 @@
 //
 // And it hands on what each player does that the others must see (game-host.js's relay, `{ t: "r", id, m }`, to every
 // other page): `ship`, the player's own ship or rowboat (`k` its kind: `small`, `large`, `galleon` or `row`) and where
-// she is, `helm` while they steer or row her, `use` while they stand aboard her, `{ k, off: 1 }` once she is gone (sunk, put away at her stand, or
+// she is, `helm` while they steer or row her, `use` while they stand aboard her, `{ k, off: 1 }` once she is gone (sunk, left, or
 // replaced by another taken from a stand); `gun`, the gun of someone's ship they man (`o` her owner, `k` her kind, `g`
 // the gun, `{ off: 1 }` as they let go, one player a gun, the first to claim it keeping it); `mend`, a point of
 // someone's ship's hull a crewmate mended (`o`, `k`, `n`), taken on her row here and by her owner's page; `shot`, a cannon ball fired
@@ -26,9 +26,9 @@
 // the others to play its effects. The latest `arm` of each player here is kept (never saved) and goes in the state.
 //
 // The ships are instances (docs: AGENTS.md, Valhodl): one ship and one rowboat a player at most, taken from a stand
-// that stays where it is. They outlast their owner's page: kept while they are used, and for `TTL` after their owner
-// last steered, rowed or stood aboard, and saved with the record so a restart keeps them (the kind's `keepMs`); one
-// older than that goes, checked as the land ticks and as someone joins, never on a timer. Each row names its owner's
+// that stays where it is. A ship goes as her owner steps off her or leaves the land; a rowboat outlasts its owner's
+// page. Each is kept while it is used and for `TTL` after that, and saved with the record so a restart keeps them (the
+// kind's `keepMs`); one older than that goes, checked as the land ticks and as someone joins, never on a timer. Each row names its owner's
 // account and display name, as the island's presence does.
 //
 // And it runs the land's enemy ships (src/js/keep-sea-sim.js, imported unchanged: the raiders of no quest), so every
@@ -37,7 +37,7 @@
 // somebody steers or rows (`helm`). A page's hit on a raider comes as `hit { r, n, mine }` (`mine`: their own gun's),
 // and a raider sunk names whose it was.
 //
-// And the land's enemies on Shards and in Outpost Island's courtyard (src/js/keep-foes-sim.js, imported unchanged), their
+// And the land's enemies on Outpost Island and in Cold Storj's yard (src/js/keep-foes-sim.js, imported unchanged), their
 // rows and latest events in the state as `land`. Their marks are the players on foot in the yard, each one's page
 // saying where it stands (`pos { x, y, z }`, a few times a second near an enemy's post or the ShipWars dock, `{ off: 1 }` once it is no longer there); a page's
 // blow on one comes as `fhit { f, n, push, dx, dz, hold, ash, mine }`, and the one that brings it down names whose it
@@ -339,8 +339,12 @@ const create = (at, env) => {
       stands.delete(p.id); levels.delete(p.id); arms.delete(p.id); here.delete(p.id); freeGuns(p.id);
       caveStands.delete(p.id); saves.delete(p.id);
       sw.gone(p.id); sw.ungun(p.id);
-      // Their ships stay where they lie for whoever comes back for them, steered by nobody.
-      for (const s of ships.values()) if (s.owner === p.id) { s.helm = false; s.use = false; }
+      // Their ship goes with them, and her guns are let go; their rowboat stays where it lies for them to come back to.
+      for (const [key, s] of ships) if (s.owner === p.id) {
+        if (s.k === "row") { s.helm = false; continue; }
+        ships.delete(key); unsaved = true;
+        for (const g of guns.keys()) if (g.startsWith(key + ":")) guns.delete(g);
+      }
       return true;
     },
     /** A page's message, read by `parse`: true when the state should go out and be saved now, `{ relay }` for one
