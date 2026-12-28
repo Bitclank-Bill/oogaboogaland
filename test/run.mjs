@@ -22341,7 +22341,7 @@ const hubRetentionProof = async () => {
   const director = await readFile(join(root, "src/js/director.js"), "utf8"), hub = await readFile(join(root, "src/js/scene-hub.js"), "utf8");
   const start = director.indexOf("  const releaseCaches ="), end = director.indexOf("renderer.releaseUnused(retained);", start);
   if (start < 0 || end < 0) throw Error("Destination ownership release block missing");
-  const release = new Function("KEEP_HUB", "leaving", "next", "models", "liveGeometry", "DEBUG", "renderer", `${director.slice(start, end + "renderer.releaseUnused(retained);".length)} };
+  const release = new Function("KEEP_HUB", "leaving", "next", "models", "liveGeometry", "DEBUG", "renderer", "window", `${director.slice(start, end + "renderer.releaseUnused(retained);".length)} };
 releaseLeft(leaving, next);`);
   let cases = 0, failures = 0;
   for (const keep of [false, true]) for (const destination of ["factory", "hub", "lab"]) {
@@ -22361,13 +22361,13 @@ releaseLeft(leaving, next);`);
   }
   // A room the island's doors only ready: one walked back out of stays where the hub does and goes on a phone, and one
   // readied and never entered goes with a phone's island.
-  const doors = { readies: hub.match(/readies: (\[[^\]]*\])/) ? JSON.parse(hub.match(/readies: (\[[^\]]*\])/)[1]) : [], keeps: JSON.parse(hub.match(/\n    keeps: (\[[^\]]*\])/)[1]) };
+  const listed = (name) => JSON.parse(hub.match(new RegExp("\\n    " + name + ": (\\[[^\\]]*\\])"))?.[1] || "[]"), doors = { keeps: listed("keeps"), readies: listed("readies") };
   for (const keep of [false, true]) for (const [from, to] of [["arcade", "hub"], ["hub", "lab"]]) {
     const context = { window: {} };
     for (const name of ["math", "scene", "models"]) runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
     const M = context.window.BL.models, builder = M.cached(() => ({ verts: [0, 0, 0], faces: [] }));
     M.setScope("arcade"); const hall = builder(); M.setScope(to);
-    release(keep, { id: from, ...(from === "hub" ? doors : {}) }, { id: to, ...(to === "hub" ? doors : {}) }, M, () => new Set(), true, { releaseUnused() {} });
+    release(keep, { id: from, ...(from === "hub" ? doors : {}) }, { id: to, ...(to === "hub" ? doors : {}) }, M, () => new Set(), false, { releaseUnused() {} }, { BL: { scenes: {} } });
     if ((builder() === hall) !== keep) failures++;
     cases++;
   }
@@ -70199,7 +70199,7 @@ const sourceChecks = async () => {
   const padBindings = await gamepadBindingsProof();
   record("gamepad bindings: today's layout is the default, a remap reaches every reader and survives a reload per controller family, a corrupt save falls back, Home and Menu stay fixed, games get their keys, menus take the pad, a learned profile reads an unmapped pad and the pad last pressed drives play", Object.values(padBindings).every(Boolean), JSON.stringify(padBindings));
   const retention = await hubRetentionProof();
-  record("scene keeps: Factory builders survive a hub return, ordinary departures release them and only kept hubs hand off island meshes", retention.cases === 12 && retention.failures === 0, JSON.stringify(retention));
+  record("scene keeps: Factory builders survive a hub return, a phone lets the arcade go, ordinary departures release them and only kept hubs hand off island meshes", retention.cases === 12 && retention.failures === 0, JSON.stringify(retention));
   await gpuGeometryDiagnosticChecks();
   const sleepRoutes = gorillaSleepRouteProof();
   record("gorilla re-sleep regression: waking remembers its former bed; the same bed keeps its return leg and a changed bed chooses the nearest waypoint on its own path", sleepRoutes.every(row => row.ok), JSON.stringify(sleepRoutes));
