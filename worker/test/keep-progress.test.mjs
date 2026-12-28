@@ -492,7 +492,7 @@ test("rule: five Small Spiked Skeletons walk the inside of Cold Storj's wall of 
 
 test("rule: Outpost Island's skeletons stand about outside its courtyard, come after whoever walks near one there, and leave alone whoever is in the courtyard", () => {
   const F = globalThis.BL.keepFoesSim, L = globalThis.BL.keepLayout, O = L.OUTPOST, f = F.posts().findIndex((p) => p.kind === "outskeleton"), q = F.posts()[f].post;
-  assert.ok(f >= 0 && F.posts().slice(f, f + 30).every((p) => p.kind === "outskeleton" && p.chase === "outward" && L.outsideCourtyard(p.post.x, p.post.z)), "thirty outside the courtyard, all together");
+  assert.ok(f >= 0 && O.foes.skeletons.length === 15 && F.posts().slice(f, f + 15).every((p) => p.kind === "outskeleton" && p.chase === "outward" && L.outsideCourtyard(p.post.x, p.post.z)), "fifteen outside the courtyard, all together");
   const run = (x, z, steps) => {
     const game = keep.create(), a = { id: 1 };
     game.join(a);
@@ -552,7 +552,9 @@ test("rule: the caves beneath Cold Storj run their Small Spiked Skeletons for wh
 });
 
 test("regression: a skeleton that ran a player down stood a moment within reach before it swung; it swings on arriving", () => {
-  const F = globalThis.BL.keepFoesSim, f = F.posts().findIndex((p) => p.kind === "outskeleton"), q = F.posts()[f].post;
+  // One with open ground for eight metres to its east, where the player stands.
+  const F = globalThis.BL.keepFoesSim, L = globalThis.BL.keepLayout, open = ({ x, z, y }) => L.outsideCourtyard(x + 8, z) && L.walkClear(x, z, x + 8, z, y, 0.6) && Math.abs(L.supportAt(x + 8, z, 1) - y) < 0.5;
+  const f = F.posts().findIndex((p) => p.kind === "outskeleton" && open(p.post)), q = F.posts()[f].post;
   const game = keep.create(), a = { id: 1 }, px = q.x + 8, pz = q.z, py = q.y ?? 0, reach = F.AI.outskeleton.reach - 0.3;
   game.join(a);
   game.message(a, keep.parse({ t: "pos", x: px, y: py, z: pz }));
