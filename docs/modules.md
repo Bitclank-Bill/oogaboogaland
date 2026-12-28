@@ -8,6 +8,7 @@
 | Path | What it is |
 |---|---|
 | `scripts/agent-guidance.mjs` | [Checks project instructions](agent-guidance.md) against the public `rock` branch for Codex, Claude Code and assistants running the check directly. The explicit `--base` check also verifies the starting commit for a new PR. |
+| `.github/workflows/draft-prs.yml`, `scripts/draft-prs.mjs` | [Checks drafts daily](pull-requests.md#keeping-drafts-short), reminds authors after 7 days, closes drafts after 14 days and asks maintainers to revisit exemptions. Manual runs preview the decisions. |
 | `src/index.html`, `src/style.css`, `src/js/` | the sources; open `src/index.html` directly after one `npm run build`, which writes `src/js/characters.gen.js` |
 | `src/native.css` | the native look the island and Ooga Chat share: shared glass tokens, the shared slider, cave-sign lettering, a panel's carved title, status chip, stone slab and amber primary button. `src/index.html` links it before `style.css`, and `scripts/build.mjs` joins the two into one style block in link order |
 | `src/arcade.css`, `block.css`, `cloud-hopper.css`, `keep.css`, `timechain.css`, `dsb.css`, `poker.css` | the styles only one game or place uses, each linked with `data-defer` in `src/index.html` so the hosted page fetches it with that group's script. They follow `style.css`, so at equal specificity they win. A rule the landing, the shared HUD or a second place needs stays in `style.css` |
