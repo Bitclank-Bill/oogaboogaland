@@ -113,14 +113,17 @@ function readScenery() {
   // rotating rock's walking shell is a disc and lip in the bridge frame.
   add(debug.bifrost.site.islet);
   add(rock.find(node => node !== stone), stone.world);
-  // The public approaches at the far ends, including the Sphere's queue.
-  const site = ({ x, z }, radius) => ({ x, z, radius });
+  // Use the hub's public arrival spots to time a possible stop on land.
+  const site = ({ x, z }, radius, stop) => ({ x, z, radius, stop: { x: stop.x, y: stop.y, z: stop.z } });
+  const T = debug.timechainIsland, M = debug.poolIsland, wait = BL.timechainModels.SPOTS.WAIT.z;
   const islets = {
-    sphere: site(debug.timechainIsland.place, BL.timechainModels.SPOTS.WAIT.z + 5),
-    rainforest: site(debug.poolIsland.place, BL.poolModels.SITE.reach),
-    bifrost: site(debug.bifrost.site.cloud, debug.bifrost.site.cloud.r),
-    repos: site(debug.repoIsland.spot, BL.repoIslandModels.ISLE.R + .5)
+    sphere: site(T.place, wait + 5, { x: T.worldX(1, wait), y: T.place.y + BL.timechainModels.SITE.bridgeFloor, z: T.worldZ(1, wait) }),
+    rainforest: site(M.place, BL.poolModels.SITE.reach, { x: M.worldX(0, 16), y: M.place.y + M.layout.groundAt(0, 16), z: M.worldZ(0, 16) }),
+    bifrost: site(debug.bifrost.site.cloud, debug.bifrost.site.cloud.r, debug.bifrost.site.arrival),
+    repos: site(debug.repoIsland.spot, BL.repoIslandModels.ISLE.R + .5, debug.repoIsland.arrival)
   };
+  const deck = BL.timechainModels.SITE;
+  islets.sphere.porch = { sin: T.sin, cos: T.cos, half: deck.width / 2, end: T.place.bridgeZ + deck.span + .5 };
   // The hub handles the pile platform separately from the solid meshes.
   // Capture its permanent footprint with the pile empty.
   const platform = { radius: debug.altar.platformRadius, height: debug.altar.height };

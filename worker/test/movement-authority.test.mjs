@@ -256,6 +256,19 @@ test("regression: coasting from the last powered sample clears the rim without a
   // Leaving the rainforest, thrust begins on the islet. The first
   // bridge sample is still just below the previous jump ceiling.
   const coast = movementAuthority(room, { ground, sweep, ray: rockClear });
+  // Releasing just before the boundary must still pay for the rise
+  // and keep the following unpowered sample under the coasting apex.
+  coast.place(p, { x: 55.379, y: 6.255, z: 22.939, yaw: 0 }, {});
+  coast.restore(p, "rainforest");
+  t.mock.timers.tick(1800);
+  Object.assign(p, { x: 52.547, y: 9.111, z: 21.766 });
+  coast.pose(p, { j: 1 });
+  assert.ok(p.outsideAnchor.fuel < 1);
+  t.mock.timers.tick(100);
+  p.y = 9.6;
+  coast.pose(p, { j: 1 });
+  assert.equal(p.y, 9.6);
+
   coast.place(p, { x: 55.379, y: 6.255, z: 22.939, yaw: 0 }, {});
   coast.restore(p, "rainforest");
   for (const [ms, x, y, z, j] of [

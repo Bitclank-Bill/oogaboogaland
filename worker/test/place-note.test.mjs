@@ -173,17 +173,43 @@ test("regression: turning back after the hub's zone hold keeps both ends of the 
 
 test("regression: the first cached pose on return from a separate Sphere socket crosses the porch (#1989)", async t => {
   const w = world(t, { ground, arrival, sweep, ray: rockClear });
-  const { room, p } = await w.join(1);
   w.env.DESTINATION_SPHERE = "1";
-  room.authority.place(p, { x: -50.367, y: 2.59, z: 20.863, yaw: 0 }, {});
-  assert.ok(await room.authority.depart(p));
-  const back = { id: p.id, seat: p.seat, zone: "outside", body: p.body, ws: p.ws };
-  assert.ok(await room.socketHome.move(back, "timechain-sphere"));
-  t.mock.timers.tick(550);
-  assert.ok(await room.socketHome.move(back, room.islandName));
-  Object.assign(back, { x: -47.145, y: 2.59, z: 19.528, yaw: 0 });
-  room.authority.pose(back, {});
-  assert.equal(back.x, -47.145);
+  for (const [ms, x, z, accepted] of [
+    [550, -47.145, 19.528, true], [1400, -43.087, 17.847, true], [1400, -43.087, 11, false]
+  ]) {
+    const { room, p } = await w.join(1);
+    room.authority.place(p, { x: -50.367, y: 2.59, z: 20.863, yaw: 0 }, {});
+    assert.ok(await room.authority.depart(p));
+    const back = { id: p.id, seat: p.seat, zone: "outside", body: p.body, ws: p.ws };
+    assert.ok(await room.socketHome.move(back, "timechain-sphere"));
+    t.mock.timers.tick(ms);
+    assert.ok(await room.socketHome.move(back, room.islandName));
+    Object.assign(back, { x, y: 2.59, z, yaw: 0 });
+    room.authority.pose(back, {});
+    assert.equal(back.x, accepted ? x : -50.367);
+  }
+});
+
+test("regression: flying onto an islet, landing and jetting home clears stale steering and gravity (#1989)", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear });
+  for (const [name, x, z, backX, backZ] of [
+    ["repos", 0, 62.542, 3, 58], ["rainforest", 55.379, 22.939, 52.547, 21.766]
+  ]) {
+    const { room, p, ws } = await w.join(1);
+    const send = msg => room.handleMessage(ws, JSON.stringify(msg));
+    room.authority.place(p, { x, y: 10, z, yaw: 0 }, { fuel: .15 });
+    send({ t: "zone", name: "between" });
+    send({ t: "pose", x, y: 10, z, yaw: 0, j: 3 });
+    send({ t: "zone", name });
+    t.mock.timers.tick(20000);
+    send({ t: "zone", name: "between" });
+    send({ t: "pose", x: backX, y: 14, z: backZ, yaw: 0, j: 1 });
+    assert.equal(p.y, 14, name);
+    assert.ok(p.outsideAnchor.fuel > .2 && p.outsideAnchor.fuel < 1, name);
+    t.mock.timers.tick(100);
+    send({ t: "pose", x: backX, y: 14.4, z: backZ, yaw: 0, j: 1 });
+    assert.equal(p.y, 14.4, name);
+  }
 });
 
 test("regression: leaving an islet by air checks elapsed climb, fall and fuel on the first pose (#1989)", async t => {

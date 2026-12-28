@@ -20,6 +20,14 @@ const inHQ = p => hqPrivate(p.x, p.y, p.z);
 // The roster holds a zone for 250 ms. Allow that and one pose interval
 // on either side of the islet boundary at the fastest accepted pace.
 const nearIslet = (p, site) => Math.hypot(p.x - site.x, p.z - site.z) <= site.radius + 4.2;
+// The Sphere reconnect can outlast the zone hold. A player still walking
+// its deck can be further inland by the time the cached pose arrives.
+function onPorch(p, site) {
+  const deck = site.porch;
+  if (!deck) return false;
+  const x = p.x - site.x, z = p.z - site.z, along = x * deck.sin + z * deck.cos;
+  return along >= site.radius && along <= deck.end && Math.abs(x * deck.cos - z * deck.sin) <= deck.half;
+}
 
 function turn(a, target, now) {
   const elapsed = Math.max(0, now - (a.turned ?? a.at)) / 1000;
@@ -102,6 +110,7 @@ export function movementAuthority(room, surface) {
     a.armed = now + 500;
     a.ceiling = point.y + 3;
     a.burn = 0;
+    a.hover = false;
     a.dynamic = false;
     a.airUntil = 0;
     a.walk = a.rise = a.fall = 1;
@@ -169,6 +178,23 @@ export function movementAuthority(room, surface) {
   // public side of the boundary even when there is no solid floor.
   function canFall(a, to) {
     return !hqPrivate(a.x, to, a.z) && surface.sweep(a.x, a.y, a.z, a.x, to, a.z, RADIUS, 1.55);
+  }
+  // A long absence needn't be one continuous flight. Can the pilot have
+  // landed at this islet's public arrival, rested, then taken off again?
+  // Only the time left after both legs can refill the pack. Both legs
+  // must clear the surface, in addition to the usual crossing checks.
+  function afterStop(a, p, stop, dt, tank) {
+    if (a.y < stop.y - STEP) return -1;
+    const arrive = Math.max(Math.hypot(a.x - stop.x, a.z - stop.z) / 12, (a.y - stop.y) / 64);
+    const climb = Math.max(0, p.y - stop.y) / THRUST;
+    const leave = Math.max(Math.hypot(p.x - stop.x, p.z - stop.z) / 12, climb, (stop.y - p.y) / 64);
+    const rest = dt - arrive - leave;
+    if (rest <= 0) return -1;
+    const left = Math.max(0, (a.fuel ?? 1) - (a.burn || 0) * arrive / (16 * (a.tank ?? tank)));
+    const fuel = Math.min(1, left + rest / (4 * tank));
+    if (climb && fuel <= .2 || fuel < climb / (8 * tank) ||
+        !clear(a, stop, false) || !clear(stop, p, true)) return -1;
+    return fuel - climb / (8 * tank);
   }
   // Movement publication and renewal call this even for an idle client.
   // No separate timer. Sweep down to the first support, including feet
@@ -240,7 +266,7 @@ export function movementAuthority(room, surface) {
     // its first return sample can span that time, and only between two
     // points at the same far end. Never adopt the venue's coordinates.
     const site = a.islet && islets[a.islet];
-    const crossing = site && nearIslet(a, site) && nearIslet(p, site);
+    const crossing = site && nearIslet(a, site) && (nearIslet(p, site) || onPorch(p, site));
     a.islet = null;
     a.walk += 12 * dt;
     a.rise += THRUST * dt;
@@ -255,6 +281,8 @@ export function movementAuthority(room, surface) {
     const power = !gorilla && (input?.j & 1) ? input.j >> 1 : 0;
     const tank = gorilla ? 1 : room.cast.tanks.get(p.body.toLowerCase()) ?? 1;
     const prior = a.burn || 0;
+    const stopped = crossing && !gorilla && (!grounded || prior) && dt * 1000 >= COAST_MS
+      ? afterStop(a, p, site.stop, dt, tank) : -1;
     const seconds = 16 * (a.tank ?? tank);
     const burning = prior && !gorilla ? Math.min(dt, (a.fuel ?? 1) * seconds / prior) : 0;
     const powered = prior >= 2 ? burning : 0;
@@ -272,8 +300,6 @@ export function movementAuthority(room, surface) {
     // Arriving stops thrust after charging the preceding interval.
     const outside = p.zone === "outside";
     const landed = outside && input?.landmark && arrive(p, a, input.landmark, now);
-    a.burn = !landed && !a.recovering && a.fuel > 0 ? power : 0;
-    a.hover = a.burn === 1 && !!input?.pet;
     if (landed) return reportFuel(input, a, gorilla);
     if (grounded || a.ceiling === undefined) a.ceiling = a.y + 3;
     // Reserve the ballistic apex of a double jump or released thrust.
@@ -293,16 +319,16 @@ export function movementAuthority(room, surface) {
     // from observed height and time, never the visitor's fuel gauge.
     // Don't count the preceding burn twice or charge a rejected move.
     let lift = 0;
-    if (crossing && !gorilla && !a.recovering && !tread) {
-      // A pack still in flight on return needs its upward coast even if
-      // the first sample is just below the old jump ceiling.
-      const climb = p.y > a.ceiling || power && !a.hover ? Math.max(0, p.y + 3 - a.ceiling) / THRUST : 0;
-      const hold = !grounded && a.airUntil && now > a.airUntil && !supported(p.x, p.y, p.z)
-        ? (now - a.airUntil) / 2000 - powered - hovering / 2 : 0;
+    if (crossing && stopped < 0 && !gorilla && !a.recovering && !supported(p.x, p.y, p.z)) {
+      // The first report may come just after release, with the pilot
+      // already coasting. The current throttle says nothing about that rise.
+      const climb = Math.max(0, p.y + 3 - a.ceiling) / THRUST;
+      const hold = !grounded && a.airUntil && now > a.airUntil ? (now - a.airUntil) / 2000 - powered - hovering / 2 : 0;
       // Steering may run alongside thrust. A hover occupies the interval.
       lift = Math.min(dt - powered - hovering, a.fuel * 8 * tank, Math.max(climb, hold));
     }
-    let blocked = moved && (inHQ(p) || distance > a.walk || dy > a.rise && !tread || -dy > a.fall || p.y > a.ceiling + lift * THRUST);
+    let blocked = moved && (inHQ(p) || distance > a.walk || dy > a.rise && !tread || -dy > a.fall ||
+      stopped < 0 && p.y > a.ceiling + lift * THRUST);
     if (moved && !blocked && !clear(a, p, grounded)) {
       // Charge the full path around the corner.
       distance = Math.abs(dx) + Math.abs(dz);
@@ -314,14 +340,20 @@ export function movementAuthority(room, surface) {
       a.walk -= distance;
       if (dy > 0) a.rise -= tread ? 0 : dy;
       else a.fall += dy;
-      if (lift) {
+      if (stopped >= 0) {
+        a.airUntil = 0;
+        a.ceiling = p.y + 3;
+        a.fuel = stopped;
+        a.recovering = a.fuel < .2 && !!supported(p.x, p.y, p.z);
+      } else if (lift) {
         a.fuel = Math.max(0, a.fuel - lift / (8 * tank));
-        if (!a.fuel) { a.burn = 0; a.hover = false; }
         a.ceiling += lift * THRUST;
       }
       a.x = p.x; a.y = p.y; a.z = p.z;
     }
     if (crossing) capTravel(a);
+    a.burn = !a.recovering && a.fuel > 0 ? power : 0;
+    a.hover = a.burn === 1 && !!input?.pet;
     reportFuel(input, a, gorilla);
     // The preceding burn ends at this accepted height. Capping at the
     // previous sample cuts the last interval off a jet's coasting apex.
