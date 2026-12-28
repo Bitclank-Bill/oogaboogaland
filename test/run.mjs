@@ -59491,7 +59491,8 @@ const pokerPortableChecks = async () => {
     const { stageQuartet, stageJazz } = await import("../scripts/distribution-audio.mjs");
     let roomMs = 0;
     const scope = { window: { BL: { pokerMusicSpace: {}, net: { serverNow: () => roomMs } } } };
-    runInNewContext(stageQuartet(root, out), scope);
+    const inlined = stageQuartet(root, out);
+    runInNewContext(inlined, scope);
     runInNewContext(readFileSync(join(root, "src/js/poker-music-stream.js"), "utf8"), scope);
     const program = scope.window.BL.pokerMusicSpace.recordings, concert = scope.window.BL.pokerMusicStream;
     const dir = join(out, program.url), chunks = [], leads = [];
@@ -59519,7 +59520,10 @@ const pokerPortableChecks = async () => {
       Math.abs(late - 451) < .001 && concert.slot(late) === 1 && Math.abs(concert.movementTime(late) - (135.757 - pause)) < .01
       && concert.slot(loop) === 0 && Math.abs(concert.movementTime(loop) - .125) < .001);
     runInNewContext(readFileSync(join(root, "src/js/poker-performance.js"), "utf8"), scope);
-    const music = scope.window.BL.pokerMusicSpace.parts, performance = scope.window.BL.pokerPerformance;
+    const scoreUrl = scope.window.BL.pokerMusicSpace.score, performance = scope.window.BL.pokerPerformance;
+    const music = JSON.parse(readFileSync(join(out, scoreUrl), "utf8"));
+    record("quartet: the score waits in a file of its own beside the recordings, out of the room's script",
+      inlined.length < 2000 && scoreUrl.startsWith(program.url) && JSON.stringify(music) === JSON.stringify(JSON.parse(readFileSync(join(root, "src/audio/quartet/performance.json"), "utf8"))), scoreUrl);
     const boundaries = [0, 14777, 40436, 52294, 74395, 91819].map(n => n * 1024 / 48000);
     boundaries.push(111593 * samplesPerPacket);
     record("quartet: credit and score advance on the same AAC packet at every movement boundary, after its pause",
