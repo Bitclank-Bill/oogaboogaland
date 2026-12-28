@@ -50993,6 +50993,19 @@ scene("hub", { query: "pos=0&character=w-s-bitcoin&tesspopup=1", opts: PHONE_SIZ
   const staged = readFileSync(join(root, "scripts/site.mjs"), "utf8").includes('rel="manifest" href="manifest.webmanifest"');
   record("hub home screen: the installed name is OogaBoogaLand, with a same-origin icon; the manifest link is added only for the hosted site", meta.title === "OogaBoogaLand" && meta.capable === "yes" && meta.icon === "apple-touch-icon.png" && !meta.manifestLink && meta.manifestSrc && manifest.short_name === "OogaBoogaLand" && manifest.display === "standalone" && staged, JSON.stringify({ meta, short: manifest.short_name, staged }));
 } }] });
+// The Ember Den's gorillas wear clothes cut and fitted to them; leaving takes the clothes along.
+const DEN_CLOTHES = `(() => { const D = BL.clankerDress; return { body: D.surface("ape"), front: D.front("poker"), tie: D.tie("poker"), chest: D.painted(D.ref("ape").chestGeo || D.ref("ape").chest.geometry, "chest", "poker", false, "ape") }; })()`;
+const denClothes = { name: "den clothes", why: "regression: the Ember Den's gorilla clothes, the bodies they were fitted to and the painted copies of the fur stayed for the page's life, about 25 MB on every later scene", run: async (b) => {
+  const go = (id) => b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now(); B.go("${id}", null, true);
+    while ((B.transitioning || B.scene !== "${id}") && performance.now() - t0 < 60000) await new Promise(requestAnimationFrame);
+    if (B.scene !== "${id}") throw new Error("never reached ${id}"); })()`);
+  await go("poker");
+  await b.evaluate(`(() => { const worn = ${DEN_CLOTHES}, again = ${DEN_CLOTHES}; window.__denClothes = { worn, steady: Object.keys(worn).every((k) => worn[k] === again[k]) }; })()`);
+  await go("lab");
+  const r = await b.evaluate(`(() => { const { worn, steady } = window.__denClothes, now = ${DEN_CLOTHES}; delete window.__denClothes; return { steady, kept: Object.keys(worn).filter((k) => !worn[k] || worn[k] === now[k]) }; })()`);
+  record("den clothes: the gorillas' clothes are cut once a visit and let go when the visitor leaves the Ember Den", r.steady && !r.kept.length, JSON.stringify(r));
+} };
+scene("lab", { query: "pos=0&hubcache=release", opts: PHONE_SIZE, steps: [denClothes] });
 scene("lab", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("lab", { play: '__ooga.pilot.possess(__ooga.cavemen.get("portlandhodl"))', required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 // On a phone the move stick (controls.js, the same in every scene with the sticks) lets go however a press ends, not
 // only on a clean lift: iOS Safari hands a touch to a system gesture or to the toolbar under the sticks with a cancel,
