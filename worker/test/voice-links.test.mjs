@@ -828,6 +828,80 @@ test("contract: two real Rooms resolve outside microphones, require a mutual lin
   assert.equal(downstairs.room.siteVoiceSummary(q), null);
 });
 
+test("regression: the listener staying on a casino floor keeps the same linked track for a round trip, never a new grant", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const casino = "emberden-casino", aquarium = "emberden-aquarium";
+  for (const outcome of ["round trip", "listen only", "unlink", "paused", "replaced", "timeout"]) {
+    const h = await harness(), { room } = h, island = (await harness()).room;
+    const ws = await h.join(1, "a", "emberden");
+    await h.join(2, "b", "emberden");
+    const listener = room.players.get(1), speaker = room.players.get(2);
+    const routes = new Map(), closed = [];
+    room.ctx.id = { name: casino };
+    room.ctx.storage.delete = async key => h.saved.delete(key);
+    room.capacity = 64; room.casino = true; room.socketHome = {};
+    room.env = { ENVIRONMENT: "staging", SITE_VOICE: "1", VOICE_TRANSFER: "1", MOVEMENT_HOST: "partitioned",
+      DESTINATION_ADMISSION: "1", ROOM: { getByName: () => island } };
+    room.roster = { voices: () => routes, changed() {}, depart() {} };
+    room.arrivals = new Set(); room.departures = new Map();
+    room.queueClose = async (_, mids) => { closed.push(...mids); };
+    room.scheduleAlarm = async () => {};
+    island.links = links([1, 2], [2, 1]);
+    for (const p of [listener, speaker]) {
+      p.seat = { source: casino, key: "one", revision: 5, until: Date.now() + 30000 };
+      p.voice = { pub: "tx" + p.id, sub: "rx" + p.id, track: "mic", gen: 10 + p.id, pubMid: "out", carry: true, mids: {} };
+      routes.set(p.id, { id: p.id, source: casino, gen: p.voice.gen, listener: true });
+    }
+    await room.siteLinkRefresh();
+    const quiet = outcome === "listen only";
+    if (quiet) {
+      speaker.voice.pub = speaker.voice.track = speaker.voice.pubMid = null;
+      routes.get(2).gen = 0;
+    } else listener.voice.mids.friend = 2;
+    speaker.voice.mids.partner = 1;
+    speaker.nextArrival = "arrival";
+    const announced = () => {
+      room.flushVoice();
+      const packet = ws.sent.findLast(m => m.t === "voice");
+      if (quiet) assert.deepEqual([packet.peers, packet.ears], [[], 1]);
+      else {
+        assert.deepEqual([packet.peers, packet.gens], [[2], [12]]);
+        assert.equal(listener.voice.mids.friend, 2);
+      }
+      assert.deepEqual(closed, []);
+    };
+    announced();
+    room.hold(speaker, { said: "travel" });
+    routes.delete(2); room.siteVoiceChanged(); announced();
+    const offer = await room.departureOffer(2, "arrival");
+    assert.equal(await room.releaseDeparture(2, offer, "arrival", aquarium), true);
+    room.siteVoiceChanged(); announced();
+    assert.deepEqual([...room.voicePlan(listener, new Set([2])).get(1)], [], "no new pull during the gap");
+    const ticket = await room.claimVoiceTransfer(2, "arrival", aquarium, "one", 6);
+    assert.equal(ticket.voice.mids.partner, 1, "the traveller also keeps the return audio");
+    assert.equal(await room.finishVoiceTransfer(2, ticket.ticket), true);
+    if (outcome === "timeout") t.mock.timers.tick(6001);
+    else if (outcome === "unlink") { island.links.clear(); await room.siteLinkRefresh(); }
+    else {
+      routes.set(2, { id: 2, source: aquarium, listener: true, gen: quiet ? 0 : outcome === "replaced" ? 13 : 12, paused: outcome === "paused" });
+      room.siteVoiceChanged();
+    }
+    if (outcome !== "round trip" && !quiet) {
+      assert.deepEqual(closed, ["friend"], outcome);
+      continue;
+    }
+    announced();
+    room.siteBridge().beginMove(2, aquarium, casino);
+    routes.delete(2); room.siteVoiceChanged(); announced();
+    speaker.held = null;
+    speaker.voice = ticket.voice; speaker.voiceTransferred = true;
+    room.players.set(2, speaker);
+    room.siteBridge().finishMove(2);
+    routes.set(2, { id: 2, source: casino, listener: true, gen: quiet ? 0 : 12 });
+    room.siteVoiceChanged(); announced();
+  }
+});
+
 test("regression: a paused account's links are silent both ways across Rooms, and sound outside stays public", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const island = await harness(), floor = await harness(), routes = new Map(), closed = [];

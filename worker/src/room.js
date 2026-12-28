@@ -1638,6 +1638,8 @@ export class Room extends DurableObject {
     if (offers.some((offer, i) => i !== index && offer !== null)) return false;
     const ticket = offers[index], name = peers[index];
     if (typeof ticket !== "string") return false;
+    if (arrival && name === sourceName && this.voiceBridge && transferVoice.enabled(this))
+      this.voiceBridge.beginMove(id, name, destination);
     const source = this.env.ROOM.getByName(name);
     try {
       return await admissionReply(source.releaseDeparture(id, ticket, arrival, destination)) === true;
@@ -1732,6 +1734,7 @@ export class Room extends DurableObject {
       this.crossings.failed++;
       throw error;
     } finally {
+      if (source !== destination) this.voiceBridge?.finishMove(who.id);
       this.pendingSeats?.delete(who.id);
       this.arrivals.delete(who.id);
     }
@@ -1842,6 +1845,7 @@ export class Room extends DurableObject {
     }
     if (arrival && source && source !== this.ctx.id.name && this.acceptVoiceTransfer) {
       await this.acceptVoiceTransfer(p, arrival, source);
+      this.voiceBridge?.finishMove(p.id);
       if (this.players.get(p.id) !== p || p.ws !== server) {
         server.close(CLOSE_KICK, "replaced");
         return upgrade;
@@ -1984,6 +1988,7 @@ export class Room extends DurableObject {
     if (p.camera) { p.camera = null; this.dirty = true; this.scheduleFlush(); }
     p.ws = GONE;
     p.held = { at: Date.now(), detail, timer: setTimeout(() => this.expire(p), HOLD_MS) };
+    if (detail?.said === "travel" && this.voiceBridge && transferVoice.enabled(this)) this.voiceBridge.holdSpeaker(p);
     this.bedrooms?.leave(p, true);
     step("roster", () => this.roster?.changed());
     if (this.inspect.on) step("inspect", () => this.inspect.event("hold", p, { ...detail, zone: p.zone, on: Date.now() - p.joinedAt, voice: inVoice(p) }));
@@ -2015,6 +2020,7 @@ export class Room extends DurableObject {
   // The held record on its page's new socket: the same Ooga, place and voice sessions, a new connection token, and a new
   // key for the next time. Nobody else hears anything; the page hears a welcome that says so.
   resume(p, server, who, arrival = null) {
+    this.voiceBridge?.forgetMove(p.id);
     clearTimeout(p.held.timer);
     const away = Date.now() - p.held.at;
     p.held = null;
@@ -2691,6 +2697,7 @@ export class Room extends DurableObject {
   // often in the same helper that failed it, and so do a close and a socket error.
   drop(p, reason, detail = null) {
     if (this.players.get(p.id) !== p) return;
+    if (!this.voiceTransfers?.has(p.id)) this.voiceBridge?.forgetMove(p.id);
     interiors.leave(this, p);
     this.laptop?.leave(p);
     outlook.leave(this, p, true);
@@ -3488,6 +3495,7 @@ export class Room extends DurableObject {
       voicePublishing: !!(v.pub && v.track) };
   }
   reserveVoiceTransfer(p, arrival, destination) {
+    this.voiceBridge?.forgetMove(p.id);
     if (this.env?.VOICE_TRANSFER === "1") transferVoice.reserveTransfer(this, p, arrival, destination);
   }
   claimVoiceTransfer(...args) { return transferVoice.claimTransfer(this, ...args); }
@@ -3542,7 +3550,8 @@ export class Room extends DurableObject {
       if (this.env?.VOICE_ROOM_PILOT === "1") this.voiceMovement(p, this.motion?.assignment(p));
       this.siteBridge()?.observe(p);
       const peers = desired.get(p.id) || [];
-      const reopened = p.voice.reopened || {}, gens = peers.map((id) => { const src = this.voiceSource(id), gen = src ? src.gen : 0;
+      this.voiceBridge?.keepPlaying(p, peers);
+      const reopened = p.voice.reopened || {}, gens = peers.map((id) => { const gen = this.voiceSource(id)?.gen || this.voiceBridge?.movingGen(id) || 0;
         return gen < 0 ? gen - (reopened[id] || 0) : gen + (reopened[id] || 0); });
       // Receiving attendees do not publish tracks. Their receive sessions, rather
       // than the list of speakers this player hears, keep a Studio microphone live.
@@ -4313,7 +4322,8 @@ export class Room extends DurableObject {
       const allowed = new Set(shared ? shared.extra(p) : desired.get(p.id));
       const mids = active.filter(mid => {
         const id = p.voice.mids[mid];
-        return !allowed.has(id) && !(shared && p.voice.sub && id !== p.id && shared.byId.get(p.id).speakers.has(id));
+        return !allowed.has(id) && !this.voiceBridge?.continuing(p, id, mid) &&
+          !(shared && p.voice.sub && id !== p.id && shared.byId.get(p.id).speakers.has(id));
       });
       if (mids.length) {
         this.background(this.queueClose(p.voice.sub, mids));

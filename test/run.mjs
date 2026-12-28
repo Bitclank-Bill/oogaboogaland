@@ -56972,7 +56972,7 @@ const voiceFailureChecks = async () => {
     const context={window:{BL:{net:{probe(){},state:{room:"live",connectionToken:"synthetic",me:{id:900,login:"listener"},zone:"outside",self:{x:0,y:0,z:0,zone:"outside"},blendTo:null,blendT:0},setMuted(){},remotes:new Map(),voiceLink:()=>"none",subscribe:()=>()=>{}},voiceBlend:{}},setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length;},clearTimeout(){},setInterval:()=>1,clearInterval(){},addEventListener(){},removeEventListener(){},AudioContext},document:{createElement:()=>({volume:1})},navigator:{userActivation:{hasBeenActive:true},mediaDevices:{getUserMedia:async()=>stream}},localStorage:{getItem:k=>joined&&k.includes("voice-joined")?"1":null,setItem(){},removeItem(){}},fetch,RTCPeerConnection:Pc,MediaStream:class {constructor(t){this.tracks=t||[];}getTracks(){return this.tracks;}},Audio,AudioContext,AbortController,performance,console};
     context.window.navigator=context.navigator;context.window.document=context.document;context.window.localStorage=context.localStorage;
     runInNewContext(source,context);
-    return {V:context.window.BL.voice,timers,calls,bodies,pcs,failing,holds,track,hold:p=>{holdLeave=p;}};
+    return {V:context.window.BL.voice,state:context.window.BL.net.state,timers,calls,bodies,pcs,failing,holds,track,hold:p=>{holdLeave=p;}};
   };
   const settle=async()=>{for(let i=0;i<30;i++)await new Promise(r=>setImmediate(r));};
   // The retry's new receive session is refused, so there is no receiver at all: the next change must open one, or say so.
@@ -56992,6 +56992,25 @@ const voiceFailureChecks = async () => {
   speaker.hold(null);release();await settle();
   const after={publishing:speaker.V.stats.publishing,muted:speaker.V.stats.muted,returning:speaker.V.stats.returning,mic:!speaker.track.stopped};
   record("voice recovery: a room welcome during a connection restart leaves a speaker publishing and unmuted",after.publishing&&!after.muted&&!after.returning,JSON.stringify(after));
+  // HQ requires a fresh join. No old floor, microphone or session requests
+  // during admission. The new receiver need not wait for the mic to go live.
+  const hq = page();
+  await hq.V.enable(); await settle(); hq.V.setMuted(true);
+  const before = hq.pcs.length;
+  hq.state.room = "connecting"; hq.state.changingZone = true; hq.calls.length = hq.bodies.length = 0;
+  await hq.V.restart();
+  const prepared = hq.pcs.slice(before);
+  const quiet = !hq.calls.length && prepared.length === 2 && hq.pcs.slice(0, before).every(pc => pc.connectionState === "closed");
+  let allowMic;
+  hq.holds.set("publish", new Promise(resolve => { allowMic = resolve; }));
+  hq.state.changingZone = false; hq.state.room = "live"; hq.state.zone = "hq";
+  const joiningHq = hq.V.restart(true); await settle();
+  const early = hq.V.stats.enabled && hq.calls.includes("publish") && !hq.calls.includes("live");
+  allowMic(); await joiningHq; await settle();
+  const fresh = hq.pcs.length === before + 2 && hq.V.stats.publishing && hq.V.stats.muted && !hq.track.enabled;
+  hq.V.dispose();
+  record("regression: HQ prepares fresh connections during admission and restores listening while the muted microphone negotiates",
+    quiet && early && fresh && prepared.every(pc => pc.connectionState === "closed"), JSON.stringify({ quiet, early, fresh }));
   for (const why of ["failed", "disconnected"]) {
     const recovery=page(); await recovery.V.enable(); recovery.V.setMuted(true); await settle();
     const pc=recovery.pcs.filter(p=>p.connectionState!=="closed").at(-1);
@@ -57326,6 +57345,24 @@ const voiceHearingChecks = async () => {
   };
   const floor = [await together(3, true), await together(2, false)];
   record("regression: two players crossing into Ember Den together hear each other at 3 m without reopening either mic", floor.every(Boolean), JSON.stringify(floor));
+  const lift = rig(false);
+  lift.state.voiceTransfer = true;
+  lift.state.zone = lift.state.self.zone = "emberden";
+  lift.linked.add(2);
+  lift.remotes.set(3, remote("floor", "emberden", 1, 0));
+  await lift.V.enable(); lift.V.setRadius(2);
+  lift.V.setPeers([2, 3], [7, 4]); await settle(); lift.land([2, 3]);
+  const carrying = lift.levels([2, 3]) === "1,1" && lift.V.crossing(lift.linked);
+  lift.state.room = "connecting"; lift.linked.clear(); lift.remotes.clear();
+  lift.state.zone = lift.state.self.zone = "emberden-aquarium";
+  lift.tick(5);
+  const during = lift.levels([2, 3]);
+  lift.state.room = "live"; lift.V.resumed(["2"], true); lift.linked.add(2);
+  lift.V.setPeers([2], [7]); await settle(); lift.tick();
+  record("regression: a linked speaker stays at full volume across a roster gap in the aquarium lift and the floor falls silent",
+    carrying && during === "1,0" && lift.levels([2]) === "1" && lift.track.enabled &&
+    lift.ops.filter(op => op === "pull").length === 1 && lift.captures === 1, JSON.stringify({ during, ops: lift.ops }));
+  lift.V.dispose();
   // Overhearing: standing in the main island's public conversation, a page that has not joined voice opens a receive
   // session by itself, marked passive for the room, after a first gesture; it captures nothing, reads as no voice state,
   // follows the environment's mute, gives way to Join voice and comes back after Leave voice.

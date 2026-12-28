@@ -43,6 +43,7 @@ export function cancelTransfer(room, id) {
   const item = room.voiceTransfers?.get(id);
   if (!item) return;
   room.voiceTransfers.delete(id);
+  room.voiceBridge?.forgetMove(id, true);
   clearTimeout(item.timer);
   return discard(room, item.key, item.voice);
 }
@@ -75,6 +76,7 @@ export function reserveTransfer(room, p, arrival, destination) {
   // Detach synchronously before drop(). Its normal retirement removes the
   // old Room's wide-receiver checkpoint, never the moving provider sessions.
   const saved = journal(room, key, voice);
+  room.voiceBridge?.holdSpeaker(p, destination, item);
   p.voice = { pub: null, sub: null, mids: {}, gen: v.gen, wide: v.wide };
   transfers.set(p.id, item);
   const id = p.id;
@@ -100,6 +102,7 @@ export async function finishTransfer(room, id, ticket) {
   room.voiceTransfers.delete(id);
   clearTimeout(row.timer);
   await room.ctx.storage.delete(row.key);
+  row.finished = true;
   return true;
 }
 
