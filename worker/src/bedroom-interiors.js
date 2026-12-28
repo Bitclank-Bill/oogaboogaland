@@ -10,7 +10,7 @@ export { enabled };
 
 // Permanent lower rest IDs in main-room terrain order. Upper beds follow.
 const lower = [1,3,8,10,12,32,34,36,38,40,46,48,50,52,54,56,58,60,66,68,70,72,74,76,78,
-  14,16,18,20,22,24,27,30,82,84,86,88,94,96];
+  14,16,18,20,22,24,27,30,82,84,86,88,94,96,5,26,29];
 const bedId = key => lower[roomKeys.indexOf(key)];
 const atHome = (room, key) => {
   const reporter = room.hq ? room.bedReporter : room.players.get(room.hostId);

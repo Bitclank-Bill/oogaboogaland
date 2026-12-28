@@ -24,7 +24,7 @@ import "../../src/js/math.js";
 import "../../src/js/room-data.js";
 import { bedroomHost, personalArt } from "./bedroom-features.js";
 import { mediaDesk, pilot } from "./bedroom-laptop.js";
-import { DEN_OWNER, editing, ownerLayouts, publication, parseDesigns, provision, detachArt } from "./bedroom-layouts.js";
+import { DEN_OWNER, originalBuild, editing, ownerLayouts, publication, parseDesigns, provision, detachArt } from "./bedroom-layouts.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
@@ -1222,7 +1222,8 @@ const roomList = async (env, ctx, revisions, requested) => {
   const byDoor = new Map(layouts.map(row => [row.subject, row]));
   const builds = editing(env) && new Map((await env.DB.prepare("SELECT player_id, kind FROM bedroom_builds").all())
     .results.map(row => [row.player_id, row.kind]));
-  const available = results.length >= roomKeys.length ? await inactiveRooms(env) : null;
+  const pending = new Set((await env.DB.prepare("SELECT room_key FROM bedroom_legacy").all()).results.map(row => row.room_key));
+  const available = results.length + pending.size >= roomKeys.length ? await inactiveRooms(env) : null;
   for (const row of results) if (row.login) {
     const shown = byDoor.get(row.room_key);
     const entry = { key: row.room_key, owner: row.login, layout: shown?.layout ? JSON.parse(shown.layout) : null };
@@ -1232,8 +1233,8 @@ const roomList = async (env, ctx, revisions, requested) => {
       else if (requested === shown.revision) return roomArt(env.DB, row, shown, interior);
       else if (!revisions) delete entry.layout.interior;
     }
-    const den = entry.layout?.builtIn === "den";
-    if (den) delete entry.layout.builtIn;
+    const original = entry.layout?.builtIn;
+    if (original) delete entry.layout.builtIn;
     if (entry.layout?.placements) {
       entry.placements = entry.layout.placements;
       delete entry.layout.placements;
@@ -1255,20 +1256,20 @@ const roomList = async (env, ctx, revisions, requested) => {
         else if (mediaDesk(env, row.id, entry.key, entry.layout)) entry.screenShare = true;
       }
       if (!interior && entry.layout && !entry.layout.palette && !shown.revoked && !entry.expiresAt && !entry.daysAway) {
-        if (den && row.id === DEN_OWNER) entry.builtIn = "den";
+        if (original && originalBuild(row.id)?.kind === original) entry.builtIn = original;
         else if (builds.has(row.id)) entry.builtIn = builds.get(row.id);
       }
     }
     rooms.push(entry);
   }
   if (requested !== null) return json({}, 404, { "cache-control": "no-store" });
-  const keys = roomKeys.filter(key => available?.has(key) || !results.some(row => row.room_key === key && !row.login));
+  const keys = roomKeys.filter(key => !pending.has(key) && (available?.has(key) || !results.some(row => row.room_key === key && !row.login)));
   // An unlisted incumbent may be eligible for replacement, but still owns the door.
   const vacant = keys.filter(key => !results.some(row => row.room_key === key));
   // Hide the original B1 set for the lifetime of the standard claim,
   // including a hold or detached repository. Never publish saved choices.
   const denReserved = builds && results.some(row => row.claimant === DEN_OWNER);
-  return json({ rooms, now, keys, vacant, ...(denReserved ? { denReserved: true } : {}) }, 200, { "cache-control": "no-store" });
+  return json({ rooms, now, keys, vacant, unifiedBedrooms: true, ...(denReserved ? { denReserved: true } : {}) }, 200, { "cache-control": "no-store" });
 };
 
 // Bytes at a digest are immutable, permission to serve them is rechecked.

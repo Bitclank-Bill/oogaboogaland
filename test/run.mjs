@@ -24691,10 +24691,10 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
 // is near, and still only while that room is in view. Room 6 stays the den.
 const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one LifeHash mattress with no bunk, dresses it on approach without new solids, and its lamp and phone are poked where they stand and move only while the room is in view", run: async (b) => {
   const { roomKeys, insideBedroom } = await import("../worker/src/main-room.js");
-  const rooms = await b.evaluate(`__ooga.headquarters.hangingSigns.map(({ room: r }) =>
+  const rooms = await b.evaluate(`__ooga.headquarters.roomSigns.map(({ room: r }) =>
     ({ key: r.roomKey, angle: r.angle, width: r.width, zone: r.basement ? "hq-basement" : "hq", x: r.x, y: r.floor, z: r.z }))`);
   record("hq office: each eligible bedroom admits the pet view at its own center and no other door",
-    roomKeys.length === 39 && roomKeys.every(key => rooms.some(r => r.key === key) && rooms.every(r => insideBedroom(key, r) === (r.key === key))) &&
+    roomKeys.length === 42 && roomKeys.every(key => rooms.some(r => r.key === key) && rooms.every(r => insideBedroom(key, r) === (r.key === key))) &&
     rooms.every(r => r.width === 7.5 && [-3.8, -3.7, 3.7, 3.8].every(d => insideBedroom(r.key,
       { ...r, x: r.x + d * Math.cos(r.angle), z: r.z + d * Math.sin(r.angle) }) === (Math.abs(d) < 3.75))));
   const outdoor = await b.evaluate(`(async () => {
@@ -24787,7 +24787,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
   record("hq office: outdoor owners keep their controls and solo pets stop at the HQ boundary",
     outdoor.quiet && outdoor.recalled, JSON.stringify(outdoor));
   const personal = await b.evaluate(`(async () => {
-    const keys = ${JSON.stringify(roomKeys)}, H = __ooga.headquarters, M = H.mainRooms, net = BL.net.state;
+    const keys = ${JSON.stringify(roomKeys.filter(key => !["0,-7,23.25", "10.065472,-12.5,14.922676", "-3.434562,-12.5,17.669289"].includes(key)))}, H = __ooga.headquarters, M = H.mainRooms, net = BL.net.state;
     const saved = window.fetch, me = net.me, enabled = net.characterRepos, door = H.hangingSigns[0];
     const room = door.room, key = room.roomKey, sign = door.node, solids = H.solids.props.stats.nodes;
     const card = document.querySelector(".hq-claim"), main = card.querySelector("nav button");

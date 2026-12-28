@@ -643,7 +643,7 @@ test("contract: only the assigned public repository dresses a door, through bad 
   const url = new URL("https://site.test/api/characters/published?rooms=1");
   const rooms = async ctx => (await (await handleCharacterRepos(new Request(url), env, url, ctx)).json()).rooms;
   gh.room = JSON.stringify({ ...layout, room: "0,-7,23.25" });
-  assert.match((await sync()).error, /eligible room/);
+  assert.match((await sync()).error, /This door is taken/);
   assert.deepEqual(await rooms(), []);
   gh.room = JSON.stringify(layout);
   const assign = DB.raw.prepare("INSERT INTO main_room_claims (room_key,player_id,repo_id) VALUES ('HQ-13',?,?)");
@@ -1318,6 +1318,9 @@ test("rule: only a full HQ reopens stale rooms, protecting recent visits, team w
     contributors: [{ login: "owner1", counts: { commits: 3 }, first_seen_at: iso(40), last_seen_at: iso(3) }],
     repos: [{ name: "OtherProject", contributors: [{ login: "owner2", last_seen_at: iso(10) }] }] };
   env.OOGATRON = { fetch: async () => Response.json(snapshot) };
+  // Model a world after the three historical assignments have been
+  // migrated and the previous owners have released their rooms.
+  DB.raw.exec("DELETE FROM bedroom_legacy");
   for (let i = 0; i < roomKeys.length - 1; i++) fill(i);
   assert.equal((await inactiveRooms(env)).size, 0);
   const url = new URL("https://site.test/api/characters/published?rooms=1");
