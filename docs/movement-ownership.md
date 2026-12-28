@@ -140,7 +140,8 @@ beside their pose (`outside-look.js`).
 - `UNLINKED_LANDS`, from the release profile's `unlinkedLands`, leaves named lands out. Their players then see only
   those on their own home.
 
-Voice, reactions, chat bubbles, shots and swings between homes still reach only players outdoors.
+Voice follows [the same lands](voice-coordinator.md#voice-across-island-partitions-and-public-floors). Reactions, chat
+bubbles, shots and swings between homes still reach only players outdoors.
 
 ## Island socket lifecycle
 
