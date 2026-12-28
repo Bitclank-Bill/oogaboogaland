@@ -1,4 +1,4 @@
-// A player's signed note of their last accepted outside spot (place-note.js): the real Room, movement authority, seat
+// A player's signed note of their mainland or bridge spot (place-note.js): the real Room, movement authority, seat
 // directory and page client, with a flat floor by default. A "deploy" is a new Room with none of the old sockets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -109,15 +109,16 @@ test("regression: jetting off any bridge and back inland keeps the flight and it
     room.authority.restore(p);
     zone("between");
     await w.settle();
-    const notes = a.notes().length;
     t.mock.timers.tick(4000);
     pose(x, y, z, 5);
     assert.equal(p.outsideAnchor.fuel, 1, bridge + " deck recharge");
+    await w.settle();
+    const deck = a.notes().at(-1);
     const r = Math.hypot(x, z);
     for (let i = 1; i <= 10; i++) pose(x, y + i / 2, z, 5);
     for (let i = 1; i <= 10; i++) pose(x - x / r * i / 2, y + 5, z - z / r * i / 2, 3);
     await w.settle();
-    assert.equal(a.notes().length, notes, bridge + " is not a mainland save");
+    assert.equal(a.notes().at(-1), deck, bridge + " flight keeps the deck note");
     assert.equal(room.authority.current(p), false);
     const end = [x - x / r * 5, y + 5, z - z / r * 5].map(n => +n.toFixed(2));
     assert.deepEqual(a.at(), end, bridge);
@@ -127,8 +128,62 @@ test("regression: jetting off any bridge and back inland keeps the flight and it
     assert.ok(p.outsideAnchor.fuel < 1);
     assert.ok(!ws.sent.some(m => m.t === "outside-correction"), bridge);
     await w.second();
+    assert.deepEqual((await w.join(1, { place: deck })).at(), [x, y, z].map(n => +n.toFixed(2)), bridge + " deploy on deck");
     assert.deepEqual((await w.join(1, { place: a.notes().at(-1) })).at(), end, bridge);
   }
+});
+
+test("regression: turning back after the hub's zone hold keeps both ends of the crossing in step (#1989)", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear });
+  // Last outbound and first inbound bridge poses captured at a walk.
+  // The page waits a quarter second on each side before changing zones.
+  for (const [name, out, back, stay = 300] of [
+    ["sphere", [-50.367, 2.59, 20.863], [-47.145, 2.59, 19.528]],
+    ["rainforest", [55.379, 6.255, 22.939], [52.157, 5.969, 21.604]],
+    ["repos", [-.003, 2.5, 62.542], [-.009, 2.5, 58.538]],
+    ["repos", [10, 16, 65], [-.009, 2.5, 58.538], 2500], // arrive by air, leave on foot
+    ["bifrost", [0, 5.79, -65.692], [0, 5.04, -61.558]]
+  ]) {
+    const { room, p, ws } = await w.join(1);
+    const send = msg => room.handleMessage(ws, JSON.stringify(msg));
+    const zone = name => send({ t: "zone", name });
+    const pose = ([x, y, z]) => send({ t: "pose", x, y, z, yaw: 0 });
+    const [x, y, z] = out;
+    room.authority.place(p, { x, y, z, yaw: 0 }, {});
+    zone("between");
+    pose(out);
+    zone(name);
+    t.mock.timers.tick(250);
+    pose(out);
+    t.mock.timers.tick(stay);
+    zone("between");
+    pose(back);
+    assert.deepEqual([p.x, p.y, p.z], back, name);
+    // No extra distance remains for the next report or a return from another islet.
+    t.mock.timers.tick(100);
+    pose(out);
+    assert.deepEqual([p.x, p.y, p.z], back, name);
+    zone(name === "repos" ? "sphere" : "repos");
+    t.mock.timers.tick(600);
+    zone("between");
+    pose(out);
+    assert.deepEqual([p.x, p.y, p.z], back, name);
+  }
+});
+
+test("regression: the first cached pose on return from a separate Sphere socket crosses the porch (#1989)", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear });
+  const { room, p } = await w.join(1);
+  w.env.DESTINATION_SPHERE = "1";
+  room.authority.place(p, { x: -50.367, y: 2.59, z: 20.863, yaw: 0 }, {});
+  assert.ok(await room.authority.depart(p));
+  const back = { id: p.id, seat: p.seat, zone: "outside", body: p.body, ws: p.ws };
+  assert.ok(await room.socketHome.move(back, "timechain-sphere"));
+  t.mock.timers.tick(550);
+  assert.ok(await room.socketHome.move(back, room.islandName));
+  Object.assign(back, { x: -47.145, y: 2.59, z: 19.528, yaw: 0 });
+  room.authority.pose(back, {});
+  assert.equal(back.x, -47.145);
 });
 
 test("regression: a reload, a deploy and a return the same day start a player where the server last had them", async t => {

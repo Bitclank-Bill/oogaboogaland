@@ -2404,7 +2404,7 @@ export class Room extends DurableObject {
         p.v = null;
       }
       p.zone = msg.name;
-      if (p.zone === "outside") this.authority?.restore(p);
+      if (p.zone === "outside" || p.zone === "between") this.authority?.restore(p, from);
       if (this.bedrooms) p.outsidePose = false;
       // A fresh connection sends its cached pose before its zone.
       if (p.bedroom) {
@@ -4659,7 +4659,11 @@ export class Room extends DurableObject {
     const sweepDue = !this.sweepAt || now >= this.sweepAt;
     this.expireDoors(now);
     outlook.settle(this, now);
-    for (const p of this.players.values()) if (p.interior?.until <= now) interiors.leave(this, p);
+    for (const p of this.players.values()) {
+      if (p.interior?.until <= now) interiors.leave(this, p);
+      // The mainland motion publisher doesn't visit idle players off the rim.
+      if (p.zone === "between") this.authority?.settle(p, now);
+    }
     this.expireSuites(now);
     // A cancelled lease can leave its earlier alarm in place. Before the recorded sweep deadline that wake only
     // expires door state and reschedules; it must not turn account reads and stale checks into a high-frequency poll.

@@ -3,6 +3,7 @@
 // coordinate can never become a muzzle or the start of a walk.
 import { SHOT_RANGE, spawnPoint, hqPrivate } from "./protocol.js";
 import { seatCommand } from "./socket-home.js";
+import { islets } from "./scenery-catalog.gen.js";
 
 const clamp = (v, max) => Math.max(-max, Math.min(v, max));
 const TURN = Math.PI * 4;
@@ -16,6 +17,9 @@ const GRAVITY = 9.8; // pilot.js WALK.gravity
 // of the first descent plus two network samples.
 const COAST_MS = 2200;
 const inHQ = p => hqPrivate(p.x, p.y, p.z);
+// The roster holds a zone for 250 ms. Allow that and one pose interval
+// on either side of the islet boundary at the fastest accepted pace.
+const nearIslet = (p, site) => Math.hypot(p.x - site.x, p.z - site.z) <= site.radius + 4.2;
 
 function turn(a, target, now) {
   const elapsed = Math.max(0, now - (a.turned ?? a.at)) / 1000;
@@ -48,13 +52,23 @@ export function movementAuthority(room, surface) {
     p.outsideAnchor = null;
     Object.assign(anchor(p, spot), kept);
   }
-  function restore(p) {
+  function restore(p, from) {
     const a = anchor(p);
+    if (from && from !== "outside") {
+      if (from === "rainforest-under") from = "rainforest";
+      a.islet = p.zone === "between" && Object.hasOwn(islets, from) ? from : null;
+    }
     p.x = a.x; p.y = a.y; p.z = a.z; p.yaw = a.yaw;
   }
-  function current(p) {
+  function matches(p) {
     const a = p.outsideAnchor;
-    return !!a && p.zone === "outside" && !inHQ(a) && p.x === a.x && p.y === a.y && p.z === a.z && p.yaw === a.yaw;
+    return !!a && !inHQ(a) && p.x === a.x && p.y === a.y && p.z === a.z && p.yaw === a.yaw;
+  }
+  function current(p) {
+    return p.zone === "outside" && matches(p);
+  }
+  function onDeck(p) {
+    return p.zone === "between" && matches(p) && supported(p.x, p.y, p.z) === 1;
   }
   function correction(p, a, landing = false, turnOnly = false) {
     room.send(p.ws, { t: "outside-correction", body: p.body,
@@ -144,7 +158,7 @@ export function movementAuthority(room, surface) {
   // partly over a lip. Never go through a roof to the floor beneath it.
   function settle(p, now) {
     const a = p.outsideAnchor;
-    if (!a || !current(p) || p.held || !p.body || p.cabinet) return false;
+    if ((p.zone !== "outside" && p.zone !== "between") || !matches(p) || p.held || !p.body || p.cabinet) return false;
     if (a.dynamic) {
       const foot = supported(a.x, a.y, a.z);
       a.dynamic = foot === 2;
@@ -185,7 +199,7 @@ export function movementAuthority(room, surface) {
     }
     a.ceiling = a.y;
     restore(p);
-    correction(p, a, abyss);
+    if (p.zone === "outside") correction(p, a, abyss);
     p.poseSeq = (p.poseSeq || 0) + 1;
     room.dirty = true;
     room.scheduleFlush();
@@ -199,11 +213,16 @@ export function movementAuthority(room, surface) {
     if (!p.body) return restore(p);
     const limited = turn(a, p.yaw, now);
     a.at = Math.max(a.at, now);
-    // Separate budgets for running, vertical travel (jumps, flight and
-    // falls) and turning. Neither latency nor silence banks a teleport.
-    a.walk = Math.min(2.4, a.walk + 12 * dt);
+    // An islet visit omits poses from the middle of the crossing. Only
+    // its first return sample can span that time, and only between two
+    // points at the same far end. Never adopt the venue's coordinates.
+    const site = a.islet && islets[a.islet];
+    const crossing = site && nearIslet(a, site) && nearIslet(p, site);
+    a.islet = null;
+    const walk = a.walk + 12 * dt, fall = (a.fall ?? 1) + 64 * dt;
+    a.walk = Math.min(2.4, walk);
     a.rise = Math.min(2.4, a.rise + THRUST * dt);
-    a.fall = Math.min(9, (a.fall ?? 1) + 64 * dt);
+    a.fall = Math.min(9, fall);
     const grounded = supported(a.x, a.y, a.z);
     // Jet power is a control request, never an accepted tank reading.
     // All hub Oogas own a pack. Only the accepted cast can shorten its
@@ -219,7 +238,7 @@ export function movementAuthority(room, surface) {
     if (grounded && !prior) a.fuel = Math.min(1, a.fuel + dt / (4 * tank));
     if (a.fuel > .2) a.recovering = false;
     a.tank = tank;
-    // Only the mainland accepts landmarks and consumes corrections.
+    // Only the mainland accepts landmarks and consumes position corrections.
     // Arriving stops thrust after charging the preceding interval.
     const outside = p.zone === "outside";
     const landed = outside && input?.landmark && arrive(p, a, input.landmark, now);
@@ -244,17 +263,20 @@ export function movementAuthority(room, surface) {
     // A flight as steep as 45 degrees lifts a runner faster than a jet. The
     // walk budget already bounds it, so only flight and jumps spend rise.
     const tread = grounded && dy > 0 && dy <= distance + STRIDE && supported(p.x, p.y, p.z);
-    let blocked = moved && (inHQ(p) || distance > a.walk || dy > a.rise && !tread || -dy > a.fall || p.y > a.ceiling);
+    const allowance = crossing ? walk : a.walk;
+    // A player who flew in high can walk out on a verified deck.
+    const descent = crossing && -dy > a.fall && supported(p.x, p.y, p.z) === 1 ? fall : a.fall;
+    let blocked = moved && (inHQ(p) || distance > allowance || dy > a.rise && !tread || -dy > descent || p.y > a.ceiling);
     if (moved && !blocked && !clear(a, p, grounded)) {
       // Charge the full path around the corner.
       distance = Math.abs(dx) + Math.abs(dz);
-      blocked = outside || !distance || distance > a.walk ||
+      blocked = outside || !distance || distance > allowance ||
         !(slide(a, p, p.x, a.z) || slide(a, p, a.x, p.z));
     }
     if (!blocked) {
-      a.walk -= distance;
+      a.walk = Math.min(2.4, allowance - distance);
       if (dy > 0) a.rise -= tread ? 0 : dy;
-      else a.fall += dy;
+      else a.fall = Math.min(9, descent + dy);
       a.x = p.x; a.y = p.y; a.z = p.z;
     }
     // The preceding burn ends at this accepted height. Capping at the
@@ -274,8 +296,8 @@ export function movementAuthority(room, surface) {
       a.airTop = Math.max(a.airTop, a.y);
     }
     restore(p);
-    if (!outside) return;
-    if (blocked || input?.landmark) correction(p, a);
+    if (!outside) settle(p, now);
+    if (outside && (blocked || input?.landmark)) correction(p, a);
     else if (limited) correction(p, a, false, true);
   }
   function weapon(p, msg) {
@@ -330,5 +352,5 @@ export function movementAuthority(room, surface) {
       anchor: [x, y, z, yaw, fuel ?? 1, recovering ? 1 : 0, nextTravel || 0] });
     return result.ok === true;
   }
-  return { anchor, place, restore, pose, current, weapon, depart, settle };
+  return { anchor, place, restore, pose, current, onDeck, weapon, depart, settle };
 }

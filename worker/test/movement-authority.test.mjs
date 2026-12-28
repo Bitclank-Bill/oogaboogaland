@@ -190,11 +190,17 @@ test("contract: the actual network client requests a named stop and angles, disc
   net.state.outsideCorrection = null;
   pose(-14.8, Math.PI);
   assert.ok(Math.cos(p.yaw) < -.999, "even a quick tap finishes the turn at rest");
+  p.zone = "between";
+  net.setZone(p.zone);
   pose(-15, 0);
+  assert.ok(Math.abs(Math.cos(p.yaw)) < .001);
   receive(sent.at(-1));
+  receive({ ...first, revision: 100 });
   assert.equal(net.state.outsideCorrection, null);
   pose(-15, 0);
   assert.ok(Math.cos(p.yaw) > .999);
+  p.zone = "outside";
+  net.setZone(p.zone);
   pose(5, Math.PI);
   receive(sent.at(-1));
   assert.equal(net.state.outsideCorrection.z, -15, "a blocked move still corrects during a reversal");
@@ -303,6 +309,21 @@ test("rule: unsupported hover expires on the server clock, across wake, idle and
   assert.equal(sent.at(-1).y, 0);
   assert.equal(authority.settle(p, Date.now()), false);
   assert.equal(authority.weapon(p, { t: "swing" }), true);
+  // Off the rim the mainland publisher no longer ticks. Both a stream
+  // of level poses and a silent socket must still come down.
+  p.zone = "between";
+  for (const idle of [false, true]) {
+    t.mock.timers.tick(200);
+    p.y = 2;
+    authority.pose(p);
+    assert.equal(p.y, 2);
+    t.mock.timers.tick(3000);
+    if (idle) assert.ok(authority.settle(p, Date.now()));
+    else authority.pose(p);
+    assert.equal(p.y, 0);
+    assert.equal(authority.current(p), false);
+    assert.equal(authority.weapon(p, { t: "swing" }), false);
+  }
 });
 
 test("contract: a scripted command selects a server landmark, blocks immediate firing and accepts only bounded aim", t => {
