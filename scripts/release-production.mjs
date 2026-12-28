@@ -107,7 +107,7 @@ export async function release({ api, checkout, ask, watch, log }, preview) {
     const comment = api("/issues/1480/comments", "POST", { body });
     log("Approval recorded at " + comment.html_url);
     if (value !== original) {
-      if (rock() !== sha || profile() !== original) throw new Error("The release changed after approval. Review again.");
+      check(original);
       api(variable, "PATCH", { value });
       log("Updated MULTIPLAYER_PRODUCTION_PROFILE for " + sha);
     }

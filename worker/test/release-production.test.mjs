@@ -108,6 +108,10 @@ test("rule: stale approval never follows a moving branch, another release or a c
     await assert.rejects(release(f), /changed/);
     assert.deepEqual(f.events, ["preflight", "prompt", "close"]);
   }
+  const concurrent = fixture();
+  concurrent.onRecord = () => concurrent.runs.unshift({ status: "queued" });
+  await assert.rejects(release(concurrent), /pending/);
+  assert.deepEqual(concurrent.events, ["preflight", "prompt", "record", "close"]);
   for (const step of ["onRecord", "onPin", "onCheck"]) {
     const f = fixture();
     f[step] = () => {
