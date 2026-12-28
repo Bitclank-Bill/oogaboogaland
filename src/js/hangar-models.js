@@ -737,10 +737,10 @@
   // A screen's picture cut into `n` upright slices side by side, each a picture of its own, for a face
   // the Canvas 2D sort would otherwise take whole by its middle: [{ geometry, u }], `u` each slice's middle across it.
   const slicedPicture = (w, h, px, paint, n) => {
-    const W = Math.round(w * px), H = Math.round(h * px), out = [];
+    const W = Math.round(w * px), H = Math.round(h * px), whole = BL.models.painted(W, H, paint), out = [];
     for (let i = 0; i < n; i++) {
       const a = Math.round(W * i / n), b = Math.round(W * (i + 1) / n);
-      out.push({ geometry: screenPicture((b - a) / px, h, px, (g) => { g.translate(-a, 0); paint(g, W, H); }), u: -w / 2 + (a + b) / 2 / px });
+      out.push({ geometry: screenPicture((b - a) / px, h, px, (g) => g.drawImage(whole.fallback(), a, 0, b - a, H, 0, 0, b - a, H)), u: -w / 2 + (a + b) / 2 / px });
     }
     return out;
   };
