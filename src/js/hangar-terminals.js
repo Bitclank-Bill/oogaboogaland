@@ -67,13 +67,13 @@
     image.src = canvas.toDataURL("image/jpeg", 0.86);
     return { width: canvas.width, height: canvas.height, load: () => image };
   };
-  // A canvas as a picture of `w` by `h` metres facing +z, opaque, or with `over` see-through and blended over what is
+  // A canvas, or a `painted` one (models.js), as a picture of `w` by `h` metres facing +z, opaque, or with `over` see-through and blended over what is
   // behind it; `bright` its bloom.
   const plane = (canvas, w, h, bright, over = false, jpeg = false) => {
     const geo = { verts: [-w / 2, -h / 2, 0, w / 2, -h / 2, 0, w / 2, h / 2, 0, -w / 2, h / 2, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
     geo.imageSurface = { rect: [-w / 2, -h / 2, w, h], bright };
     if (jpeg) geo.imageSurface.asset = filmAsset(canvas);
-    else geo.imageSurface.fallback = () => canvas;
+    else Object.assign(geo.imageSurface, canvas.fallback ? canvas : { fallback: () => canvas });
     if (over) Object.assign(geo.imageSurface, { cutout: true, soft: true, blend: "alpha" });
     return geo;
   };
@@ -266,15 +266,13 @@
       write(g, "ON THE BIG SCREEN, UP THE RUNWAY", W / 2, 146, 10, "#c9a46a", "center");
     }
   };
-  // Every page's frames, painted the first time a terminal wants them, kept for the page life.
+  // Every page's frames, each painted the first time a terminal shows it.
   const pages = BL.models.scopedMap();
   const page = (name, frame) => {
     const key = `${name}:${frame}`;
     let geo = pages.get(key);
     if (geo) return geo;
-    const canvas = sheet(W, H);
-    PAINT[name](canvas.getContext("2d"), frame);
-    geo = plane(canvas, HM.KIOSK.w, HM.KIOSK.h, 0.45);
+    geo = plane(BL.models.painted(W, H, (g) => PAINT[name](g, frame)), HM.KIOSK.w, HM.KIOSK.h, 0.45);
     pages.set(key, geo);
     return geo;
   };
@@ -790,9 +788,8 @@
       return { nodes, steps, pics: steps.map(() => []), turned: [0, 0], at: [-1, -1], blink: [0, 0], offset: i * DESK_STEP, seed: 977 + i * 13 };
     });
     const paintDesk = (d, n) => d.pics[n].length || D.monitors.forEach(([, w], m) => {
-      const [kind, v] = d.steps[n][m], canvas = sheet(Math.round(w * DESK_PX), Math.round(D.h * DESK_PX));
-      DESK_PAINT[kind](canvas.getContext("2d"), canvas.width, canvas.height, v, BL.math.mulberry32(d.seed + n * 2 + m));
-      const geo = plane(canvas, w, D.h, 0.45);
+      const [kind, v] = d.steps[n][m];
+      const geo = plane(BL.models.painted(Math.round(w * DESK_PX), Math.round(D.h * DESK_PX), (g, W, H) => DESK_PAINT[kind](g, W, H, v, BL.math.mulberry32(d.seed + n * 2 + m))), w, D.h, 0.45);
       d.pics[n].push(geo);
       live.push(geo);
     });

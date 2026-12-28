@@ -3203,18 +3203,7 @@
   // or laid on the ground by the scene.
   const BEAM_GLOW = [255, 140, 30], BEAM_CORE = [255, 236, 190];
   const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-  // A canvas `w` by `h` painted by `paint` when it is first drawn, let go once its texture is up (gl-renderer.js
-  // `drawImageSurface`) and painted again for another; Canvas 2D, which draws from it every frame, keeps it.
-  const painted = (w, h, paint) => {
-    let canvas = null;
-    return {
-      fallback: () => {
-        if (!canvas) { canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h; paint(canvas.getContext("2d"), w, h); }
-        return canvas;
-      },
-      dropPicture: () => { if (canvas) canvas.width = canvas.height = 0; canvas = null; }
-    };
-  };
+  const painted = BL.models.painted;
   const lightPicture = (w, h, foot, paint) => {
     const unit = 1 / h, W = w * unit, x0 = -W / 2, y0 = -foot * unit;
     const geo = { verts: [x0, y0, 0, x0 + W, y0, 0, x0 + W, y0 + 1, 0, x0, y0 + 1, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
