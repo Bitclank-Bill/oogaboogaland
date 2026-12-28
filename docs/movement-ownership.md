@@ -32,12 +32,13 @@ leaves a gap because the page waits for a zone change to hold in each direction.
 For the first return pose, the last accepted position and the new one must be near
 the same islet to spend elapsed travel time across the gap, including ascent and descent.
 When the Sphere has its own socket, the private seat supplies the departure time.
-A delayed first pose can be farther along the Sphere's deck within its width and length.
+A delayed first pose can be farther along the Sphere's deck or on its mainland approach.
 The Room sweeps the whole move and charges the pack for thrust needed to reach the
-accepted height even if the pilot has already released thrust. A longer absence can
-include a stop at the islet's public arrival. The Room checks the path to that spot and
-back out, budgets travel time for both legs and allows recharge only during the remaining
-time. The usual limits on saved allowances still apply. An islet pose never sets the anchor.
+accepted height even if the pilot has already released thrust. Even a brief visit can
+include a stop at the islet's public arrival. The Room checks both legs and charges any
+climb to the landing against the incoming fuel. Only time left after both legs can
+recharge the pack. The usual limits on saved allowances still apply. An islet pose
+never sets the anchor.
 
 The pose's jet bits request thrust and steering. The server ignores client-reported fuel.
 The standard pack permits eight seconds of sustained thrust or sixteen seconds of steering,

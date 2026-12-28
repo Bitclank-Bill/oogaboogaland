@@ -123,7 +123,8 @@ function readScenery() {
     repos: site(debug.repoIsland.spot, BL.repoIslandModels.ISLE.R + .5, debug.repoIsland.arrival)
   };
   const deck = BL.timechainModels.SITE;
-  islets.sphere.porch = { sin: T.sin, cos: T.cos, half: deck.width / 2, end: T.place.bridgeZ + deck.span + .5 };
+  islets.sphere.porch = { sin: T.sin, cos: T.cos, half: deck.width / 2, end: T.place.bridgeZ + deck.span + .5,
+    approach: Math.hypot(T.place.x, T.place.z) - T.place.approachFrom };
   // The hub handles the pile platform separately from the solid meshes.
   // Capture its permanent footprint with the pile empty.
   const platform = { radius: debug.altar.platformRadius, height: debug.altar.height };

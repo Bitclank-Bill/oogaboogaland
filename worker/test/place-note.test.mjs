@@ -174,8 +174,9 @@ test("regression: turning back after the hub's zone hold keeps both ends of the 
 test("regression: the first cached pose on return from a separate Sphere socket crosses the porch (#1989)", async t => {
   const w = world(t, { ground, arrival, sweep, ray: rockClear });
   w.env.DESTINATION_SPHERE = "1";
-  for (const [ms, x, z, accepted] of [
-    [550, -47.145, 19.528, true], [1400, -43.087, 17.847, true], [1400, -43.087, 11, false]
+  for (const [ms, x, z, accepted, y = 2.59] of [
+    [550, -47.145, 19.528, true], [1400, -43.087, 17.847, true], [1400, -43.087, 11, false],
+    [2200, -37.837, 15.672, true, 2], [2200, -37.837, 9, false, 2]
   ]) {
     const { room, p } = await w.join(1);
     room.authority.place(p, { x: -50.367, y: 2.59, z: 20.863, yaw: 0 }, {});
@@ -184,7 +185,7 @@ test("regression: the first cached pose on return from a separate Sphere socket 
     assert.ok(await room.socketHome.move(back, "timechain-sphere"));
     t.mock.timers.tick(ms);
     assert.ok(await room.socketHome.move(back, room.islandName));
-    Object.assign(back, { x, y: 2.59, z, yaw: 0 });
+    Object.assign(back, { x, y, z, yaw: 0 });
     room.authority.pose(back, {});
     assert.equal(back.x, accepted ? x : -50.367);
   }
@@ -192,23 +193,46 @@ test("regression: the first cached pose on return from a separate Sphere socket 
 
 test("regression: flying onto an islet, landing and jetting home clears stale steering and gravity (#1989)", async t => {
   const w = world(t, { ground, arrival, sweep, ray: rockClear });
-  for (const [name, x, z, backX, backZ] of [
-    ["repos", 0, 62.542, 3, 58], ["rainforest", 55.379, 22.939, 52.547, 21.766]
+  for (const [name, x, z, backX, backZ, y = 10, ms = 20000, fuel = .15, end = 14] of [
+    ["repos", 0, 62.542, 3, 58], ["rainforest", 55.379, 22.939, 52.547, 21.766],
+    ["rainforest", 55.379, 22.939, 52.547, 21.766, 0], // approach from below the vine deck
+    ["repos", 0, 62.542, 0, 58.538, 3.4, 1980, .05, 8] // about one second on land
   ]) {
     const { room, p, ws } = await w.join(1);
     const send = msg => room.handleMessage(ws, JSON.stringify(msg));
-    room.authority.place(p, { x, y: 10, z, yaw: 0 }, { fuel: .15 });
+    room.authority.place(p, { x, y, z, yaw: 0 }, { fuel });
     send({ t: "zone", name: "between" });
-    send({ t: "pose", x, y: 10, z, yaw: 0, j: 3 });
+    send({ t: "pose", x, y, z, yaw: 0, j: 3 });
     send({ t: "zone", name });
-    t.mock.timers.tick(20000);
+    t.mock.timers.tick(ms);
     send({ t: "zone", name: "between" });
-    send({ t: "pose", x: backX, y: 14, z: backZ, yaw: 0, j: 1 });
-    assert.equal(p.y, 14, name);
+    send({ t: "pose", x: backX, y: end, z: backZ, yaw: 0, j: 1 });
+    assert.equal(p.y, end, name);
     assert.ok(p.outsideAnchor.fuel > .2 && p.outsideAnchor.fuel < 1, name);
     t.mock.timers.tick(100);
-    send({ t: "pose", x: backX, y: 14.4, z: backZ, yaw: 0, j: 1 });
-    assert.equal(p.y, 14.4, name);
+    send({ t: "pose", x: backX, y: end + .4, z: backZ, yaw: 0, j: 1 });
+    assert.equal(p.y, end + .4, name);
+  }
+});
+
+test("rule: climbing from below onto the Sphere deck spends fuel before any recharge (#1989)", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear });
+  for (const [fuel, ms] of [[.3, 850], [.01, 850], [.01, 20000]]) {
+    const { room, p, ws } = await w.join(1);
+    const send = msg => room.handleMessage(ws, JSON.stringify(msg));
+    room.authority.place(p, { x: -50.367, y: -3, z: 20.863, yaw: 0 }, { fuel });
+    send({ t: "zone", name: "between" });
+    send({ t: "zone", name: "sphere" });
+    t.mock.timers.tick(ms);
+    send({ t: "zone", name: "between" });
+    send({ t: "pose", x: -47.145, y: 2.59, z: 19.528, yaw: 0, j: 1 });
+    if (fuel === .3) {
+      assert.equal(p.y, 2.59);
+      assert.ok(p.outsideAnchor.fuel < fuel);
+    } else {
+      assert.equal(p.x, -50.367);
+      assert.ok(p.outsideAnchor.fuel <= fuel);
+    }
   }
 });
 
