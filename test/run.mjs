@@ -47571,7 +47571,7 @@ scene("poker", {label:"gallery boot uploads",opts:{motion:true,initScript:pokerS
 }}]});
 // The gallery checks start from a fresh save. None may depend on a particular
 // car being parked, or on a previous passenger having opened a floor picker.
-scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the volcano windows",run:async b=>{
+scene("poker", {label:"gallery lift circuit interiors",query:"character=w-s-bitcoin",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the volcano windows",run:async b=>{
   // Regression: the minute sweep painted every unused belly pose in the room.
   // Keep the steps a second wearer has shown even when the first is standing.
   const retained=await b.evaluate(`(()=>{
@@ -47731,15 +47731,24 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       d.pilot.navigate({position:{x,y,z},yaw:Math.PI,pitch:0,dist:3.2});__ooga.advance(.4,.04);
       d.pilot.action();__ooga.advance(.65,.05);
       const s=a.camp.seat,p=d.camera.position,q=d.camera.target,range=Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z);
+      // Extended legs used to put a sitter below the upper slab or under the whole lounge.
+      const net=BL.net.state, before=net.zone;
+      d.crew.signature();__ooga.advance(.5,.05);
+      const long=!!a.legForm && a.camp.seat===s, zone=net.zone, at=BL.pokerBasement.worldY(net.self.x,net.self.y,net.self.z);
+      const area=document.getElementById("detached-destination-name").textContent;
+      d.crew.signature();__ooga.advance(.1,.05);
       d.pilot.action();__ooga.advance(.6,.04);
       const pos=a.root.position;
       const height=s && BL.pokerBasement.walkHeight(s.place.x,s.place.z,y)-y;
-      rows.push({seat:s?.place?.label,deck:s?.floor===y && Math.abs(height-s.place.top)<.001,range,stood:!a.camp.seat && Math.hypot(pos.x-x,pos.y-a.baseY-y,pos.z-z)<.08});
+      rows.push({seat:s?.place?.label,deck:s?.floor===y && Math.abs(height-s.place.top)<.001,range,stood:!a.camp.seat && Math.hypot(pos.x-x,pos.y-a.baseY-y,pos.z-z)<.08,
+        long,before,zone,area,at,y});
     }
     return rows;
   })()`);
   record("Ember Den: both whale windows offer chairs and sofas with a clear view and a return to the same deck",
     seats.every((s,i)=>s.seat===(i<2?"Ocean chair":"Whale gallery sofa") && s.deck && s.range>.05 && s.stood),JSON.stringify(seats));
+  record("Ember Den: extending legs in a gallery seat keeps the voice room and reports the same deck",
+    seats.every(s=>s.long && s.before==="emberden-aquarium" && s.zone===s.before && s.area==="Whale Gallery" && Math.abs(s.at-s.y)<.001),JSON.stringify(seats));
   // Regression: the result strip cut through Deep Liquidity's last stop.
   // Measure the actual drawing commands, including transformed wheels and dice.
   const stops=await b.evaluate(`(()=>{
@@ -49945,7 +49954,7 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
         && Math.abs(r.eye[0]) < .01 && r.eye[1] > .187 && r.eye[1] < .225 && Math.abs(r.eye[2] - .325) < .005), JSON.stringify(rows));
   }
 }, {
-  name: "apple beanbag", why: "regression: extended legs put a reclining sitter in the basement and the zone change released the beanbag", run: async b => {
+  name: "apple beanbag", why: "regression: extended legs put a reclining sitter in the basement and sent a fire bench sitter to the island, dropping HQ voice", run: async b => {
     const r = await b.evaluate(`(async () => {
       const B = __ooga, H = B.headquarters, crew = B.crew, player = crew.player, net = BL.net.state;
       const feed = BL.bedroomInteriors.fixture(), row = feed.rooms[0], saved = window.fetch;
@@ -49980,11 +49989,44 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
         visit.dispose();
       }
       result.released = !player.camp.seat;
+      // Stay past the zone hold at both ends of every log and on each level of the outlooks.
+      const peers = [], failed = [];
+      for (const s of H.seats) {
+        if (s.kind !== "chair" && !H.benches.includes(s)) continue;
+        const level = s.floor === B.island.headquarters.basement.floor ? "hq-basement" : "hq";
+        B.pilot.navigate({ position: { ...s.walkAt, y: s.floor }, yaw: s.ry + Math.PI, pitch: .25, dist: 4 });
+        B.advance(.4, 1 / 30);
+        const before = net.zone, sat = crew.sitPlayer(s);
+        B.advance(.5, 1 / 30);
+        const visual = BL.crew.visualState(player), hip = player.root.position.y;
+        const held = player.camp.seat === s && !!player.legForm;
+        peers.push({ ...net.self, id: 9901 + peers.length, body: net.body, login: net.body, display: player.traits.display,
+          yaw: player.root.rotation.y, jet: 0, weapon: 0, visual: visual.slice(), visualBody: true, signature: visual.signature, hip });
+        const stood = crew.standPlayer();
+        if (!sat || !held || !stood || before !== level || net.zone !== level || net.blendTo !== level || net.blendT !== 1 || net.self.y !== s.floor)
+          failed.push({ seat: peers.length, sat, held, stood, before, level, zone: net.zone, voice: net.blendTo, t: net.blendT, y: net.self.y });
+      }
+      // Replay one sitter at a time as another visitor would see it.
+      B.pilot.release();
+      for (const peer of peers) {
+        peer.visualAt = BL.net.serverNow();
+        BL.net.remotes.set(peer.id, peer);
+        try {
+          B.advance(1 / 30);
+          const other = BL.remotePlayers.body(peer.id);
+          if (!other?.remoteSeated || !other.legForm || Math.abs(other.root.position.y - peer.hip) >= .001)
+            failed.push({ id: peer.id, hip: peer.hip, remote: other?.root.position.y });
+        } finally { BL.net.remotes.delete(peer.id); }
+      }
+      result.seats = peers.length;
+      result.failed = failed;
       return result;
     })()`);
     record("apple beanbag: reclining with extended legs keeps the seat and voice in HQ",
       r.before === "hq" && r.sat && r.long && r.seated && r.zone === "hq" && r.voice === "hq" && r.t === 1 && r.stood &&
       r.bench && r.kept && r.feet >= r.floor && r.released, JSON.stringify(r));
+    record("HQ fire and outlooks: long legs keep the right floor, voice and seated height on both pages",
+      r.seats === 22 && !r.failed.length, JSON.stringify(r));
   }
 }] });
 // Native pointer-lock assertions need sole focus; another browser lane can
