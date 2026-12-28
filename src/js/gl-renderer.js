@@ -3429,7 +3429,8 @@ void main() {
       unveiling = true;
       if (shineCount) for (let i = 0; i < veiledCount; i++) if (beforeShine(veils, i * 4)) { culled--; collectForRender(veiled[i]); }
       unveiling = false;
-      veiledCount = veiled.length = 0;
+      veiled.fill(null, 0, veiledCount);
+      veiledCount = 0;
     };
     // The camera's planes, and for a lone mesh wholly past the fog one more: up from the eye toward it at `fogRise`.
     const SKYLINE = new Float64Array(28);
