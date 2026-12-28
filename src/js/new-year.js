@@ -69,7 +69,10 @@
   // The block meeting stone: a low thump under a short knock. One context, opened by the landing alone and closed after.
   const clonk = () => {
     if (BL.sound.muted || typeof AudioContext === "undefined" || !navigator.userActivation?.hasBeenActive) return null;
-    const ctx = new AudioContext(), channel = BL.sound.channel("newblock"), out = channel.node(ctx), at = ctx.currentTime + 0.02;
+    let ctx;
+    try { ctx = new AudioContext(); } catch { return null; }
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    const channel = BL.sound.channel("newblock"), out = channel.node(ctx), at = ctx.currentTime + 0.02;
     const strike = (type, from, to, level, length) => {
       const tone = ctx.createOscillator(), gain = ctx.createGain();
       tone.type = type;
@@ -87,8 +90,9 @@
     return close;
   };
 
-  /** The night over the Sphere at `site` (timechain-models.js `build`). `pieces()`: how much confetti a landing may throw. */
-  const create = ({ root, site, jumbotron, fx, hud, reduced, pieces, preview = NaN }) => {
+  /** The night over the Sphere at `site` (timechain-models.js `build`). `pieces()`: how much confetti a landing may throw;
+   *  `sparks()`: how many pieces of fireworks (fireworks.js) a frame may hold. */
+  const create = ({ root, camera, site, jumbotron, fx, hud, reduced, pieces, sparks, preview = NaN }) => {
     const rehearsed = Number.isFinite(preview), midnight = rehearsed ? Date.now() + preview * 1000 : MIDNIGHT;
     const until = rehearsed ? midnight + UNTIL - MIDNIGHT : UNTIL;
     const { x, y, z } = site.place, rest = y + SITE.shellY + SITE.radius - SINK;
@@ -97,6 +101,8 @@
     addChild(rig, createNode({ geometry: BL.hubModels.cloud(1), position: { x: 0, y: SIZE + VINE + 0.6, z: 0 }, scale: { x: 2, y: 1.6, z: 2 }, sightHidden: true }));
     addChild(node, createNode({ geometry: stone(), sightHidden: true }), glyph, rig);
     addChild(root, node);
+    // The block and its confetti stand by themselves: without the fireworks' file there is just no show over them.
+    const works = BL.fireworks ? BL.fireworks.create({ root, camera, place: site.place, pieces: sparks, reduced }) : null;
     let shown = null, told = false, before = NaN, thrown = WAVES, hush = null, left = 0;
 
     // What the board says: a number of the count, the landing's line, or null for its own pages.
@@ -118,6 +124,7 @@
     const dispose = () => {
       if (hush) hush();
       if (shown !== null) say(null);
+      if (works) works.dispose();
       removeChild(root, node);
     };
     const update = () => {
@@ -144,11 +151,12 @@
         while (thrown < WAVES && since >= thrown * WAVE_S) { toss(Math.floor(pieces() / WAVES)); thrown++; }
         say(since < BOARD_S ? 0 : null);
       }
+      if (works) works.update(since);
       before = left;
       return true;
     };
     update();
-    return { node, update, dispose, get left() { return left; }, get active() { return left < COUNT && left > -LEAVE_S; } };
+    return { node, works, update, dispose, get left() { return left; }, get active() { return left < COUNT && left > -(works ? BL.fireworks.SHOW : LEAVE_S); } };
   };
 
   BL.newYear = { create, MIDNIGHT, UNTIL };

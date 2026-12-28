@@ -35063,11 +35063,11 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
 const hubNewYear = { name: "hub new year", why: "rule: the block, the count and the confetti follow the visitor's own midnight, reduced motion gets neither movement nor confetti, and nothing is left on 2 January", run: async (b) => {
   const r = await b.evaluate(`(() => {
     const N=BL.newYear, site=BL.scenes.hub.debug.timechainIsland.site, clock=Date.now;
-    const night=(matches)=>{
+    const night=(matches,sparks=400)=>{
       const root=BL.scene.createNode(), seen={thrown:0,toasts:0,notices:0,board:null};
-      const show=N.create({root,site,reduced:{matches},pieces:()=>60,hud:{toast(){seen.toasts++;}},
+      const show=N.create({root,site,camera:{position:{x:0,y:12,z:0},target:{x:site.place.x,y:50,z:site.place.z}},sparks:()=>sparks,reduced:{matches},pieces:()=>60,hud:{toast(){seen.toasts++;}},
         fx:{spawnParticle(){seen.thrown++;}},jumbotron:{setNotice(paint){seen.board=paint;seen.notices++;}}});
-      const at=(s)=>{Date.now=()=>N.MIDNIGHT+s*1000;const on=show.update();return {on,y:show.node.position.y,board:!!seen.board,thrown:seen.thrown,kids:root.children.length};};
+      const at=(s)=>{Date.now=()=>N.MIDNIGHT+s*1000;const on=show.update();return {on,y:show.node.position.y,board:!!seen.board,thrown:seen.thrown,kids:root.children.length,sparks:show.works?.sparks};};
       return {seen,at};
     };
     try {
@@ -35077,7 +35077,13 @@ const hubNewYear = { name: "hub new year", why: "rule: the block, the count and 
       const c=night(true), still=[c.at(-3600).y,c.at(-30).y,c.at(-1).y], stood=c.at(.1), calm=c.at(5).thrown;
       Date.now=()=>N.MIDNIGHT+3600000;
       const late=night(false), missed=late.at(3601);
-      return {hang,half,again,last,land,shower,day,over,toasts:a.seen.toasts,still,stood,calm,missed};
+      Date.now=()=>N.MIDNIGHT-3600000;
+      const F=BL.fireworks, sky=(matches,sparks)=>{const n=night(matches,sparks), before=n.at(-30).sparks;let most=0,dark=0;for(let s=.25;s<F.SHOW-1;s+=.25){const k=n.at(s).sparks;most=Math.max(most,k);dark+=!k;}return {before,most,dark,after:n.at(F.SHOW+1).sparks};};
+      const light=sky(false,F.LITE), full=sky(false,F.FULL), none=sky(true,F.FULL);
+      let alone;
+      BL.fireworks=undefined;
+      try { const n=night(false); alone=[n.at(-1),n.at(.1),n.at(2),n.at(86400)]; } finally { BL.fireworks=F; }
+      return {light,full,none,alone,caps:[F.LITE,F.FULL],hang,half,again,last,land,shower,day,over,toasts:a.seen.toasts,still,stood,calm,missed};
     } finally { Date.now=clock; }
   })()`);
   record("hub new year: the block hangs, comes down through the last minute and stays landed, with the board's line, until 2 January clears it",
@@ -35086,6 +35092,11 @@ const hubNewYear = { name: "hub new year", why: "rule: the block, the count and 
   record("hub new year: only a page that saw midnight throws confetti, capped, and reduced motion neither moves nor throws",
     r.last.thrown === 0 && r.shower.thrown === 60 && r.missed.on && r.missed.thrown === 0 && r.missed.y === r.day.y
       && r.still.every(y => y === r.still[0]) && r.stood.y === r.day.y && r.calm === 0, JSON.stringify(r));
+  record("hub new year: the fireworks fill their 27 seconds and no more, within a phone's cap and the full one, and reduced motion gets none",
+    [r.light, r.full].every((s, i) => s.before === 0 && s.dark === 0 && s.after === 0 && s.most <= r.caps[i]) && r.full.most > r.caps[0] && r.none.most === 0,
+    JSON.stringify([r.light, r.full, r.none, r.caps]));
+  record("hub new year: the block, the count and the confetti run without the fireworks",
+    r.alone[0].board && r.alone[1].on && r.alone[2].thrown === 60 && !r.alone[3].on && r.alone[3].kids === 0, JSON.stringify(r.alone));
 } };
 scene("hub", { label: "distant effects", query: "pos=0&islandworld=0", steps: [hubDistantEffects, hubNewYear] });
 // A page that adds a guest likeness and a server-vouched contributor beside the bundled cast (as a real arrival does,

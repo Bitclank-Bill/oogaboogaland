@@ -3947,8 +3947,9 @@
     if (newYear || !(Number.isFinite(newYearParam) || at >= NEW_YEAR_FROM && at < NEW_YEAR_UNTIL)) return;
     const start = () => {
       if (newYear || root !== here || !timechainIsland || !jumbotron) return;
-      newYear = BL.newYear.create({ root, site: timechainIsland.site, jumbotron, fx, hud, reduced: reduceMotion,
-        pieces: () => renderer.quality === "high" && !matchMedia("(pointer: coarse)").matches ? 150 : 60, preview: newYearParam });
+      const full = () => renderer.quality === "high" && !matchMedia("(pointer: coarse)").matches;
+      newYear = BL.newYear.create({ root, camera, site: timechainIsland.site, jumbotron, fx, hud, reduced: reduceMotion,
+        pieces: () => full() ? 150 : 60, sparks: () => full() ? 1800 : 1200, preview: newYearParam });
     };
     const fetched = BL.deferred.load("new-year");
     if (fetched) fetched.then(start, () => {}); else start();
