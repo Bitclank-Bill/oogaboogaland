@@ -135,13 +135,25 @@ test("contract: a room broadcast brings fork activity forward in place of one vi
   tick(); await flush();
   assert.equal(direct, 1, "the normal tick can still use its fallback");
   assert.deepEqual(seen, [1, 2, 3, 4, 5, 10]);
+  // The scheduled tick falls between delivery and the decoder settling.
+  w.advance(59999);
+  a.p.ws.hear({ k: "stats", age: 0, z: "invalid!" });
+  w.advance(1);
+  tick(); await flush();
+  assert.equal(direct, 2, "a failed decode cannot swallow the scheduled fallback");
+  w.advance(59999);
+  send(0, 11);
+  w.advance(1);
+  tick(); await flush();
+  assert.equal(direct, 2, "a good copy replaces the racing tick");
+  assert.deepEqual(seen, [1, 2, 3, 4, 5, 10, 10, 11]);
   assert.equal(w.reads, 4);
   assert.equal(w.asked.length, 4);
   live.dispose();
   w.advance(40000);
   send(0, 5); await flush();
   assert.equal(tick, null);
-  assert.equal(live.state.polls, 6);
+  assert.equal(live.state.polls, 8);
 });
 
 // The HQ room card (src/js/main-room.js) on a page whose own clock is `skew` ahead, beside its one door: what its timer says.

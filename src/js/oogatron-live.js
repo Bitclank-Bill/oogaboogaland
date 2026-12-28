@@ -20,7 +20,7 @@
   const POLL_MS = 60000, SHARED_MS = 45000;
   const subscribers = new Set();
   const state = { enabled: false, polls: 0, failures: 0, activity: -1, contributions: 0, lastAt: 0, lastError: "" };
-  let timer = 0, inFlight = false, dueAt = 0, advanced = false, latestStats = null;
+  let timer = 0, inFlight = false, dueAt = 0, advanced = false, tickWaiting = false, latestStats = null;
 
   const emit = (event) => {
     for (const fn of subscribers) fn(event);
@@ -30,7 +30,7 @@
     if (inFlight) return;
     inFlight = true;
     const session = timer;
-    if (shared) advanced = true; // The timer may fire while the room copy is opening.
+    if (shared) advanced = true;
     else dueAt = Date.now() + POLL_MS;
     try {
       // The island's room reads them once for everyone in it (room-feeds.js); without it, this page asks.
@@ -65,6 +65,7 @@
       state.lastError = e && e.message || String(e);
     } finally {
       inFlight = false;
+      if (tickWaiting) { tickWaiting = false; tick(); }
     }
   };
 
@@ -80,9 +81,12 @@
   // missed, so a returning visitor sees fresh numbers (and any fireworks due).
   const tick = () => {
     if (advanced) {
+      // If the timer raced decompression, decide once the copy succeeds or
+      // fails. Only a successful reading can replace this scheduled check.
+      if (inFlight) { tickWaiting = true; return; }
       advanced = false;
       const now = Date.now();
-      if (inFlight || now - state.lastAt < POLL_MS) { dueAt = now + POLL_MS; return; }
+      if (now - state.lastAt < POLL_MS) { dueAt = now + POLL_MS; return; }
     }
     if (document.hidden) return;
     poll();
@@ -111,6 +115,7 @@
     if (timer) window.clearInterval(timer);
     timer = 0;
     advanced = false;
+    tickWaiting = false;
     dueAt = 0;
     document.removeEventListener("visibilitychange", onVisibility);
     state.enabled = false;
