@@ -64778,7 +64778,66 @@ const raceRigChecks = async () => {
   // 44c7dcdd); removing just its block must recover every previous byte.
   // Pin the whole shared fragment including DSB water. Removing exactly the
   // shared curtain function and the reflected ray must recover the old fragment.
-  const [vertex, wholeFragment] = context.window.__ordinaryRigProof;
+  // Both mesh programs changed on purpose: fewer values go down for each vertex (gl-renderer.js, above vParams).
+  // Putting just those back must recover every previous byte.
+  const restored = (text, swaps) => swaps.reduce((from, [now, was]) => from.split(now).length === 2 ? from.replace(now, () => was) : "", text);
+  const vertex = restored(context.window.__ordinaryRigProof[0], [
+    [`// A phone's GPU keeps every value passed to the fragments for each vertex it draws, so none goes down that a fragment
+// can work out, and a portal, which has no colour of its own, sends its view in vColor.
+flat out vec4 vParams;
+out vec4 vWorldH;
+out vec3 vInstanceFacing;
+`, `out vec4 vParams;
+out vec4 vShadow;
+out vec4 vWorldH;
+out vec3 vInstanceFacing;
+out vec2 vPortalUV;
+out vec4 vPortalView;
+`],
+    [`// The cave times four, plus two for the permanent fallback and one for a local surface.
+flat out float vMatrixMarks;
+`, `out float vMatrixSurface;
+flat out float vMatrixCave;
+flat out float vMatrixPermanentFallback;
+flat out float vSmokeOpacity;
+`],
+    ["  vec4 portalView = vec4(0.0);\n", "  vPortalUV = aPos.xz;\n  vPortalView = vec4(0.0);\n"],
+    ["    portalView = vec4(dot(", "    vPortalView = vec4(dot("],
+    ["  float permanentFallback = step(64.0, encoded);\n  encoded -= permanentFallback * 64.0;", "  vMatrixPermanentFallback = step(64.0, encoded);\n  encoded -= vMatrixPermanentFallback * 64.0;"],
+    [`  float localSurface = aColor.a < 0.0 ? (1.0 - worldSurface) * (1.0 - permanentFallback) : 0.0;
+  float cave = floor(encoded * 0.5);
+  vMatrixMarks = cave * 4.0 + permanentFallback * 2.0 + localSurface;
+  vColor.a = aColor.a < 0.0 ? encoded - cave * 2.0 : aColor.a;
+`, `  vMatrixSurface = aColor.a < 0.0 ? (1.0 - worldSurface) * (1.0 - vMatrixPermanentFallback) : 0.0;
+  vMatrixCave = floor(encoded * 0.5);
+  vColor.a = aColor.a < 0.0 ? encoded - vMatrixCave * 2.0 : aColor.a;
+`],
+    ["  if (aParams.z > 5.5) vColor = portalView;\n", `  vSmokeOpacity = aParams.z < 0.0 ? -aParams.z - 1.0 : 1.0;
+  vParams.z = max(0.0, aParams.z);
+  vShadow = uLightViewProj * w;
+`],
+    ["uniform float uCanvasSurface;\n", "uniform mat4 uLightViewProj;\nuniform float uCanvasSurface;\n"]]);
+  const wholeFragment = restored(context.window.__ordinaryRigProof[1], [
+    [`// Its z below zero is a smoke puff's opacity; every other use reads that as zero.
+flat in vec4 vParams;
+uniform mat4 uLightViewProj;
+`, "in vec4 vParams;\nin vec4 vShadow;\n"],
+    ["in vec3 vInstanceFacing;\n", "in vec3 vInstanceFacing;\nin vec2 vPortalUV;\nin vec4 vPortalView;\n"],
+    ["flat in float vMatrixMarks;\n", "in float vMatrixSurface;\nflat in float vMatrixCave;\nflat in float vMatrixPermanentFallback;\nflat in float vSmokeOpacity;\n"],
+    ["vParams.z < 0.0 ? -vParams.z - 1.0 : 1.0", "vSmokeOpacity"],
+    ["portalDistance(vLocal.xz, step", "portalDistance(vPortalUV, step"],
+    ["    vec2 p = vLocal.xz;\n", "    vec2 p = vPortalUV;\n"],
+    ["(0.003 * vColor.w)", "(0.003 * vPortalView.w)"],
+    ["normalize(vColor.xyz)", "normalize(vPortalView.xyz)"],
+    ["max(floor(vMatrixMarks * 0.25), uMatrixCave)", "max(vMatrixCave, uMatrixCave)"],
+    ["mod(vMatrixMarks, 4.0) > 1.5 &&", "vMatrixPermanentFallback > 0.0 &&"],
+    ["max(mod(vMatrixMarks, 2.0), step", "max(vMatrixSurface, step"],
+    ["  vec4 lightPoint = uLightViewProj * vWorldH;\n", ""],
+    ["lightPoint.xyz / lightPoint.w : lightPoint.xyz", "vShadow.xyz / vShadow.w : vShadow.xyz"]]);
+  // Regression: a phone's GPU holds every value a mesh passes to its fragments, for each vertex in view. 38 of them,
+  // some sent twice or for a portal alone, held about 25 MB more than these 25 do, and drew slower.
+  const passed = [...context.window.__ordinaryRigProof[0].matchAll(/^(?:flat )?out (float|vec[234]) \w+;$/gm)].reduce((sum, [, type]) => sum + (Number(type.slice(3)) || 1), 0);
+  record("mesh shader: at most 25 values go down to the fragments for each vertex", passed > 0 && passed <= 25, String(passed));
   // Valhodl's brew (uWaterWarm) and the Citadel Dice's amber ice are opt-in: the whole fragment is pinned with them, and
   // taking just them out must recover every previous byte.
   const seaFragment = wholeFragment
@@ -64795,7 +64854,7 @@ const raceRigChecks = async () => {
   const glassFragment = seaFragment.replace(curtains + "\n", "")
     .replace(/  \/\/ Continue the sky pass across the FFT tile\.[^\n]*\n  \/\/ the same folds[^\n]*\n  if\(uBlockSky\.x>0\.0 && r\.y>0\.0 && r\.y<\.94\)reflection\+=blockCurtains\(r\)\*\.64;\n/, "");
   record("DSB sea reflects the same curtain shader as the sky", seaFragment.includes(curtains)
-    && ordinaryHashes[1] === "e1536a12e3f57d456118c6d5d086f14e301484ea091a766411582fc8303eb868"
+    && createHash("sha256").update(wholeFragment).digest("hex") === "e1536a12e3f57d456118c6d5d086f14e301484ea091a766411582fc8303eb868"
     && createHash("sha256").update(seaFragment).digest("hex") === "bebcc031db930c8dd9e1e1e443a540884483a785c32dd22f20f55094a6307b21");
   const fragment = glassFragment.replace(/  \/\/ Glass, packed normal length 1\.25\.[^\n]*\n  \/\/ Even a glowing lens[^\n]*\n  if \(nl > 1\.15 && nl < 1\.65 && uDirectStrength > 0\.26\) \{\n[\s\S]*?\n  \}\n/, "");
   // Pin the projective correction and recover the previous affine shader byte for byte.
