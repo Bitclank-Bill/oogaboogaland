@@ -2297,7 +2297,9 @@ export class Room extends DurableObject {
       this.pressure?.pose(p, p.seenAt);
       meter?.pose(p, p.seenAt);
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
-      if (this.authority && p.zone === "outside") this.authority.pose(p, msg);
+      // All four bridges and the air off the rim share mainland coordinates.
+      // Keep validating each step so returning inland isn't one long move.
+      if (this.authority && (p.zone === "outside" || p.zone === "between")) this.authority.pose(p, msg);
       if (p.zone === STUDIO_ZONE && this.studio.onAir) this.returnFromStage(p);
       if(this.aquarium && !this.slotTimer && pokerSlotFloor.downstairs(p.y))this.scheduleSlotPull();
       if(p.exhibit && !this.exhibitInReach(p,p.exhibit.index)) this.finishExhibit(p);

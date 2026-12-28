@@ -80,13 +80,8 @@ function readScenery() {
     meshes.push({ vertices, indices });
     return ids.get(shape);
   }
-  BL.scene.traverseVisible(root, node => {
-    if (!solids.isActive(node) || node.climbMasonry) return; // already in duel-terrain
+  function add(node) {
     const m = node.world;
-    if (m[13] < 0 || !debug.island.onLand(m[12], m[14])) return;
-    for (let p = node; p; p = p.parent) {
-      if (doors.some(d => p === d.left || p === d.right)) return;
-    }
     if (m[1] || m[9] || m[4] || m[6] || !(m[5] > 0)) throw new Error("Tilted mainland prop");
     const id = meshOf(node.geometry), v = meshes[id].vertices;
     if (!v.length) return;
@@ -97,8 +92,23 @@ function readScenery() {
       box[j+3] = Math.max(box[j+3], value);
     }
     placements.push({ id, box, transform: [m[0], m[2], m[5], m[8], m[10], m[12], m[13], m[14]] });
+  }
+  BL.scene.traverseVisible(root, node => {
+    if (!solids.isActive(node) || node.climbMasonry) return; // already in duel-terrain
+    const m = node.world;
+    if (m[13] < 0 || !debug.island.onLand(m[12], m[14])) return;
+    for (let p = node; p; p = p.parent) {
+      if (doors.some(d => p === d.left || p === d.right)) return;
+    }
+    add(node);
   });
   if (!placements.length) throw new Error("Missing mainland scenery");
+  // Each deck's origin is on the far island. Keep its actual walking
+  // shell so a resting jetpack can recharge even over open air.
+  add(debug.timechainIsland.site.bridge);
+  add(debug.poolIsland.site.bridge);
+  add(debug.bifrost.site.bridge);
+  add(debug.repoIsland.solids.find(node => node.geometry === BL.repoIslandModels.bridge().stone));
   // The hub handles the pile platform separately from the solid meshes.
   // Capture its permanent footprint with the pile empty.
   const platform = { radius: debug.altar.platformRadius, height: debug.altar.height };

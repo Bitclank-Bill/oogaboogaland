@@ -20,10 +20,18 @@ the uphill edge of its upright cylinder dips into the slope. Such a body, on a p
 checked from 12 cm higher, and only where it stands clear there. Walking up a flight spends the horizontal
 allowance only. Jumps and flight spend the climbing one.
 
-The outside pose's jet bits request thrust and steering. The server ignores client-reported fuel.
+The mainland (`outside`) and its bridges and open air (`between`) share one movement anchor.
+Every pose in either zone spends the same allowances. A flight back over the rim continues
+from the last accepted step. When the pilot slides around a cliff corner between samples,
+the Room can sweep both legs of the slide and charge their full horizontal length.
+Only `outside` gets mainland corrections, landmark travel, place notes and combat authority.
+Poses in other zones cannot move the anchor.
+
+The pose's jet bits request thrust and steering. The server ignores client-reported fuel.
 The standard pack permits eight seconds of sustained thrust or sixteen seconds of steering,
 spending both together. It recharges on solid ground over four seconds. A three-metre reserve
-allows a double jump or upward coast. Releasing and immediately requesting thrust cannot compound
+allows a double jump or upward coast. The Room measures that reserve above the accepted
+height at the end of each powered interval. Releasing and immediately requesting thrust cannot compound
 that reserve. A gorilla needs solid geometry within the 1.2 m wall approach to keep climbing.
 After a 2.2 s allowance for a double jump, the movement pass lowers the maximum unsupported
 height under gravity, sweeping down to the first floor. Powered time extends the allowance.
@@ -291,8 +299,8 @@ The server runs the same fixed-step solver and binary encoder as the page.
 After a hub layout or collision change, build and run `node scripts/prop-catalog.mjs`.
 Use `--check` to compare a fresh offline capture with both committed catalogs.
 The loose pieces need the same order, starting transforms and solver signature as the page.
-The scenery catalog records upward faces from the mainland's walking meshes,
-including leaf tips and open spaces under crowns, plus the permanent part of the
+The scenery catalog records upward faces from the mainland and bridge walking meshes,
+including the sag in the vine bridge, leaf tips and open spaces under crowns, plus the permanent part of the
 pile platform. The server checks these under the player's footprint both on a pose
 and when gravity settles a silent player. They add no projectile cover and do not
 affect landmark arrivals or the loose prop solver. The catalog uses the empty

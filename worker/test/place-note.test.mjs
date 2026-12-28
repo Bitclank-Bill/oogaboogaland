@@ -1,5 +1,5 @@
 // A player's signed note of their last accepted outside spot (place-note.js): the real Room, movement authority, seat
-// directory and page client, with a flat floor for the island. A "deploy" is a new Room with none of the old sockets.
+// directory and page client, with a flat floor by default. A "deploy" is a new Room with none of the old sockets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -12,6 +12,8 @@ import { sfuClient } from "../src/sfu.js";
 import { deliverHighscores } from "../src/highscore-store.js";
 import * as studio from "../src/studio-policy.js";
 import { movementAuthority } from "../src/movement-authority.js";
+import { ground, arrival } from "../src/prop-ground.js";
+import { sweep, rockClear } from "../src/duel-sight.js";
 import { MOST } from "../src/partition-policy.js";
 import { placeNotes } from "../src/place-note.js";
 import { homeName, routeUpgrade, socketHome, splitIsland, venueName } from "../src/socket-home.js";
@@ -87,6 +89,47 @@ function world(t, island = {}) {
       }
     } };
 }
+
+test("regression: jetting off any bridge and back inland keeps the flight and its landing note (#1989)", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear });
+  // Takeoff points from the hub, rounded as the page sends them.
+  for (const [bridge, x, y, z] of [
+    ["Sphere", -43.087, 2.59, 17.847], ["Rainforest", 43.087, 6.04, 17.847],
+    ["Bifrost", 0, 5.04, -47.737], ["Merge Rock", 0, 2.5, 46.137]
+  ]) {
+    const a = await w.join(1), { room, p, ws } = a;
+    const send = msg => room.handleMessage(ws, JSON.stringify(msg));
+    const zone = name => send({ t: "zone", name });
+    const pose = (x, y, z, j) => {
+      t.mock.timers.tick(100);
+      send({ t: "pose", x, y, z, yaw: 0, j });
+    };
+    zone("outside");
+    room.authority.place(p, { x, y, z, yaw: 0 }, { fuel: .1, recovering: true });
+    room.authority.restore(p);
+    zone("between");
+    await w.settle();
+    const notes = a.notes().length;
+    t.mock.timers.tick(4000);
+    pose(x, y, z, 5);
+    assert.equal(p.outsideAnchor.fuel, 1, bridge + " deck recharge");
+    const r = Math.hypot(x, z);
+    for (let i = 1; i <= 10; i++) pose(x, y + i / 2, z, 5);
+    for (let i = 1; i <= 10; i++) pose(x - x / r * i / 2, y + 5, z - z / r * i / 2, 3);
+    await w.settle();
+    assert.equal(a.notes().length, notes, bridge + " is not a mainland save");
+    assert.equal(room.authority.current(p), false);
+    const end = [x - x / r * 5, y + 5, z - z / r * 5].map(n => +n.toFixed(2));
+    assert.deepEqual(a.at(), end, bridge);
+    zone("outside");
+    pose(...end, 3);
+    assert.deepEqual(a.at(), end, bridge);
+    assert.ok(p.outsideAnchor.fuel < 1);
+    assert.ok(!ws.sent.some(m => m.t === "outside-correction"), bridge);
+    await w.second();
+    assert.deepEqual((await w.join(1, { place: a.notes().at(-1) })).at(), end, bridge);
+  }
+});
 
 test("regression: a reload, a deploy and a return the same day start a player where the server last had them", async t => {
   const w = world(t), first = await w.join(1), start = first.at();

@@ -1,5 +1,5 @@
-// Numbered staging Rooms only. The same private anchor follows a socket
-// through hibernation, body changes and departures from outside. A venue
+// Numbered island Rooms only. The same private anchor follows a socket
+// across bridges, through hibernation, body changes and venue visits. A venue
 // coordinate can never become a muzzle or the start of a walk.
 import { SHOT_RANGE, spawnPoint, hqPrivate } from "./protocol.js";
 import { seatCommand } from "./socket-home.js";
@@ -128,6 +128,12 @@ export function movementAuthority(room, surface) {
     }
     return strides > 0;
   }
+  // The pilot can slide along either axis around a cliff corner between
+  // samples. Sweep both legs at full radius, including the change in height.
+  function slide(a, p, x, z) {
+    return !hqPrivate(x, p.y, z) && surface.sweep(a.x, a.y, a.z, x, p.y, z, RADIUS, 1.55) &&
+      surface.sweep(x, p.y, z, p.x, p.y, p.z, RADIUS, 1.55);
+  }
   // An idle player may fall while a crossing is pending. Stop at the
   // public side of the boundary even when there is no solid floor.
   function canFall(a, to) {
@@ -213,9 +219,10 @@ export function movementAuthority(room, surface) {
     if (grounded && !prior) a.fuel = Math.min(1, a.fuel + dt / (4 * tank));
     if (a.fuel > .2) a.recovering = false;
     a.tank = tank;
-    // Charge the preceding interval even on the landing pose. Arriving
-    // stops thrust and the observer sees the server's remaining fuel.
-    const landed = input?.landmark && arrive(p, a, input.landmark, now);
+    // Only the mainland accepts landmarks and consumes corrections.
+    // Arriving stops thrust after charging the preceding interval.
+    const outside = p.zone === "outside";
+    const landed = outside && input?.landmark && arrive(p, a, input.landmark, now);
     a.burn = !landed && !a.recovering && a.fuel > 0 ? power : 0;
     if (input?.j) {
       input.j = gorilla ? 0 : 1 | (a.burn << 1);
@@ -225,26 +232,34 @@ export function movementAuthority(room, surface) {
     if (grounded || a.ceiling === undefined) a.ceiling = a.y + 3;
     // Reserve the ballistic apex of a double jump or released thrust.
     // Without fresh power the reserve cannot compound on successive poses.
-    if (powered) a.ceiling = Math.min(a.y + 3, a.ceiling + powered * THRUST);
+    if (powered) a.ceiling += powered * THRUST;
     // A request to climb requires something beside the torso within
     // clankers.js WALL_APPROACH. The pose flag alone cannot create a wall.
     const climbing = gorilla && (input?.g?.[0] & 4) &&
       !surface.sweep(a.x, a.y + .45, a.z, a.x, a.y + .45, a.z, 1.2, 1.55);
     if (climbing) a.ceiling = a.y + 3;
     const dx = p.x - a.x, dz = p.z - a.z, dy = p.y - a.y;
-    const distance = Math.hypot(dx, dz);
+    let distance = Math.hypot(dx, dz);
     const moved = distance || dy;
     // A flight as steep as 45 degrees lifts a runner faster than a jet. The
     // walk budget already bounds it, so only flight and jumps spend rise.
     const tread = grounded && dy > 0 && dy <= distance + STRIDE && supported(p.x, p.y, p.z);
-    const blocked = moved && (inHQ(p) || distance > a.walk || dy > a.rise && !tread || -dy > a.fall || p.y > a.ceiling ||
-      !clear(a, p, grounded));
+    let blocked = moved && (inHQ(p) || distance > a.walk || dy > a.rise && !tread || -dy > a.fall || p.y > a.ceiling);
+    if (moved && !blocked && !clear(a, p, grounded)) {
+      // Charge the full path around the corner.
+      distance = Math.abs(dx) + Math.abs(dz);
+      blocked = outside || !distance || distance > a.walk ||
+        !(slide(a, p, p.x, a.z) || slide(a, p, a.x, p.z));
+    }
     if (!blocked) {
       a.walk -= distance;
       if (dy > 0) a.rise -= tread ? 0 : dy;
       else a.fall += dy;
       a.x = p.x; a.y = p.y; a.z = p.z;
     }
+    // The preceding burn ends at this accepted height. Capping at the
+    // previous sample cuts the last interval off a jet's coasting apex.
+    if (powered) a.ceiling = Math.min(a.y + 3, a.ceiling);
     const foot = moved && !blocked ? supported(a.x, a.y, a.z) : grounded;
     a.dynamic = foot === 2;
     if (foot) a.airUntil = 0;
@@ -259,6 +274,7 @@ export function movementAuthority(room, surface) {
       a.airTop = Math.max(a.airTop, a.y);
     }
     restore(p);
+    if (!outside) return;
     if (blocked || input?.landmark) correction(p, a);
     else if (limited) correction(p, a, false, true);
   }

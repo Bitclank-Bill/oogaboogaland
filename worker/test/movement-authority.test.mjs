@@ -202,6 +202,64 @@ test("contract: the actual network client requests a named stop and angles, disc
   assert.equal(net.state.outsideCorrection, null);
 });
 
+test("regression: flight around the rim sweeps both sides of a corner and pays for the detour (#1989)", t => {
+  const { room, p, sent } = fixture(t);
+  const authority = movementAuthority(room, { ground, sweep, ray: rockClear });
+  p.zone = "between";
+  // Consecutive page poses while rounding the southwest cliff.
+  const start = { x: -25.842, y: 1.326, z: 37.394, yaw: 0 };
+  const end = { x: -25.358, y: 1.524, z: 37.661, yaw: 0 };
+  authority.place(p, start, {});
+  const a = p.outsideAnchor;
+  a.walk = .6; // enough for the chord through rock, short of the actual path
+  Object.assign(p, end);
+  authority.pose(p, { j: 7 });
+  assert.equal(p.x, start.x);
+  a.walk = 1;
+  Object.assign(p, end);
+  authority.pose(p, { j: 7 });
+  assert.equal(p.x, end.x);
+  assert.ok(Math.abs(a.walk - .249) < .001);
+  assert.equal(sent.length, 0);
+});
+
+test("regression: coasting from the last powered sample clears the rim without a higher second apex (#1989)", t => {
+  const { authority, p } = fixture(t);
+  p.zone = "between";
+  // Heights on the flight north from the Sphere, up to release and then the apex.
+  p.y = 5.476;
+  authority.place(p, p, {});
+  authority.pose(p, { j: 7 });
+  t.mock.timers.tick(100);
+  p.y = 6.16;
+  authority.pose(p, { j: 3 });
+  t.mock.timers.tick(700);
+  p.y = 8.487;
+  authority.pose(p, { j: 3 });
+  assert.equal(p.y, 8.487);
+  t.mock.timers.tick(200);
+  p.y = 9.2;
+  authority.pose(p, { j: 3 });
+  assert.equal(p.y, 8.487);
+});
+
+test("rule: a bridge grants neither a teleport nor a landmark, and the next mainland pose is still checked", t => {
+  const { authority, p, sent } = fixture(t);
+  p.zone = "between";
+  t.mock.timers.tick(1000);
+  for (const x of [10, 1.8]) { // beyond the speed limit, then behind the fixture wall
+    Object.assign(p, { x, z: .2 });
+    authority.pose(p, { landmark: "gate" });
+    assert.deepEqual([p.x, p.y, p.z], [0, 0, 0]);
+  }
+  assert.equal(sent.length, 0);
+  p.zone = "outside";
+  p.x = 10;
+  authority.pose(p);
+  assert.equal(p.x, 0);
+  assert.equal(sent.at(-1).t, "outside-correction");
+});
+
 test("rule: a rising jump cannot compound without powered time and a jet cannot refill in mid-air", t => {
   const { p, authority, sent } = fixture(t);
   function rise(j) {
