@@ -153,7 +153,10 @@
   let passive = false, passiveWanted = false, passiveOpening = false, passiveArmed = false, soundWatched = false;
   // A session is up: the visitor's own voice, or the overheard conversation.
   const up = () => stats.enabled || passive;
-  const byLink = id => BL.net.voiceLink(id) === "linked" && !BL.bedroomSession?.paused(id);
+  // The old socket clears its roster before the new one can send links.
+  // crossing() has already removed every nonlinked voice from wantedGen.
+  const byLink = id => (BL.net.voiceLink(id) === "linked" || !!crossingTimer && wantedGen.has(id)) &&
+    !BL.bedroomSession?.paused(id);
   const outdoorSource = (id) => !!outdoorSources && outdoorSources.has(id);
   let lifecycle = 0, micGeneration = 0, microphoneWanted = stats.micWanted = false;
   let cleanup = Promise.resolve(), receiverOpening = null;
@@ -417,13 +420,17 @@
     return .78 * (dz * ear.fx - dx * ear.fz) / Math.max(3, Math.hypot(dx, dz));
   };
   const RAIL_M = 8, RAIL_KEY = "oogaboogaland.voice-rail";
-  const railRange = (id) => {
+  let railExplained = false;
+  const railDistance = id => {
     const me = BL.net.state.self, rec = BL.net.remotes.get(id);
-    if (!rec || rec.poseZone !== rec.zone || me.zone !== rec.zone) return 0;
+    if (!rec || rec.poseZone !== rec.zone || me.zone !== rec.zone) return NaN;
+    return Math.hypot(rec.x - me.x, rec.y - me.y, rec.z - me.z);
+  };
+  const railRange = (id) => {
     // Fade the last quarter of the rail range while keeping the player's
     // chosen hearing limit and the table's spectator switch authoritative.
     const radius = stats.radius ? Math.min(RAIL_M, stats.radius) : RAIL_M;
-    const d = Math.hypot(rec.x - me.x, rec.y - me.y, rec.z - me.z);
+    const d = railDistance(id);
     if (!(d < radius)) return 0;
     return d <= .75 * radius ? 1 : Math.cos((d / radius - .75) * 2 * Math.PI);
   };
@@ -507,6 +514,13 @@
     }
     // Heard or not changes at once; a level in between (a table's fade) glides there, as the crossing's share does.
     const want = nearness(id), near = s.near, inRange = withinRange(id), cutoff = (inRange > 0) !== (s.inRange > 0);
+    // Table sound carries farther than a spectator's reply. Explain the
+    // difference once when someone tries to talk back from the floor.
+    if (casinoEar && !railExplained && stats.speaking && s.on && inRange && BL.net.state.pokerVoice == null &&
+        BL.net.state.tableVoices.has(id) && !byLink(id) && railDistance(id) >= RAIL_M) {
+      railExplained = true;
+      BL.hud.toast(`Move within ${RAIL_M} m of players at the table. They can mute spectators.`);
+    }
     if (want === near && inRange === s.inRange) return;
     s.inRange = inRange;
     s.near = want > near ? Math.min(want, near + NEAR_STEP) : Math.max(want, near - NEAR_STEP);
@@ -726,7 +740,7 @@
       try {
         await api("session", { kind: "pub", ...(takeover ? { takeover: true } : {}) }, token); valid();
         const was = bare;
-        pc = new RTCPeerConnection(shaped(config));
+        pc = takePeer("pub", config);
         pubPc = pc;
         const tx = pc.addTransceiver(sendTrack(), { direction: "sendonly" });
         pubSender = tx.sender;
@@ -837,6 +851,12 @@
   const hangUp = () => playCue(CUE_HANG_UP);
 
   // Listening does not acquire or publish a microphone. Both entry points run inside a gesture.
+  const startListening = () => {
+    stats.enabled = true; stats.ready = true;
+    window.clearInterval(speakTimer);
+    speakTimer = window.setInterval(poll, SPEAK_MS);
+    schedule();
+  };
   const listen = async () => {
     // Listening asks for no microphone, but the receiving side still needs WebRTC on a secure page.
     const s = support(), missing = s.secure ? s.webrtc ? "" : "this browser has no WebRTC" : "voice needs a secure page (https)";
@@ -854,10 +874,7 @@
       if (ice.blocked) { stats.error = ICE_BLOCKED; teardown(); return; }
       await openReceiver(token);
       if (token !== lifecycle) return;
-      stats.enabled = true; stats.ready = true;
-      window.clearInterval(speakTimer);
-      speakTimer = window.setInterval(poll, SPEAK_MS);
-      schedule();
+      startListening();
     } catch {
       if (token === lifecycle) { stats.error = "voice unavailable"; teardown(); }
     } finally {
@@ -1088,18 +1105,26 @@
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) return;
       if (ice.blocked) { stats.error = ICE_BLOCKED; if (recovering) teardown(); else dropMic(); return; }
       openingPublisher = true;
-      await publish(token, generation, takeover);
+      if (recovering && recover?.travel && !subPc) {
+        // A fresh join at a privacy boundary. Start both requests with the
+        // destination token. Neither has to wait for microphone negotiation.
+        const receive = openReceiver(token).then(() => {
+          current(token);
+          if (generation !== micGeneration || !microphoneWanted) return;
+          startListening();
+        });
+        const results = await Promise.allSettled([receive, publish(token, generation, takeover)]);
+        for (const result of results) if (result.status === "rejected") throw result.reason;
+      } else await publish(token, generation, takeover);
       openingPublisher = false;
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) return;
       stats.publishing = true;
       if (!subPc) { openingReceiver = true; await openReceiver(token); }
       if (token !== lifecycle) return;
-      stats.enabled = true; stats.ready = true; stats.returning = false;
+      stats.returning = false;
       passive = stats.passive = false;
+      if (!stats.enabled) startListening();
       setMuted(stats.muted);
-      window.clearInterval(speakTimer);
-      speakTimer = window.setInterval(poll, SPEAK_MS);
-      schedule();
     } catch (err) {
       if (token === lifecycle && generation === micGeneration) {
         const connection = openingReceiver || openingPublisher;
@@ -1140,7 +1165,7 @@
     await api("session", overheard ? { kind: "sub", passive: true } :
       { kind: "sub", delta: true, ...(BL.net.state.voiceTransfer ? { carry: true } : {}) }, token);
     current(token);
-    const was = bare, pc = new RTCPeerConnection(shaped(config));
+    const was = bare, pc = takePeer("sub", config);
     subPc = pc; stats.receiveState = "idle";
     watch(pc, was);
     pc.addEventListener("track", (e) => {
@@ -1192,7 +1217,7 @@
   // The scene writes `ear` in place and clears it on exit, including when nobody is at a table.
   const overhearTable = (on, watched = false, gain = null, table = -1, ear = null) => {
     const moved = casinoEar !== ear;
-    if (moved) { casinoEar = ear; subs.forEach(routeVoice); }
+    if (moved) { casinoEar = ear; railExplained = false; subs.forEach(routeVoice); }
     if (moved || watched !== tableWatched || gain !== tableGain || table !== watchedTable) {
       tableWatched = watched; tableGain = gain; watchedTable = table;
       subs.forEach(nearSub);
@@ -1349,7 +1374,7 @@
   // The footer's button: join, then mute and unmute. An Unmute while a returning visitor connects waits for that.
   const toggle = () => {
     // While a speaker's voice is coming back the button is still their mute: it sets how they land.
-    if (recover && recover.wanted) { recover.muted = stats.muted = !recover.muted; recover.at = Date.now(); emit(); return; }
+    if (recover && recover.wanted) { recover.muted = stats.muted = !recover.muted; recover.at = Date.now(); gate(); emit(); return; }
     // The Studio room decides who may speak. Show its sound and seat
     // choices before asking for a device or trying to publish.
     if (!stats.publishing && BL.net.state.zone === STUDIO_ZONE) { BL.studioSession?.openAudio(); return; }
@@ -1413,7 +1438,38 @@
   // the microphone given up after MIC_HOLD_MS (or one the browser will not hand back), a returning listener, whose
   // Unmute opens it (`stats.returning`). `stats.reconnecting` says so meanwhile. Leave voice and `stop` end it.
   let recover = null, recoverTimer = 0, micHoldTimer = 0;
+  // A planned crossing that needs a fresh join can gather candidates during
+  // admission. No tracks, offers or Room requests until the new welcome.
+  const discardPeers = r => {
+    window.clearTimeout(r.timer);
+    r.pub?.close();
+    r.sub?.close();
+    r.pub = r.sub = null;
+  };
+  const preparePeers = r => {
+    r.travel = true;
+    desired = [];
+    wantedGen.clear();
+    listenerCount = null;
+    r.config = BL.net.state.voiceTurn ? relayKept?.config : ICE;
+    if (!r.config || r.config !== ICE && relayKept.until <= Date.now() + 120000) return;
+    r.bare = bare;
+    const options = { ...shaped(r.config), iceCandidatePoolSize: 1 };
+    try {
+      if (r.wanted) r.pub = new RTCPeerConnection(options);
+      r.sub = new RTCPeerConnection(options);
+      r.timer = window.setTimeout(() => discardPeers(r), 6000);
+    } catch { discardPeers(r); }
+  };
+  const takePeer = (kind, config) => {
+    const r = recover;
+    if (!r?.[kind] || r.config !== config || r.bare !== bare) return new RTCPeerConnection(shaped(config));
+    const pc = r[kind];
+    r[kind] = null;
+    return pc;
+  };
   const endRecovery = () => {
+    if (recover) discardPeers(recover);
     window.clearTimeout(recoverTimer); window.clearTimeout(micHoldTimer);
     recoverTimer = micHoldTimer = 0; recover = null; stats.reconnecting = false;
   };
@@ -1491,6 +1547,7 @@
     window.clearTimeout(recoverTimer); recoverTimer = 0;
     const token = ++lifecycle; micGeneration++; abortRequests();
     teardown(); stats.joining = false; stats.reconnecting = true;
+    if (!welcomed && BL.net.state.changingZone && !r.travel) preparePeers(r);
     if (!micHoldTimer && r.wanted) micHoldTimer = window.setTimeout(unhold, MIC_HOLD_MS);
     if (preparedRelay) {
       relayConfig = preparedRelay.config; relayRequest = Promise.resolve(relayConfig);
@@ -1518,21 +1575,44 @@
     if (!BL.net.state.voiceTransfer || BL.net.state.room !== "live" || !stats.enabled || stats.joining || passive || recover || !subPc ||
         requests.size || BL.net.state.voiceElsewhere || crossingTimer) return false;
     const keep = id => linked.has(id) && !BL.bedroomSession?.paused(id);
+    // A linked partner who only listens contributes to the Room's listener
+    // count but has no publication in desired. Drop unrelated floor ears.
+    let listening = false;
+    if (listenerCount > desired.length) for (const id of linked) {
+      if (!keep(id) || wantedGen.has(id)) continue;
+      const peer = BL.net.remotes.get(id), audio = BL.net.state.siteRoster?.rows?.get(id)?.audio;
+      if (peer ? peer.voice && !peer.call : (audio & 10) === 2) { listening = true; break; }
+    }
     desired = desired.filter(keep);
     for (const id of wantedGen.keys()) if (!keep(id)) wantedGen.delete(id);
     for (const [id, s] of subs) if (!keep(id)) hear(s, false);
-    listenerCount = null;
+    listenerCount = listening ? desired.length + 1 : null;
     gate();
     crossingTimer = window.setTimeout(() => restart(), 6000);
     return true;
   };
 
-  const resumed = () => {
+  const resumed = (mids, publishing) => {
+    const crossing = !!crossingTimer;
     window.clearTimeout(crossingTimer);
     crossingTimer = 0;
     const still = (pc) => !pc || pc.connectionState === "connected";
-    if (up() && !recover && !stats.joining && !passiveOpening && !BL.net.state.voiceElsewhere && subPc && still(subPc) && still(pubPc)) return;
-    restart(true);
+    // A speaker with only listen-only partners has never negotiated a receiver.
+    const idle = subPc?.connectionState === "new" && !subPc.remoteDescription && !subs.size;
+    if (!up() || recover || stats.joining || passiveOpening || BL.net.state.voiceElsewhere ||
+        !subPc || (!idle && !still(subPc)) || !still(pubPc) || stats.publishing && publishing === false) {
+      restart(true);
+      return;
+    }
+    if (!crossing) return;
+    // The source closed floor tracks, and can have dropped a link that
+    // looked live at departure. A speaker arriving alongside us can still
+    // have the same generation. Let the new list pull a fresh track.
+    const kept = Array.isArray(mids) ? new Set(mids) : null;
+    for (const [id, s] of subs) if (kept ? !kept.has(s.mid) : !wantedGen.has(id)) {
+      s.gen = null;
+      hear(s, false);
+    }
   };
 
   // Whom the room wants heard, and each one's publication count (`gens`; none from an older room).

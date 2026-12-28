@@ -65,8 +65,11 @@ older one to return to an earlier spot, with the fuel and the travel pause it ha
 signing key once and gives it to the homes privately (`socketPlaceKey`). A home asks for it once. After a failed
 answer it gives no notes for 5 seconds, while a returning player's note still asks. Deleting its `place_key` row and restarting the homes ends every note.
 
-Rejected displacement stays at the last safe position. A limited turn still advances. The newest
-correction for the current socket, body and zone is applied before the hub reports its next pose.
+Rejected displacement stays at the last safe position. The hub applies the newest position
+correction for the current socket, body and zone before reporting its next pose. When only
+the turn is limited (`turnOnly`), the Room advances the accepted heading and the page sends
+its current heading again at the normal pose rate. A quick reversal keeps its local facing
+and leaves any pending position correction in place.
 
 The weapon bucket admits each action once. The new browser sends `{ t: "shot", aim: [yaw, pitch] }`
 with angles only. Yaw shares the body's turn budget. Pitch is limited to ±1.4 radians and two turns
@@ -207,11 +210,13 @@ private return point. The Disc below the shaft remains a public zone.
 
 The page crosses from a numbered home to HQ with the usual single-use
 arrival and seat revision. It keeps the same connection between HQ floors.
-Voice starts fresh at the public boundary in either direction. Admission,
-resumption and the first accepted pose precede linked audio in HQ. The
-roster still publishes one account and its public zone. It never contains a
-door key, a guest list or a private position. Bedroom edits and revocations
-reach the same Room. During a drain the original island also refreshes its
+Voice starts fresh at the public boundary in either direction. The browser
+can prepare empty connections during travel and start listening and publishing
+in parallel after welcome. Admission, resumption and the first accepted pose
+precede linked audio in HQ. The roster still publishes one account and its
+public zone. It never contains a door key, a guest list or a private
+position. Bedroom edits and revocations reach the same Room. During a drain
+the original island also refreshes its
 doors for surviving connections. Live lock changes reach both Rooms after the
 writer releases its local gate. A move or accepted swap clears both doors
 in both Rooms before the editor reports success. Both Rooms clear replaced designs

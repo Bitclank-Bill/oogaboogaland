@@ -32330,6 +32330,21 @@ const factoryWalking = { name: "factory walking", why: "regression: Factory move
   record("factory rebalancer: walk onto and off the low drum; a shallow console overlap allows walking out while deeper movement stays blocked", rebalancer.onto > 0.5 && Math.abs(rebalancer.peak - (rebalancer.height + 0.56)) < 1e-5 && Math.abs(rebalancer.off - rebalancer.height) < 1e-5 && rebalancer.overlapped && rebalancer.inwardBlocked && rebalancer.escaped > 0.5 && rebalancer.clear && rebalancer.grounded, JSON.stringify(rebalancer));
 } };
 const factoryGreeter = { name: "factory greeter", why: "rule: the guide notices a visitor on the balcony and flies over to offer tours, only to places the hall's clearance passes, and once per visit; Escape or a decline sends her back to work; a visitor can walk up to her at a station; the four tours complete and send her back to work; her flight clears the hall; and device detail respects quality and visit ownership", run: async (b) => {
+  const mobile = await b.evaluate("matchMedia('(pointer: coarse)').matches");
+  // The phone layout check leaves focus on Menu, where Space belongs to the button.
+  // Touch the controls at their current positions, including after a new visit.
+  const touch = (type, touchPoints = []) => b.send("Input.dispatchTouchEvent", { type, touchPoints });
+  const press = async (selector, height = 0.5) => {
+    const point = await b.evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)}), r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height * ${height};
+      return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`);
+    if (!point) throw Error(`Cannot touch ${selector} in the Factory`);
+    await touch("touchStart", [point]);
+  };
+  const tap = async selector => { await press(selector); await touch("touchEnd"); };
+  const talk = () => mobile ? tap("#act") : b.key(" ");
   // A fresh visit: an earlier step may already have had her notice the visitor, so come back in once if so.
   // Keep the visitor released until the observing evaluate possesses them;
   // browser frames between commands must not consume her notice phase.
@@ -32384,23 +32399,33 @@ const factoryGreeter = { name: "factory greeter", why: "rule: the guide notices 
     const p = a.root.position, q = g.root.position, feet = p.y - a.baseY;
     return { phase: s.phase, gap: Math.hypot(q.x - p.x, q.z - p.z), clear: F.clearAt(q.x, q.z, feet, 0.4, q.y + 0.4 - feet) };
   })()`);
-  await b.key(" ");
+  await talk();
   const menu = await b.evaluate(`(() => ({ open: !document.querySelector(".greeter-menu").hidden,
     choices: document.querySelectorAll(".greeter-choice").length, phase: __ooga.factory.greeter.state.phase,
     fits: [...document.querySelectorAll(".greeter-choice")].every(button => {
       const r = button.getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
     }) }))()`);
-  await b.key("ArrowDown");
-  const selected = await b.evaluate(`__ooga.factory.greeter.state.selection`);
-  await b.key("Escape");
-  // Declined, she goes back to work and stays at it while the visitor stands on the balcony.
+  // On touch, pressing a choice highlights it and lifting would start the tour.
+  // Cancel the press, then walk away with the stick to decline the invitation.
+  if (mobile) {
+    await press(".greeter-choice + .greeter-choice");
+    await touch("touchCancel");
+  } else await b.key("ArrowDown");
+  const selected = await b.evaluate(`__ooga.factory.greeter.state.phase === "menu" && __ooga.factory.greeter.state.selection`);
+  if (mobile) {
+    await press("#joy-move", 0.15);
+    try { await b.evaluate("__ooga.advance(1, 1 / 30)"); }
+    finally { await touch("touchEnd"); }
+  } else await b.key("Escape");
+  // Declined, she goes back to work and stays at it.
   const declined = await b.evaluate(`(() => {
     const B = __ooga, g = B.factory.greeter, s = g.state, seen = new Set();
     const first = { scene: B.scene, hidden: document.querySelector(".greeter-menu").hidden, phase: s.phase, said: s.spoken };
     for (let t = 0; t < 25; t += 0.1) { g.update(0.1, 100 + t); seen.add(s.phase); }
     return { ...first, seen: [...seen] };
   })()`);
-  record("factory greeter: she notices the visitor on the balcony and flies over to offer tours, over their head where neither side has room and beside them where it does, only through places the hall's clearance passes; Space opens four, arrows select, and Escape declines and she keeps to her work",
+  record(mobile ? "factory greeter phone: tapping TALK TO TESS on the balcony opens four tours, a press highlights the second choice and walking away declines" :
+    "factory greeter: she notices the visitor on the balcony and flies over to offer tours, over their head where neither side has room and beside them where it does, only through places the hall's clearance passes; Space opens four, arrows select, and Escape declines and she keeps to her work",
     !!arrival.pose && arrival.blocked && arrival.scene === "factory" && ["notice", "approach", "offer"].every(p => arrival.phases.includes(p))
       && arrival.label === "TALK TO TESS" && arrival.near > 0 && arrival.struck === 0 && arrival.clear && arrival.over && arrival.lift > 1.2
       && beside.phase === "offer" && beside.gap > 1.5 && beside.clear
@@ -32454,18 +32479,21 @@ const factoryGreeter = { name: "factory greeter", why: "rule: the guide notices 
     B.advance(0.1, 1 / 30);
     return { site: names[s.site], phase: s.phase, label: document.getElementById("act").textContent };
   })()`);
-  await b.key(" ");
+  await talk();
   const opened = await b.evaluate(`__ooga.factory.greeter.state.phase`);
-  await b.key("Enter");
+  if (mobile) await tap(".greeter-choice");
+  else await b.key("Enter");
   const started = await b.evaluate(`(() => { const s = __ooga.factory.greeter.state;
     return { phase: s.phase, tour: s.tour, said: s.spoken, stop: !document.querySelector(".greeter-stop").hidden }; })()`);
+  if (mobile) await tap(".greeter-stop");
+  else await b.evaluate('document.querySelector(".greeter-stop").click()');
   const ended = await b.evaluate(`(() => {
     const B = __ooga, g = B.factory.greeter, s = g.state;
-    document.querySelector(".greeter-stop").click();
     for (let t = 0; t < 40 && s.phase !== "work"; t += 0.1) g.update(0.1, 300 + t);
     return { phase: s.phase, scene: B.scene, said: s.spoken, stop: document.querySelector(".greeter-stop").hidden };
   })()`);
-  record("factory greeter: walked up to at a station, she opens the menu on Space, starts a tour on Enter, and End tour sends her back to work",
+  record(mobile ? "factory greeter phone: tap TALK TO TESS at a station, start Payments and tap End tour to send her back to work" :
+    "factory greeter: walked up to at a station, she opens the menu on Space, starts a tour on Enter, and End tour sends her back to work",
     met.label === "TALK TO TESS" && opened === "menu" && started.phase === "gather" && started.tour === "payments"
       && started.said === "gather" && started.stop && ended.phase === "work" && ended.scene === "factory" && ended.stop,
     JSON.stringify({ met, opened, started, ended }));
@@ -42065,28 +42093,74 @@ const keepPictures = { name: "keep pictures", why: "regression: every ship's pai
   record("keep pictures: a far ship keeps only the sizes of its picture the view can show, looks the same for it, and is whole again in the first frame from close by",
     v.copies > 0 && v.trimmed === 0 && v.back > 0 && v.close === 0, JSON.stringify(v));
 } };
-const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebuilt and sent to the GPU every frame the visitor could not see it, a third of a phone's frame in Valhodl; and back from the halls it was measured where she had stood before, so she had no cloak", run: async b => {
+const keepFog = { name: "keep fog", why: "rule: what the fog hides is left undrawn only where no one could see it: the castle keeps its outline on the sky, and a light that shines through the fog stays behind the wall before it", run: async b => {
   const r = await b.evaluate(`(() => {
-    const s = BL.scenes.keep, o = __ooga, frey = s.debug.keep.scene.frey, P = WebGL2RenderingContext.prototype, up = P.bufferSubData;
+    const s = BL.scenes.keep, o = __ooga, S = BL.scene, P = WebGL2RenderingContext.prototype, clear = P.clear;
     const now = performance.now, date = Date.now, at = performance.now(), day = Date.now();
-    let gl = null, sent = 0;
+    let gl = null;
+    P.clear = function (...a) { gl = this; return clear.apply(this, a); };
+    performance.now = () => at; Date.now = () => day;
+    const all = { ...s.renderOpts, fogCull: false };
+    // Three draws, for a view to hold.
+    const shot = (root, camera, opts) => {
+      for (let i = 0; i < 3; i++) o.renderer.render(root, camera, opts);
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a);
+      return { a, drawn: o.renderer.stats.drawn };
+    };
+    // How many colour values differ by more than a trace of the sky's own colour in its haze.
+    const apart = (p, q) => p.reduce((n, v, i) => n + (Math.abs(v - q[i]) > 4), 0);
+    try {
+      const views = [[0, 28, 450, 0], [0, 28, 450, 5], [-380, 20, 60, 2], [0, 25, -500, 4], [500, 20, 0, 6]].map(([x, y, z, k]) => {
+        const a = k / 8 * Math.PI * 2, camera = { ...s.camera, position: { x, y, z }, target: { x: x + Math.sin(a) * 20, y: y + 1, z: z - Math.cos(a) * 20 } };
+        const whole = shot(s.root, camera, all), cut = shot(s.root, camera, s.renderOpts);
+        return { all: whole.drawn, drawn: cut.drawn, apart: apart(whole.a, cut.a) };
+      });
+      // A low wall past the fog's end, then a light behind it that shines through fog, then a tower in the wall's place.
+      const far = s.renderOpts.fogFar, camera = { ...s.camera, position: { x: 0, y: 2, z: 0 }, target: { x: 0, y: 2, z: -20 } };
+      const block = (w, h, z) => S.createNode({ geometry: BL.models.box({ w, h, d: 4, color: "#ffffff", offset: { y: h / 2 } }), position: { x: 0, y: 0, z } });
+      const stage = (...nodes) => { const root = S.createNode(); for (const n of nodes) S.addChild(root, n); S.updateWorld(root); return root; };
+      const wall = block(60, 12, -far - 60), light = block(4, 4, -far - 120), tower = block(20, 160, -far - 60), made = [wall, light, tower];
+      light.geometry.fogPierce = 1; light.geometry.castShadow = false;
+      const pair = root => { const p = shot(root, camera, all), q = shot(root, camera, s.renderOpts); return { all: p.drawn, drawn: q.drawn, apart: apart(p.a, q.a) }; };
+      const lone = pair(stage(wall)), lit = pair(stage(wall, light)), bare = pair(stage(light)), tall = pair(stage(tower));
+      const seen = apart(shot(stage(light), camera, all).a, shot(stage(), camera, all).a), outline = apart(shot(stage(tower), camera, all).a, shot(stage(), camera, all).a);
+      for (const n of made) o.renderer.releaseGeometry(n.geometry);
+      return { views, lone, lit, bare, tall, seen, outline };
+    } finally { P.clear = clear; performance.now = now; Date.now = date; }
+  })()`);
+  record("keep fog: views over the land draw less and look the same with what the fog hides left out; a low wall in it is left out, one before a light that shines through is not, and a tower keeps its outline on the sky",
+    r.views.every(v => v.drawn < v.all && v.apart === 0) && r.lone.drawn < r.lone.all && r.lone.apart === 0 && r.seen > 0 && r.lit.drawn === r.lit.all && r.lit.apart === 0
+      && r.bare.apart === 0 && r.outline > 0 && r.tall.drawn === r.tall.all && r.tall.apart === 0, JSON.stringify(r));
+} };
+const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebuilt and sent to the GPU every frame the visitor could not see it, a third of a phone's frame in Valhodl; and back from the halls it was measured where she had stood before, so she had no cloak; and the rest of her, six hundred thousand triangles, was still drawn into the shadows of views her shadow could not reach", run: async b => {
+  const r = await b.evaluate(`(() => {
+    const s = BL.scenes.keep, o = __ooga, frey = s.debug.keep.scene.frey, P = WebGL2RenderingContext.prototype, up = P.bufferSubData, store = P.texStorage2D, image = P.texImage2D;
+    const now = performance.now, date = Date.now, at = performance.now(), day = Date.now();
+    let gl = null, sent = 0, painted = 0;
     P.bufferSubData = function (...a) { gl = this; if (a[2]?.byteLength > 1e5) sent++; return up.apply(this, a); };
+    P.texStorage2D = function (...a) { painted++; return store.apply(this, a); };
+    P.texImage2D = function (...a) { painted++; return image.apply(this, a); };
     performance.now = () => at; Date.now = () => day;
     try {
       o.advance(1 / 60, 1 / 60);
       // Ten metres before her, about where a phone's visitor lands.
       const away = 10, base = 0, eye = { x: frey.at.x, y: 2, z: frey.at.z - away };
-      const draw = turn => { sent = 0; o.renderer.render(s.root, { ...s.camera, position: eye, target: { x: eye.x + Math.sin(base + turn) * 5, y: eye.y - 1.2, z: eye.z + Math.cos(base + turn) * 5 } }, s.renderOpts); return sent; };
+      const draw = (turn, opts = s.renderOpts) => { sent = 0; o.renderer.render(s.root, { ...s.camera, position: eye, target: { x: eye.x + Math.sin(base + turn) * 5, y: eye.y - 1.2, z: eye.z + Math.cos(base + turn) * 5 } }, opts); return sent; };
       const shot = () => { const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+      // The ships' pictures are painted and trimmed one a frame: they are done once two whole turns change none.
+      let settled = 0;
+      for (let i = 0; i < 600 && settled < 24; i++) { const was = painted; draw(i / 12 * Math.PI * 2); settled = painted === was ? settled + 1 : 0; }
       const rows = [];
       for (let k = 0; k < 12; k++) {
         const turn = k / 12 * Math.PI * 2;
         for (let i = 0; i < 3; i++) { frey.update(1 / 60, away); draw(Math.PI); }
         frey.update(1 / 60, away);
-        const uploads = draw(turn), first = shot();
-        draw(0); draw(turn);
+        const uploads = draw(turn), first = shot(), cast = o.renderer.stats.shadowDraws;
+        // A sample to be held for later views draws every caster.
+        draw(0); draw(turn, { ...s.renderOpts, shadowSample: k });
         const whole = shot();
-        rows.push({ uploads, same: first.every((v, i) => Math.abs(v - whole[i]) < 2) });
+        rows.push({ uploads, cast, all: o.renderer.stats.shadowDraws, same: first.every((v, i) => Math.abs(v - whole[i]) < 2) });
       }
       // Moved to another post, her first frame may have no length: her cloth is still measured on her.
       const moved = BL.keepFrey.create(false);
@@ -42106,15 +42180,15 @@ const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebui
       slab.revision++;
       const cast = look(-14), stale = turned.reduce((n, v, i) => n + (Math.abs(v - cast[i]) > 2), 0);
       for (const geometry of [floor, slab]) o.renderer.releaseGeometry(geometry);
-      return { near: frey.node.children.some(n => n.geometry?.dynamic && n.geometry.faces.length > 40000), rows, stale, far };
-    } finally { P.bufferSubData = up; performance.now = now; Date.now = date; }
+      return { near: frey.node.children.some(n => n.geometry?.dynamic && n.geometry.faces.length > 40000), settled, rows, stale, far };
+    } finally { P.bufferSubData = up; P.texStorage2D = store; P.texImage2D = image; performance.now = now; Date.now = date; }
   })()`);
-  record("keep cloth: Frey's cloth goes to the GPU in the frames that show it or its shadow, every view and shadow is the same as with it always sent, and it hangs on her at a new post",
-    r.near && r.rows[0].uploads > 0 && r.rows.filter(v => !v.uploads).length >= 4 && r.rows.every(v => v.same) && r.stale === 0 && r.far > 0 && r.far < 10, JSON.stringify(r));
+  record("keep cloth: Frey's cloth goes to the GPU in the frames that show it or its shadow, every view and shadow is the same as with it always sent and every shadow drawn, a view no shadow of hers reaches draws fewer, and it hangs on her at a new post",
+    r.near && r.settled === 24 && r.rows[0].uploads > 0 && r.rows.filter(v => !v.uploads).length >= 4 && r.rows.filter(v => v.cast < v.all).length >= 4 && r.rows.every(v => v.same) && r.stale === 0 && r.far > 0 && r.far < 10, JSON.stringify(r));
 } };
 scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, keepCloth, trip("keep", null, "bifrost")] });
 // A phone lets the old place go before it builds the next, but never between the yard and the halls, whose link would close.
-scene("keep", { label: "keep link on a phone", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&hubcache=release`, steps: [keepLink, keepPictures, keepFigures] });
+scene("keep", { label: "keep link on a phone", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&hubcache=release`, steps: [keepLink, keepPictures, keepFigures, keepFog] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
 scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {
@@ -47497,7 +47571,7 @@ scene("poker", {label:"gallery boot uploads",opts:{motion:true,initScript:pokerS
 }}]});
 // The gallery checks start from a fresh save. None may depend on a particular
 // car being parked, or on a previous passenger having opened a floor picker.
-scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the volcano windows",run:async b=>{
+scene("poker", {label:"gallery lift circuit interiors",query:"character=w-s-bitcoin",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the volcano windows",run:async b=>{
   // Regression: the minute sweep painted every unused belly pose in the room.
   // Keep the steps a second wearer has shown even when the first is standing.
   const retained=await b.evaluate(`(()=>{
@@ -47657,15 +47731,24 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       d.pilot.navigate({position:{x,y,z},yaw:Math.PI,pitch:0,dist:3.2});__ooga.advance(.4,.04);
       d.pilot.action();__ooga.advance(.65,.05);
       const s=a.camp.seat,p=d.camera.position,q=d.camera.target,range=Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z);
+      // Extended legs used to put a sitter below the upper slab or under the whole lounge.
+      const net=BL.net.state, before=net.zone;
+      d.crew.signature();__ooga.advance(.5,.05);
+      const long=!!a.legForm && a.camp.seat===s, zone=net.zone, at=BL.pokerBasement.worldY(net.self.x,net.self.y,net.self.z);
+      const area=document.getElementById("detached-destination-name").textContent;
+      d.crew.signature();__ooga.advance(.1,.05);
       d.pilot.action();__ooga.advance(.6,.04);
       const pos=a.root.position;
       const height=s && BL.pokerBasement.walkHeight(s.place.x,s.place.z,y)-y;
-      rows.push({seat:s?.place?.label,deck:s?.floor===y && Math.abs(height-s.place.top)<.001,range,stood:!a.camp.seat && Math.hypot(pos.x-x,pos.y-a.baseY-y,pos.z-z)<.08});
+      rows.push({seat:s?.place?.label,deck:s?.floor===y && Math.abs(height-s.place.top)<.001,range,stood:!a.camp.seat && Math.hypot(pos.x-x,pos.y-a.baseY-y,pos.z-z)<.08,
+        long,before,zone,area,at,y});
     }
     return rows;
   })()`);
   record("Ember Den: both whale windows offer chairs and sofas with a clear view and a return to the same deck",
     seats.every((s,i)=>s.seat===(i<2?"Ocean chair":"Whale gallery sofa") && s.deck && s.range>.05 && s.stood),JSON.stringify(seats));
+  record("Ember Den: extending legs in a gallery seat keeps the voice room and reports the same deck",
+    seats.every(s=>s.long && s.before==="emberden-aquarium" && s.zone===s.before && s.area==="Whale Gallery" && Math.abs(s.at-s.y)<.001),JSON.stringify(seats));
   // Regression: the result strip cut through Deep Liquidity's last stop.
   // Measure the actual drawing commands, including transformed wheels and dice.
   const stops=await b.evaluate(`(()=>{
@@ -49871,7 +49954,7 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
         && Math.abs(r.eye[0]) < .01 && r.eye[1] > .187 && r.eye[1] < .225 && Math.abs(r.eye[2] - .325) < .005), JSON.stringify(rows));
   }
 }, {
-  name: "apple beanbag", why: "regression: extended legs put a reclining sitter in the basement and the zone change released the beanbag", run: async b => {
+  name: "apple beanbag", why: "regression: extended legs put a reclining sitter in the basement and sent a fire bench sitter to the island, dropping HQ voice", run: async b => {
     const r = await b.evaluate(`(async () => {
       const B = __ooga, H = B.headquarters, crew = B.crew, player = crew.player, net = BL.net.state;
       const feed = BL.bedroomInteriors.fixture(), row = feed.rooms[0], saved = window.fetch;
@@ -49906,11 +49989,44 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
         visit.dispose();
       }
       result.released = !player.camp.seat;
+      // Stay past the zone hold at both ends of every log and on each level of the outlooks.
+      const peers = [], failed = [];
+      for (const s of H.seats) {
+        if (s.kind !== "chair" && !H.benches.includes(s)) continue;
+        const level = s.floor === B.island.headquarters.basement.floor ? "hq-basement" : "hq";
+        B.pilot.navigate({ position: { ...s.walkAt, y: s.floor }, yaw: s.ry + Math.PI, pitch: .25, dist: 4 });
+        B.advance(.4, 1 / 30);
+        const before = net.zone, sat = crew.sitPlayer(s);
+        B.advance(.5, 1 / 30);
+        const visual = BL.crew.visualState(player), hip = player.root.position.y;
+        const held = player.camp.seat === s && !!player.legForm;
+        peers.push({ ...net.self, id: 9901 + peers.length, body: net.body, login: net.body, display: player.traits.display,
+          yaw: player.root.rotation.y, jet: 0, weapon: 0, visual: visual.slice(), visualBody: true, signature: visual.signature, hip });
+        const stood = crew.standPlayer();
+        if (!sat || !held || !stood || before !== level || net.zone !== level || net.blendTo !== level || net.blendT !== 1 || net.self.y !== s.floor)
+          failed.push({ seat: peers.length, sat, held, stood, before, level, zone: net.zone, voice: net.blendTo, t: net.blendT, y: net.self.y });
+      }
+      // Replay one sitter at a time as another visitor would see it.
+      B.pilot.release();
+      for (const peer of peers) {
+        peer.visualAt = BL.net.serverNow();
+        BL.net.remotes.set(peer.id, peer);
+        try {
+          B.advance(1 / 30);
+          const other = BL.remotePlayers.body(peer.id);
+          if (!other?.remoteSeated || !other.legForm || Math.abs(other.root.position.y - peer.hip) >= .001)
+            failed.push({ id: peer.id, hip: peer.hip, remote: other?.root.position.y });
+        } finally { BL.net.remotes.delete(peer.id); }
+      }
+      result.seats = peers.length;
+      result.failed = failed;
       return result;
     })()`);
     record("apple beanbag: reclining with extended legs keeps the seat and voice in HQ",
       r.before === "hq" && r.sat && r.long && r.seated && r.zone === "hq" && r.voice === "hq" && r.t === 1 && r.stood &&
       r.bench && r.kept && r.feet >= r.floor && r.released, JSON.stringify(r));
+    record("HQ fire and outlooks: long legs keep the right floor, voice and seated height on both pages",
+      r.seats === 22 && !r.failed.length, JSON.stringify(r));
   }
 }] });
 // Native pointer-lock assertions need sole focus; another browser lane can
@@ -56938,7 +57054,7 @@ const voiceFailureChecks = async () => {
     const context={window:{BL:{net:{probe(){},state:{room:"live",connectionToken:"synthetic",me:{id:900,login:"listener"},zone:"outside",self:{x:0,y:0,z:0,zone:"outside"},blendTo:null,blendT:0},setMuted(){},remotes:new Map(),voiceLink:()=>"none",subscribe:()=>()=>{}},voiceBlend:{}},setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length;},clearTimeout(){},setInterval:()=>1,clearInterval(){},addEventListener(){},removeEventListener(){},AudioContext},document:{createElement:()=>({volume:1})},navigator:{userActivation:{hasBeenActive:true},mediaDevices:{getUserMedia:async()=>stream}},localStorage:{getItem:k=>joined&&k.includes("voice-joined")?"1":null,setItem(){},removeItem(){}},fetch,RTCPeerConnection:Pc,MediaStream:class {constructor(t){this.tracks=t||[];}getTracks(){return this.tracks;}},Audio,AudioContext,AbortController,performance,console};
     context.window.navigator=context.navigator;context.window.document=context.document;context.window.localStorage=context.localStorage;
     runInNewContext(source,context);
-    return {V:context.window.BL.voice,timers,calls,bodies,pcs,failing,holds,track,hold:p=>{holdLeave=p;}};
+    return {V:context.window.BL.voice,state:context.window.BL.net.state,timers,calls,bodies,pcs,failing,holds,track,hold:p=>{holdLeave=p;}};
   };
   const settle=async()=>{for(let i=0;i<30;i++)await new Promise(r=>setImmediate(r));};
   // The retry's new receive session is refused, so there is no receiver at all: the next change must open one, or say so.
@@ -56958,6 +57074,31 @@ const voiceFailureChecks = async () => {
   speaker.hold(null);release();await settle();
   const after={publishing:speaker.V.stats.publishing,muted:speaker.V.stats.muted,returning:speaker.V.stats.returning,mic:!speaker.track.stopped};
   record("voice recovery: a room welcome during a connection restart leaves a speaker publishing and unmuted",after.publishing&&!after.muted&&!after.returning,JSON.stringify(after));
+  // HQ requires a fresh join. No old floor, microphone or session requests
+  // during admission. The new receiver need not wait for the mic to go live.
+  const hq = page();
+  await hq.V.enable(); await settle(); hq.V.setMuted(true);
+  const before = hq.pcs.length;
+  hq.state.room = "connecting"; hq.state.changingZone = true; hq.calls.length = hq.bodies.length = 0;
+  await hq.V.restart();
+  const prepared = hq.pcs.slice(before);
+  const quiet = !hq.calls.length && prepared.length === 2 && hq.pcs.slice(0, before).every(pc => pc.connectionState === "closed");
+  let allowMic;
+  hq.holds.set("publish", new Promise(resolve => { allowMic = resolve; }));
+  hq.state.changingZone = false; hq.state.room = "live"; hq.state.zone = "hq";
+  const joiningHq = hq.V.restart(true); await settle();
+  const early = hq.V.stats.enabled && hq.calls.includes("publish") && !hq.calls.includes("live");
+  hq.V.setPeers([], [], 1);
+  const muted = !hq.track.enabled;
+  hq.V.toggle();
+  const speaking = hq.track.enabled;
+  hq.V.toggle();
+  const obeyed = muted && speaking && !hq.track.enabled;
+  allowMic(); await joiningHq; await settle();
+  const fresh = hq.pcs.length === before + 2 && hq.V.stats.publishing && hq.V.stats.muted && !hq.track.enabled;
+  hq.V.dispose();
+  record("regression: HQ prepares fresh connections during admission and restores listening while the muted microphone negotiates",
+    quiet && early && obeyed && fresh && prepared.every(pc => pc.connectionState === "closed"), JSON.stringify({ quiet, early, obeyed, fresh }));
   for (const why of ["failed", "disconnected"]) {
     const recovery=page(); await recovery.V.enable(); recovery.V.setMuted(true); await settle();
     const pc=recovery.pcs.filter(p=>p.connectionState!=="closed").at(-1);
@@ -57152,9 +57293,9 @@ const voiceHearingChecks = async () => {
     const sound={muted:false,heard:new Set(),subscribe(fn){this.heard.add(fn);return()=>this.heard.delete(fn);},set(on){this.muted=on;for(const fn of this.heard)fn(on);}},activation={hasBeenActive:false};
     if(saved!==null)store.set("oogaboogaland.voice-radius",saved);
     const remotes=new Map([[2,remote("near","factory",3,0)],[3,remote("mid","factory",0,15)],[4,remote("hall","factory.hall",1,0)],[5,remote("new","factory",2,0,false)]]);
-    const state={room:"live",connectionToken:"synthetic",me:{id:71,login:"listener"},zone:"factory",self:{x:0,y:0,z:0,zone:"factory"}};
+    const state={room:"live",connectionToken:"synthetic",me:{id:71,login:"listener"},zone:"factory",self:{x:0,y:0,z:0,zone:"factory"},tableVoices:new Set()};
     const track={enabled:true,stop(){},clone(){return {enabled:true,stop(){}};}},stream={getAudioTracks:()=>[track],getTracks:()=>[track]};
-    class Pc {constructor(){this.connectionState="connected";this.iceGatheringState="complete";this.localDescription={sdp:"v=0\r\na=candidate:1 1 udp 2122260223 127.0.0.1 9 typ host\r\n"};}addTransceiver(){return {mid:"0"};}async createOffer(){return {};}async createAnswer(){return {};}async setLocalDescription(){}async setRemoteDescription(){}addEventListener(k,fn){if(k==="track")onTrack=fn;}removeEventListener(){}getTransceivers(){return [];}close(){}}
+    class Pc {constructor(){this.connectionState="new";this.iceGatheringState="complete";this.localDescription={sdp:"v=0\r\na=candidate:1 1 udp 2122260223 127.0.0.1 9 typ host\r\n"};}addTransceiver(){return {mid:"0"};}async createOffer(){return {};}async createAnswer(){return {};}async setLocalDescription(){}async setRemoteDescription(sdp){this.remoteDescription=sdp;this.connectionState="connected";}addEventListener(k,fn){if(k==="track")onTrack=e=>{this.connectionState="connected";fn(e);};}removeEventListener(){}getTransceivers(){return [];}close(){this.connectionState="closed";}}
     // A real element throws on a volume outside 0..1 or not a number, and iOS's also ignores any it is given.
     const volume=o=>Object.defineProperty(o,"volume",{get(){return o.level;},set(v){if(!(v>=0&&v<=1))throw new TypeError(`volume ${v}`);if(!ios)o.level=v;}});
     class Audio {constructor(){this.muted=false;this.level=1;this.srcObject=null;volume(this);els.push(this);}pause(){}play(){return Promise.resolve();}}
@@ -57170,7 +57311,9 @@ const voiceHearingChecks = async () => {
       createDynamicsCompressor(){const n=new Node("limiter");for(const key of ["threshold","knee","ratio","attack","release"])n[key]={value:0};limiters.push(n);return n;}}
     const fetch=async(url,o)=>{const op=url.split("/").pop(),body=JSON.parse(o.body);ops.push(op);bodies.push({op,...body});if(op==="pull")pulled.push(...body.ids);return {ok:true,json:async()=>op==="pull"?{tracks:body.ids.map(id=>({id,mid:String(id)}))}:{sessionDescription:{}}};};
     const probe={level:1};volume(probe);
-    const win={BL:{sound,net:{state,setMuted:on=>netMuted.push(on),remotes,voiceLink:id=>linked.has(id)?"linked":"none",subscribe:fn=>{subscribers.add(fn);return()=>subscribers.delete(fn);}}},setTimeout:()=>0,clearTimeout(){},setInterval:fn=>{timers.set(++timerId,fn);return timerId;},clearInterval:id=>timers.delete(id),addEventListener:(k,fn)=>handlers.set(k,fn),removeEventListener(){}};
+    const win={BL:{sound,net:{state,setMuted:on=>netMuted.push(on),remotes,voiceLink:id=>linked.has(id)?"linked":"none",subscribe:fn=>{subscribers.add(fn);return()=>subscribers.delete(fn);}}},setTimeout:()=>++timerId,clearTimeout(){},setInterval:fn=>{timers.set(++timerId,fn);return timerId;},clearInterval:id=>timers.delete(id),addEventListener:(k,fn)=>handlers.set(k,fn),removeEventListener(){}};
+    const notices = [];
+    win.BL.hud = { toast: text => notices.push(text) };
     const context={window:win,document:{createElement:()=>probe},localStorage:{getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v))},navigator:{userActivation:activation,mediaDevices:{getUserMedia:async()=>{captures++;return stream;}}},RTCPeerConnection:Pc,Audio,MediaStream,fetch,AbortController,performance,Promise,JSON,Error,Map,Set,Float32Array,Math,Number,String};
     if(webAudio)win.AudioContext=context.AudioContext=Ctx;
     runInNewContext(readFileSync(join(root,"src/js/zone-map.js"),"utf8"),context);
@@ -57179,7 +57322,7 @@ const voiceHearingChecks = async () => {
     const V=win.BL.voice,elOf=id=>els[pulled.lastIndexOf(id)],gainOf=id=>gains.filter(g=>g.id===id&&g.out.size).at(-1);
     // What a voice sounds at: the connected playback gain, or its element when Web Audio is unavailable.
     const audible=id=>webAudio?(gainOf(id)?gainOf(id).gain.value:0):(elOf(id).muted?0:elOf(id).volume);
-    return {V,ops,bodies,sound,activation,netMuted,timers,els,gains,limiters,panners,linked,ctxs,handlers,store,remotes,state,track,get captures(){return captures;},
+    return {V,ops,bodies,sound,activation,netMuted,timers,els,gains,limiters,panners,linked,ctxs,handlers,store,remotes,state,track,notices,get captures(){return captures;},
       account:me=>{state.me=me;for(const fn of subscribers)fn(state);},
       land:ids=>{for(const id of ids)onTrack({transceiver:{mid:String(id)},track:{id,stop(){}}});},
       tick:(n=1)=>{for(let i=0;i<n;i++)for(const fn of timers.values())fn();},
@@ -57244,7 +57387,12 @@ const voiceHearingChecks = async () => {
   casino.cut = den.levels([2, 3]) === "0,0";
   den.remotes.get(2).y = 0; den.remotes.get(3).x = -8;
   den.state.tableVoices = new Set([3]); den.state.tableOf = new Map([[3, 0]]);
+  den.linked.add(3);
   voice.overhearTable(false, true, () => .35, 0, ear);
+  den.tick();
+  casino.linkedReply = !den.notices.length;
+  den.linked.clear(); den.tick(3);
+  casino.railNotice = den.notices.length === 1 && den.notices[0].includes("8 m");
   casino.once = den.levels([2, 3]) === "1,0.35";
   den.state.tableVoices.clear(); den.state.rail = new Set([2]); den.state.pokerVoice = 0;
   voice.overhearTable(false, false, null, -1, ear); voice.setRail(false); den.tick();
@@ -57259,6 +57407,65 @@ const voiceHearingChecks = async () => {
   voice.dispose();
   record("Ember Den voices follow the listener and individual speakers, preserve table gain and cutoffs, centre links and release panners on exit",
     Object.values(casino).every(Boolean), JSON.stringify(casino));
+  // #1978. Only one page got the other player's departure before both
+  // crossed. Both publications survived, neither floor subscription did.
+  const together = async (id, sawLeave) => {
+    const r = rig(false), V = r.V;
+    r.state.voiceTransfer = true;
+    r.state.me.id = sawLeave ? 2 : 3;
+    r.state.zone = r.state.self.zone = "outside";
+    r.remotes.set(id, remote("other", "outside", 3, 0));
+    await V.enable(); await settle(); V.setPeers([id], [7]); await settle(); r.land([id]);
+    const before = r.levels([id]);
+    if (sawLeave) { V.setPeers([]); await settle(); }
+    const kept = V.crossing(r.linked);
+    r.state.zone = r.state.self.zone = "emberden";
+    r.remotes.set(id, remote("other", "emberden", 3, 0));
+    V.overhearTable(false, false, null, -1, ear);
+    V.resumed([], true);
+    V.setPeers([id], [7]); await settle();
+    const pulls = r.ops.filter(op => op === "pull").length;
+    if (pulls === 2) r.land([id]);
+    r.tick();
+    const ok = kept && before === "1" && pulls === 2 && r.levels([id]) === "1" && r.track.enabled && r.captures === 1;
+    V.dispose();
+    return ok;
+  };
+  const floor = [await together(3, true), await together(2, false)];
+  record("regression: two players crossing into Ember Den together hear each other at 3 m without reopening either mic", floor.every(Boolean), JSON.stringify(floor));
+  const lift = rig(false);
+  lift.state.voiceTransfer = true;
+  lift.state.zone = lift.state.self.zone = "emberden";
+  lift.linked.add(2);
+  lift.remotes.set(3, remote("floor", "emberden", 1, 0));
+  await lift.V.enable(); lift.V.setRadius(2);
+  lift.V.setPeers([2, 3], [7, 4]); await settle(); lift.land([2, 3]);
+  const carrying = lift.levels([2, 3]) === "1,1" && lift.V.crossing(lift.linked);
+  lift.state.room = "connecting"; lift.linked.clear(); lift.remotes.clear();
+  lift.state.zone = lift.state.self.zone = "emberden-aquarium";
+  lift.tick(5);
+  const during = lift.levels([2, 3]);
+  lift.state.room = "live"; lift.V.resumed(["2"], true); lift.linked.add(2);
+  lift.V.setPeers([2], [7]); await settle(); lift.tick();
+  record("regression: a linked speaker stays at full volume across a roster gap in the aquarium lift and the floor falls silent",
+    carrying && during === "1,0" && lift.levels([2]) === "1" && lift.track.enabled &&
+    lift.ops.filter(op => op === "pull").length === 1 && lift.captures === 1, JSON.stringify({ during, ops: lift.ops }));
+  lift.V.dispose();
+  const solo = rig(false);
+  solo.state.voiceTransfer = true;
+  solo.state.zone = "emberden-aquarium";
+  solo.linked.add(2);
+  solo.remotes.get(2).voice = true;
+  await solo.V.enable(); solo.V.setPeers([], [], 1); await settle();
+  const talking = solo.V.inspect().receive === "new" && solo.V.crossing(solo.linked) && solo.track.enabled;
+  solo.V.resumed([], true); await settle();
+  const uninterrupted = solo.V.stats.publishing && solo.track.enabled && !solo.V.stats.reconnecting &&
+    solo.ops.filter(op => op === "publish").length === 1 && solo.ops.filter(op => op === "session").length === 2 && !solo.ops.includes("pull");
+  solo.V.setPeers([], [], 1); solo.linked.clear();
+  const alone = solo.V.crossing(solo.linked) && !solo.track.enabled;
+  record("regression: the only speaker keeps sending to a linked listener in the lift and drops unlinked listeners",
+    talking && uninterrupted && alone && solo.captures === 1, JSON.stringify({ talking, uninterrupted, alone, ops: solo.ops }));
+  solo.V.dispose();
   // Overhearing: standing in the main island's public conversation, a page that has not joined voice opens a receive
   // session by itself, marked passive for the room, after a first gesture; it captures nothing, reads as no voice state,
   // follows the environment's mute, gives way to Join voice and comes back after Leave voice.

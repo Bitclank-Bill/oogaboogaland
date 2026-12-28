@@ -375,6 +375,12 @@ and per-connection changes live in memory until replaced, disconnected or hibern
 The optional public destination transfer passes existing receiver and microphone session references,
 publication generations, mute status and mutually linked track references privately between
 the two authorized Rooms. The source holds a one-use reservation for at most six seconds.
+During an Ember Den lift trip either Room can match an existing linked track
+to its receiver and publication generation in memory. Each hold expires within
+six seconds. The directory can pass the account ID, floor names, publication
+generation and hold deadline to the other floor as it removes a route.
+The same notice can accompany a private liveness reply. It stays in
+memory and never reaches a page. The roster gets no track or session identifiers.
 During handoff each owner journals only opaque SFU session references under a random key
 for crash cleanup. Acknowledgement removes the source entry. Adoption removes the target
 entry. Abandoned references go through the existing retry queue. No device identifier,
