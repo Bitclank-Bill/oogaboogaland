@@ -116,15 +116,22 @@ test("a pending room cannot consume an ordinary owner's claim through a move", t
   assert.equal(owner(db,'-3.434562,-12.5,17.669289'),85768073);
 });
 
-test("App-only legacy identities cannot publish the reserved door before real sign-in", t => {
+test("App-only legacy identities cannot publish the reserved door before real sign-in", async t => {
   const {db,migrate}=before(t),id=85768073,key="-3.434562,-12.5,17.669289";
   db.prepare("INSERT INTO players(id,login,created_at,last_login_at) VALUES (?,'office',1,0)").run(id);
   db.prepare("INSERT INTO character_repos(player_id,repo_id) VALUES (?,40)").run(id);
+  db.prepare("INSERT INTO appearance_owners(player_id) VALUES (?)").run(id);
+  const saved=JSON.stringify({source:{format:1,room:null},active:0,slots:[{name:"Private design",base:{format:1,room:null},placements:{}}],retained:1});
+  db.prepare("INSERT INTO bedroom_layouts VALUES (?,'private-version',?)").run(id,saved);
   migrate();
   assert.equal(room(db,id),undefined);
   db.prepare("INSERT INTO main_room_claims VALUES (?,?,40,NULL)").run(key,id);
   assert.equal(room(db,id),undefined);
-  db.prepare("UPDATE players SET last_login_at=2 WHERE id=?").run(id);
+  const { upsertPlayerFromGitHub } = await import("../src/db.js");
+  const wrapper = { prepare(sql) { return { bind(...args) { return { run: async () => db.prepare(sql).run(...args),
+    first: async () => db.prepare(sql).get(...args) }; } }; } };
+  await upsertPlayerFromGitHub(wrapper,{id,login:"office"});
+  assert.equal(db.prepare("SELECT designs FROM bedroom_layouts WHERE player_id=?").get(id).designs,saved);
   assert.equal(room(db,id).room_key,key);
   assert.equal(JSON.parse(room(db,id).layout).builtIn,"office");
   assert.equal(owner(db,key),id);

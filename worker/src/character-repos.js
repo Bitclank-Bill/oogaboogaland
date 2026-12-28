@@ -211,7 +211,12 @@ export const withdrawAll = async (env, playerId, guard = "1", args = []) => {
   const [gone] = await env.DB.batch([
     statement("SELECT handle, digest FROM character_published"),
     statement("DELETE FROM main_room_backups"),
-    statement("UPDATE main_room_claims SET layout = NULL"),
+    statement(`UPDATE main_room_claims SET layout = CASE
+      WHEN json_extract(layout,'$.builtIn') IS NOT NULL THEN layout
+      WHEN player_id IN (185141343,85768073,289396684) THEN json_object('format',1,'room',room_key,'builtIn',
+        CASE player_id WHEN 185141343 THEN 'den' WHEN 85768073 THEN 'office' ELSE 'bedroom' END)
+      ELSE NULL END`),
+    env.DB.prepare("DELETE FROM appearance_previous" + where + " AND kind = 'room'").bind(playerId, ...args),
     statement("UPDATE character_repos SET outfits = NULL, head = NULL"),
     statement("DELETE FROM character_published"),
   ]);

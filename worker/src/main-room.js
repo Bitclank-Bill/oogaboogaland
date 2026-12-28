@@ -196,7 +196,11 @@ export const publishRoom = (db, id, repo, layout, replaces = null, generation = 
         WHEN player_id IN (185141343,85768073,289396684) THEN json_object('format',1,'room',room_key,'builtIn',
           CASE player_id WHEN 185141343 THEN 'den' WHEN 85768073 THEN 'office' ELSE 'bedroom' END)
         ELSE NULL END
-      WHERE player_id = ?1 AND repo_id = ?2 AND json_extract(layout, '$.builtIn') IS NULL AND ${live("?1", "?3")}`).bind(id, repo, generation)];
+      WHERE player_id = ?1 AND repo_id = ?2 AND json_extract(layout, '$.builtIn') IS NULL AND ${live("?1", "?3")}`).bind(id, repo, generation),
+    // Clear the previous copy even if the currently selected original did
+    // not need an update, or the fallback just created a rollback.
+    db.prepare(`DELETE FROM appearance_previous WHERE kind = 'room' AND player_id = ?1 AND ${live("?1", "?3")}
+      AND EXISTS (SELECT 1 FROM main_room_claims WHERE player_id = ?1 AND repo_id = ?2 AND room_key = appearance_previous.subject)`).bind(id, repo, generation)];
   const key = layout.room, data = JSON.stringify(layout);
   const eligible = `${live("?2", "?5")} AND EXISTS (SELECT 1 FROM character_repos WHERE player_id = ?2 AND repo_id = ?3)
     AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)

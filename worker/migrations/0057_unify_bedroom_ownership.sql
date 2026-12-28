@@ -39,8 +39,9 @@ ON CONFLICT DO NOTHING;
 -- the repository's Home. A previous private library is never overwritten.
 CREATE TRIGGER bedroom_import_original AFTER INSERT ON main_room_claims
 WHEN json_extract(NEW.layout, '$.builtIn') IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM bedroom_layouts WHERE player_id = NEW.player_id)
 BEGIN
-  INSERT OR IGNORE INTO bedroom_layouts(player_id, version, designs)
+  INSERT INTO bedroom_layouts(player_id, version, designs)
     VALUES (NEW.player_id, lower(hex(randomblob(16))),
       json_object('source',json_object('format',1,'room',NULL),'active',1,
         'slots',json_array(
@@ -89,7 +90,8 @@ WHEN NEW.last_login_at > 0
   AND EXISTS (SELECT 1 FROM bedroom_legacy WHERE player_id = NEW.id)
   AND NOT EXISTS (SELECT 1 FROM character_pending_erasure WHERE player_id = NEW.id)
 BEGIN
-  INSERT OR IGNORE INTO character_repos (player_id) VALUES (NEW.id);
+  INSERT INTO character_repos (player_id) SELECT NEW.id
+    WHERE NOT EXISTS (SELECT 1 FROM character_repos WHERE player_id = NEW.id);
   DELETE FROM bedroom_legacy WHERE player_id = NEW.id;
 END;
 CREATE TRIGGER bedroom_import_after_existing_signin AFTER UPDATE OF last_login_at ON players
@@ -97,7 +99,8 @@ WHEN NEW.last_login_at > 0
   AND EXISTS (SELECT 1 FROM bedroom_legacy WHERE player_id = NEW.id)
   AND NOT EXISTS (SELECT 1 FROM character_pending_erasure WHERE player_id = NEW.id)
 BEGIN
-  INSERT OR IGNORE INTO character_repos (player_id) VALUES (NEW.id);
+  INSERT INTO character_repos (player_id) SELECT NEW.id
+    WHERE NOT EXISTS (SELECT 1 FROM character_repos WHERE player_id = NEW.id);
   DELETE FROM bedroom_legacy WHERE player_id = NEW.id;
 END;
 
@@ -120,7 +123,10 @@ END;
 CREATE TRIGGER bedroom_preserve_original BEFORE UPDATE OF layout ON main_room_claims
 WHEN OLD.player_id = NEW.player_id AND OLD.repo_id IS NEW.repo_id
   AND json_extract(OLD.layout, '$.builtIn') IS NOT NULL AND NEW.layout IS NULL
-BEGIN SELECT RAISE(IGNORE); END;
+BEGIN
+  DELETE FROM appearance_previous WHERE kind = 'room' AND player_id = OLD.player_id AND subject = OLD.room_key;
+  SELECT RAISE(IGNORE);
+END;
 
 CREATE TRIGGER legacy_replace BEFORE UPDATE OF player_id, room_key ON main_room_claims
 WHEN EXISTS (SELECT 1 FROM bedroom_legacy WHERE player_id = NEW.player_id OR room_key = NEW.room_key)

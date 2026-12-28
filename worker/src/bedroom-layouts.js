@@ -360,7 +360,8 @@ export const editLayout = async (db, id, body, laptop = false, art = false) => {
   } else if (action === "select") {
     if (conflict(slot.base, slot.placements, row.room_key)) return null;
     if (library.retained) {
-      library.source = split(JSON.parse(row.layout)).base;
+      const current = split(JSON.parse(row.layout)).base;
+      if (!current.builtIn) library.source = current;
       delete library.retained;
       review(library);
     }
