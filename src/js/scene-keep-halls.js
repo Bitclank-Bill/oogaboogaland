@@ -1322,6 +1322,12 @@
     for (const level of [BL.keepSpiked.mesh.large, ...BL.keepDraugr.mesh, ...BL.keepWarden.mesh]) yield* level.steps(slice);
     yield* BL.keepBeneathFoes.survey();
   };
+  // The whole entry, then its scenery packed a slice at a time before the director uploads it (keep-pack.js).
+  const enterSteps = function* (ctx) {
+    enter(ctx);
+    yield;
+    yield* BL.keepPack.steps(root, { until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 });
+  };
   const hallsScene = BL.deferred.scene("keephalls", {
     navigationLevel: () => here?.cave ? here : null,
     navigationFloor(level) {
@@ -1355,7 +1361,7 @@
     micKey: true,
     controlsHelp: (touch) => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch, ["jetpack"]), pilot.player, touch); help.title = "Valhodl · " + help.title; help.rows.push(BL.controlsHelp.row(["1", "3"], "Choose a weapon (1 to 3)"), BL.controlsHelp.row(["4"], "Teleport dice · again to switch"), BL.controlsHelp.row(["tab"], "Weapon wheel · W A S D switch weapons")); return help; },
     controlsHelpHold: (on) => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
-    id: "keephalls", buildSteps, enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
+    id: "keephalls", buildSteps, enter, enterSteps, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,
     get inMotion() {
       return !!scene;
