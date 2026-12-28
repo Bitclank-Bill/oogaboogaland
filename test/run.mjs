@@ -24521,10 +24521,10 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const player = B.pilot.player, owner = BL.characters.ownerOf(player.traits.name);
     const beds = H.mattresses.filter(b => b.room === room), bed = beds.find(b => !b.bunk);
     const sleep = bed.sleep, boxes = bed.collisionBoxes, count = H.solids.props.stats.nodes, seats = () => H.seats.filter(s => s.hearthChair);
-    const claim = async rooms => {
+    const claim = async (rooms, unified = false) => {
       const saved = window.fetch;
       window.fetch = (path, options) => path === "/api/characters/published?rooms=1&unified=1"
-        ? Promise.resolve(Response.json({ keys: [key], rooms, now: Math.floor(Date.now() / 1000) })) : saved(path, options);
+        ? Promise.resolve(Response.json({ keys: unified ? H.roomSigns.map(s=>s.room.roomKey) : [key], rooms, now: Math.floor(Date.now() / 1000), ...(unified ? {unifiedBedrooms:true,vacant:H.roomSigns.filter(s=>!rooms.some(r=>r.key===s.room.roomKey)).map(s=>s.room.roomKey)} : {}) })) : saved(path, options);
       try { await H.mainRooms.refresh(); } finally { window.fetch = saved; }
       B.advance(.1, 1 / 30);
     };
@@ -24649,8 +24649,21 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const weapons = stowed && woke && hidden() && club.parent !== player.sleepWeapons && gun.parent !== player.sleepWeapons
       && club.visible === carried[0] && gun.visible === carried[1] && player.weapon.selectedSlot === carried[2];
     await claim([]);
-    return { paired, assigned, stable, pillow, companion, insideWall, watch, clearView, terminal, outside, skipped, synced, weapons, restored: released() && pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
-      && B.headquarters.solids.props.stats.nodes === count };
+    const restored = released() && pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
+      && B.headquarters.solids.props.stats.nodes === count;
+    // The portable hearth can move to the formerly fixed HQ4. A repeated
+    // accepted feed must retain the wider mattress's fitted sleep geometry.
+    const H=B.headquarters, hq4=H.roomSigns.find(s=>s.room.roomKey==="0,-7,23.25").room;
+    const moved=[{owner:claimed[0].owner,key:hq4.roomKey,layout:{format:1,room:hq4.roomKey},portable:true,builtIn:"hearth"}];
+    await claim(moved,true);
+    B.pilot.navigate({position:{x:hq4.x,y:hq4.floor,z:hq4.z},yaw:-hq4.angle,pitch:.2,dist:3});
+    const fitted=H.bedsById[5];
+    for (let n=0;n<120&&!fitted.hearth;n++) {await new Promise(r=>setTimeout(r,40));B.advance(.025,1/60);}
+    const fitSleep=fitted.sleep, fitBoxes=fitted.collisionBoxes;
+    await claim(moved,true);
+    const movedStable=fitted.hearth&&fitted.sleep===fitSleep&&fitted.collisionBoxes===fitBoxes&&fitSleep.pillowTop===fitBoxes[10];
+    await claim([],true);
+    return { paired, assigned, stable, pillow, companion, insideWall, watch, clearView, terminal, outside, skipped, synced, weapons, restored, movedStable };
   })()`);
   record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed, two seats and a working terminal, the companion hides only inside and removal restores the room",
     cold && Object.values(result).every(Boolean) && site.fetched.filter(chunkOf("hq-hearth")).length === 1, JSON.stringify({ cold, result }));

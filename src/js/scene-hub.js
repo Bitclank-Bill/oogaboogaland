@@ -2472,6 +2472,8 @@
     }
   };
   const originalHeadboard = (bed, selected) => {
+    // The movable hearth owns its fitted sleep dimensions until it leaves.
+    if (bed.hearth) return;
     const dimensions = headquartersModels.MATTRESS;
     const hasHeadboard = selected === "bedroom";
     if (hasHeadboard) {
