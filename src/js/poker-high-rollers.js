@@ -526,6 +526,8 @@
       }
       for(const geometry of waiting){
         yield* renderer.prepareGeometrySteps(geometry,slice);
+        // The ice bear's distance atlas is slow to paint: paint it on the way up, not as the bear comes into view.
+        if(geometry.imageSurface?.curve && geometry.imageSurface.atlasMin)geometry.imageSurface.canvas;
         waiting.delete(geometry);
         yield* BL.buildTasks.pause(slice);
       }

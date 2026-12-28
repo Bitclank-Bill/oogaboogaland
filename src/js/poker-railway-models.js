@@ -5,6 +5,7 @@
   const BL=window.BL,M=BL.models,R=BL.pokerRailway,pi=Math.PI,tau=2*pi;
   const {add,box,beam,panel,iron,gold,copper,cream}=R;
   // A photographed wall, laid on its panel when that is first drawn, over plain `ground` until it has loaded.
+  // `early`: the journey draws it on the way out, since it is slow to lay.
   const artwork=(source,w,h,width,height,ground)=>{
     const image=new Image();
     const lay=c=>{c.resetTransform();c.drawImage(image,0,0,c.canvas.width,c.canvas.height);surface.rests=true;};
@@ -13,7 +14,7 @@
       if(image.complete && image.naturalWidth){lay(c);return;}
       c.fillStyle=ground;c.fillRect(0,0,width,height);bare=c;
     }),surface=picture.imageSurface;
-    surface.rests=false;
+    surface.rests=false;surface.early=true;
     image.onload=()=>{if(bare){lay(bare);surface.version++;}};
     image.src=source;
     return picture;
