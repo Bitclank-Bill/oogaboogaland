@@ -3948,7 +3948,7 @@
     const start = () => {
       if (newYear || root !== here || !timechainIsland || !jumbotron) return;
       const full = () => renderer.quality === "high" && !matchMedia("(pointer: coarse)").matches;
-      newYear = BL.newYear.create({ root, camera, site: timechainIsland.site, jumbotron, fx, hud, reduced: reduceMotion,
+      newYear = BL.newYear.create({ root, camera, site: timechainIsland.site, clouds, jumbotron, fx, hud, reduced: reduceMotion,
         pieces: () => full() ? 150 : 60, sparks: () => full() ? 1800 : 1200, preview: newYearParam });
     };
     const fetched = BL.deferred.load("new-year");

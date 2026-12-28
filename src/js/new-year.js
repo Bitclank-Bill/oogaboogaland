@@ -92,7 +92,7 @@
 
   /** The night over the Sphere at `site` (timechain-models.js `build`). `pieces()`: how much confetti a landing may throw;
    *  `sparks()`: how many pieces of fireworks (fireworks.js) a frame may hold. */
-  const create = ({ root, camera, site, jumbotron, fx, hud, reduced, pieces, sparks, preview = NaN }) => {
+  const create = ({ root, camera, site, clouds, jumbotron, fx, hud, reduced, pieces, sparks, preview = NaN }) => {
     const rehearsed = Number.isFinite(preview), midnight = rehearsed ? Date.now() + preview * 1000 : MIDNIGHT;
     const until = rehearsed ? midnight + UNTIL - MIDNIGHT : UNTIL;
     const { x, y, z } = site.place, rest = y + SITE.shellY + SITE.radius - SINK;
@@ -103,6 +103,7 @@
     addChild(root, node);
     // The block and its confetti stand by themselves: without the fireworks' file there is just no show over them.
     const works = BL.fireworks ? BL.fireworks.create({ root, camera, place: site.place, pieces: sparks, reduced }) : null;
+    const dress = BL.newYearSphere ? BL.newYearSphere.create({ root, camera, site, clouds, year: YEAR, reduced }) : null;
     let shown = null, told = false, before = NaN, thrown = WAVES, hush = null, left = 0;
 
     // What the board says: a number of the count, the landing's line, or null for its own pages.
@@ -125,6 +126,7 @@
       if (hush) hush();
       if (shown !== null) say(null);
       if (works) works.dispose();
+      if (dress) dress.dispose();
       removeChild(root, node);
     };
     const update = () => {
@@ -152,11 +154,12 @@
         say(since < BOARD_S ? 0 : null);
       }
       if (works) works.update(since);
+      if (dress) dress.update(since);
       before = left;
       return true;
     };
     update();
-    return { node, works, update, dispose, get left() { return left; }, get active() { return left < COUNT && left > -(works ? BL.fireworks.SHOW : LEAVE_S); } };
+    return { node, works, dress, update, dispose, get left() { return left; }, get active() { return left < COUNT && left > -(works ? BL.fireworks.SHOW : LEAVE_S); } };
   };
 
   BL.newYear = { create, MIDNIGHT, UNTIL };
