@@ -704,7 +704,7 @@
   // of glass in a heavy dark frame from `z0` to `glazed`, under a deep header with an orange-framed amber lightbox on it,
   // and past them a solid stretch with the door (an amber-lit window in it, a lever handle, a lamp over it) and a keypad
   // beside it. Inside, lit blue: strips along the ceiling running out to the glass, paneled walls, on the back wall a
-  // chart and a radar stacked beside a big blueprint of the Jet marked READY (`pictures`, painted once), a server rack
+  // chart and a radar stacked beside a big blueprint of the Jet marked READY (`pictures`, painted when first drawn), a server rack
   // with its lights, a filing cabinet with a plant on it and binders beside, and the console, the bolt on its front, its
   // monitors turned to the one of the crew who works it from behind it, facing out over the hall (`LAYOUT.crew`'s last),
   // an office chair behind. `flat` the room, `glow` its lit parts, which the scene dims with the hall's glass, `glass`
@@ -734,13 +734,17 @@
     geo.imageSurface = { ...BL.models.painted(Math.round(w * px), Math.round(h * px), paint), rect: [-w / 2, -h / 2, w, h], bright };
     return geo;
   };
-  // A screen's picture cut into `n` upright slices side by side, each a picture of its own, for a face
+  // A screen's picture cut into `n` upright slices side by side, each a picture of its own cut from one whole let go once all are painted, for a face
   // the Canvas 2D sort would otherwise take whole by its middle: [{ geometry, u }], `u` each slice's middle across it.
   const slicedPicture = (w, h, px, paint, n) => {
     const W = Math.round(w * px), H = Math.round(h * px), whole = BL.models.painted(W, H, paint), out = [];
+    let left = n;
     for (let i = 0; i < n; i++) {
       const a = Math.round(W * i / n), b = Math.round(W * (i + 1) / n);
-      out.push({ geometry: screenPicture((b - a) / px, h, px, (g) => g.drawImage(whole.fallback(), a, 0, b - a, H, 0, 0, b - a, H)), u: -w / 2 + (a + b) / 2 / px });
+      out.push({ geometry: screenPicture((b - a) / px, h, px, (g) => {
+        g.drawImage(whole.fallback(), a, 0, b - a, H, 0, 0, b - a, H);
+        if (!--left) { left = n; whole.dropPicture(); }
+      }), u: -w / 2 + (a + b) / 2 / px });
     }
     return out;
   };

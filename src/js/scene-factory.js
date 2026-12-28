@@ -1571,7 +1571,7 @@
       s.kioskGlow = createNode({ geometry: kiosk.glow });
       addChild(kioskNode, kioskBody, createNode({ geometry: kiosk.iron }), s.kioskGlow, s.kioskScreen);
       s.kiosk = kioskNode;
-      // The donations board between the study hall and the kiosk: its timber, iron, candles and ivy, the face painted once
+      // The donations board between the study hall and the kiosk: its timber, iron, candles and ivy, the face painted when first drawn
       // and its figures, which `refreshBoards` paints.
       const BD = FM.BOARD, board = FM.donationBoard(), bp = L.board;
       boardNode = createNode({ position: { x: bp.x, y: bp.y, z: bp.z }, rotation: { x: 0, y: bp.turn, z: 0 } });
