@@ -479,14 +479,12 @@
   const releaseCaches = (leaving, next, retained) => {
     // Scene-only builder caches go with the visit; only the keep policy preserves the inactive hub's owners.
     // Preserve only the retained hub's owners and the destination's explicit warm builders.
-    // A phone's island (`keeps` are the rooms its doors ready) holds none of a room just left: a return is as light as an arrival.
-    const keeps = !KEEP_HUB && next.id === "hub" ? [] : next.keeps || [];
-    const keptScenes = KEEP_HUB ? ["hub", next.id, ...keeps] : [next.id, ...keeps];
+    // A room its doors only ready (`readies`) stays where the hub does; a phone lets it go once its visitor has left it.
+    const keptScenes = KEEP_HUB ? ["hub", next.id, ...(next.keeps || []), ...(next.readies || [])] : [next.id, ...(next.keeps || [])];
     if (leaving.id !== "hub" || !KEEP_HUB) {
       models.release(leaving.id, keptScenes, retained);
-      if (!keptScenes.includes(leaving.id)) leaving.cachesReleased?.();
       // What it kept warm for its own doors goes with it, so a door readied and never walked through pins nothing.
-      for (const id of leaving.keeps || []) if (!keptScenes.includes(id)) { models.release(id, keptScenes, retained); window.BL.scenes[id]?.cachesReleased?.(); }
+      for (const id of [...(leaving.keeps || []), ...(leaving.readies || [])]) if (!keptScenes.includes(id)) { models.release(id, keptScenes, retained); window.BL.scenes[id]?.cachesReleased?.(); }
       if (DEBUG && leaving.id !== next.id && !keptScenes.includes(leaving.id)) models.assertReleased(leaving.id);
     }
   };
