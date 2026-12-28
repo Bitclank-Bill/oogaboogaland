@@ -1,5 +1,5 @@
 // The Lightning Jet Hangar's terminals on stands by the runway, and the film show they start, on the static fire
-// test's pattern (`hangar-fire.js`): pictures painted once a page life and laid on the stands' screens and the big
+// test's pattern (`hangar-fire.js`): pictures painted when first drawn and laid on the stands' screens and the big
 // screen, nothing allocated a frame.
 //
 // Each terminal turns through its pages, `HOLD` seconds each with a blink of blank screen between, the three a page
@@ -208,12 +208,12 @@
       write(g, MOODS[f][0], cx, 164, 17, MOODS[f][1], "center");
       write(g, f >= 3 ? "DO NOT POKE" : "POKE AT YOUR OWN RISK", cx, 187, 9, INK.dim, "center");
     },
-    // The film archive's card: DISPLAY lit by turns.
-    display: (g, f) => {
+    // The film archive's card: DISPLAY lit by turns, over the years `span` it holds.
+    display: (g, f, span) => {
       head(g, "FILM ARCHIVE");
       reelFace(g, 62, 112, 40, INK.amber);
       write(g, "JET HISTORY", 116, 74, 21, INK.text);
-      write(g, years(), 116, 100, 14, INK.amber);
+      write(g, span, 116, 100, 14, INK.amber);
       g.fillStyle = f ? INK.amber : INK.bar; g.fillRect(116, 120, 172, 36);
       g.strokeStyle = INK.amber; g.lineWidth = 2; g.strokeRect(116, 120, 172, 36);
       poly(g, [[132, 128], [148, 138], [132, 148]], f ? INK.bg : INK.amber);
@@ -266,13 +266,16 @@
       write(g, "ON THE BIG SCREEN, UP THE RUNWAY", W / 2, 146, 10, "#c9a46a", "center");
     }
   };
-  // Every page's frames, each painted the first time a terminal shows it.
+  // Every page's frames, each painted the first time a terminal shows it. A page is made with all its frames at once
+  // (`create`), so the years read here are the same on both of the archive's, whatever the feed says by the time each is
+  // painted.
   const pages = BL.models.scopedMap();
   const page = (name, frame) => {
     const key = `${name}:${frame}`;
     let geo = pages.get(key);
     if (geo) return geo;
-    geo = plane(BL.models.painted(W, H, (g) => PAINT[name](g, frame)), HM.KIOSK.w, HM.KIOSK.h, 0.45);
+    const span = name === "display" ? years() : "";
+    geo = plane(BL.models.painted(W, H, (g) => PAINT[name](g, frame, span)), HM.KIOSK.w, HM.KIOSK.h, 0.45);
     pages.set(key, geo);
     return geo;
   };

@@ -51201,7 +51201,24 @@ const heldPictures = (id, limit) => ({ name: `${id} held pictures`, why: "regres
   record(`${id} on a phone: signs, screens and boards wait to be painted and keep no canvas`, r.later > 0 && r.mb < limit, JSON.stringify(r));
 } });
 scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#act", PHONE_LEAVE] }), heldPictures("factory", 10), factoryGreeter] });
-scene("hangar", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("hangar", { required: ["#joy-move", "#act", PHONE_LEAVE] }), heldPictures("hangar", 10)] });
+// The Film Archive terminal's two frames blink between each other, each painted when it is first drawn.
+const archiveYears = { name: "hangar archive years", why: "regression: the Film Archive's two blinking frames, painted when first drawn, each read the feed for itself, so a reading landing between the two left them showing different years", run: async (b) => {
+  const r = JSON.parse(await b.evaluate(`(() => {
+    const live = new Set(), feed = BL.jetFeed, proto = CanvasRenderingContext2D.prototype, fill = proto.fillText, seen = [];
+    BL.scenes.hangar.liveGeometry(live);
+    let texts = [];
+    proto.fillText = function(t, ...at) { texts.push(String(t)); return fill.call(this, t, ...at); };
+    const paint = (surface) => { texts = []; surface.dropPicture(); surface.fallback(); surface.dropPicture(); return texts; };
+    try {
+      const frames = [...live].map((g) => g.imageSurface).filter((s) => s && s.dropPicture && paint(s).includes("JET HISTORY"));
+      const was = feed.reading(), later = { ...was, at: new Date(+new Date(was.at) + 400 * 86400000).toISOString() };
+      frames.forEach((s, i) => { BL.jetFeed = { ...feed, reading: () => i ? later : was }; seen.push(paint(s).find((t) => /\\d{4}/.test(t))); });
+    } finally { proto.fillText = fill; BL.jetFeed = feed; }
+    return JSON.stringify(seen);
+  })()`));
+  record("hangar archive years: both frames show one range", r.length === 2 && !!r[0] && r[0] === r[1], JSON.stringify(r));
+} };
+scene("hangar", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("hangar", { required: ["#joy-move", "#act", PHONE_LEAVE] }), heldPictures("hangar", 10), archiveYears] });
 scene("cleanroom", { query: `pos=0&${CLEAN_QUERY}`, opts: PHONE_SIZE, steps: [phone("cleanroom", { required: ["#joy-move", "#act", PHONE_LEAVE] }), heldPictures("cleanroom", 10)] });
 scene("bifrost", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("bifrost", { required: ["#joy-move", "#act"] })] });
 scene("timechain", { url: roomPage(0), opts: PHONE_SIZE, steps: [phone("timechain", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
