@@ -57226,7 +57226,7 @@ const voiceHearingChecks = async () => {
     const sound={muted:false,heard:new Set(),subscribe(fn){this.heard.add(fn);return()=>this.heard.delete(fn);},set(on){this.muted=on;for(const fn of this.heard)fn(on);}},activation={hasBeenActive:false};
     if(saved!==null)store.set("oogaboogaland.voice-radius",saved);
     const remotes=new Map([[2,remote("near","factory",3,0)],[3,remote("mid","factory",0,15)],[4,remote("hall","factory.hall",1,0)],[5,remote("new","factory",2,0,false)]]);
-    const state={room:"live",connectionToken:"synthetic",me:{id:71,login:"listener"},zone:"factory",self:{x:0,y:0,z:0,zone:"factory"}};
+    const state={room:"live",connectionToken:"synthetic",me:{id:71,login:"listener"},zone:"factory",self:{x:0,y:0,z:0,zone:"factory"},tableVoices:new Set()};
     const track={enabled:true,stop(){},clone(){return {enabled:true,stop(){}};}},stream={getAudioTracks:()=>[track],getTracks:()=>[track]};
     class Pc {constructor(){this.connectionState="connected";this.iceGatheringState="complete";this.localDescription={sdp:"v=0\r\na=candidate:1 1 udp 2122260223 127.0.0.1 9 typ host\r\n"};}addTransceiver(){return {mid:"0"};}async createOffer(){return {};}async createAnswer(){return {};}async setLocalDescription(){}async setRemoteDescription(){}addEventListener(k,fn){if(k==="track")onTrack=fn;}removeEventListener(){}getTransceivers(){return [];}close(){}}
     // A real element throws on a volume outside 0..1 or not a number, and iOS's also ignores any it is given.
@@ -57244,7 +57244,9 @@ const voiceHearingChecks = async () => {
       createDynamicsCompressor(){const n=new Node("limiter");for(const key of ["threshold","knee","ratio","attack","release"])n[key]={value:0};limiters.push(n);return n;}}
     const fetch=async(url,o)=>{const op=url.split("/").pop(),body=JSON.parse(o.body);ops.push(op);bodies.push({op,...body});if(op==="pull")pulled.push(...body.ids);return {ok:true,json:async()=>op==="pull"?{tracks:body.ids.map(id=>({id,mid:String(id)}))}:{sessionDescription:{}}};};
     const probe={level:1};volume(probe);
-    const win={BL:{sound,net:{state,setMuted:on=>netMuted.push(on),remotes,voiceLink:id=>linked.has(id)?"linked":"none",subscribe:fn=>{subscribers.add(fn);return()=>subscribers.delete(fn);}}},setTimeout:()=>0,clearTimeout(){},setInterval:fn=>{timers.set(++timerId,fn);return timerId;},clearInterval:id=>timers.delete(id),addEventListener:(k,fn)=>handlers.set(k,fn),removeEventListener(){}};
+    const win={BL:{sound,net:{state,setMuted:on=>netMuted.push(on),remotes,voiceLink:id=>linked.has(id)?"linked":"none",subscribe:fn=>{subscribers.add(fn);return()=>subscribers.delete(fn);}}},setTimeout:()=>++timerId,clearTimeout(){},setInterval:fn=>{timers.set(++timerId,fn);return timerId;},clearInterval:id=>timers.delete(id),addEventListener:(k,fn)=>handlers.set(k,fn),removeEventListener(){}};
+    const notices = [];
+    win.BL.hud = { toast: text => notices.push(text) };
     const context={window:win,document:{createElement:()=>probe},localStorage:{getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v))},navigator:{userActivation:activation,mediaDevices:{getUserMedia:async()=>{captures++;return stream;}}},RTCPeerConnection:Pc,Audio,MediaStream,fetch,AbortController,performance,Promise,JSON,Error,Map,Set,Float32Array,Math,Number,String};
     if(webAudio)win.AudioContext=context.AudioContext=Ctx;
     runInNewContext(readFileSync(join(root,"src/js/zone-map.js"),"utf8"),context);
@@ -57253,7 +57255,7 @@ const voiceHearingChecks = async () => {
     const V=win.BL.voice,elOf=id=>els[pulled.lastIndexOf(id)],gainOf=id=>gains.filter(g=>g.id===id&&g.out.size).at(-1);
     // What a voice sounds at: the connected playback gain, or its element when Web Audio is unavailable.
     const audible=id=>webAudio?(gainOf(id)?gainOf(id).gain.value:0):(elOf(id).muted?0:elOf(id).volume);
-    return {V,ops,bodies,sound,activation,netMuted,timers,els,gains,limiters,panners,linked,ctxs,handlers,store,remotes,state,track,get captures(){return captures;},
+    return {V,ops,bodies,sound,activation,netMuted,timers,els,gains,limiters,panners,linked,ctxs,handlers,store,remotes,state,track,notices,get captures(){return captures;},
       account:me=>{state.me=me;for(const fn of subscribers)fn(state);},
       land:ids=>{for(const id of ids)onTrack({transceiver:{mid:String(id)},track:{id,stop(){}}});},
       tick:(n=1)=>{for(let i=0;i<n;i++)for(const fn of timers.values())fn();},
@@ -57318,7 +57320,12 @@ const voiceHearingChecks = async () => {
   casino.cut = den.levels([2, 3]) === "0,0";
   den.remotes.get(2).y = 0; den.remotes.get(3).x = -8;
   den.state.tableVoices = new Set([3]); den.state.tableOf = new Map([[3, 0]]);
+  den.linked.add(3);
   voice.overhearTable(false, true, () => .35, 0, ear);
+  den.tick();
+  casino.linkedReply = !den.notices.length;
+  den.linked.clear(); den.tick(3);
+  casino.railNotice = den.notices.length === 1 && den.notices[0].includes("8 m");
   casino.once = den.levels([2, 3]) === "1,0.35";
   den.state.tableVoices.clear(); den.state.rail = new Set([2]); den.state.pokerVoice = 0;
   voice.overhearTable(false, false, null, -1, ear); voice.setRail(false); den.tick();
@@ -57333,6 +57340,32 @@ const voiceHearingChecks = async () => {
   voice.dispose();
   record("Ember Den voices follow the listener and individual speakers, preserve table gain and cutoffs, centre links and release panners on exit",
     Object.values(casino).every(Boolean), JSON.stringify(casino));
+  // #1978. Only one page got the other player's departure before both
+  // crossed. Both publications survived, neither floor subscription did.
+  const together = async (id, sawLeave) => {
+    const r = rig(false), V = r.V;
+    r.state.voiceTransfer = true;
+    r.state.me.id = sawLeave ? 2 : 3;
+    r.state.zone = r.state.self.zone = "outside";
+    r.remotes.set(id, remote("other", "outside", 3, 0));
+    await V.enable(); await settle(); V.setPeers([id], [7]); await settle(); r.land([id]);
+    const before = r.levels([id]);
+    if (sawLeave) { V.setPeers([]); await settle(); }
+    const kept = V.crossing(r.linked);
+    r.state.zone = r.state.self.zone = "emberden";
+    r.remotes.set(id, remote("other", "emberden", 3, 0));
+    V.overhearTable(false, false, null, -1, ear);
+    V.resumed([], true);
+    V.setPeers([id], [7]); await settle();
+    const pulls = r.ops.filter(op => op === "pull").length;
+    if (pulls === 2) r.land([id]);
+    r.tick();
+    const ok = kept && before === "1" && pulls === 2 && r.levels([id]) === "1" && r.track.enabled && r.captures === 1;
+    V.dispose();
+    return ok;
+  };
+  const floor = [await together(3, true), await together(2, false)];
+  record("regression: two players crossing into Ember Den together hear each other at 3 m without reopening either mic", floor.every(Boolean), JSON.stringify(floor));
   // Overhearing: standing in the main island's public conversation, a page that has not joined voice opens a receive
   // session by itself, marked passive for the room, after a first gesture; it captures nothing, reads as no voice state,
   // follows the environment's mute, gives way to Join voice and comes back after Leave voice.
