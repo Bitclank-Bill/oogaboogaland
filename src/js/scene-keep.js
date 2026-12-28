@@ -501,9 +501,10 @@
       targets.push(node);
       s.guards.push({ node, at, line: 0, marks: null });
     }
-    // And the blue mage on Cold Storj's dock, who drifts: `at` follows him (`storjMageUpdate`).
+    // And the blue mage on Cold Storj's dock, who drifts: what is clicked goes with him, and `at` follows him
+    // (`storjMageUpdate`).
     { const W = L.STORJ.mage, hit = createNode({ position: { x: 0, y: 1.8, z: 0 } });
-      addChild(s.storjStand, hit); input.add(hit, { kind: "keep-guard", who: "bluemage" }, { radius: 1.5 }); targets.push(hit);
+      addChild(s.storjMage.node, hit); input.add(hit, { kind: "keep-guard", who: "bluemage" }, { radius: 1.5 }); targets.push(hit);
       s.blueMage = { node: s.storjMage.node, at: { kind: "bluemage", name: "The Blue Mage", x: W.x, y: W.y, z: W.z, talk: 4.6 }, line: 0, marks: null };
       s.guards.push(s.blueMage); }
     buildMarks(s);
