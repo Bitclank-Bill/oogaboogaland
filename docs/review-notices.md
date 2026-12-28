@@ -47,9 +47,17 @@ unfurnished is a complete choice.
 
 ## Moving your Ooga (`src/js/character-move.js`)
 
-The signed-in owner sees one pinned card for the work still to do. It counts once. **Clear all**
-leaves it in the bell. On desktop, × puts away the pop-up for this visit. On a phone a toast
-points to the same card. There is no broadcast or new inbox record.
+The signed-in owner sees one card for the work still to do. It counts once. On desktop, × puts
+away the pop-up for this visit. On a phone a toast points to the same card.
+
+When only editable source or optional backups are missing, **Dismiss backup reminders** or
+**Clear all** turns off these reminders for this account in this browser. Other open tabs
+follow the choice. Dismissal stops automatic rechecks after copying the message and makes
+no change to the repository. If the browser blocks storage, dismissal lasts for this visit.
+
+Publication, renames, folder upgrades, retries, sync errors and holds stay pinned even when
+backup reminders are off. If a check finds a publishing problem after dismissal, it still
+appears in the bell.
 
 | What the island sees | What the card offers |
 | --- | --- |
@@ -137,7 +145,8 @@ Folded under it, for a player with no agent, where the Worker can save to reposi
     | Watchtower, anything that mentions malicious code | Possible malicious code | red |
 
   - a × button that removes that review.
-- **Clear all** removes every review. The list's foot says reviews are kept a week.
+- **Clear all** removes every review and dismisses an optional backup reminder if shown.
+  Clearing only the reminder sends no review deletion request.
 - **A new review** rings the bell (no animation under reduced motion) and plays a soft two-note chime. The chime plays only
   after the page has had a gesture, at the game sounds' level, and never while muted. An `aria-live` line says it
   politely, for example "New review on #1125: 10 required fixes". Island notices do not ring, because they already toast.
