@@ -12,7 +12,7 @@
 (() => {
   "use strict";
   const BL = window.BL, L = BL.keepLayout, KM = BL.keepModels, LS = BL.keepLongship, G = L.GALLEON;
-  const { geometry, pushVert, box, bevelBox, lathe, moved, turnedX, turnedY, turnedZ, torus, noShadow, cachedSteps, shaded, turn, beam } = BL.models;
+  const { geometry, pushVert, box, bevelBox, lathe, moved, turnedX, turnedY, turnedZ, torus, noShadow, cachedSteps, scopedMap, shaded, turn, beam } = BL.models;
   const { cord, ribbon, tone, faceN, quadN, baluster } = KM.shipKit, { hexToRgb, mulberry32 } = BL.math;
   const { WOOD, ORANGE, IRON, IRON_D, TIMBER, TIMBER_L, ROPE, TAR, PAINT, GLOW, SIDES, SHIELD, V, canvasOf, rgba, line, plait, star, runes, weather, specks, hang, sailPicture, sailOf, farOf, remap, TINTS } = LS.kit;
   const { sin, cos, abs, min, max, hypot, sqrt, PI, TAU, clamp, lerp, pause, picture } = BL.keepSculpt, { round, pow, atan2 } = Math;
@@ -259,7 +259,7 @@
     return { parts: [{ geometry: shaded(round_, flat), yaw: 0 }, ...shields, { geometry: shaded(rigR, rigF), yaw: 0 }, { geometry: noShadow(shaded(fine, fineF)), yaw: 0 }], bowls };
   };
   // Her ports' lids, propped open over her guns, and shut over any port not `armed`.
-  const lidded = new Map();
+  const lidded = scopedMap();
   const lids = (armed = G.ports) => {
     const key = armed.join(); if (lidded.has(key)) return lidded.get(key);
     const list = [];
