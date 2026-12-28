@@ -51200,9 +51200,38 @@ scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", 
 }, blockThrowScore, blockMirage] });
 scene("orbit", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("orbit", { card: '[data-intro="orbit"]', play: "window.__ooga.orbit.launch()", required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 scene("mine", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("mine", { card: "#mine-intro", required: ["#joy-move", "#act", "#mine-view-btn", "#mine-pause-btn", "#environment-sound", PHONE_LEAVE] })] });
-scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#act", PHONE_LEAVE] }), factoryGreeter] });
-scene("hangar", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("hangar", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
-scene("cleanroom", { query: `pos=0&${CLEAN_QUERY}`, opts: PHONE_SIZE, steps: [phone("cleanroom", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
+// The pictures that keep a canvas of their own after painting, by the megabyte; one `painted` (models.js) lets go of its canvas.
+const heldPictures = (id, limit) => ({ name: `${id} held pictures`, why: "regression: the hangar, the cleanroom and the factory painted every sign, screen and board on arrival and kept the canvases, 36 to 55 MB in each room", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const S = BL.scenes.${id}, all = new Set(), held = new Set(); let later = 0, bytes = 0;
+    const visit = (n) => { if (n.geometry) all.add(n.geometry); for (const c of n.children) visit(c); };
+    visit(S.root); S.liveGeometry(all);
+    for (const g of all) { const s = g.imageSurface; if (!s || !s.fallback) continue; if (s.dropPicture) later++; else held.add(s.fallback()); }
+    for (const c of held) bytes += (c.width || 0) * (c.height || 0) * 4;
+    return { later, held: held.size, mb: +(bytes / 1048576).toFixed(1) };
+  })()`);
+  record(`${id} on a phone: signs, screens and boards wait to be painted and keep no canvas`, r.later > 0 && r.mb < limit, JSON.stringify(r));
+} });
+scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#act", PHONE_LEAVE] }), heldPictures("factory", 10), factoryGreeter] });
+// The Film Archive terminal's two frames blink between each other, each painted when it is first drawn.
+const archiveYears = { name: "hangar archive years", why: "regression: the Film Archive's two blinking frames, painted when first drawn, each read the feed for itself, so a reading landing between the two left them showing different years", run: async (b) => {
+  const r = JSON.parse(await b.evaluate(`(() => {
+    const live = new Set(), feed = BL.jetFeed, proto = CanvasRenderingContext2D.prototype, fill = proto.fillText, seen = [];
+    BL.scenes.hangar.liveGeometry(live);
+    let texts = [];
+    proto.fillText = function(t, ...at) { texts.push(String(t)); return fill.call(this, t, ...at); };
+    const paint = (surface) => { texts = []; surface.dropPicture(); surface.fallback(); surface.dropPicture(); return texts; };
+    try {
+      const frames = [...live].map((g) => g.imageSurface).filter((s) => s && s.dropPicture && paint(s).includes("JET HISTORY"));
+      const was = feed.reading(), later = { ...was, at: new Date(+new Date(was.at) + 400 * 86400000).toISOString() };
+      frames.forEach((s, i) => { BL.jetFeed = { ...feed, reading: () => i ? later : was }; seen.push(paint(s).find((t) => /\\d{4}/.test(t))); });
+    } finally { proto.fillText = fill; BL.jetFeed = feed; }
+    return JSON.stringify(seen);
+  })()`));
+  record("hangar archive years: both frames show one range", r.length === 2 && !!r[0] && r[0] === r[1], JSON.stringify(r));
+} };
+scene("hangar", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("hangar", { required: ["#joy-move", "#act", PHONE_LEAVE] }), heldPictures("hangar", 10), archiveYears] });
+scene("cleanroom", { query: `pos=0&${CLEAN_QUERY}`, opts: PHONE_SIZE, steps: [phone("cleanroom", { required: ["#joy-move", "#act", PHONE_LEAVE] }), heldPictures("cleanroom", 10)] });
 scene("bifrost", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("bifrost", { required: ["#joy-move", "#act"] })] });
 scene("timechain", { url: roomPage(0), opts: PHONE_SIZE, steps: [phone("timechain", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 // The keypad's controls are its physical keys: from the first person a phone shows, each is on screen with nothing of
