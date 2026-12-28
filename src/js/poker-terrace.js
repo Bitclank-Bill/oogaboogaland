@@ -36,14 +36,13 @@
     {name:"EMBER",kind:"DARK RUM",age:"12",h:.49,r:.116,wall:.56,neck:.33,shoulder:[[1.05,.61],[.99,.67],[.43,.71],[.33,.75]],
       tint:"#d49457",liquid:"#571c0d",paper:"#f1dbb3",ink:"#552015",cap:"#812723"}
   ];
-  // One projected sheet per bank of labels, printed once, when a renderer first shows it.
+  // One projected sheet per bank of labels, printed for its texture and let go. Canvas 2D keeps its own.
   const labelSheet = (left,bottom,width,height,lite,printable=true) => {
     const g=M.geometry(), textured=printable && typeof CanvasRenderingContext2D!=="undefined";
     const prints=[];
-    let canvas=null;
-    const draw=()=>{
-      canvas=document.createElement("canvas");
-      const small=BL.pokerMarble.compact(),
+    let kept=null;
+    const paint=()=>{
+      const canvas=document.createElement("canvas"), small=BL.pokerMarble.compact(),
         scale=Math.min(lite?180:small?208:416,(lite || small?1024:2048)/width);
       canvas.width=Math.ceil(width*scale);canvas.height=Math.ceil(height*scale);
       const c=canvas.getContext("2d");
@@ -51,7 +50,7 @@
       for(const print of prints)print(c);
       return canvas;
     };
-    if(textured)g.imageSurface={get canvas(){return canvas || draw();},rect:[left,bottom,width,height],version:1,smooth:true,rests:true};
+    if(textured)g.imageSurface={picture:{paint},get canvas(){return kept ||= paint();},rect:[left,bottom,width,height],version:1,smooth:true};
     g.castShadow=false;
     const print=(x,y,z,r,h,n,s)=>{
       const angle=tau/n, span=Math.round(n/6), half=r*Math.sin(angle*span);
