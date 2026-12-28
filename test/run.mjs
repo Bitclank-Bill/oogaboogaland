@@ -42301,7 +42301,18 @@ const hallsMemory = { name: "keephalls memory", why: "regression: a phone arrivi
     return { packer: BL.keepSnapshot.busy, faces, plain, ships: [...BL.keepLongship.kit.base().looks.lists.keys()] }; })()`);
   record("keephalls memory: the halls arrive packed, with no ship built but the visitor's own", !r.packer && r.faces > 5e5 && r.plain <= 500 && r.ships.length > 0 && r.ships.every((key) => key.split(" ")[1] === "own"), JSON.stringify(r));
 } };
-scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [hallsMemory, trip("keephalls", null, "keep")] });
+// What Valhodl's builders made, by name: read in its halls, and again once the visitor is elsewhere.
+const KEEP_MADE = `(() => { const lite = false, G = BL.keepGalleon; return {
+  mountain: BL.keepStorjMountain.tiles(lite), hologram: BL.keepStall.holo("mallet"), guns: BL.keepCannon.gunsFar(G.gunsAt(), "galleon"), lids: G.lids(),
+  caves: BL.keepBeneath.parts(lite), water: BL.keepBeneath.water(lite), numeral: BL.keepBeneath.numeral(3), hall: BL.keepStorjCave.hall(lite), tunnel: BL.keepStorjCave.tunnel(lite) }; })()`;
+const keepLetsGo = { name: "keep lets go", why: "regression: Valhodl's caves, mountain, holograms, cannons and figures kept what they had built for the page's life, about 32 MB on every later scene", run: async (b) => {
+  await b.evaluate(`(() => { const made = ${KEEP_MADE}, again = ${KEEP_MADE}; window.__keepMade = { made, steady: Object.keys(made).every((k) => made[k] === again[k]) }; })()`);
+  await keepGo(b, "lab");
+  const r = await b.evaluate(`(() => { const { made, steady } = window.__keepMade, now = ${KEEP_MADE}; delete window.__keepMade; return { steady, kept: Object.keys(made).filter((k) => !made[k] || made[k] === now[k]) }; })()`);
+  await keepGo(b, "keephalls");
+  record("keep lets go: what Valhodl's builders made is made once a visit and let go when its visitor leaves", r.steady && !r.kept.length, JSON.stringify(r));
+} };
+scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [hallsMemory, keepLetsGo, trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {
   const result = await b.evaluate(`(() => {
     const S = BL.scene, M = BL.models, C = BL.crew, stage = S.createNode(), rows = [], shots = [];

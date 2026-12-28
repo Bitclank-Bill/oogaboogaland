@@ -838,7 +838,7 @@
   // made at the start; a wisp is `size` of its sail's half breadth long and lives `life` s. Another player's ship tells
   // no more than where she is, so hers is raised by her pace, `fast` times what her class sails at.
   const WIND = { rigs: 4, n: 18, size: 1.15, bright: 0.42, life: [1.7, 2.8], rise: 1.2, fall: 1.4, fast: 1.3, seen: 260, match: 480 }, WIND_A = [0, 0, 0], WIND_B = [0, 0, 0];
-  const windSails = new Map();
+  const windSails = BL.models.scopedMap();
   const buildWind = (s) => {
     s.wind = Array.from({ length: WIND.rigs }, () => {
       const g = createNode({ visible: false }), puffs = Array.from({ length: WIND.n }, (_, i) => { const n = createNode({ geometry: KM.windWisp(i % 3), visible: false, sightHidden: true }); addChild(g, n); return { n, wait: 0, t: -1, life: 1, sail: 0, f: 0, v: 0, dir: 1, face: 1, size: 1, way: 0 }; });
