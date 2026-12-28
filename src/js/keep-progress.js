@@ -254,6 +254,6 @@
   BL.keepProgress = { CAP, SHIP_CAP, WORTH, TOTAL, SHIP_TOTAL, MAX_XP, MAX_SHIP_XP, need, shipNeed, levelOf, shipLevelOf, part, shipPart, FOE_XP, SINK_XP, SINK_BANANAS, QUEST_XP, BATTLE_XP, SEA_BATTLE_XP, SAIL_XP, TOWER_XP, SHIP_CLASSES,
     scale, shipScale, HEALTH, healthAt, RANKS, rankOf, WEAPON_GATES, WEAPONS, MASTERY, MAX_MASTERY, gate, canBuy, canRaise, bestRank, ACT_LEVEL, SHIP_BUY, UPGRADES, UPGRADE_IDS, UPGRADE_PRICE, COST, canBuyShip, rankOfUpgrade, nextUpgrade, fitted,
     SHOT, FIRE_SHOT, SHOT_KINDS, firesFire, canFireShot, enemyFires, GEAR, GEAR_IDS, canBuyGear,
-    QUEST_GATE, QUEST_BANANAS, SEA_QUESTS, SHIPWARS_PAY, shipwarsPay, shipwars, canTakeQuest, SHIP_RANKS, shipRankOf, summary,
+    QUEST_GATE, QUEST_BANANAS, SEA_QUESTS, MAX_DONE, SHIPWARS_PAY, shipwarsPay, shipwars, canTakeQuest, SHIP_RANKS, shipRankOf, summary,
     fresh, load, kill, practise, sink, tower, quest, battle, sailed, allowance, POOL, merge, holds };
 })();

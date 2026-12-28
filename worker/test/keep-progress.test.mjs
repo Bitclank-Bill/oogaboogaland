@@ -706,6 +706,11 @@ test("regression: a page or Worker from before a quest was added refused the who
   const two = await (await call("PUT", { revision: one.revision, data: of(P.MAX_XP, ["lanes", "newquest"]) })).json();
   assert.deepEqual(two.data.p.done, ["lanes", "newquest"]);
   assert.equal(two.data.p.xp, 100 + P.POOL.xp, "no more than the pool");
+  // A write that leaves those out and fills the list with others keeps them, and the record still reads.
+  const others = Array.from({ length: P.MAX_DONE }, (_, i) => "q" + "a".repeat(i % 8) + "b".repeat(1 + Math.floor(i / 8)));
+  const three = await (await call("PUT", { revision: two.revision, data: of(100, others) })).json();
+  assert.deepEqual(three.data.p.done.slice(0, 2), ["lanes", "newquest"]);
+  assert.ok(P.load(three.data.p), "it still loads");
 });
 
 test("rule: a save that lists the elite longship, once a class of its own, loads as owning the great longship", () => {
