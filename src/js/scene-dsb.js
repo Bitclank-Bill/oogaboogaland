@@ -74,7 +74,9 @@
     atmosphere?.lights(renderOpts);
   };
   // DSB Land's code is deferred on a hosted page and arrives before the visit is built, while the screen holds dark.
-  const scene=BL.deferred.scene("dsb",{id:"dsb",renderOpts,prepare:()=>null},false,"dsb");
+  const scene=BL.deferred.scene("dsb",{id:"dsb",renderOpts,
+    // Its script may have run ahead of its styles, for the window's picture.
+    prepare(){const loading=BL.deferred.load("dsb");return loading?loading.then(()=>null):null;}},false,"dsb");
   let slide=null,beach=null,inCove=false,atmosphere=null,town=null,entrance=null,olympus=null,vacancies=null,collision=null;
   let root,camera,land,pilot,crew,avatar,hud,input,fx,gate,game,world,go,overlayCanvas,panel,context,danceButton,dancing=false,leaving=false,held=false;
   // `held`: the entrance holds the avatar until it arrives. Otherwise the visitor always drives it; a view of a place is
@@ -95,6 +97,8 @@
   const toggleJetpack=()=>{
     const cave=crew.player;
     if(!cave||!cave.jetpackOwned)return false;
+    // A pack is seated against the shoulder, so take the dance off the body first.
+    noderunner.releasePose();
     if(cave.jet){crew.removeJetpack(cave);hud.toast("Jetpack off");}
     else if(!jetpackAllowed()){hud.toast("No jetpacks indoors");return false;}
     else if(crew.wearJetpack(cave,BL.hubModels.jetpack(),BL.hubModels.jetFlame()))hud.toast("Jetpack on!");

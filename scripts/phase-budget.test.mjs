@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { boundWindow, exposure, phaseQuote, prepaidMeter, meter, openCampaign, reserveJob, zeroUsage } from "./phase-budget.mjs";
+import { boundWindow, exposure, phaseQuote, phaseReserve, prepaidMeter, meter, openCampaign, reserveJob, zeroUsage } from "./phase-budget.mjs";
 
 const run = "a".repeat(32), second = "b".repeat(32);
 const window = (start, n, tail = 0) => ({ run, start, end: start + 1000,
@@ -170,13 +170,27 @@ test("rule: a prepaid series checks earlier holds even if its final price fits t
   // at most once per hold minute, even if one reply never arrives.
   assert.equal(pair.operator, 18340 + 15);
   assert.equal(pair.pulses, 20800 + 2 * 15);
+  // One request a minute may use all the calls the service can add, and six more can be out.
+  assert.equal(pair.repeats, 10 * 21);
   assert.equal(pair.monitors, 510);
   assert.equal(pair.membership, 10912);
   assert.equal(pair.extensions, 2208);
   assert.equal(pair.polls, 4800);
   assert.equal(pair.maximum.workerRequests, 23140 + 15);
   assert.equal(pair.bounds.ms, 1200000);
+  assert.equal(pair.maximum.rpc, 363863);
   assert.ok(pair.maximum.rpc > initial.rows[0].budget.maximum.rpc);
   assert.equal(proposed.total, exposure(proposed.cumulative));
   assert.throws(() => phaseQuote([{ spec, limits: { ...limits, homes: 0 } }], setup));
+});
+
+test("rule: a linked case reserves both paths for every repeated call", () => {
+  const spec = { players: 32, receivers: 4, machines: 2, minutes: 15 };
+  const limits = { seconds: 1020, homes: 2, batches: 24576, picks: 49024 };
+  const plain = phaseReserve(spec, limits).maximum, linked = phaseReserve(spec, { ...limits, links: true }).maximum;
+  assert.deepEqual(phaseReserve(spec, { ...limits, links: false }).maximum, plain);
+  assert.equal(linked.received - plain.received, 4 * 49152 + 2 * 98048);
+  assert.equal(linked.upgrades - plain.upgrades, 49152 + 98048);
+  assert.deepEqual({ ...linked, received: 0, upgrades: 0 }, { ...plain, received: 0, upgrades: 0 });
+  assert.throws(() => phaseReserve(spec, { ...limits, links: 1 }), /limits/);
 });

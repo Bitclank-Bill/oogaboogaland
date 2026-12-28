@@ -1,15 +1,17 @@
 // Stage 1 supplies the ownership view and private guest relation. Recreate
 // just those boundaries here so this draft can run independently on rock.
+import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import "../../src/js/math.js";
 import { equipmentDatabase } from "./equipment-fixture.mjs";
 import { revisionOf } from "../src/appearance-revisions.js";
 import { bedroomFrame, parseMainRoom } from "../src/main-room.js";
 import { parseClientMessage, interiors } from "../src/protocol.js";
 
 const key = "HQ-12";
-const fixture = async (t, placements) => {
+const fixture = async (t, placements, shelf = ["plant","books","apple"], study) => {
   const DB = equipmentDatabase(), { sql } = DB;
   t.after(() => sql.close());
   sql.exec(`CREATE TABLE main_room_claims(player_id INTEGER PRIMARY KEY, room_key TEXT, layout TEXT);
@@ -25,7 +27,7 @@ const fixture = async (t, placements) => {
     INSERT INTO bedroom_guests VALUES (1,2);`);
   sql.exec(readFileSync(new URL("../migrations/0051_bedroom_interiors.sql", import.meta.url), "utf8"));
   const layout = JSON.stringify({ format: 1, room: key, palette: "lagoon", welcome: "Hello", art: "orchard",
-    rug: "diamond", lighting: "amber", furniture: "writing-desk", shelf: ["plant","books","apple"], placements });
+    rug: "diamond", lighting: "amber", furniture: "writing-desk", shelf, placements, study });
   sql.prepare("INSERT INTO main_room_claims VALUES (1,?,?)").run(key, layout);
   const revision = await revisionOf({ kind: "room", subject: key, token: "token", layout });
   const room = { env: { DB, SITE_ORIGIN: "http://localhost:8787", BEDROOM_ACCESS: "1", BEDROOM_INTERIORS: "1" },
@@ -75,10 +77,30 @@ test("rule: a visitor can sit but a revoked account or a stale layout cannot ope
   room.env.BEDROOM_EDITOR = "1";
   sql.exec(`INSERT INTO bedroom_layouts VALUES (1,'{"active":1}')`);
   assert.equal((await act(owner, -1)).bits & 32, 0);
-  assert.equal((await act(visitor, 16, { slot: 1 })).ok, true);
+  const sent = [], BL = { net: { state: { interiors: true, selfId: visitor.id }, interior: msg => sent.push(msg) } };
+  runInNewContext(readFileSync(new URL("../../src/js/bedroom-use.js", import.meta.url), "utf8"), { window: { BL }, document: { hidden: false } });
+  let revoked = 0;
+  const client = BL.bedroomUse.create({ key, revision }, () => {}, () => revoked++, () => {});
+  const deliver = async () => {
+    const { i, seq, slot } = sent.shift();
+    const frame = await act(visitor, i, { slot });
+    client.receive({ ...frame, seq });
+    return frame;
+  };
+  client.step(0, true, true);
+  await deliver();
+  client.request(16, true, () => true);
+  assert.equal((await deliver()).ok, true);
+  assert.equal(client.held, 16);
   move(guest, 40, 40);
   const count = guest.ws.frames.length;
   sql.exec(`UPDATE bedroom_layouts SET designs='{"active":0}'; DELETE FROM bedroom_interiors`);
+  client.step(5, true, true);
+  assert.equal((await deliver()).taken[0][1], visitor.id);
+  assert.equal(client.held, 16);
+  assert.equal(revoked, 0);
+  assert.deepEqual(sent, []);
+  assert.equal(visitor.saved.slot, 0);
   interiors.refreshLayout(room, key, 0);
   assert.equal(visitor.saved.slot, 0);
   assert.equal((await act(visitor, -1)).taken[0][1], visitor.id);
@@ -102,6 +124,87 @@ test("rule: a visitor can sit but a revoked account or a stale layout cannot ope
   assert.equal((await act(owner, 10, { revision: empty })).denied, true);
   assert.equal(sql.prepare("SELECT count(*) AS n FROM bedroom_interiors").get().n, 0);
   assert.equal(await interiors.withLayoutEdit(room, key, null, () => true), true);
+});
+
+test("contract: only the selected personal chairs can be reserved and a room change cancels a claim", async t => {
+  const { room, sql, act, move, guest, visitor } = await fixture(t);
+  Object.assign(room.env, { ENVIRONMENT: "local", BEDROOM_EDITOR: "1", BEDROOM_PRIVACY: "1" });
+  const door = { key, owner: 1, guests: new Set([guest.id]) };
+  room.bedrooms = { rooms: new Map([[key, door]]) };
+  const art = JSON.stringify({
+    format: "obl-interior-1", name: "Chairs", frame: { width: 7.5, depth: 9, height: 4.25 },
+    pictures: [], interactions: [1, .5, .35, .75, .6, .4].map((height, j) =>
+      ({ id: "seat-" + j, kind: "seat", at: [-2, height, j - 3], yaw: 0 })),
+    geometries: [{ verts: Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer).toString("base64"),
+      index: Buffer.from(new Uint32Array([0, 1, 2]).buffer).toString("base64"), sizes: "Aw==", colors: "AAAA", emissive: "AAAAAAAAAAA=" }],
+    nodes: [{ name: "stone", geometry: 0, place: "room", position: [-3, 0, 1], rotation: [0, 0, 0], scale: [1, 1, 1], day: 1, night: 0 }]
+  });
+  const { publication, digest, chairs } = globalThis.BL.roomData;
+  assert.deepEqual(chairs(publication(art)).map(a => a.id), ["seat-1", "seat-2", "seat-3", "seat-4"]);
+  const base = { format: 1, room: null, interior: await digest(art) };
+  const layout = JSON.stringify({ ...base, room: key });
+  const revision = await revisionOf({ kind: "room", subject: key, token: "token", layout });
+  sql.prepare("UPDATE main_room_claims SET layout = ?").run(layout);
+  const select = (active, text = art) => sql.prepare("UPDATE bedroom_layouts SET designs = ?")
+    .run(JSON.stringify({ active, slots: [{}, { base, art: text }] }));
+  sql.exec("INSERT INTO bedroom_layouts VALUES (1, '{}')");
+  select(1);
+  const request = (p, i) => act(p, i, { revision, slot: 1 });
+  for (const p of [visitor, guest]) move(p, -1, -2);
+  assert.equal((await request(visitor, -1)).denied, true);
+  room.env.PERSONAL_ROOM_ART = "1";
+  assert.equal((await request(visitor, 16)).ok, false);
+  visitor.bedroom = guest.bedroom = door;
+  assert.equal((await request(guest, 5)).denied, true);
+  assert.equal((await request(guest, 20)).denied, true);
+  assert.equal((await request(guest, 19)).ok, false);
+  assert.equal((await act(guest, 16, { revision })).ok, false);
+  select(0);
+  assert.equal((await request(guest, 16)).denied, true);
+  select(1, art + " ");
+  assert.equal((await request(guest, 16)).ok, false);
+  select(1);
+  const players = [guest, visitor];
+  const replies = await Promise.all(players.map(p => request(p, 16)));
+  assert.equal(replies.filter(r => r.ok).length, 1);
+  const winner = players[replies.findIndex(r => r.ok)];
+  assert.equal(winner.saved.i, 16);
+  assert.deepEqual((await request(winner, -1)).taken, [[16, winner.id]]);
+  winner.bedroom = null;
+  interiors.pose(room, winner);
+  assert.equal(winner.saved, null);
+  winner.bedroom = door;
+  const pending = request(visitor, 16);
+  interiors.refreshLayout(room, key);
+  assert.equal(await pending, undefined);
+  assert.equal(interiors.occupied(room, key), false);
+  assert.equal((await request(visitor, 16)).ok, true);
+  interiors.refreshLayout(room, key);
+  assert.equal(visitor.saved, null);
+  sql.prepare("INSERT INTO appearance_quarantine VALUES (?)").run(revision);
+  assert.equal((await request(visitor, 16)).denied, true);
+});
+
+test("regression: retaining a saved design isolates its furnishings even during a pending write", async t => {
+  const { room, sql, move, act, owner } = await fixture(t);
+  room.env.BEDROOM_EDITOR = "1";
+  sql.exec(`INSERT INTO bedroom_layouts VALUES (1,'{"active":1}')`);
+  move(owner, -1.3, 1.5);
+  const opened = await act(owner, 5, { slot: 1 });
+  assert.equal(opened.version, 1);
+  const { DB } = room.env, { prepare } = DB;
+  DB.prepare = query => {
+    if (query.startsWith("INSERT INTO bedroom_interiors"))
+      sql.exec(`UPDATE bedroom_layouts SET designs='{"active":1,"retained":1}'`);
+    return prepare(query);
+  };
+  const close = await act(owner, 5, { slot: 1, version: 1, on: false });
+  assert.equal(close.ok, false);
+  assert.equal((await act(owner, -1)).denied, true);
+  sql.exec(`UPDATE bedroom_layouts SET designs='{"active":1}'`);
+  const restored = await act(owner, -1);
+  assert.equal(restored.bits, opened.bits);
+  assert.equal(restored.version, 1);
 });
 
 test("regression: committed changes reach nearby players after the sender leaves unless the layout was replaced", async t => {
@@ -198,6 +301,64 @@ test("contract: moved assemblies grant use at the new handles and lock only thei
   assert.equal((await act(guest, 10)).ok, true);
   assert.equal((await act(guest, 11, { version: 1 })).ok, true);
   assert.equal((await act(guest, 12, { version: 2 })).ok, false);
+});
+
+test("regression: a furniture poll or light switch cannot displace a guest during a layout edit", () => {
+  const user = { interiorBusy: { key, i: -1 } };
+  for (const i of [-1, 0, 5, 6, 10]) {
+    user.interiorBusy.i = i;
+    assert.equal(interiors.usingMovedItem(user, key, ["worktop", "cabinet", "fireplace"]), false);
+  }
+  user.interiorBusy.i = 16;
+  assert.ok(interiors.usingMovedItem(user, key, ["worktop"]));
+  user.interiorBusy.i = 18;
+  assert.ok(interiors.usingMovedItem(user, key, ["bed"]));
+  user.interiorBusy = null;
+  user.interior = { key, i: 17, until: Date.now() + 1000 };
+  assert.ok(interiors.usingMovedItem(user, key, ["sofa"]));
+  user.interior.until = Date.now() - 1;
+  assert.equal(interiors.usingMovedItem(user, key, ["sofa"]), false);
+});
+
+test("regression: the study guest keeps the teal beanbag after sitting back from a distant approach", async t => {
+  const { room, move, act, guest } = await fixture(t, { sofa: { x: -2, z: -2, yaw: 0 } }, ["none", "none", "none"]);
+  Object.assign(room.env, { ENVIRONMENT: "local", BEDROOM_EDITOR: "1", BEDROOM_LAPTOP_OWNER: "1" });
+  move(guest, -2, .3);
+  assert.equal((await act(guest, 17)).ok, true);
+  interiors.pose(room, guest);
+  move(guest, -2, -2.19);
+  interiors.pose(room, guest);
+  assert.equal(interiors.occupied(room, key, "sofa"), true);
+  assert.equal(interiors.occupied(room, key, "bed"), false);
+  move(guest, 1, 1);
+  interiors.pose(room, guest);
+  assert.equal(interiors.occupied(room, key, "sofa"), false);
+});
+
+test("rule: an explicit study shares the rust seat with the owner's bed without a media pilot", async t => {
+  const { room, move, act, owner, guest } = await fixture(t, undefined, ["none", "none", "none"], true);
+  move(owner, 1.17, 2.13);
+  move(guest, 1.17, 2.13);
+  assert.equal((await act(guest, 20)).ok, false);
+  assert.equal((await act(guest, 18)).ok, true);
+  assert.equal(guest.interior.bagSeat, true);
+  assert.equal((await act(owner, 20)).ok, false);
+  room.hq = true;
+  assert.equal((await act(guest, -1)).home, undefined, "a reporter handoff is not a returning sleeper");
+  assert.equal(guest.interior.bagSeat, true);
+  room.bedReporter = { homeBeds: [34], homeBedsAt: Date.now() - 16000 };
+  assert.equal((await act(guest, -1)).home, undefined, "a stale report cannot interrupt a study session");
+  interiors.leave(room, guest);
+  assert.equal(interiors.occupied(room, key, "bed"), true);
+  assert.equal((await act(guest, 18)).ok, false);
+  assert.equal((await act(owner, 20)).ok, false);
+  room.bedReporter = { homeBeds: [], homeBedsAt: Date.now() };
+  assert.equal((await act(guest, -1)).home, false);
+  assert.equal((await act(owner, 20)).ok, true);
+  assert.equal((await act(guest, 18)).ok, false);
+  interiors.leave(room, owner);
+  move(guest, 2.65, -.4);
+  assert.equal((await act(guest, 17)).ok, true);
 });
 
 test("rule: shared furniture honors the privacy controller and guest suspension", async t => {

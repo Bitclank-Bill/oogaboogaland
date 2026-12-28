@@ -65,23 +65,118 @@ test("rule: one page's ask brings everyone who asked lately the same reading, an
   assert.equal(w.reads, 5);
 });
 
+test("contract: a room broadcast brings fork activity forward in place of one visible stats tick, with no extra requests", async (t) => {
+  const snapshot = n => ({ meta: { schema_version: 3 }, totals: { commits: 9 },
+    obl_fork_activity: [{ login: "alice", last_seen_at: new Date(n * 1000).toISOString() }], padding: "x".repeat(17000) });
+  const w = world(t, { read: async (_, n) => JSON.stringify(snapshot(n)) }), a = w.page(1), b = w.page(2);
+  const seen = [], doc = new EventTarget();
+  let tick, direct = 0, arrived;
+  const next = () => new Promise(resolve => { arrived = resolve; });
+  Object.assign(a.context, { document: doc, AbortSignal,
+    setInterval(fn, ms) { assert.equal(ms, 60000); tick = fn; return 1; }, clearInterval() { tick = null; },
+    fetch: async () => { direct++; return { ok: true, json: async () => snapshot(10) }; } });
+  runInContext(readFileSync(new URL("../../src/js/oogatron-live.js", import.meta.url), "utf8"), a.context);
+  const live = a.context.BL.oogatronLive;
+  live.subscribe(event => {
+    seen.push(event.type === "stats" ? Date.parse(event.stats.obl_fork_activity[0].last_seen_at) / 1000 : event.type);
+    arrived();
+  });
+  const first = next();
+  live.start();
+  await first;
+  assert.deepEqual(seen, [1]);
+  const send = (age, n) => a.p.ws.hear({ k: "stats", age, d: snapshot(n) });
+  w.advance(10000);
+  send(0, 90); // Would be stale at the next tick.
+  await flush();
+  assert.deepEqual(seen, [1]);
+  w.advance(35000);
+  const second = next();
+  await b.read("stats", 45000); // A second page causes a gzipped broadcast.
+  await second;
+  assert.deepEqual(seen, [1, 2], "the first page saw the push 15 seconds early");
+  w.advance(1000);
+  send(0, 91);
+  w.advance(14000);
+  tick(); await flush();
+  assert.deepEqual(seen, [1, 2], "one application, no contribution fireworks or replay");
+  assert.deepEqual(w.asked, [[1, "stats"], [2, "stats"]]);
+  assert.equal(w.reads, 2);
+  assert.equal(direct, 0);
+  // Even if the tab hides across the replaced tick, returning must not replay it.
+  w.advance(40000);
+  const third = next();
+  await b.read("stats", 45000);
+  await third;
+  doc.hidden = true;
+  w.advance(20000);
+  tick();
+  doc.hidden = false;
+  doc.dispatchEvent(new Event("visibilitychange")); await flush();
+  assert.deepEqual(seen, [1, 2, 3]);
+  w.advance(60000);
+  const fourth = next();
+  tick(); await fourth;
+  assert.deepEqual(seen, [1, 2, 3, 4], "the next ordinary check still runs");
+  doc.hidden = true;
+  w.advance(50000);
+  send(0, 5);
+  w.advance(10000);
+  tick(); await flush();
+  assert.deepEqual(seen, [1, 2, 3, 4]);
+  doc.hidden = false;
+  doc.dispatchEvent(new Event("visibilitychange")); await flush();
+  assert.deepEqual(seen, [1, 2, 3, 4, 5]);
+  w.advance(50000);
+  a.p.ws.hear({ k: "stats", age: 0, z: "invalid!" });
+  await flush();
+  assert.equal(direct, 0, "a bad broadcast cannot start a fetch");
+  w.advance(10000);
+  tick(); await flush();
+  assert.equal(direct, 1, "the normal tick can still use its fallback");
+  assert.deepEqual(seen, [1, 2, 3, 4, 5, 10]);
+  // The scheduled tick falls between delivery and the decoder settling.
+  w.advance(59999);
+  a.p.ws.hear({ k: "stats", age: 0, z: "invalid!" });
+  w.advance(1);
+  tick(); await flush();
+  assert.equal(direct, 2, "a failed decode cannot swallow the scheduled fallback");
+  w.advance(59999);
+  send(0, 11);
+  w.advance(1);
+  tick(); await flush();
+  assert.equal(direct, 2, "a good copy replaces the racing tick");
+  assert.deepEqual(seen, [1, 2, 3, 4, 5, 10, 10, 11]);
+  assert.equal(w.reads, 4);
+  assert.equal(w.asked.length, 4);
+  live.dispose();
+  w.advance(40000);
+  send(0, 5); await flush();
+  assert.equal(tick, null);
+  assert.equal(live.state.polls, 8);
+});
+
 // The HQ room card (src/js/main-room.js) on a page whose own clock is `skew` ahead, beside its one door: what its timer says.
 const roomCard = (page, list, skew) => {
   const { context } = page, clock = context.Date.now, element = () => ({ dataset: {}, style: {}, children: [], setAttribute() {}, addEventListener() {}, append() {}, remove() {} });
   const node = (props) => ({ position: {}, children: [], ...props }), parts = Array.from({ length: 8 }, element), door = { room: { roomKey: "HQ-21", index: 21, entrance: { x: 0, z: 0 }, angle: 0, ceiling: 3, floor: 0 },
     node: node({ geometry: { roomLifehashSign: { board: [0, 0, 0, 0, 0] } } }) };
+  parts[3].parentNode = element();
   parts[5].parentNode = element();
   context.Date = { now: () => clock() + skew };
-  Object.assign(context, { document: { hidden: false, body: element(), addEventListener() {}, removeEventListener() {}, createElement: (tag) => ({ ...element(), querySelectorAll: () => tag === "aside" ? parts : [] }) },
+  const events = new EventTarget();
+  Object.assign(context, { addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events),
+    document: { hidden: false, body: element(), addEventListener() {}, removeEventListener() {}, createElement: (tag) => ({ ...element(), querySelectorAll: () => tag === "aside" ? parts : [] }) },
     setInterval: () => 0, clearInterval() {}, AbortSignal, fetch: async (path) => ({ ok: true, json: async () => path.includes("rooms=1") ? list() : null }) });
-  Object.assign(context.BL, { scene: { createNode: node, addChild: (parent, child) => parent.children.push(child), removeChild() {} }, models: {},
+  Object.assign(context.BL, { bedroomMedia: { step() {} }, scene: { createNode: node, addChild: (parent, child) => parent.children.push(child), removeChild() {} }, models: {},
     hubModels: { SIGN_GLYPHS: Object.fromEntries([..."0123456789:"].map((ch) => [ch, ["000", "000", "000", "000", "000"]])) },
     headquartersModels: { roomSign: () => ({ roomLifehashSign: { timer: { x: 0, z: 0, cell: 1 } } }) } });
   context.BL.net.state.characterRepos = true;
   runInContext(readFileSync(new URL("../../src/js/main-room.js", import.meta.url), "utf8"), context);
-  const card = context.BL.mainRoom.create(node(), { hangingSigns: [door] }, () => true, () => true, () => {}, { renderer: { kind: "canvas2d" } });
+  const card = context.BL.mainRoom.create(node(), { hangingSigns: [door], roomSigns: [door], mattresses: [] }, () => true, () => true, () => {}, { renderer: { kind: "canvas2d" } });
   return { async look() { card.step(0, { x: 0, z: 0 }, -10); await flush(); card.step(1, { x: 0, z: 0 }, -10); return parts[1].textContent; },
-    async again() { await card.refresh(); return parts[1].textContent; } };
+    async again() { await card.refresh(); return parts[1].textContent; },
+    async resume() { events.dispatchEvent(new Event("online")); await flush(); return parts[1].textContent; } };
 };
 
 test("regression: a room reservation counts down from when a shared list was read, on a page whose clock is wrong too", async (t) => {
@@ -90,11 +185,13 @@ test("regression: a room reservation counts down from when a shared list was rea
   w = world(t, { read: async () => JSON.stringify(list()) });
   assert.equal(await roomCard(w.page(1), list, 0).look(), "1:00");
   w.advance(12000);
-  for (const [id, skew] of [[2, 0], [3, 90000]]) {
-    const card = roomCard(w.page(id), list, skew);
+  const cards = [roomCard(w.page(2), list, 0), roomCard(w.page(3), list, 90000)];
+  for (const card of cards) {
     assert.equal(await card.look(), "0:48", "the room answered with the list it read 12 s ago");
     assert.equal(await card.again(), "0:48", "and one read for this page alone agrees");
   }
+  w.advance(1000);
+  for (const card of cards) assert.equal(await card.resume(), "0:47", "reconnecting requests a fresh list");
   assert.equal(w.reads, 1);
 });
 

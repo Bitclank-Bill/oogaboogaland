@@ -7,8 +7,6 @@
   const { clearTweens, tweenCount } = scene;
   const params = new URLSearchParams(location.search);
   const DEBUG = params.has("debug");
-  // The banner's layout, chosen before any HUD is made: the new one (game-menu.js), or the classic one under `ui=classic`.
-  document.body.dataset.ui = window.BL.gameMenu.choose(params);
   // A game still being built sets `wip: true` on its scene and stays unregistered, so nothing can enter it
   // and its cave seals, unless the page opts in: ?wip=<scene id> opens that game and lands in it, wip=1 opens
   // every one. No debug needed, so anyone can play a shared link. Its saves are left alone for the day it opens. A scene
@@ -100,7 +98,6 @@
   const soundPanel = window.BL.soundPanel.create({ button: soundButton });
   // Every notification in one place, the banner's bell (notification-bell.js).
   const notificationBell = window.BL.notificationBell.create({ button: document.getElementById("notification-bell") });
-  // The new layout's rail and menu (game-menu.js); nothing under the classic one.
   const gameMenu = window.BL.gameMenu.create();
   showSound();
   // Reserve M before scene capture listeners and transition holds; editable fields keep it for typing. In a hosted chat
@@ -125,6 +122,7 @@
   if (!params.has("canvas2d")) {
     try {
       renderer = glRenderer.createRenderer(sceneCanvas, { quality: INITIAL_QUALITY, cacheUploads: () => cachingHub });
+      window.BL.pictureRest.gpu = true;
     } catch (err) {
       console.warn("WebGL2 renderer failed, using Canvas 2D fallback", err);
       // A canvas that has held a WebGL context can never return a 2D one: replace the element.
@@ -230,9 +228,6 @@
     positionDebug.dataset.copied = "true";
     positionDebug.blur();
   };
-  const CLOCK_NS = "http://www.w3.org/2000/svg";
-  const clockSvg = document.createElementNS(CLOCK_NS, "svg");
-  const clockPath = document.createElementNS(CLOCK_NS, "path");
   const clockTime = DEBUG ? window.BL.daylight.parseTime(params.get("time")) : NaN;
   const clockDaylen = DEBUG ? Number(params.get("daylen")) : NaN;
   const clockStartDate = new Date();
@@ -241,12 +236,6 @@
   const clockBaseHour = Number.isFinite(requestedClockHour) ? requestedClockHour : clockStartDate.getHours() + clockStartDate.getMinutes() / 60 + clockStartDate.getSeconds() / 3600;
   let clockNextUpdate = 0, clockMinute = -1;
   const CLOCK_DATE = new Date();
-  clockSvg.setAttribute("viewBox", "0 0 30 6");
-  clockSvg.setAttribute("class", "sign");
-  clockSvg.setAttribute("role", "img");
-  clockPath.setAttribute("fill", "currentColor");
-  clockSvg.append(clockPath);
-  worldClock.replaceChildren(clockSvg);
   const updateWorldClock = (now) => {
     if (now < clockNextUpdate) return;
     clockNextUpdate = now + 100;
@@ -272,25 +261,9 @@
     const twelve = hours % 12 || 12;
     const zone = (clockZoneFormat.formatToParts(CLOCK_DATE).find(part => part.type === "timeZoneName")?.value || "UTC").toUpperCase().replaceAll("−", "-");
     const text = `${twelve}:${Math.floor(minutes / 10)}${minutes % 10} ${hours < 12 ? "AM" : "PM"} ${zone}`;
-    let d = "", cursor = 0;
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i];
-      if (ch === " ") {
-        cursor += 2;
-        continue;
-      }
-      const glyph = window.BL.hubModels.SIGN_GLYPHS[ch];
-      if (!glyph) throw new Error(`No clock glyph for "${ch}"`);
-      const sx = 3 / glyph[0].length, pixel = 0.82 * sx;
-      for (let row = 0; row < glyph.length; row++) for (let col = 0; col < glyph[row].length; col++) if (glyph[row][col] === "1") d += `M${cursor + col * sx} ${row}h${pixel}v.82h-${pixel}z`;
-      cursor += 4;
-    }
-    const cells = cursor - 1;
-    clockSvg.setAttribute("viewBox", `0 0 ${cells} 6`);
-    worldClock.style.width = `${cells / 6}em`;
-    clockPath.setAttribute("d", d);
+    worldClock.textContent = text;
     worldClock.dateTime = `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
-    clockSvg.setAttribute("aria-label", `${Number.isFinite(clockTime) || clockDaylen > 0 ? "Ooga Booga time" : "Local time"} ${text}`);
+    worldClock.setAttribute("aria-label", `${Number.isFinite(clockTime) || clockDaylen > 0 ? "Ooga Booga time" : "Local time"} ${text}`);
   };
   // A scene may `prepare(place, ctx)` before it is built (the Timechain Sphere's rooms: their code, deferred on a
   // hosted page, and whose visit it is). It answers null to go ahead, `{ scene, place }` to arrive there instead, or a
@@ -379,12 +352,6 @@
   // deploy drops it): the page asks then (deferred.js `check`), never on a timer.
   const checkVersion = () => { if (!document.hidden) window.BL.deferred.check(); };
   window.BL.donationPopup.onClose(() => router.dismissPlace("hub", "donate"));
-  // The logo is the site's home link: from any scene it goes back to the island, as a website's logo goes home.
-  document.querySelector(".home-link").addEventListener("click", (e) => {
-    e.preventDefault();
-    e.currentTarget.blur();
-    if (active && active.id !== "hub") go("hub");
-  });
   const agentPlay = BL.agent.createPlay();
   const ctx = { renderer, pulse, canvas: sceneCanvas, overlay: overlayCanvas, game, world, go, agentPlay, hubPolicy: KEEP_HUB ? "keep" : "release", from: null, place: null, signal: null };
   cabinetView = window.BL.arcadeView.create({ canvas: sceneCanvas, renderer, go });
@@ -392,18 +359,13 @@
   // A held poker seat's card in every place but the Ember Den, which hands it over and takes it back (held-seat.js).
   window.BL.heldSeat = window.BL.heldSeat.create({ go });
   const sceneSections = [...document.querySelectorAll("[data-scene]")];
-  // The banner's line under its title says where the visitor is (zone-map.js `line`) in every place that carries
-  // `data-zone-line`; a game keeps its own words. A line's own markup (the Arcade's abbreviation on a phone) stands
-  // whenever it says the same thing.
-  const zoneLines = new Map(Array.from(document.querySelectorAll("[data-zone-line]"), (el) => [el, el.cloneNode(true)]));
+  // Menu follows the visitor's zone in a place marked data-zone-line. Games keep their own names.
   let zoneLine = null, zoneLineFor = "";
   const showZoneLine = () => {
     const zone = window.BL.net.state.zone;
     if (!zoneLine || zone === zoneLineFor) return;
     zoneLineFor = zone;
-    const text = window.BL.zoneMap.line(zone), home = zoneLines.get(zoneLine);
-    if (text === home.textContent) zoneLine.replaceChildren(...home.cloneNode(true).childNodes);
-    else zoneLine.textContent = text;
+    zoneLine.textContent = window.BL.zoneMap.line(zone);
   };
   // The address follows the zone the visitor stands in (router.js `follow`), never during a trip, when the history entry
   // may already be the next scene's. The scene hears its new place (`routed`), so what it remembers of where the visitor
@@ -434,11 +396,11 @@
   const arriving = (next, place) => {
     const retainedTime = next.retained ? next.elapsed : 0;
     cachingHub = KEEP_HUB && next === scenes.hub;
-    ctx.from = active ? active.id : null;
+    ctx.from = (active || transition?.departed)?.id ?? null;
     ctx.place = place;
     positionDebug.removeEventListener("click", copyPositionDebug);
     for (const el of sceneSections) el.hidden = el.dataset.scene !== next.id;
-    zoneLine = sceneSections.find((el) => el.dataset.scene === next.id && zoneLines.has(el)) || null;
+    zoneLine = sceneSections.find((el) => el.dataset.scene === next.id && el.hasAttribute("data-zone-line")) || null;
     zoneLineFor = "";
     // Off the zipline the sides board is the arrival: no title card first.
     sceneIntro = null;
@@ -513,17 +475,23 @@
     audioAwake = true;
     new AudioContext().close().catch(() => {});
   };
-  // The swap's last part: the arrived scene's live set decides what of the departed one stays.
-  const releaseLeft = (leaving, next) => {
+  // The arrived scene's live set (`retained`) decides what of the departed one stays; null while none has arrived.
+  const releaseCaches = (leaving, next, retained) => {
     // Scene-only builder caches go with the visit; only the keep policy preserves the inactive hub's owners.
     // Preserve only the retained hub's owners and the destination's explicit warm builders.
-    const retained = liveGeometry(), keptScenes = KEEP_HUB ? ["hub", next.id, ...(next.keeps || [])] : [next.id, ...(next.keeps || [])];
+    // A room its doors only ready (`readies`) stays where the hub does; a phone lets it go once its visitor has left it.
+    const keptScenes = KEEP_HUB ? ["hub", next.id, ...(next.keeps || []), ...(next.readies || [])] : [next.id, ...(next.keeps || [])];
     if (leaving.id !== "hub" || !KEEP_HUB) {
       models.release(leaving.id, keptScenes, retained);
       // What it kept warm for its own doors goes with it, so a door readied and never walked through pins nothing.
-      for (const id of leaving.keeps || []) if (!keptScenes.includes(id)) { models.release(id, keptScenes, retained); window.BL.scenes[id]?.cachesReleased?.(); }
+      for (const id of [...(leaving.keeps || []), ...(leaving.readies || [])]) if (!keptScenes.includes(id)) { models.release(id, keptScenes, retained); window.BL.scenes[id]?.cachesReleased?.(); }
       if (DEBUG && leaving.id !== next.id && !keptScenes.includes(leaving.id)) models.assertReleased(leaving.id);
     }
+  };
+  // The swap's last part.
+  const releaseLeft = (leaving, next) => {
+    const retained = liveGeometry();
+    releaseCaches(leaving, next, retained);
     renderer.releaseUnused(retained);
     if (DEBUG && renderer.stats.records > live.size) throw new Error(`${next.id}: ${renderer.stats.records} GPU records for ${live.size} live geometries`);
   };
@@ -572,12 +540,20 @@
     $("reload-notice").querySelector("button").focus({ preventScroll: true });
     reportError(error);
   };
-  // True once the next scene has entered. A scene with `enterSteps` (a released hub, rebuilding its island's whole
-  // visit) enters in slices instead: the departed scene is gone, nothing updates, draws or takes a key, and the screen
-  // holds black until the last slice, when `done` carries the transition on.
-  // A first slice that finishes the enter (a kept hub resuming) completes in the same frame, as `enter` would.
-  const swapScenes = (next, place, done, handoff = false) => {
-    const leaving = active;
+  // Two places that share a hall, or keep each other's builders, swap in one task: what links them would close between.
+  const together = (next) => inHall(next) || !!active.keeps?.includes(next.id) && !!next.keeps?.includes(active.id);
+  // Leaves the active scene. A device that does not keep the hub has no room for two places, so there the old one's
+  // caches and meshes go at once, before the next is built or entered, all but what the next shares: the island a scene
+  // plays over (`overIsland`) and the meshes the old one readied for it (`carries`). Between two that swap `together`
+  // they go when the next has arrived.
+  const depart = (next) => {
+    const leaving = active, early = !KEEP_HUB && !together(next);
+    if (early) {
+      live.clear();
+      leaving.carries?.(next.id, live);
+      const options = window.BL.caves.islandOptions();
+      if (next.overIsland && window.BL.terrain.hasIsland(options)) live.add(models.withScope(next.id, () => window.BL.terrain.island(options)).geometry);
+    }
     wakeAudio();
     agentPlay.stop(true);
     let left;
@@ -590,7 +566,25 @@
     if (DEBUG && left.targets) throw new Error(`${leaving.id}.leave left ${left.targets} input targets`);
     clearTweens();
     if (DEBUG && tweenCount()) throw new Error(`${tweenCount()} tweens survived clearTweens`);
-    if (handoff || !next.enterSteps) {
+    if (early) {
+      releaseCaches(leaving, next, null);
+      renderer.releaseUnused(live);
+    }
+    return leaving;
+  };
+  // The meshes a scene's first frame draws, a slice at a time, so that frame does not build them all at once.
+  const meshSteps = (next) => renderer.prepareSteps(next.root, next.renderOpts?.meshRigs === true, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, next.renderOpts?.crowdBatches);
+  const enterWhole = function* (next) {
+    next.enter(ctx);
+    yield* meshSteps(next);
+  };
+  // True once the next scene has entered. One with `enterSteps` (a released hub, rebuilding its island's whole visit)
+  // enters in slices, any other in one, and then its meshes are built in slices: the departed scene is gone, nothing
+  // updates, draws or takes a key, and the screen holds black until the last slice, when `done` carries the transition on.
+  // A first slice that finishes everything (a kept hub resuming, a small scene) completes in the same frame.
+  const swapScenes = (next, place, done, handoff = false) => {
+    const leaving = transition.departed || depart(next);
+    if (handoff) {
       const t = transition;
       try { enter(next, place); }
       catch (error) { entryFailed(t, error); return false; }
@@ -603,30 +597,33 @@
     const finish = () => { arrived(next, place, retainedTime); releaseLeft(leaving, next); };
     let steps, step;
     try {
-      steps = models.withScope(next.id, () => next.enterSteps(ctx));
+      steps = models.withScope(next.id, () => next.enterSteps ? next.enterSteps(ctx) : enterWhole(next));
       step = window.BL.buildTasks.measure(() => models.withScope(next.id, () => steps.next()));
       if (step.done) { finish(); return true; }
     } catch (error) { entryFailed(t, error); return false; }
     active = null;
     t.entering = t.building = true;
-    // The rest of the enter, then the meshes its first frame draws, so that frame does not build them all at once.
     const rest = (function* () {
       yield* steps;
-      yield;
-      yield* renderer.prepareSteps(next.root, next.renderOpts?.meshRigs === true, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, next.renderOpts?.crowdBatches);
+      // enterWhole already prepares its meshes; only a sliced entry needs the separate preparation pass.
+      if (next.enterSteps) {
+        yield;
+        yield* meshSteps(next);
+      }
     })();
     runCrossingBuild(rest, next.id, visitController.signal, t.deepReturn && !KEEP_HUB).then(() => {
       finish();
       t.entering = t.building = false;
       done();
+      // The time spent building is no frame: without this the first one steps 0.1 s, a jump for a walk carried across.
+      lastTime = performance.now();
     }).catch(error => entryFailed(t, error));
     return false;
   };
-  const swap = (next, place, done) => {
-    // Physical games keep their player and voice in the hall through both sides of the scene handoff.
-    const arcade = active.voiceZone === "arcade.hall" && next.voiceZone === "arcade.hall";
-    return arcade ? window.BL.net.handoffBody(() => swapScenes(next, place, done, true)) : swapScenes(next, place, done);
-  };
+  // Physical games keep their player and voice in the hall through both sides of the scene handoff.
+  const inHall = (next) => active?.voiceZone === "arcade.hall" && next.voiceZone === "arcade.hall";
+  const swap = (next, place, done) => inHall(next)
+    ? window.BL.net.handoffBody(() => swapScenes(next, place, done, true)) : swapScenes(next, place, done);
   // Where a settled transition lands: its own scene, or where its preparation redirected it.
   const landing = (t) => t.redirect ? { next: scenes[t.redirect.scene], place: t.redirect.place ?? null } : { next: t.next, place: t.place };
   // A chunk a deploy removed can never load: the HUD's reload offer replaces "try again" (see deferred.js).
@@ -637,6 +634,8 @@
   };
   // Pure model construction happens before leaving the complete old visit. Only a finished cache is published;
   // no partial HUD, input, crew, or network state belongs to a scene that has not been entered.
+  // Where the hub is not kept the old visit goes first (`depart`), so a build that fails has nothing to return to and
+  // offers Reload, as a failed entry does.
   const buildLanding = (t) => {
     if (t.failed || t.buildStarted) return t.ready;
     t.buildStarted = true;
@@ -648,18 +647,29 @@
     holdInput(true);
     t.ready = false;
     const buildCtx = { ...ctx, place, from: active.id, signal: t.controller.signal };
+    if (!KEEP_HUB && !together(next)) {
+      try {
+        t.departed = depart(next);
+        active = null;
+        t.entering = true;
+      } catch (error) { entryFailed(t, error); return false; }
+    }
     let steps;
     try { steps = models.withScope(next.id, () => next.buildSteps(buildCtx)); }
-    catch (error) { t.failed = error; t.ready = true; t.building = false; return true; }
+    catch (error) {
+      if (t.departed) { entryFailed(t, error); return false; }
+      t.failed = error; t.ready = true; t.building = false; return true;
+    }
     if (next === scenes.hub && parked.size) steps = restoreHub(steps);
     runCrossingBuild(steps, next.id, t.controller.signal, deepRebuild).then(() => {
       t.ready = true;
-      t.building = false;
+      t.entering = t.building = false;
     }, error => {
       t.failed = error;
       t.ready = true;
       t.building = false;
       if (destroyed) { models.release(next.id, []); return; }
+      if (t.departed) { entryFailed(t, error); return; }
       const keep = [active.id];
       if (scenes.hub.retained && active.id !== "hub") keep.push("hub");
       models.release(next.id, keep, liveGeometry());
@@ -1080,7 +1090,7 @@
       return;
     }
     stopHidden();
-    if (!raf && (active || transition && transition.entering)) {
+    if (!raf && (active || transition)) {
       // The time away is no frame interval: the first one back would close a tier window as slow on its own.
       skipTime(performance.now());
       lastTime = lastRender = performance.now();
@@ -1106,7 +1116,8 @@
     const height = Number.isInteger(snapshot.height) && snapshot.height > 0 ? snapshot.height : 0;
     if (height === shownBlockHeight) return;
     shownBlockHeight = height;
-    worldBlockHeight.textContent = height ? height.toLocaleString("en-US") : "\u2014";
+    worldBlock.hidden = !height;
+    worldBlockHeight.textContent = height ? height.toLocaleString("en-US") : "";
     worldBlock.setAttribute("aria-label", height ? `Bitcoin block height ${height}` : "Bitcoin block height unavailable");
   };
   const unsubscribeBlockHeight = chain.subscribe(snapshot => {

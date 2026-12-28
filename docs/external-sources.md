@@ -8,7 +8,17 @@ It sends no visitor parameters, credentials or playback data. It returns only
 timing estimates to browsers and neither saves nor rebroadcasts audio.
 [Approval on #261](https://github.com/OogaBoogaX/oogaboogaland/issues/261#issuecomment-7981466577).
 
-## What every request carries
+## Bedroom laptop exception for local development
+
+The [approved pilot](https://github.com/OogaBoogaX/oogaboogaland/issues/1796#issuecomment-8012154711)
+allows an iframe from `www.youtube-nocookie.com` only in an explicitly staged
+preview. Starting a YouTube video loads it for the owner and eligible visitors
+inside, including late arrivals. The browser sends the video ID, start time,
+origin referrer and usual request metadata. YouTube controls the requests and
+storage inside its frame. Screen sharing uses the existing island socket in local previews and the approved HQ 2 study. Production allows no external player.
+No YouTube player script is added to the island.
+
+## What ordinary island requests carry
 
 - The visitor's IP address, user agent and request time, as any browser request does. No host here gets cookies or credentials from us: no call sends credentials to another origin, and many set `credentials: "omit"` explicitly.
 - No page address. `src/index.html` sets `<meta name="referrer" content="no-referrer">`.
@@ -23,9 +33,8 @@ The content policy in `src/index.html` lets fetches and sockets reach any `https
 | --- | --- | --- | --- | --- |
 | `mempool.space` | `chain.js`, `mempool.js` | Blocks, fees and the transaction backlog (REST and the `/api/v1/ws` socket); a last-resort BTC/USD price | Whole page life | Nothing |
 | `blockstream.info` | `chain.js` | Esplora fallback for the same chain snapshot, used when mempool.space keeps failing or `?chain=esplora` asks for it | Only on fallback | Nothing |
-| `api.exchange.coinbase.com`, `ws-feed.exchange.coinbase.com`, `api.coinbase.com` | `chain.js`, `donation-rate.js`, `dsb-data.js` | BTC/USD price: the ticker socket, then REST stats, candles and spot fallbacks | Whole page life; DSB's candles during a DSB visit | Nothing |
+| `api.exchange.coinbase.com`, `ws-feed.exchange.coinbase.com`, `api.coinbase.com` | `chain.js`, `dsb-data.js` | BTC/USD price: the ticker socket, then REST stats, candles and spot fallbacks | Whole page life; DSB's candles during a DSB visit | Nothing |
 | `api.kraken.com` | `chain.js`, `poker-market.js` | Price fallback; the Ember Den's market record (OHLC) | Fallback; every five minutes during an Ember Den visit | Nothing |
-| `2140data.io` | `donation-rate.js` | Price socket fallback for donation rates | Only on fallback | Nothing |
 | `api.timechainindex.com` | `timechain-data.js` | The Timechain Sphere's distribution and UTXO boards | During a Timechain Sphere visit | Nothing |
 | `oogatron.wickedsmartbitcoin.workers.dev` | `oogatron-live.js` | The jumbotron's stats | Every minute | Nothing |
 | `api.github.com` | `jet-feed.js`, `totem-feed.js` | The Lightning Jet Hangar's boards read their repository once a page life. Merge Rock's older totem feed reads public pull requests only when the site's Worker can't answer (a static host or a file page) | Once; fallback only | Nothing |
@@ -57,8 +66,10 @@ the numeric user ID and asks GitHub for that login's installation to prevent
 automatic restoration. No private contents or unrelated repository lists are fetched.
 
 For the [migration notice](review-notices.md) the Worker can request the public `ooga.json` and
-the headers alone for `src/<handle>.js` under the character's directory on `raw.githubusercontent.com`.
-Both requests use the synced public repository name and commit, without credentials or browser details.
+the headers alone for `src/<handle>.js`, `portrait.png` and the applicable files under `legacy/`
+(`voxel.js`, `fit.json`, `portrait.png` or `shell.json`) in the character's directory.
+These requests to `raw.githubusercontent.com` use the synced public repository name and commit,
+without credentials or browser details.
 
 The island Worker also uses GitHub on behalf of players who opt into a
 [personal wardrobe](character-repos.md#personal-wardrobe). It reads the

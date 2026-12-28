@@ -1,8 +1,7 @@
 // A Character Profile, the island's and Ooga Chat's alike: one modal dialog a page, opened on any Ooga (a name, a
-// portrait, a tile). The viewer shows the Ooga itself, looked round, over and under by a drag or swipe and moved in and
-// out by the wheel or a pinch, easing back face on when let go (character-preview.js), with arrows either side to show
-// an Ooga with a pet together, the Ooga alone and the pet alone; and under
-// it what its account has earned, a section each for badges, items, weapons and gear (`collection`, achievements.js),
+// portrait, a tile). The viewer shows the Ooga standing alone with empty hands. Drag or swipe to look around it,
+// zoom with the wheel or a pinch and let go to ease back to the front (character-preview.js). The dialog also shows
+// what its account has earned, a section each for badges, items, weapons and gear (`collection`, achievements.js),
 // and the display name, bio, sayings, links and tipping details its owner chose to publish (profile-policy.js), each
 // tipping detail copied by a press on it, with a QR button (a pop-up of the code a wallet scans, the code and the
 // address there copied the same way); nothing here pays. The owner sees the editor in its place from the start, beside the
@@ -19,8 +18,8 @@
 // `connect(ready)` a promise of an error's words, or of nothing, the page leaving for X only if `ready()` still says so once X's address is here, and `disconnect` a promise of the
 // profile without it, or null; `{ href }`, the page where it is; or null, where it can't be) and optional `qr()` (a promise, settled once `BL.qr` is here, for a page that
 // fetches it later). `open`'s `aside`, a node the page builds, shows under the profile while it
-// is open, the island's controls for a player's voice (profile-island.js), even when the profile can't load. Returns `{ open(handle), refresh(handle, equipment), close(), node }`: `refresh`
-// draws an open profile's Ooga again from the cast as it is now (a revision published since, a pet among it), in the
+// is open, the island's controls for a player's voice (profile-island.js), even when the profile can't load. Returns `{ open(handle), refresh(handle, equipment), confirmAction, close(), node }`: `refresh`
+// draws an open profile's Ooga again from the cast as it is now, in the
 // outfit given or the one it had. Reads nothing at load but
 // `window.BL`; the dialog is built on first `open`.
 (() => {
@@ -96,6 +95,38 @@
     let dialog = null, ui = null, preview = null, profile = null, handle = "", asked = 0, observer = null;
     const VALID = { lnurl: P.lnurl, onchain: P.onchain, silent: P.silentPayment };
 
+    // A decision belongs to this visit. Opening a different profile also dismisses it.
+    let decision = null;
+    const dismiss = () => {
+      if (!decision) return;
+      const box = decision;
+      decision = null;
+      box.close();
+      box.remove();
+    };
+    const confirmAction = (title, words, label, cancel, run) => {
+      if (decision) return;
+      const keep = button("panel-primary", cancel), proceed = button("profile-cancel", label);
+      const detail = make("p", "", words);
+      detail.id = "profile-decision-detail";
+      const box = decision = make("dialog", "profile-dialog profile-decision", make("h2", "profile-title", title),
+        detail, make("div", "profile-choices", keep, proceed));
+      box.setAttribute("aria-label", title);
+      box.setAttribute("aria-describedby", detail.id);
+      box.addEventListener("keydown", (event) => event.stopPropagation());
+      box.addEventListener("keyup", (event) => event.stopPropagation());
+      box.addEventListener("cancel", (event) => { event.preventDefault(); dismiss(); });
+      box.addEventListener("close", () => { if (decision === box) dismiss(); });
+      keep.addEventListener("click", dismiss);
+      proceed.addEventListener("click", () => {
+        if (decision !== box || !box.open) return;
+        dismiss();
+        run();
+      });
+      document.body.append(box);
+      box.showModal();
+      keep.focus();
+    };
     const build = () => {
       dialog = make("dialog", "profile-dialog");
       dialog.setAttribute("aria-labelledby", "profile-title");
@@ -110,12 +141,7 @@
       canvas.setAttribute("role", "img");
       const hint = make("p", "profile-hint", "Drag to look around · scroll to zoom");
       const stageNote = make("p", "profile-stage-note");
-      // With a pet: the arrows step through the Ooga with it, alone and the pet alone, named over the viewer.
-      const prev = button("profile-view-step profile-view-prev", "‹"), next = button("profile-view-step profile-view-next", "›");
-      prev.setAttribute("aria-label", "Previous view"); next.setAttribute("aria-label", "Next view");
-      const viewName = make("p", "profile-view-name");
-      viewName.setAttribute("aria-live", "polite");
-      const stage = make("div", "profile-stage-wrap", canvas, hint, stageNote, viewName, prev, next);
+      const stage = make("div", "profile-stage-wrap", canvas, hint, stageNote);
       // What the account has earned, under the viewer.
       const collection = make("div", "profile-collection slab");
       collection.hidden = true;
@@ -152,21 +178,7 @@
       // Keys typed in the dialog are the dialog's, never a scene's.
       dialog.addEventListener("keydown", (event) => event.stopPropagation());
       dialog.addEventListener("keyup", (event) => event.stopPropagation());
-      prev.addEventListener("click", () => stepView(-1));
-      next.addEventListener("click", () => stepView(1));
-      ui = { title, canvas, hint, stageNote, prev, next, viewName, stage, collection, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, aside, status, form };
-    };
-
-    // The arrows and the view's name, shown only for an Ooga with a pet.
-    const showViews = () => {
-      const many = !!preview && ui.stage.dataset.state === "ready" && preview.views > 1;
-      ui.prev.hidden = ui.next.hidden = ui.viewName.hidden = !many;
-      ui.viewName.textContent = many ? BL.characterPreview.VIEWS[preview.view] : "";
-    };
-    const stepView = (by) => {
-      if (!preview) return;
-      preview.setView(preview.view + by);
-      showViews();
+      ui = { title, canvas, hint, stageNote, stage, collection, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, aside, status, form };
     };
 
     // The Ooga in the preview, once the 3D code is here; a page that cannot draw it shows a note instead.
@@ -174,14 +186,13 @@
       const ask = asked;
       ui.stageNote.textContent = "Loading Ooga…";
       ui.stage.dataset.state = "loading";
-      showViews();
       let ok = false;
       try { ok = await host.preview(); } catch { ok = false; }
       if (ask !== asked || !dialog.open) return;
-      if (!ok || !BL.characterPreview) { ui.stage.dataset.state = "none"; ui.stageNote.textContent = "This device can't show the 3D Ooga."; showViews(); return; }
+      if (!ok || !BL.characterPreview) { ui.stage.dataset.state = "none"; ui.stageNote.textContent = "This device can't show the 3D Ooga."; return; }
       try {
         if (!preview) {
-          preview = BL.characterPreview.create(ui.canvas, () => showViews());
+          preview = BL.characterPreview.create(ui.canvas);
           observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => preview && preview.resize()) : null;
           if (observer) observer.observe(ui.canvas);
         }
@@ -191,11 +202,9 @@
         preview.show(profile.handle, profile.display, profile.equipment || null);
         ui.stage.dataset.state = "ready";
         ui.stageNote.textContent = "";
-        showViews();
       } catch {
         ui.stage.dataset.state = "none";
         ui.stageNote.textContent = "This device can't show the 3D Ooga.";
-        showViews();
       }
     };
 
@@ -459,7 +468,7 @@
         const li = linkRow({}); links.append(li); li.querySelector("input").focus(); check();
       });
       for (const f of [display, bio, npub, ...tips]) f.input.addEventListener("input", check);
-      discard.addEventListener("click", () => { if (dirty()) { openEditor(); fields.discard.focus(); } });
+      discard.addEventListener("click", () => { if (dirty()) confirmLeave(false); });
       ui.form.onsubmit = (event) => { event.preventDefault(); submit(); };
       ui.body.hidden = true; ui.status.textContent = ""; ui.form.hidden = false;
       ui.title.textContent = "Your Ooga";
@@ -481,10 +490,13 @@
       return out;
     };
     const dirty = () => !!fields && !ui.form.hidden && JSON.stringify(body()) !== start;
-    const confirmLeave = () => {
-      fields.error.textContent = "You have unsaved changes. Save them, or close again to leave without saving.";
-      fields.leaving = (fields.leaving || 0) + 1;
-      if (fields.leaving > 1) closeDialog();
+    const confirmLeave = (leave = true) => {
+      if (fields.saving) return;
+      confirmAction("Unsaved changes", "Your edits have not been saved.", "Discard changes", "Keep editing", () => {
+        if (leave) return closeDialog();
+        openEditor();
+        fields.display.input.focus();
+      });
     };
     // Each field's word as it is typed: the policy's own reading of the whole form.
     const check = (server) => {
@@ -514,23 +526,24 @@
       f.discard.disabled = f.saving || !changed;
       if (changed) f.saved.textContent = "";
       // A newer profile met on saving stays said until the next save, whatever is typed meanwhile.
-      if (!server) { f.error.textContent = f.conflict || ""; f.leaving = 0; }
+      if (!server) f.error.textContent = f.conflict || "";
       return !bad;
     };
     const submit = async () => {
       const f = fields;
       if (!check() || f.saving) return;
-      f.saving = true; f.save.disabled = true; f.save.textContent = "Saving…";
+      f.saving = true; f.discard.disabled = f.save.disabled = true; f.save.textContent = "Saving…";
       f.conflict = "";
       let answer;
       try { answer = await host.save(body()); } catch { answer = { status: 0 }; }
+      if (fields !== f) return;
       f.saving = false; f.save.textContent = "Save";
       if (answer.status === 200 && answer.profile) {
         fill(answer.profile);
         if (host.saved) host.saved(answer.profile);
         openEditor();
         fields.saved.textContent = "Profile saved.";
-        if (preview) { preview.show(answer.profile.handle, answer.profile.display, answer.profile.equipment || null); showViews(); }
+        if (preview) preview.show(answer.profile.handle, answer.profile.display, answer.profile.equipment || null);
         return;
       }
       if (answer.status === 400 && answer.errors) { check(answer.errors); f.error.textContent = "Some fields need another look."; return; }
@@ -547,6 +560,7 @@
     };
     const closeDialog = () => {
       if (!dialog || !dialog.open) return;
+      dismiss();
       if (qrBox && qrBox.box.open) qrBox.box.close();
       asked++;
       fields = null;
@@ -561,7 +575,7 @@
       if (!dialog || !dialog.open || !profile || String(who).toLowerCase() !== profile.handle.toLowerCase()) return;
       if (equipment !== undefined) profile = { ...profile, equipment };
       if (!Array.isArray(profile.sayings)) refill(true);
-      if (preview && ui.stage.dataset.state === "ready") { preview.show(profile.handle, profile.display, profile.equipment || null, equipment === undefined); showViews(); }
+      if (preview && ui.stage.dataset.state === "ready") preview.show(profile.handle, profile.display, profile.equipment || null, equipment === undefined);
     };
 
     // `note`: `{ lead, steps: [{ text, actions: [{ label, primary, href, run }] }] }`, shown over the profile; an action
@@ -593,6 +607,7 @@
     const open = async (who, { note = null, title = null, profile: given = null, bare = false, aside = null } = {}) => {
       if (typeof who !== "string" || !/^[A-Za-z0-9-]{1,39}$/.test(who)) return false;
       if (!dialog) build();
+      dismiss();
       const ask = ++asked;
       handle = who; pageTitle = title; pageNote = !!note;
       profile = null;
@@ -604,8 +619,8 @@
       ui.sayingsBox.hidden = ui.linksBox.hidden = ui.tipsBox.hidden = true; ui.status.textContent = "";
       showNote(note);
       ui.body.hidden = bare;
-      // Keep the viewer's space while loading, without showing the last player's Ooga or pet controls.
-      ui.stage.hidden = false; ui.stage.dataset.state = "loading"; ui.stageNote.textContent = ""; showViews();
+      // Keep the viewer's space while loading, without showing the last player's Ooga.
+      ui.stage.hidden = false; ui.stage.dataset.state = "loading"; ui.stageNote.textContent = "";
       ui.aside.replaceChildren(...(aside ? [aside] : [])); ui.aside.hidden = !aside;
       if (!dialog.open) dialog.showModal();
       let p = given;
@@ -624,7 +639,7 @@
       showPreview();
       return true;
     };
-    return { open, refresh, dirty, close: closeDialog, get node() { return dialog; }, get preview() { return preview; }, get handle() { return handle; }, get profile() { return profile; } };
+    return { open, refresh, dirty, confirmAction, close: closeDialog, get node() { return dialog; }, get preview() { return preview; }, get handle() { return handle; }, get profile() { return profile; } };
   };
   BL.characterProfile = { create };
 })();

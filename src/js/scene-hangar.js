@@ -1287,7 +1287,9 @@
       });
       addChild(root, n);
       s.boards[key] = n;
-      s.boardViews[key] = { title: key === "stats" ? "Lightning Jet on GitHub" : "Lightning Jet Timeline", help: "", canvas: document.createElement("canvas"), count: 1, index: 0, version: 0,
+      // The dialog's own picture, painted when it is opened.
+      const picture = document.createElement("canvas");
+      s.boardViews[key] = { title: key === "stats" ? "Lightning Jet on GitHub" : "Lightning Jet Timeline", help: "", stale: true, get canvas() { if (this.stale) { this.stale = false; HM.paintBoard(key, picture, BL.jetFeed.reading()); } return picture; }, count: 1, index: 0, version: 0,
         caption: key === "stats" ? "Repository stats" : "Dated from the repository", note: "", wide: true, go() {},
         links: [{ href: `https://github.com/${BL.jetFeed.REPO}`, label: `Open ${BL.jetFeed.REPO} on GitHub ↗` }, { href: `https://github.com/${BL.jetFeed.REPO}/tree/v2`, label: "Follow Jet 2.0 on its v2 branch ↗" }] };
     }
@@ -1409,7 +1411,7 @@
       s.boardText[key] = createNode({ geometry: HM.boardText(key, r), sightHidden: true });
       addChild(s.boards[key], s.boardText[key]);
       const view = s.boardViews[key];
-      HM.paintBoard(key, view.canvas, r);
+      view.stale = true;
       view.note = HM.boardNote(r);
       view.version++;
     }
@@ -1881,10 +1883,13 @@
     const panel = document.getElementById("hangar-sound"), onOff = document.getElementById("hangar-sound-toggle");
     const volume = document.getElementById("hangar-volume"), vibration = document.getElementById("hangar-vibration");
     let closedAt = -Infinity;
-    // How far along its track a slider's amber runs (the stylesheet's `--fill`).
-    const fill = (range) => range.style.setProperty("--fill", `${range.value}%`);
+    const fill = (range) => {
+      const percent = `${range.value}%`;
+      range.style.setProperty("--fill", percent);
+      range.previousElementSibling.textContent = percent;
+      range.setAttribute("aria-valuetext", percent);
+    };
     const show = () => {
-      onOff.textContent = audio.muted ? "Sound off" : "Sound on";
       onOff.setAttribute("aria-pressed", String(!audio.muted));
       volume.value = String(Math.round(audio.volume * 100));
       vibration.value = String(Math.round(BL.gamepad.strength * 100));

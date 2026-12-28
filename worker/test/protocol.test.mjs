@@ -3,6 +3,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { castIndex, claimRefusal, DANCE_MAX, BOUND_XZ, BOUND_Y_MIN, BOUND_Y_MAX, CHALK, BEDS_MAX, VISUAL_BODY, VISUAL_LIMITS, VISUAL_LOWS, MESSAGE_MAX, MOVE_HZ, parseClientMessage, playerFromHeaders, spawnPoint, takeToken } from "../src/protocol.js";
 
+test("regression: escaped Room lines get the chat frame allowance only for speech", () => {
+  const line = { t: "bedroom", op: "say", token: crypto.randomUUID(), text: '"\\'.repeat(80) };
+  assert.ok(JSON.stringify(line).length > MESSAGE_MAX);
+  assert.deepEqual(parseClientMessage(JSON.stringify(line)), line);
+  assert.equal(parseClientMessage(JSON.stringify({ ...line, text: line.text + "x" })), null);
+  assert.equal(parseClientMessage(JSON.stringify({ ...line, op: "pause", on: true })), false);
+});
+
 test("poses inside the bounds are accepted, rounded and their yaw wrapped", () => {
   const m = parseClientMessage(JSON.stringify({ t: "pose", x: 1.23456, y: -7, z: 3, yaw: 7 }));
   assert.equal(m.t, "pose");
@@ -441,9 +449,9 @@ test("numeric owner retains the same Ooga and gorilla while a reused login canno
 });
 
 
-test("hub roster handshake accepts only a bounded SHA256 digest while preserving legacy messages", () => {
+test("contract: older hub messages may include a bounded roster digest without changing host selection", () => {
   const roster = "a".repeat(64);
-  assert.deepEqual(parseClientMessage(JSON.stringify({ t: "hub", on: true, props: true, roster })), { t: "hub", on: true, props: true, roster });
+  assert.deepEqual(parseClientMessage(JSON.stringify({ t: "hub", on: true, props: true, roster })), { t: "hub", on: true, props: true });
   assert.deepEqual(parseClientMessage('{"t":"hub","on":true}'), { t: "hub", on: true });
   for (const roster of [null, false, "A".repeat(64), "a".repeat(63), "a".repeat(65), []]) {
     assert.equal(parseClientMessage(JSON.stringify({ t: "hub", on: true, roster })), null);
@@ -456,4 +464,11 @@ test("chair invitations name one recipient, table, chair, sitting and table mini
   assert.deepEqual(parse({}), message);
   for (const table of [7,8]) assert.deepEqual(parse({table,min:2500}), {...message,table,min:2500});
   for (const change of [{ to: 0 }, { seat: -1 }, { table: 9, min:500 }, { table: 7 }, { min: 15 }, { friend: "Juniper" }]) assert.equal(parse(change), null);
+});
+
+test("bedroom NPC reports accept one lower bed for every eligible door", async () => {
+  const {roomKeys} = await import("../src/main-room.js");
+  const npc = Array.from({length:roomKeys.length},(_,i)=>i+1);
+  assert.deepEqual(parseClientMessage(JSON.stringify({t:"interior",npc})),{t:"interior",npc});
+  assert.equal(parseClientMessage(JSON.stringify({t:"interior",npc:[...npc,43]})),null);
 });

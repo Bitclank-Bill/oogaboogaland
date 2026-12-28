@@ -182,10 +182,11 @@
     if (!go("hub", null, true)) { leaving = false; world.arcadeCrossing = null; pilot.setActive(true); return false; }
     return true;
   };
-  // What the island needs ready first: on a released hub, its pure builds.
+  // What the island needs ready first: where it was let go, its pure builds. A device that lets the old place go before
+  // it builds the next (director.js `depart`) has no room for both: there the director builds it, once the hall has gone.
   const readyIsland = (ctx) => () => {
     const scene = BL.scenes.hub;
-    if (!scene.buildSteps || scene.retained) return null;
+    if (!scene.buildSteps || scene.retained || ctx.hubPolicy === "release") return null;
     // Starting the island build synchronously adds its entire first slice to the
     // doorway frame. Keep cancellation and model ownership with this visit.
     const prepare = function* () {
@@ -657,9 +658,9 @@
     const a = game.state.arcade, tickets = shownTickets();
     prizeUi.tickets.textContent = String(tickets);
     for (const li of prizeUi.items) {
-      const id = li.dataset.prize, cost = Number(li.querySelector(".prize-buy").dataset.cost), owned = a.prizes.includes(id), btn = li.querySelector(".prize-buy");
+      const btn = li.querySelector(".prize-buy"), cost = Number(btn.dataset.cost), owned = a.prizes.includes(li.dataset.prize);
       li.dataset.owned = String(owned);
-      btn.textContent = owned ? "Yours!" : "Trade";
+      btn.textContent = owned ? "Yours!" : tickets < cost ? `Need ${cost - tickets} more` : "Trade";
       btn.disabled = owned || tickets < cost;
     }
     ticketBoard.show(tickets);
@@ -2218,6 +2219,9 @@
       }
       people.parkWeapons(avatar);
       pilot.refreshCombat();
+      // Closing a social panel at a machine leaves Menu focused. Give Space back
+      // to the hall on return so the next station can take it.
+      if (machineFrom && document.activeElement === document.getElementById("rail-menu")) document.getElementById("scene").focus({ preventScroll: true });
     } else if (from >= 0) pilot.goPreset(GAMES[from].id);
     lastPlayer = playerName;
     // Past the doors, a true copy of the island's cave (arcade-entrance.js), its floor and rock, the same four cabinets.

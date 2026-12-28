@@ -1,4 +1,4 @@
-// The Online Oogas tab beside Contributing Oogas (#361), for signed-in visitors: each account on the site roster
+// The Online Oogas panel (#361), for signed-in visitors: each account on the site roster
 // (the local room until the server offers site-roster-v1). Remote controls require an explicit voice mark. Group by
 // the zone they are in (zone-map.js), the visitor's own group first with their own row at its head, then the other
 // groups by heading and everyone in a group by name. A row keeps the roster's marks (the online dot, the host's dot,
@@ -30,22 +30,27 @@
 // `handEmoji`, or the raised hand in their skin tone. Each transient reaction pops up there, over the persistent one.
 // The visitor's own is a button that lowers it, as the emoji bar's does.
 // Joins (#430, `net.subscribePresence`): a player who comes online while the visitor is in the room is named on screen
-// (`hud.toast`, read out by assistive technology) and counted on the tab and the banner's bell until the visitor looks at the
-// tab or opens the bell (`sheet.watchViews`), unless they are in the panel as it happens. Those already there when the visitor (re)joins are
+// by a desktop card or bottom message. Menu and the bell count arrivals until the visitor opens the panel
+// or bell (`sheet.watchViews`), unless they are in the panel as it happens. Those already there when the visitor (re)joins are
 // not named, nor is one who comes back within REJOIN_QUIET of leaving (a reconnect, a reload, a newer tab). Joins close
 // together share one message while it shows. Each counted join is a line in the banner's bell, "Bea signed in"
 // (`sheet.note`), and so is each leave, "Bea signed out", counted with the joins and never said in a message or aloud; a
 // return within REJOIN_QUIET takes that leave's line and count back (`sheet.unnote`). With "Read joins aloud" ticked (this browser's choice, in localStorage) the names are
 // spoken too, one utterance at a time: names that arrive while one plays wait and are said together after it, and the
 // Read joins aloud checkbox alone controls it, independently of environment sound. Speech starts from the box, a gesture.
-// Ooga Chats (chat-summary-v1, docs/ooga-chat-hosts.md): the last group, after every zone's: each live hosted chat
-// with how many speak and listen in it, a press opening its preview with the way in (cloud-panel.js `preview`). The people
-// in those chats through the app are not listed one by one: the chats stand for them.
+// Active chats (chat-summary-v1, docs/ooga-chat-hosts.md): the last group, after every zone's: each live hosted chat
+// with how many speak and listen in it, a press opening its preview with the way in (cloud-panel.js `preview`). App
+// participants have their own Ooga Chat group just above it, one row per account across all hosted chats.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
   const net = BL.net, Z = BL.zoneMap;
   const members = () => net.state.siteRoster?.rows || net.remotes;
+  const onIsland = (key, accounts) => {
+    if (!key.startsWith("gh:")) return false;
+    const id = Number(key.slice(3));
+    return id === net.state.selfId || accounts.has(id);
+  };
   const current = row => {
     const entry = members().get(row.id);
     if (!entry || entry.zone !== row.zone || entry.generation !== row.generation) return null;
@@ -57,6 +62,9 @@
   const sheet = $("sheet"), panel = $("players-panel"), list = $("players-list"), status = $("players-status"), count = $("players-count");
   const hearing = $("players-hearing"), range = $("players-hearing-range"), rangeValue = $("players-hearing-value"), V = BL.voice;
   const speak = $("players-speak"), speakBox = $("players-speak-input"), synth = window.speechSynthesis || null;
+  const pause = $("players-pause-links"), auto = $("players-auto-pause");
+  pause.addEventListener("click", () => net.bedroomCommand({ op: "pause", on: !BL.bedroomSession.manual }));
+  auto.addEventListener("change", () => net.bedroomCommand({ op: "auto", on: auto.checked }));
   const muteDuels = $("players-mute-duels");
   muteDuels.addEventListener("change", () => V.setMuteDuels(muteDuels.checked));
   net.subscribeDuel(V.duel);
@@ -96,29 +104,35 @@
   // Ooga Chat's listeners on Main Island (the Ooga Chat tab's roster, cloud-panel.js `listeners`), in gray in its group
   // after its players: in the conversation without a body, so no mark, link, crosshair or distance. Anyone also on the
   // island, the visitor included, is listed once, as a player (cloud-panel.js decides who).
-  const listenerRows = new Map();
-  // A gray row for someone in Ooga Chat, by their audience id; `account` is set while they are a linked partner.
+  const listenerRows = new Map(), appOrder = [];
+  const more = document.createElement("p");
+  more.className = "players-more";
+  // Keep the provider in the key. An X id can be larger than a safe integer.
+  // Only a linked partner has an actionable account on this row.
   const listenerRow = (key) => {
-    let row = listenerRows.get(key);
-    if (row) return row;
-    row = makeRow();
-    row.listener = true; row.account = 0; row.id = -Number(key.slice(key.indexOf(":") + 1));
-    row.li.dataset.id = String(row.id); row.li.dataset.listener = key; row.li.classList.add("players-listener");
-    const dot = row.li.querySelector(".roster-presence");
-    dot.dataset.online = "listener"; dot.title = "Listening in Ooga Chat"; dot.setAttribute("aria-label", "Listening in Ooga Chat");
-    row.toggle.disabled = true;
-    row.button.hidden = true;
+    const old = listenerRows.get(key);
+    if (old) return old;
+    const li = document.createElement("li"), dot = document.createElement("span"), label = document.createElement("span");
+    const role = document.createElement("span"), link = makeLink();
+    li.dataset.listener = key;
+    dot.className = "roster-presence"; dot.setAttribute("aria-hidden", "true");
+    label.className = "players-name roster-label";
+    role.className = "players-role";
+    li.append(dot, label, link, role);
+    const row = { li, dot, label, role, link, linkShown: "", linkName: "", listener: true, account: 0, id: 0, seen: 0 };
     listenerRows.set(key, row);
     return row;
   };
-  // A listener row's mark: gray, for Main Island's listeners.
-  const markListener = (row) => {
-    const dot = row.li.querySelector(".roster-presence"), words = "Listening in Ooga Chat";
-    if (dot.dataset.online !== "listener") dot.dataset.online = "listener";
-    if (dot.title !== words) { dot.title = words; dot.setAttribute("aria-label", words); }
-    row.li.classList.add("players-listener");
+  // A hosted role describes the stage, not sound from a microphone.
+  const markListener = (row, role) => {
+    if (row.dot.title && row.role.textContent === role) return;
+    const speaker = role === "Speaker";
+    row.dot.dataset.online = speaker ? "cloud" : "listener";
+    row.dot.title = role ? role + " in Ooga Chat" : "Online in Ooga Chat";
+    row.li.classList.toggle("players-listener", !speaker);
+    row.role.textContent = role;
   };
-  // Ooga Chats: each live hosted chat (net.js `state.chatMembers`, the room's word), a group of its own after every
+  // Active chats: each live hosted chat (net.js `state.chatMembers`, the room's word), a group of its own after every
   // zone's: one button a chat, its title (wrapping, never cut short) and its counts under it ("3 speaking · 12 listening",
   // a count of nobody left out), "You're in this chat" on the one the visitor is in; busiest first, then by title. A press
   // opens the chat's preview (cloud-panel.js `preview`), whose Join as listener or Join as speaker opens it in the Ooga
@@ -140,11 +154,16 @@
   };
   const chatCounts = (c) => [c.speakers ? `${c.speakers} speaking` : "", c.listeners ? `${c.listeners} listening` : ""].filter(Boolean).join(" · ");
   const rowOf = (li) => li === selfRow.li ? selfRow : li.dataset.cloud ? cloudRows.get(li.dataset.cloud) : li.dataset.listener ? listenerRows.get(li.dataset.listener) : rows.get(Number(li.dataset.id));
+  const makeLink = () => {
+    const link = document.createElement("button");
+    link.className = "players-link"; link.type = "button"; link.hidden = true; link.append(linkIcon.cloneNode(true));
+    return link;
+  };
   const makeRow = (self = false) => {
     const li = document.createElement("li"), dots = document.createElement("span"), presence = document.createElement("span"), name = document.createElement("span");
     const label = document.createElement("span"), host = document.createElement("span"), marks = document.createElement("span");
     const voice = document.createElement("button"), look = document.createElement("button"), distance = document.createElement("span");
-    const link = document.createElement("button"), call = document.createElement("span");
+    const link = makeLink(), call = document.createElement("span");
     const note = document.createElement("span"), id = `players-name-${++serial}`;
     const toggle = document.createElement("button");
     toggle.type = "button"; toggle.className = "roster-name players-name-toggle"; toggle.setAttribute("aria-haspopup", "dialog");
@@ -163,8 +182,6 @@
     toggle.append(label); name.append(toggle); dots.append(presence, host);
     marks.className = "roster-marks";
     voice.className = "roster-voice"; voice.type = "button"; voice.hidden = true; voice.setAttribute("aria-describedby", id); voice.append(BL.nativeIcons.voice());
-    // A voice link, offered where the room keeps them; never on the visitor's own row.
-    link.className = "players-link"; link.type = "button"; link.hidden = true; link.append(linkIcon.cloneNode(true));
     // In a hosted chat's voice (call-v1): the island voice paused, so a cloud where the voice mark would be.
     call.className = "call-mark"; call.hidden = true; call.setAttribute("role", "img"); call.setAttribute("aria-label", "In a chat"); call.title = "In a chat";
     call.append(BL.nativeIcons.svg("cloud"));
@@ -183,26 +200,42 @@
     let group = groups.get(key);
     if (!group) {
       const section = document.createElement("section"), head = document.createElement("h3"), ul = document.createElement("ul");
-      section.className = "players-group"; head.className = "section-head"; head.id = `players-group-${++serial}`;
+      section.className = "players-group"; head.className = "section-head"; head.tabIndex = -1; head.id = `players-group-${++serial}`;
       ul.className = "players-rows"; ul.setAttribute("aria-labelledby", head.id);
       section.append(head, ul);
       group = { key, section, head, ul, seen: 0 };
       groups.set(key, group);
     }
-    // Linked partners away from the island are listed under Ooga Chat, which is no zone of the game's.
-    const heading = key === "ooga-chat" ? "Ooga Chat" : key === IN_CHATS ? "Ooga Chats" : Z.heading(key);
+    // Ooga Chat is separate from the game's zones.
+    const heading = key === "ooga-chat" ? "Ooga Chat" : key === IN_CHATS ? "Active chats" : Z.heading(key);
     if (group.head.textContent !== heading) group.head.textContent = heading;
     return group;
   };
-  const clear = () => {
+  count.addEventListener("click", () => {
+    const app = groups.get("ooga-chat");
+    if (app) app.section.scrollIntoView({ block: "start" });
+    else list.scrollTop = 0;
+    (app ? app.head : list).focus({ preventScroll: true });
+  });
+  // Hosted chat names belong to the socket. Only the public island rows survive a zone handoff.
+  const clear = (moving) => {
+    for (const row of listenerRows.values()) row.li.remove();
+    listenerRows.clear();
+    appOrder.length = order.length = chatOrder.length = 0;
+    more.remove();
+    for (const row of chatRows.values()) row.li.remove();
+    chatRows.clear();
+    if (moving) {
+      for (const key of ["ooga-chat", IN_CHATS]) {
+        groups.get(key)?.section.remove();
+        groups.delete(key);
+      }
+      return;
+    }
     for (const row of rows.values()) row.li.remove();
     rows.clear();
     for (const row of cloudRows.values()) row.li.remove();
     cloudRows.clear();
-    for (const row of listenerRows.values()) row.li.remove();
-    listenerRows.clear();
-    for (const row of chatRows.values()) row.li.remove();
-    chatRows.clear();
     selfRow.li.remove();
     for (const group of groups.values()) group.section.remove();
     groups.clear();
@@ -339,7 +372,7 @@
       if (!rec) continue;
       let aim = "route", metres = -1, distance = -1, lastKnown = false;
       if (BL.voiceBlend.sameFrame(rec.zone, mine) || Z.sharedFrame(rec.zone, mine)) {
-        if (rec.poseZone === rec.zone) {
+        if (rec.poseZone === rec.zone && !BL.mainRoom?.privateAt?.(rec)) {
           lastKnown = !rec.body;
           aim = lastKnown ? "known" : "player";
           if (placed) { distance = Z.distance(me, rec, s.localOffset); metres = Math.round(distance); }
@@ -361,7 +394,7 @@
         row.distance.title = lastKnown && metres >= 0 ? "Last known location" : "";
         row.note.hidden = !(lastKnown && metres >= 0);
       }
-      const far = radius > 0 && distance >= radius && net.voiceLink(rec.id) !== "linked";
+      const far = radius > 0 && distance >= radius && (net.voiceLink(rec.id) !== "linked" || BL.bedroomSession?.paused(rec.id));
       if (row.far !== far) { row.far = far; row.distance.dataset.far = String(far); }
       const out = !V.inEarshot(row.id);
       if (row.faded !== out) { row.faded = out; row.voice.dataset.far = String(out); faded = true; }
@@ -403,18 +436,19 @@
 
   // Who is in the room and where: rows placed by group and name, groups by the visitor's own first, then heading.
   const render = () => {
+    const s = net.state, live = s.room === "live" && !!s.me;
+    if (!live) clear(s.changingZone && s.me);
     if (!showing) {
-      if (!net.state.me) clear();
-      if (!net.state.changingZone) list.inert = false;
+      if (!s.changingZone) list.inert = false;
       stale = true;
       return;
     }
-    const s = net.state, live = s.room === "live" && !!s.me;
     // Leave the last painted public rows in place while changing sockets.
     // Never use them for actions or repopulate the new Room from them.
     if (s.changingZone && s.me) {
       if (!list.inert) {
         list.inert = true;
+        count.disabled = true;
         list.hidden = stale || selfRow.id !== s.selfId || !selfRow.li.isConnected;
         if (list.hidden) count.textContent = "Moving…";
         status.textContent = "Changing zones…";
@@ -431,11 +465,20 @@
     if (status.textContent !== words) status.textContent = words;
     status.hidden = !words;
     list.hidden = !live;
+    const session = BL.bedroomSession;
+    pause.hidden = auto.parentNode.hidden = !live || !session?.connected || !s.linked.size;
+    if (!pause.hidden) {
+      auto.checked = session.automatic;
+      pause.toggleAttribute("data-paused", session.quiet);
+      pause.disabled = session.quiet && !session.manual;
+      const action = pause.disabled ? "Voice links paused in bedroom" : session.manual ? "Resume all voice links" : "Pause all voice links";
+      pause.textContent = action + " (" + s.linked.size + ")";
+    }
     paintHearing();
     const chip = live ? `${BL.cloudPanel ? BL.cloudPanel.online(s) : s.online} online` : "Offline";
     if (count.textContent !== chip) count.textContent = chip;
     count.dataset.tone = live ? "live" : "idle";
-    if (!s.me) { clear(); return; }
+    count.disabled = !live;
     if (!live) return;
     pass++;
     order.length = 0;
@@ -466,7 +509,7 @@
     }
     for (const [id, row] of rows) if (row.seen !== pass) { row.li.remove(); rows.delete(id); }
     for (const c of s.clouds) {
-      if (c.id.startsWith("gh:") && accounts.has(Number(c.id.slice(3)))) continue;
+      if (onIsland(c.id, accounts)) continue;
       let row = cloudRows.get(c.id);
       if (!row) {
         row = makeRow();
@@ -485,20 +528,37 @@
     if (listening) for (const l of listening) {
       const row = listenerRow(l.id);
       row.name = l.display; row.zone = "outside"; row.group = Z.groupOf("outside"); row.seen = pass; row.account = 0;
-      markListener(row);
+      markListener(row, "Listener");
       order.push(row);
     }
+    // A site player can be in another Room, outside this Room's chat exclusion. Prefer their island row.
+    appOrder.length = 0;
+    for (const p of s.chatPeople) {
+      if (onIsland(p.id, accounts) || cloudRows.has(p.id)) continue;
+      const row = listenerRow(p.id);
+      if (row.seen === pass) continue;
+      row.name = p.display; row.zone = row.group = "ooga-chat"; row.seen = pass; row.account = 0;
+      markListener(row, p.speaking ? "Speaker" : "Listener");
+      appOrder.push(row);
+    }
+    const named = appOrder.length;
     // Linked partners in Ooga Chat (`net.state.linkApp`), who can hear this visitor wherever they stand: each listed with
     // the link, under Main Island while listening there, else under Ooga Chat, and on its cloud while speaking.
     for (const q of s.linkApp) {
       const key = `gh:${q.id}`;
       if (q.id === s.selfId || accounts.has(q.id) || cloudRows.has(key)) continue;
       const row = listenerRow(key);
-      if (row.seen !== pass) { row.name = q.display; row.zone = "ooga-chat"; row.group = "ooga-chat"; row.seen = pass; order.push(row); }
+      if (row.seen !== pass) {
+        row.name = q.display; row.zone = row.group = "ooga-chat"; row.seen = pass;
+        markListener(row, "");
+        appOrder.push(row);
+      }
       row.account = q.id;
     }
     for (const [id, row] of listenerRows) if (row.seen !== pass) { row.li.remove(); listenerRows.delete(id); }
     Z.arrange(order, selfRow.group);
+    Z.arrange(appOrder, "ooga-chat");
+    for (const row of appOrder) order.push(row);
     let group = null, groupIndex = 0, rowIndex = 0;
     for (const row of order) {
       if (!group || group.key !== row.group) {
@@ -510,6 +570,7 @@
       if (group.ul.children[rowIndex] !== row.li) group.ul.insertBefore(row.li, group.ul.children[rowIndex] || null);
       rowIndex++;
       if (row.label.textContent !== row.name) { row.label.textContent = row.name; row.label.title = row.name; }
+      if (row.listener || row.cloud) continue;
       if (row.away && row.toggle.disabled) {
         row.toggle.title = "";
         row.toggle.removeAttribute("aria-label");
@@ -518,7 +579,24 @@
       const words = row.self ? "Open your profile" : `Open ${row.name}'s profile`;
       if (row.toggle.title !== words) { row.toggle.title = words; row.toggle.setAttribute("aria-label", `${row.name}. ${words}`); }
     }
-    // Ooga Chats comes last, after every zone's group.
+    // The Room can report more participants than the bounded list of names.
+    const extra = (s.siteRoster?.rows ? s.siteRoster.chatOnline : s.chatOnline || 0) - named;
+    if (extra > 0) {
+      const app = groupFor("ooga-chat");
+      if (app.seen !== pass) {
+        app.seen = pass;
+        if (list.children[groupIndex] !== app.section) list.insertBefore(app.section, list.children[groupIndex] || null);
+        groupIndex++;
+      }
+      more.textContent = "+" + extra + " more in Ooga Chat";
+      if (more.parentNode !== app.section) app.section.append(more);
+    } else more.remove();
+    const jump = appOrder.length || extra > 0 ? "chat" : "top";
+    if (count.dataset.jump !== jump) {
+      count.dataset.jump = jump;
+      count.title = jump === "chat" ? "Jump to Ooga Chat participants" : "Go to the top of Online Oogas";
+    }
+    // Active chats comes last, after every zone's group.
     chatOrder.length = 0;
     const inChat = BL.chatCall && BL.chatCall.room ? BL.chatCall.room.id : "";
     for (const [id, c] of s.chatMembers) {
@@ -555,7 +633,7 @@
     if (!rec) return;
     if (BL.voiceBlend.sameFrame(rec.zone, s.zone) || Z.sharedFrame(rec.zone, s.zone)) {
       const o = Z.offsetOf(rec.zone), shift = s.localOffset?.(rec);
-      if (rec.poseZone === rec.zone) BL.pilot.turnToward(rec.x + o.x - (shift?.x ?? 0), rec.y + BODY_Y - (shift?.y ?? 0), rec.z + o.z - (shift?.z ?? 0));
+      if (rec.poseZone === rec.zone && !BL.mainRoom?.privateAt?.(rec)) BL.pilot.turnToward(rec.x + o.x - (shift?.x ?? 0), rec.y + BODY_Y - (shift?.y ?? 0), rec.z + o.z - (shift?.z ?? 0));
       return;
     }
     const me = s.self, placed = me.zone === s.zone, step = Z.next(s.zone, rec.zone);
@@ -607,7 +685,7 @@
       BL.profileOpen(own ? own.handle : rec.login, { player: rec.id });
       return;
     }
-    // A chat in Ooga Chats: its preview, the focus coming back here as it closes.
+    // A chat in Active chats: its preview, the focus coming back here as it closes.
     const chat = e.target.closest(".players-chat-open");
     if (chat) {
       if (BL.cloudPanel) BL.cloudPanel.preview(chat.dataset.chat, chat);
@@ -645,7 +723,7 @@
     return all.length === 1 ? `${all[0]} is online` : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]} are online`;
   };
   const setUnread = (count) => { unread = count; leftNoted.clear(); BL.sheet.setBadge("players", count); };
-  // One sign-in or sign-out, counted on the tab and listed under the bell.
+  // One sign-in or sign-out, counted in Menu and listed under the bell.
   const note = (text, kind, key) => { unread++; BL.sheet.note("players", text, key, kind); };
   const utter = (text) => {
     const line = new SpeechSynthesisUtterance(text);
@@ -690,7 +768,7 @@
     if (now - shownAt > TOAST_MS || !BL.hud.toastShown("joins", shownText)) { shown.names.length = 0; shown.extra = 0; }
     add(shown, rec.display);
     shownAt = now; shownText = words(shown);
-    // On a desktop in the new layout the bell's card says it at the top right instead (notification-bell.js `popsUp`).
+    // On a desktop the bell's card says it at the top right instead (notification-bell.js `popsUp`).
     if (!BL.notificationBell.popsUp()) BL.hud.toast(shownText, "joins");
     say(rec.display);
   }, true);

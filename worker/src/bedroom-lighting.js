@@ -1,5 +1,6 @@
 // The island resolves the active layout and checks the player's admitted
 // position. Nothing on the wire picks a saved slot or supplies a permission.
+import { lighting as enabled } from "./bedroom-features.js";
 import "../../src/js/bedroom-design.js";
 import { revisionOf } from "./appearance-revisions.js";
 
@@ -9,9 +10,7 @@ const standard = rules.anchors(7.5, 9);
 // A lost claim reserves the old slots until the owner selects a design at
 // the new door. An ordinary move or swap leaves the library active.
 const installed = "coalesce(json_extract(d.designs, '$.retained'), 0) = 0";
-export const enabled = env => env?.ENVIRONMENT === "local" && env.BEDROOM_LIGHTING === "1" &&
-  env.BEDROOM_ACCESS === "1" && env.BEDROOM_PRIVACY === "1" && env.BEDROOM_EDITOR === "1" &&
-  /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.SITE_ORIGIN);
+export { enabled };
 
 // A fresh layout starts with the supply and individual rockers on.
 export const readLighting = async (db, owner, slot) => await db.prepare(

@@ -8,6 +8,8 @@ import * as protocol from "../src/protocol.js";
 import * as studioPolicy from "../src/studio-policy.js";
 import { sha256Hex } from "../src/crypto.js";
 import { getPlayer } from "../src/db.js";
+import { islandMotion } from "../src/island-motion.js";
+import { MOST } from "../src/partition-policy.js";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -34,7 +36,10 @@ const host = ({ name = "island", stored: seed = {}, unreadable = [], failReads =
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
     .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
   const context = {
-    ...protocol, ...studioPolicy, sha256Hex, getPlayer, sfuClient: () => null, readFeed: async (kind) => `{"${kind}":[]}`,
+    ...protocol, ...studioPolicy, sha256Hex, getPlayer, islandMotion, MOST, sfuClient: () => null, readFeed: async (kind) => `{"${kind}":[]}`,
+    // A numbered home's seat directory, which has a seat for everybody here.
+    splitIsland: env => env.MOVEMENT_HOST === "partitioned", venueName: () => null,
+    socketHome: () => ({ verify: async () => true, changed(p) { p.seat = { until: Infinity }; }, deadline: () => Infinity, tick: async () => {} }),
     CAST_ROWS: [{ handle: "a", github_login: "a" }, { handle: "b", github_login: "b" }],
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair, Response, WebSocketRequestResponsePair: class {}, URL, crypto, Date: Clock, Map, Set, ArrayBuffer, DataView, setTimeout, clearTimeout,
@@ -59,10 +64,10 @@ const host = ({ name = "island", stored: seed = {}, unreadable = [], failReads =
     },
   };
   const INSPECTOR = { getByName: () => ({ report: async (r) => { reports.push(structuredClone(r)); return { watchUntil: 0 }; } }) };
-  const room = () => new context.Room(ctx, { INSPECTOR, INSPECTOR_IDS: "1", ...env });
-  const join = async (r, id, login) => {
+  const room = (overrides = env) => new context.Room(ctx, { INSPECTOR, INSPECTOR_IDS: "1", ...overrides });
+  const join = async (r, id, login, resume = "") => {
     const before = accepted.length;
-    await r.fetch({ url: "https://island.invalid/room", headers: new Headers({ upgrade: "websocket", "x-player-id": String(id), "x-player-login": login, "x-player-contributor": "0" }) });
+    await r.fetch({ url: "https://island.invalid/room" + (resume ? "?resume=" + resume : ""), headers: new Headers({ upgrade: "websocket", "x-player-id": String(id), "x-player-login": login, "x-player-contributor": "0" }) });
     return accepted[before];
   };
   const counters = () => reports.reduce((sum, r) => { for (const [k, n] of Object.entries(r.counters)) sum[k] = (sum[k] || 0) + n; return sum; }, {});
@@ -406,6 +411,87 @@ test("rule: a host's crew frames reach only the pages that asked for its crew", 
   assert.deepEqual([r.crewFollowers, got(1)], [1, 1]);
 });
 
+test("contract: accepted Room bodies drive private leases, wake, hold, resume, travel and retry after a lost release", async t => {
+  const h = host(), leases = new Map(), poses = new Map();
+  t.mock.method(Date, "now", h.now);
+  let generation = 0, epoch = 0, lose = false;
+  const env = { MOVEMENT_HOST: "live", ENVIRONMENT: "staging",
+    MOVEMENT_CONTROL: { async command(q) {
+      if (q.op === "renew") return { ok: true, accepted: q.members.map(p => p.id), expiresAt: h.now() + 45000 };
+      const old = leases.get(q.id);
+      if (q.op === "admit" && !old) leases.set(q.id, { ...q, owner: q.id, generation: ++generation,
+        ok: true, state: "active", expiresAt: h.now() + 45000 });
+      if (q.op === "release") {
+        leases.delete(q.id);
+        if (lose) { lose = false; throw new Error("reply lost"); }
+        return { ok: true };
+      }
+      if (q.op === "hold") old.state = "held";
+      if (q.op === "resume") { old.state = "active"; old.generation = ++generation; }
+      return { ...(leases.get(q.id) || { ok: false, code: "stale" }) };
+    } },
+    MOTION_CONTROL: {
+      sync() { return { ok: true, epoch: ++epoch, expiresAt: h.now() + 45000 }; },
+      input(owner, plan, moves) {
+        for (const p of moves) poses.set(p.id, p);
+        return { ok: true, accepted: moves.length };
+      },
+      pickMany(ownerEpoch, listeners) {
+        return { ok: true, views: listeners.map(({ key }) => ({ id: key.id,
+          rows: [...poses.values()].filter(p => p.id !== key.id) })) };
+      }
+    }
+  };
+  assert.equal(h.room({ ...env, ENVIRONMENT: "production" }).motion, undefined);
+  await h.restored();
+  let room = h.room(env);
+  await h.restored();
+  const a = await h.join(room, 1, "a"), b = await h.join(room, 2, "b");
+  assert.equal(leases.size, 0);
+  for (const [ws, name] of [[a, "a"], [b, "b"]]) {
+    await room.webSocketMessage(ws, JSON.stringify({ t: "body", name }));
+    await room.motion.settled();
+  }
+  assert.equal(leases.size, 2);
+  const session = a.store.motionSession, first = leases.get(1).generation;
+  assert.equal(leases.get(1).session, session);
+  assert.notEqual(session, a.store.connectionToken);
+  assert.notEqual(session, a.store.resumeKey);
+  room = h.room(env);
+  await h.restored();
+  await room.motion.settled();
+  assert.equal(leases.get(1).generation, first);
+  room.dirty = true;
+  room.snapshot();
+  await room.motion.settled();
+  assert.ok(room.motion.stats().served > 0);
+  assert.ok(!JSON.stringify(b.sent).includes(session));
+  a.closed = true;
+  room.webSocketClose(a, 1006, "", false);
+  await room.motion.settled();
+  assert.equal(leases.get(1).state, "held");
+  const back = await h.join(room, 1, "a", a.sent.find(m => m.t === "welcome").resume);
+  await room.motion.settled();
+  assert.ok(leases.get(1).generation > first);
+  assert.equal(leases.get(1).session, session);
+  await room.webSocketMessage(back, '{"t":"zone","name":"emberden"}');
+  await room.motion.settled();
+  assert.equal(leases.has(1), false);
+  lose = true;
+  room.webSocketClose(b, 1000, "", true);
+  await room.motion.settled();
+  assert.equal(room.motion.stats().failures, 1);
+  assert.equal(room.motion.stats().failureStage, "reconcile");
+  assert.equal(room.motion.stats().firstStage, "reconcile");
+  assert.notEqual(room.motion.stats().firstReason, "none");
+  h.advance(501);
+  await room.alarm();
+  await room.motion.settled();
+  assert.equal(room.motion.stats().tracked, 0);
+  assert.equal(room.motion.deadline(), Infinity);
+  assert.deepEqual(h.logged, []);
+});
+
 test("outlook chairs keep a single grip, heading and position across handoff, arrival and wake", async () => {
   const h = host(), r = h.room();
   await h.restored();
@@ -571,4 +657,27 @@ test("only a bounded broadcast suffix can accompany a full-size avatar pose", ()
   base.pad += "x";
   assert.equal(protocol.parseClientMessage(JSON.stringify({...base,bc})),false);
   assert.equal(protocol.parseClientMessage(JSON.stringify({...base,bc:[1,2,3,0,0,0,0]})),false);
+});
+
+test("rule: a numbered home takes the 64 players the directory may send it whatever HOME_SEATS says, and any other room 32", async () => {
+  for (const [name, seats, most] of [["island:1", undefined, 64], ["island:1", "64", 64], ["island", "64", 32], ["emberden-aquarium", "64", 32]]) {
+    const h = host({ name }), r = h.room({ MOVEMENT_HOST: "partitioned", MOVEMENT_CONTROL: {}, MOTION_CONTROL: {}, HOME_SEATS: seats });
+    for (let id = 1; id <= most; id++) assert.equal((await h.join(r, id, "a")).closed, null);
+    assert.equal(r.players.size, most);
+    assert.equal(r.worldView().maxPlayers, most);
+    assert.equal((await h.join(r, 999, "a")).closed.reason, "full", name + " " + seats);
+    // Both voice sessions of everybody there can wait for a Realtime that stopped answering, and one more cannot.
+    r.cleanupJobs = [...r.players.values()].flatMap(p => [p.voice.pub = "pub-" + p.id, p.voice.sub = "sub-" + p.id].map(session => ({ session, mids: ["0"] })));
+    const last = r.cleanupJobs.pop();
+    assert.ok(await r.shedCleanup());
+    r.cleanupJobs.push(last);
+    assert.equal(await r.shedCleanup(), false);
+  }
+});
+
+test("rule: a home limit cannot open or enlarge an unconfigured arcade", async () => {
+  const h = host({ name: "arcade" }), r = h.room({ MOVEMENT_HOST: "partitioned", HOME_SEATS: "64" });
+  assert.equal(r.capacity, 32);
+  assert.equal(await h.join(r, 1, "a"), undefined);
+  assert.equal(r.players.size, 0);
 });

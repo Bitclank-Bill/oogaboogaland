@@ -52,7 +52,7 @@ export function venueAudience(room) {
     if (!p.voice.sub || !room.links?.get(p.id)?.size) return linked;
     const local = byId.get(p.id).speakers;
     for (const id of room.links.get(p.id)) if (room.players.get(id)?.voice.track &&
-        !local.has(id) && voiceLinked(room.links, p.id, id)) linked.push(id);
+        !local.has(id) && voiceLinked(room.audibleLinks || room.links, p.id, id)) linked.push(id);
     bridge?.plan(new Map([[p.id, linked]]), p);
     return linked;
   }
@@ -72,7 +72,7 @@ function quietListeners(room, groups, byId) {
     if (!wants) continue;
     const speaking = room.players.get(id).voice.track;
     for (const other of wants) {
-      if (!room.players.get(other)?.voice.track || !voiceLinked(room.links, id, other)) continue;
+      if (!room.players.get(other)?.voice.track || !voiceLinked(room.audibleLinks || room.links, id, other)) continue;
       if (!group.speakers.has(other)) {
         if (!speaking) add(other, 1);
       } else if (speaking && !byId.get(other).speakers.has(id)) add(other, -1);
@@ -103,6 +103,7 @@ export function sendVenueAudience(room, { groups, byId, studio, extra }) {
     const v = p.voice;
     if (room.env.VOICE_ROOM_PILOT === "1") room.voiceMovement(p, room.motion?.assignment(p));
     bridge?.observe(p);
+    if (p.awaitingWelcome) continue;
     if (!v.sub) {
       p.commonVoice = null;
       if (p.sent !== "" && room.send(p.ws, { t: "voice", peers: [], gens: [] })) p.sent = "";
@@ -114,12 +115,14 @@ export function sendVenueAudience(room, { groups, byId, studio, extra }) {
     if (p.zone === STUDIO_ZONE) {
       listeners = studio - 1 + others;
       for (const id of room.links?.get(p.id) || []) if (byId.has(id) && room.players.get(id).zone !== STUDIO_ZONE &&
-          voiceLinked(room.links, p.id, id)) listeners++;
+          voiceLinked(room.audibleLinks || room.links, p.id, id)) listeners++;
     }
     const ears = listeners === undefined ? (quiet.get(p.id) || 0) + others : 0;
     const more = [];
-    for (const id of extra(p)) {
-      const gen = room.voiceSource(id)?.gen || 0, bump = v.reopened?.[id] || 0;
+    const linked = extra(p);
+    bridge?.keepPlaying(p, linked);
+    for (const id of linked) {
+      const gen = room.voiceSource(id)?.gen || bridge?.movingGen(id) || 0, bump = v.reopened?.[id] || 0;
       more.push([id, gen < 0 ? gen - bump : gen + bump]);
     }
     for (const key in v.reopened) {
@@ -129,7 +132,7 @@ export function sendVenueAudience(room, { groups, byId, studio, extra }) {
     const fields = { ...(room.aquarium ? { zone: pokerSuites.zoneOf(p) } : {}),
       ...(listeners === undefined ? {} : { listeners }), ...(ears ? { ears } : {}) };
     if (group.rail.length) {
-      const rail = group.rail.filter(id => !voiceLinked(room.links, p.id, id));
+      const rail = group.rail.filter(id => !voiceLinked(room.audibleLinks || room.links, p.id, id));
       if (rail.length) fields.rail = rail;
     }
     if (group.near) fields.near = group.near;
