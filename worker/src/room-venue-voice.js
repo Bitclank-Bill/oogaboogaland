@@ -103,6 +103,7 @@ export function sendVenueAudience(room, { groups, byId, studio, extra }) {
     const v = p.voice;
     if (room.env.VOICE_ROOM_PILOT === "1") room.voiceMovement(p, room.motion?.assignment(p));
     bridge?.observe(p);
+    if (p.awaitingWelcome) continue;
     if (!v.sub) {
       p.commonVoice = null;
       if (p.sent !== "" && room.send(p.ws, { t: "voice", peers: [], gens: [] })) p.sent = "";

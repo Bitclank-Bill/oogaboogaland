@@ -1811,6 +1811,9 @@ export class Room extends DurableObject {
       p.bedroomPending = p.linksPaused = true;
     } else if (this.venue) p.zone = this.venue === "timechain-sphere" ? DOOR_ZONE : "none";
     if (this.arrivals) p.nextArrival = crypto.randomUUID();
+    // A roster refresh can flush voice while admission is awaiting a
+    // transfer. An empty plan before welcome would silence the carried MIDs.
+    if (arrival && source && source !== this.ctx.id.name) p.awaitingWelcome = true;
     const kept = this.pmAccounts.get(p.id);
     if (kept) p.pm.blocked = kept.blocked.slice();
     if (this.authority) {
@@ -1894,6 +1897,7 @@ export class Room extends DurableObject {
 
   // Everything a page hears as its socket opens, a new record's or a resumed one's (`resumed`, its voice kept).
   welcome(p, resumed) {
+    p.awaitingWelcome = false;
     p.lighting = null;
     const server = p.ws, others = [];
     if (this.venueRoster) this.venueRoster.welcome(p);
@@ -3482,7 +3486,7 @@ export class Room extends DurableObject {
     bridge.changed();
   }
   siteLinkRefresh() { return this.siteBridge()?.refresh(); }
-  siteVersions() { return this.siteBridge()?.versions() || []; }
+  siteVersions(listenerRoom) { return this.siteBridge()?.versions(listenerRoom) || []; }
   sitePublications(id, owner, requests) { return this.siteBridge()?.publications(id, owner, requests) || []; }
 
   transferVoiceWelcome(p) {
@@ -3549,6 +3553,7 @@ export class Room extends DurableObject {
     for (const p of this.players.values()) {
       if (this.env?.VOICE_ROOM_PILOT === "1") this.voiceMovement(p, this.motion?.assignment(p));
       this.siteBridge()?.observe(p);
+      if (p.awaitingWelcome) continue;
       const peers = desired.get(p.id) || [];
       this.voiceBridge?.keepPlaying(p, peers);
       const reopened = p.voice.reopened || {}, gens = peers.map((id) => { const gen = this.voiceSource(id)?.gen || this.voiceBridge?.movingGen(id) || 0;

@@ -57,14 +57,28 @@ export function siteVoice(room) {
         !p.linksPaused && !p.call && seated(p))
       beginMove(p.id, name, destination, transfer);
   }
-  function beginMove(id, from, to, transfer) {
+  // A close with "travel" can reach the directory before the new socket
+  // reaches the other floor. Only the other floor needs the deadline. It
+  // must still match this generation against its own live subscription.
+  function liftNotice(p) {
+    const move = moving.get(p.id);
+    if (move?.held === p && p.held && !p.linksPaused && seated(p) && ready &&
+        move.until > Date.now() && move.gen === sourceGen(p))
+      return { id: p.id, from: name, to: move.to, gen: move.gen, until: move.until };
+  }
+  function beforeDeparture(notice) {
+    if (notice.to === name && notice.from === otherFloor && notice.until > Date.now() &&
+        routes().get(notice.id)?.gen === notice.gen)
+      beginMove(notice.id, otherFloor, name, null, notice.until);
+  }
+  function beginMove(id, from, to, transfer, until = transfer?.until ?? Date.now() + 6000) {
     if (!otherFloor || !ready || room.env.VOICE_TRANSFER !== "1" ||
         !(from === name && to === otherFloor || from === otherFloor && to === name)) return;
     const route = routes().get(id);
     if (from !== name && (route?.source !== from || route.paused)) return;
     const held = from === name && !transfer ? room.players.get(id) : null;
     const gen = from === name ? sourceGen(room.players.get(id)) : route.gen;
-    if (moving.size >= room.capacity) return;
+    if (moving.size >= room.capacity || from !== name && moving.has(id)) return;
     const listeners = new Map(), hearing = new Map();
     for (const other of room.links.get(id) || []) {
       const p = room.players.get(other);
@@ -87,7 +101,7 @@ export function siteVoice(room) {
     }
     if (!listeners.size && !hearing.size && !held) return;
     forgetMove(id);
-    const move = { from, to, gen, listeners, hearing, held, transfer, until: transfer?.until ?? Date.now() + 6000 };
+    const move = { from, to, gen, listeners, hearing, held, transfer, until };
     moving.set(id, move);
     move.timer = setTimeout(() => forgetMove(id, true), Math.max(0, move.until - Date.now()));
   }
@@ -225,7 +239,7 @@ export function siteVoice(room) {
     }
     if (!groups.size) return;
     const jobs = [...groups].map(async ([source, ids]) => {
-      const versions = await bounded(remote(source).siteVersions());
+      const versions = await bounded(remote(source).siteVersions(name));
       for (const row of versions) if (ids.has(row.id)) live.set(row.id, row);
       checked.add(source);
     });
@@ -236,8 +250,10 @@ export function siteVoice(room) {
       for (const [mid, id] of Object.entries(v.mids || {})) {
         const route = routes().get(id), verified = live.get(id);
         if (!groups.get(route?.source)?.has(id) || room.players.has(id)) continue;
-        if (verified && route.gen === verified.gen && hears(p, verified, ready ? room.links : null)) continue;
-        if (!verified && checked.has(route.source) && moving.get(id)?.from === route.source && continuing(p, id, mid)) continue;
+        if (verified?.lift) beforeDeparture(verified.lift);
+        else if (verified && route.gen === verified.gen && hears(p, verified, ready ? room.links : null)) continue;
+        if ((!verified || verified.lift) && checked.has(route.source) && moving.get(id)?.from === route.source &&
+            continuing(p, id, mid)) continue;
         closed.push(mid);
         const counts = v.reopened ||= {};
         counts[id] = (counts[id] || 0) + 1;
@@ -348,10 +364,15 @@ export function siteVoice(room) {
     return result;
   }
 
-  function versions() {
+  function versions(listenerRoom) {
     const rows = [];
-    for (const p of room.players.values()) if (local(p) && sourceGen(p)) {
-      rows.push({ id: p.id, gen: sourceGen(p), outside: outside(p), paused: !!p.linksPaused });
+    for (const p of room.players.values()) {
+      if (local(p) && sourceGen(p)) rows.push({ id: p.id, gen: sourceGen(p), outside: outside(p), paused: !!p.linksPaused });
+      else if (p.held && otherFloor && listenerRoom === otherFloor) {
+        // The five-second liveness check can beat even the roster update.
+        const lift = liftNotice(p);
+        if (lift) rows.push({ id: p.id, lift });
+      }
     }
     return rows;
   }
@@ -437,5 +458,5 @@ export function siteVoice(room) {
     if (reply && room.players.get(p.id) === p) room.sendLinks(p, reply.refused, reply.all, reply.n);
   }
   return { summary, observe, plan, listeners, resolve, publications, versions, changed, refresh, link, invalidate, allocated, prepareTransfer,
-    holdSpeaker, beginMove, finishMove, forgetMove, keepPlaying, movingGen, continuing };
+    holdSpeaker, liftNotice, beforeDeparture, beginMove, finishMove, forgetMove, keepPlaying, movingGen, continuing };
 }

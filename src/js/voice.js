@@ -1575,10 +1575,18 @@
     if (!BL.net.state.voiceTransfer || BL.net.state.room !== "live" || !stats.enabled || stats.joining || passive || recover || !subPc ||
         requests.size || BL.net.state.voiceElsewhere || crossingTimer) return false;
     const keep = id => linked.has(id) && !BL.bedroomSession?.paused(id);
+    // A linked partner who only listens contributes to the Room's listener
+    // count but has no publication in desired. Drop unrelated floor ears.
+    let listening = false;
+    if (listenerCount > desired.length) for (const id of linked) {
+      if (!keep(id) || wantedGen.has(id)) continue;
+      const peer = BL.net.remotes.get(id), audio = BL.net.state.siteRoster?.rows?.get(id)?.audio;
+      if (peer ? peer.voice && !peer.call : (audio & 10) === 2) { listening = true; break; }
+    }
     desired = desired.filter(keep);
     for (const id of wantedGen.keys()) if (!keep(id)) wantedGen.delete(id);
     for (const [id, s] of subs) if (!keep(id)) hear(s, false);
-    listenerCount = null;
+    listenerCount = listening ? desired.length + 1 : null;
     gate();
     crossingTimer = window.setTimeout(() => restart(), 6000);
     return true;

@@ -122,6 +122,10 @@ export async function acceptTransfer(room, p, arrival, source) {
   let adopted = false;
   try {
     if (!live() || !await bounded(from.finishVoiceTransfer(p.id, claim.ticket))) return;
+    // A lone talker may have only linked listeners. Give their count a
+    // chance to reach the first plan too, without requiring a receive MID.
+    if (!claim.keep.length && v.pub && (room.casino || room.aquarium) && !p.linksPaused)
+      await room.siteBridge().prepareTransfer(p);
     if (claim.keep.length) {
       if (p.linksPaused || !await room.siteBridge().prepareTransfer(p) || !live() || p.linksPaused) return;
       const sources = new Map();

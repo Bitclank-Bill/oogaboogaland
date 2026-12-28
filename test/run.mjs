@@ -57363,6 +57363,19 @@ const voiceHearingChecks = async () => {
     carrying && during === "1,0" && lift.levels([2]) === "1" && lift.track.enabled &&
     lift.ops.filter(op => op === "pull").length === 1 && lift.captures === 1, JSON.stringify({ during, ops: lift.ops }));
   lift.V.dispose();
+  const solo = rig(false);
+  solo.state.voiceTransfer = true;
+  solo.state.zone = "emberden-aquarium";
+  solo.linked.add(2);
+  solo.remotes.get(2).voice = true;
+  await solo.V.enable(); solo.V.setPeers([], [], 1); await settle();
+  const talking = solo.V.crossing(solo.linked) && solo.track.enabled;
+  solo.V.resumed([], true);
+  solo.V.setPeers([], [], 1); solo.linked.clear();
+  const alone = solo.V.crossing(solo.linked) && !solo.track.enabled;
+  record("regression: the only speaker keeps sending to a linked listener in the lift and drops unlinked listeners",
+    talking && alone && solo.captures === 1, JSON.stringify({ talking, alone }));
+  solo.V.dispose();
   // Overhearing: standing in the main island's public conversation, a page that has not joined voice opens a receive
   // session by itself, marked passive for the room, after a first gesture; it captures nothing, reads as no voice state,
   // follows the environment's mute, gives way to Join voice and comes back after Leave voice.
