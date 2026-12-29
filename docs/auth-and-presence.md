@@ -174,8 +174,8 @@ The optional [cross-Room voice bridge](voice-coordinator.md#voice-across-island-
 | client → room | `"ping"` every 10 s | answered `"pong"` without waking the room |
 | room → client | `welcome { you, players, tickHz, now, loopEpoch, host, followers, resume, resumed? }` | on connect (`resume`, the key for taking the record back after a lost socket; `resumed`, it was: Held over a lost socket, below): everyone else, their last pose, jetpack (`j`) and weapon (`w`), whether each is in voice (`voice`) and muted (`muted`), and their health (`hp`, `ko`) |
 | room → client | `chat-history { messages }` | right after `welcome`: the chat lines the room still holds, oldest first, at most 100 |
-| room → client | `chalk-board { marks, editor }` | right after `chat-history`: the chalkboard as the room holds it and who holds it (0 for nobody); also to a holder whose edit did not apply |
-| room → client | `chalk-lock { id }`, `chalk { id, k, ... }`, `chalk-refused { why, name? }` | who holds the chalkboard now, to everyone; the holder's edit, to everyone else; a refused take (`away`, `busy` with the holder's name, `wait`) |
+| room → client | `chalk-board { marks, editor, from? }` | right after `chat-history`: the chalkboard as the room holds it and who holds it (0 for nobody); also to a holder whose edit did not apply |
+| room → client | `chalk-lock { id, from? }`, `chalk { id, k, ... }`, `chalk-refused { why, name? }` | who holds the chalkboard now, to everyone; the holder's edit, to everyone else; a refused take (`away`, `busy` with the holder's name, `wait`) |
 | room → client | `wallet { k, w }`, `wallet { k: "blast", id, u }`, `wallets { list }` | another player's wallet event, to their zone alone; on entering a DSB zone, the live wallets there |
 | room → client | `chat { id, at, login, name, text }` | a chat line, to everyone (the speaker too) |
 | room → client | `join { p }`, `leave { id, reason }`, `body { id, name }` | the roster changing |
@@ -875,7 +875,8 @@ homes the module is off and the Room keeps these things itself.
   is handed back. `island` stores who holds which seat (`farSeats`: seat, player id, name, home) until it is given back. While
   any is stored it asks that home once a minute whether the player still sits there. No history is kept.
 - **The chalkboard** is stored on `island` alone. A home given the whole board ends the line being drawn, so every page
-  starts the next one together. A board a home stored for itself before is not used.
+  starts the next one together. `from`, how many marks stood before the writer began, goes with it, so Backspace still
+  reaches what they typed before. A board a home stored for itself before is not used.
 - **When `island` does not answer** within 3 s, a cabinet or the chalk is refused and the page can try again. Walking,
   talking and playing do not depend on it.
 

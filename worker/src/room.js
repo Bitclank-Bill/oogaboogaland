@@ -1982,7 +1982,7 @@ export class Room extends DurableObject {
       if (this.venue === "dsb-studio" && p.zone === STUDIO_ZONE) this.sendStudio(p);
     } else {
       this.sendCabinets(server);
-      this.send(server, { t: "chalk-board", marks: this.chalk.marks, editor: this.chalkEditor ? this.chalkEditor.id : 0 });
+      this.send(server, { t: "chalk-board", marks: this.chalk.marks, editor: this.chalkEditor ? this.chalkEditor.id : 0, from: this.chalkEditor?.session.from });
       audienceRoom.welcome(this, p);
       duel.welcome(this, p);
     }

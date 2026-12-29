@@ -90,8 +90,8 @@ function world(t) {
 const drawn = x => {
   let board, session;
   for (const m of x.ws.sent) {
-    if (m.t === "chalk-board") { board = CHALK.board(CHALK.restore(m.marks)); session = CHALK.session(board); }
-    else if (m.t === "chalk-lock") session = CHALK.session(board);
+    if (m.t === "chalk-board") { board = CHALK.board(CHALK.restore(m.marks)); session = CHALK.session(board, m.from); }
+    else if (m.t === "chalk-lock") session = CHALK.session(board, m.from);
     else if (m.t === "chalk") CHALK.apply(board, CHALK.parse({ v: CHALK.VERSION, ...m }), session);
   }
   return board.marks;
@@ -302,12 +302,36 @@ test("rule: a home that missed a stroke, and one whose `island` restarted, get t
   d.now(chalk("take"));
   assert.deepEqual(d.heard("chalk-refused").at(-1), { t: "chalk-refused", why: "wait" });
   await w.settle();
-  await b.say(chalk("drop"));
+  b.room().chalkMessage(b.p, chalk("drop"));
+  await w.settle();
+  await d.go();
   // Gone before the answer to their take, and nobody else on that home to hand it back.
   w.tick(1100);
   b.now(chalk("take"));
   await b.go();
   assert.equal(w.rooms.get("island").chalkEditor, null);
+});
+
+test("rule: Backspace still takes back what was typed before a home opened or `island` restarted", async t => {
+  const w = world(t), a = await w.join(1, "island:1");
+  await a.board();
+  await a.say(chalk("take"));
+  await a.say(chalk("type", { c: [["h", 500, 500], ["i", 520, 500], ["!", 540, 500]] }));
+  const b = await w.join(2, "island:2"), boards = a.heard("chalk-board").length;
+  await a.say(chalk("back"));
+  assert.equal(a.heard("chalk-board").length, boards, "the writer's page is not put back");
+  assert.equal(drawn(b).length, CHALK.initial().length + 2, "and a page on the new home takes it back too");
+  w.rooms.get("island").chalkSave();
+  await w.settle();
+  w.tick(1000);
+  await w.open("island");
+  a.room().shared.sweep();
+  await w.settle();
+  await a.say(chalk("back"));
+  for (const marks of [w.rooms.get("island").chalk.marks, drawn(b)]) assert.equal(marks.length, CHALK.initial().length + 1);
+  await a.say(chalk("back"));
+  await a.say(chalk("back"));
+  assert.deepEqual(structuredClone(w.rooms.get("island").chalk.marks), CHALK.initial(), "and no further than they began");
 });
 
 test("regression: Tess keeps one queue for every home (#1993)", async t => {

@@ -108,7 +108,9 @@
     if (op.k === "wipe") return op.to === "clean" || op.to === "original" ? { k: "wipe", to: op.to } : null;
     return null;
   };
-  const session = (b) => ({ open: -1, from: b.marks.length });
+  // `from`: how many marks stood before the writer began, where the room says so with a board they are part way through.
+  // Backspace reaches no further back.
+  const session = (b, from) => ({ open: -1, from: Number.isSafeInteger(from) && from >= 0 ? Math.min(from, b.marks.length) : b.marks.length });
   // Applies a parsed edit to the board in place; null when it applied, else why not. Text frames that would pass
   // either capacity limit are refused before changing the board or session; drawing stops at its point limits.
   const apply = (b, op, s) => {

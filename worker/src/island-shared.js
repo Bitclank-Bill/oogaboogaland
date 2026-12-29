@@ -139,14 +139,14 @@ function owner(room, tools) {
       const now = Date.now();
       if (now - sweptAt >= RESYNC_MS) { sweptAt = now; room.background(tools.chats.sweep(room)); room.background(readHomes()); }
       // This Room slept and forgot who was writing. Their home has not.
-      if (holder && known !== epoch && !room.chalkEditor) room.chalkEditor = { ...holder, guest: home, session: tools.CHALK.session(room.chalk), at: now };
+      if (holder && known !== epoch && !room.chalkEditor) room.chalkEditor = { id: holder.id, display: holder.display, guest: home, session: tools.CHALK.session(room.chalk, holder.from), at: now };
       const e = room.chalkEditor, reply = { epoch, seq, chatSeq, chats: [...room.chatRosters || []] };
       if (chalk === null) return reply;
       // A page given the whole board starts from no open line, so the writer's line ends here for everyone. Their next
       // point is answered with the board, as any edit is that does not follow. A home that woke, or last heard an owner
       // before this one, can have the same board and pages that do not.
       const whole = known !== epoch || print(room.chalk.marks) !== chalk;
-      if (e && whole) e.session = tools.CHALK.session(room.chalk);
+      if (e && whole) e.session.open = -1;
       return { ...reply, editor: e && { id: e.id, home: e.guest, session: { ...e.session } }, ...(whole ? { marks: room.chalk.marks } : {}),
         tess: tools.tess.whole(room), seats: seatRows(), wallets: [...room.farWallets].filter(([, far]) => far.home !== home) };
     },
@@ -256,6 +256,8 @@ function home(room, tools) {
   }
 
   function begin(reply) {
+    // Everyone left meanwhile. The next arrival reads it afresh.
+    if (!room.players.size) { last = null; return; }
     last = { epoch: known = reply.epoch, seq: whole ? reply.seq : reply.chatSeq };
     const chats = new Map(reply.chats);
     room.chatsReading = true;
@@ -275,11 +277,12 @@ function home(room, tools) {
     if (reply.marks) room.chalk = tools.CHALK.board(structuredClone(reply.marks));
     const p = room.players.get(id), waiting = !!p?.chalkAsked;
     editorIs(id, e?.home, e ? { ...e.session } : undefined);
-    if (reply.marks) room.broadcast({ t: "chalk-board", marks: room.chalk.marks, editor: id });
+    const from = e?.session.from;
+    if (reply.marks) room.broadcast({ t: "chalk-board", marks: room.chalk.marks, editor: id, from });
     // After the board too: a page that asked for the chalk opens it on this alone.
-    if (reply.marks || was !== id) room.broadcast({ t: "chalk-lock", id });
+    if (reply.marks || was !== id) room.broadcast({ t: "chalk-lock", id, from });
     // They let go and took it again while this home heard neither. To them alone: a lock ends every page's open line.
-    else if (waiting && !p.held) room.send(p.ws, { t: "chalk-lock", id });
+    else if (waiting && !p.held) room.send(p.ws, { t: "chalk-lock", id, from });
     tessIs(reply.tess);
     seatsAre(reply.seats);
     walletsAre(reply.wallets);
@@ -298,7 +301,7 @@ function home(room, tools) {
       try {
         const e = room.chalkEditor, p = e && room.players.get(e.id);
         begin(await bounded(island().sharedSync(name, whole ? { known, chalk: print(room.chalk.marks),
-          holder: p && !e.dropped ? { id: p.id, display: p.display || p.login } : null } : {})));
+          holder: p && !e.dropped ? { id: p.id, display: p.display || p.login, from: e.session.from } : null } : {})));
       } catch { last = null; }
       syncing = null;
       const waited = held;
@@ -347,7 +350,8 @@ function home(room, tools) {
     } finally { asking = false; }
   }
   function ask(a) {
-    if (asks.length >= ASKS) return false;
+    // Letting go always fits: at most one a player, and without it the board stays taken.
+    if (asks.length >= ASKS && a.m.k !== "drop") return false;
     asks.push(a);
     if (!asking) room.background(sendAsks());
     return true;
