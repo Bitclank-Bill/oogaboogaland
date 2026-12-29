@@ -118,10 +118,16 @@ test("rule: a listener crossing the crowd stays within the limit on voice reques
   assert.ok(requests <= 100, requests + " requests");
 });
 
-test("rule: every release limits each listener to the nearest 24 voices", () => {
+test("rule: every release keeps the number of nearest voices its config gives, or 0 for everyone", () => {
   const sha = "a".repeat(40), venues = ["casino", "arcade", "studio", "sphere", "hq"];
-  for (const env of ["staging", "production"]) for (const profile of [{ mode: "roster" }, ...["partitioned", "drain"].map(mode => ({ mode, siteLimit: 128, capacity: 128, venues }))]) {
-    assert.equal(readJsonc(new URL(`../../wrangler.${env}.jsonc`, import.meta.url)).vars.VOICE_NEAREST, "24", env);
-    assert.equal(releaseConfigs(env, { ...profile, sha }, { sha }).island.vars.VOICE_NEAREST, "24", `${env} ${profile.mode}`);
+  for (const env of ["staging", "production"]) {
+    const config = () => readJsonc(new URL(`../../wrangler.${env}.jsonc`, import.meta.url));
+    // "0" has to pass too: playing everyone is the way back from a voice problem.
+    assert.match(config().vars.VOICE_NEAREST ?? "missing", /^(0|[1-9]\d*)$/, env);
+    for (const profile of [{ mode: "roster" }, ...["partitioned", "drain"].map(mode => ({ mode, siteLimit: 128, capacity: 128, venues }))]) for (const value of ["0", "24"]) {
+      const base = config();
+      base.vars.VOICE_NEAREST = value;
+      assert.equal(releaseConfigs(env, { ...profile, sha }, { sha, base }).island.vars.VOICE_NEAREST, value, `${env} ${profile.mode}`);
+    }
   }
 });
