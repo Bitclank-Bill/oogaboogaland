@@ -71,12 +71,14 @@ function world(t) {
     await room.openPlayer({ url: "https://island.invalid/room", headers: new Headers() }, { id, login: "ooga" + id, display: "Ooga " + id, contributor: true });
     const ws = room.accepted[at], p = room.players.get(id);
     Object.assign(p, { body: "fixture-" + id, zone, inHub: true });
-    const a = { id, p, ws, room: () => rooms.get(home),
-      say: async m => { t.mock.timers.tick(1100); room.handleMessage(ws, JSON.stringify(m)); await settle(); },
-      now: m => room.handleMessage(ws, JSON.stringify(m)),
+    // The Room and record as they are now: a home that woke is a new object.
+    const here = () => rooms.get(home);
+    const a = { id, ws, room: here, get p() { return here().players.get(id); },
+      say: async m => { t.mock.timers.tick(1100); here().handleMessage(ws, JSON.stringify(m)); await settle(); },
+      now: m => here().handleMessage(ws, JSON.stringify(m)),
       heard: type => ws.sent.filter(m => m.t === type),
-      board: async () => { Object.assign(p, { x: CHALK.AT.x + CHALK.AT.frontX, y: CHALK.AT.y, z: CHALK.AT.z + CHALK.AT.frontZ }); },
-      go: async () => { room.webSocketClose(ws, 1000, "", true); room.drop(p, "left"); await settle(); } };
+      board: async () => { Object.assign(a.p, { body: "fixture-" + id, x: CHALK.AT.x + CHALK.AT.frontX, y: CHALK.AT.y, z: CHALK.AT.z + CHALK.AT.frontZ }); },
+      go: async () => { const r = here(), p = a.p; r.webSocketClose(ws, 1000, "", true); if (r.players.get(id) === p) r.drop(p, "left"); await settle(); } };
     await settle();
     return a;
   }
@@ -265,6 +267,42 @@ test("rule: a home that missed a stroke, and one whose `island` restarted, get t
   await w.settle();
   assert.equal(w.rooms.get("island").chalkEditor, null);
   assert.equal(b.heard("chalk-lock").at(-1).id, 0);
+  // Let go, unheard here, and `island` restarts: the chalk is not given back to who left it.
+  await b.say(chalk("take"));
+  w.down.add("island:2");
+  await b.say(chalk("drop"));
+  w.down.delete("island:2");
+  w.rooms.get("island").chalkSave();
+  await w.settle();
+  w.tick(1000);
+  await w.open("island");
+  b.room().shared.sweep();
+  await w.settle();
+  assert.equal(w.rooms.get("island").chalkEditor, null);
+  // Reset while a home sleeps with a page open: it wakes with the original too, and its page must hear of it.
+  await a.board();
+  await a.say(chalk("take"));
+  assert.ok(drawn(b).length > CHALK.initial().length);
+  w.down.add("island:2");
+  await a.say(chalk("wipe", { to: "original" }));
+  await a.say(chalk("drop"));
+  w.down.delete("island:2");
+  await w.wake("island:2");
+  assert.deepEqual(drawn(b), CHALK.initial());
+  // More waiting for `island` than a home holds: a take is answered, so the page can ask again.
+  const d = await w.join(4, "island:2");
+  await d.board();
+  await b.board();
+  w.tick(1100);
+  for (let i = 0; i < 70; i++) {
+    b.p.chalkBucket = null;
+    b.p.seenAt = Date.now();
+    b.room().chalkMessage(b.p, chalk("take"));
+  }
+  d.now(chalk("take"));
+  assert.deepEqual(d.heard("chalk-refused").at(-1), { t: "chalk-refused", why: "wait" });
+  await w.settle();
+  await b.say(chalk("drop"));
   // Gone before the answer to their take, and nobody else on that home to hand it back.
   w.tick(1100);
   b.now(chalk("take"));
@@ -337,6 +375,22 @@ test("regression: every home and venue shows the hosted chats, and only those re
   assert.equal(b.heard("chat-summary").at(-1).listeners, 0);
   assert.equal(b.heard("chat-online").at(-1).n, 0);
   assert.deepEqual(b.heard("chat-people").at(-1).people, []);
+  // Two chats at once: a page is given everyone's names together, never one chat's and then the other's.
+  const other = "b".repeat(16), who = (id, login) => [{ id, login, display: login, speaking: false }];
+  say("One", 1, 1, ["x:7"], who("x:7", "guest"));
+  island.chatMembers(other, "Two", 1, 1, ["x:8"], who("x:8", "visitor"));
+  await w.settle();
+  const names = x => x.heard("chat-people").map(m => m.people.map(p => p.login).join());
+  const fresh = await w.join(4, "island:4"), told = names(b).length;
+  assert.deepEqual(names(fresh), ["guest,visitor"]);
+  await w.wake("island:2");
+  assert.deepEqual(names(b).slice(told), ["guest,visitor"]);
+  // Empty, then someone new after both have ended.
+  await fresh.go();
+  say("", 0, 0, []); island.chatMembers(other, "", 0, 0, []);
+  await w.settle();
+  const next = await w.join(5, "island:4");
+  assert.equal(next.heard("welcome")[0].chatPeople, undefined, "a welcome names nobody from a chat that is over");
   // Nobody left in the venue: told once, then left asleep.
   await v.go();
   say("Again", 1, 0, []); await w.settle();

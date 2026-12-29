@@ -2814,6 +2814,7 @@ export class Room extends DurableObject {
       if (this.venueRoster) this.venueRoster.leave(p);
       else this.broadcast({ t: "leave", id: p.id, reason });
       chatMembersRoom.players(this);
+      if (this.shared?.home && !this.players.size) this.shared.emptied();
     });
     step("host", () => this.electHost());
     step("voices", () => this.updateVoice());
@@ -4164,7 +4165,11 @@ export class Room extends DurableObject {
       // Until `island` says who holds it. A page that is already writing waits for nothing.
       p.chalkAsked = msg.k === "take" || !holding || !!editor.dropped;
       if (holding && msg.k === "take") editor.dropped = false;
-      return this.shared.chalk(p, msg);
+      if (!this.shared.chalk(p, msg) && msg.k === "take") {
+        p.chalkAsked = false;
+        this.send(p.ws, { t: "chalk-refused", why: "wait" });
+      }
+      return;
     }
     const other = editor && editor.id !== p.id ? editor.guest ? editor : this.players.get(editor.id) : null, taken = !!other && now - editor.at < CHALK_IDLE_MS;
     if (msg.k === "take") {

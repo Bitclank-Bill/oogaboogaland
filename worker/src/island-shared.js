@@ -143,8 +143,9 @@ function owner(room, tools) {
       const e = room.chalkEditor, reply = { epoch, seq, chatSeq, chats: [...room.chatRosters || []] };
       if (chalk === null) return reply;
       // A page given the whole board starts from no open line, so the writer's line ends here for everyone. Their next
-      // point is answered with the board, as any edit is that does not follow.
-      const whole = print(room.chalk.marks) !== chalk;
+      // point is answered with the board, as any edit is that does not follow. A home that woke, or last heard an owner
+      // before this one, can have the same board and pages that do not.
+      const whole = known !== epoch || print(room.chalk.marks) !== chalk;
       if (e && whole) e.session = tools.CHALK.session(room.chalk);
       return { ...reply, editor: e && { id: e.id, home: e.guest, session: { ...e.session } }, ...(whole ? { marks: room.chalk.marks } : {}),
         tess: tools.tess.whole(room), seats: seatRows(), wallets: [...room.farWallets].filter(([, far]) => far.home !== home) };
@@ -257,15 +258,18 @@ function home(room, tools) {
   function begin(reply) {
     last = { epoch: known = reply.epoch, seq: whole ? reply.seq : reply.chatSeq };
     const chats = new Map(reply.chats);
-    for (const chat of [...room.chatRosters?.keys() || []]) if (!chats.has(chat)) chatIs(chat, null);
-    for (const [chat, e] of chats) chatIs(chat, e);
+    room.chatsReading = true;
+    try {
+      for (const chat of [...room.chatRosters?.keys() || []]) if (!chats.has(chat)) chatIs(chat, null);
+      for (const [chat, e] of chats) chatIs(chat, e);
+    } finally { room.chatsReading = false; }
     // Its pages may still hold the number and names from before it slept.
     if (woken) {
       woken = false;
       room.chatOnline = undefined;
       room.chatPeopleSig = "";
-      tools.chats.players(room);
     }
+    tools.chats.players(room);
     if (!whole) return;
     const was = room.chalkEditor?.id || 0, e = reply.editor, id = e?.id || 0;
     if (reply.marks) room.chalk = tools.CHALK.board(structuredClone(reply.marks));
@@ -294,7 +298,7 @@ function home(room, tools) {
       try {
         const e = room.chalkEditor, p = e && room.players.get(e.id);
         begin(await bounded(island().sharedSync(name, whole ? { known, chalk: print(room.chalk.marks),
-          holder: p ? { id: p.id, display: p.display || p.login } : null } : {})));
+          holder: p && !e.dropped ? { id: p.id, display: p.display || p.login } : null } : {})));
       } catch { last = null; }
       syncing = null;
       const waited = held;
@@ -369,6 +373,13 @@ function home(room, tools) {
     home: true, whole, receive, here, pushSeats,
     // Someone is in: the first one into an empty or woken home has everything read again.
     arrived() { if (!last || room.players.size === 1) room.background(sync()); },
+    // The last one is out. The next arrival's welcome must not name anyone from a chat that has ended since.
+    emptied() {
+      last = null;
+      woken = true;
+      room.chatRosters = new Map();
+      tools.chats.keep(room);
+    },
     sweep() { if (room.players.size) room.background(sync()); },
     chalk(p, m) {
       if (ask({ kind: "chalk", id: p.id, name: p.display || p.login, m, behind: !!p.chalkBehind })) p.chalkBehind = false;

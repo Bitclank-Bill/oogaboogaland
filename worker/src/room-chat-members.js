@@ -122,7 +122,8 @@ export const chatMembersRoom = {
     if (room.shared?.owner) room.shared.cast("chat", [chat, e]);
     room.roster?.changed();
     if (on(room) && shown) room.broadcast(message(chat, e));
-    chatMembersRoom.players(room);
+    // Several chats read at once are named together: one list after each would say who is in which.
+    if (!room.chatsReading) chatMembersRoom.players(room);
     return { ok: true };
   },
   /** The island's players or a chat's word changed: every page hears the number in chats when it moves. */
