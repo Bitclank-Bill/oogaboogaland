@@ -1016,6 +1016,29 @@ test("regression: a failed link read keeps the links it has for a while, closes 
   main.room.linkRevision = revision;
   await wait(8000);
   assert.deepEqual(heard(), [2], "back with nobody arriving or linking");
+  // The withdrawal's own notice was lost: a routine check sees a new revision, and cannot read what is behind it.
+  const snapshot = main.room.linkSnapshot.bind(main.room);
+  main.room.linkSnapshot = down;
+  main.room.linkVersion = null;
+  await room.siteBridge().refresh(true);
+  assert.deepEqual(heard(), [], "proof of a change is news of it");
+  main.room.linkSnapshot = snapshot;
+  await wait(1000);
+  assert.deepEqual(heard(), [2]);
+  // A snapshot older than a withdrawal, still on its way when an arrival's check gives up.
+  let deliver;
+  main.room.linkVersion = null;
+  main.room.linkSnapshot = () => new Promise(resolve => { deliver = resolve; });
+  const arriving = room.siteBridge().arrive(room.players.get(1));
+  await settle();
+  t.mock.timers.tick(2000);
+  await arriving;
+  deliver([[1, [2]], [2, [1]]]);
+  await settle();
+  assert.deepEqual(heard(), [], "never installed late");
+  main.room.linkSnapshot = snapshot;
+  await wait(4000);
+  assert.deepEqual(heard(), [2]);
   main.room.linkRevision = down;
   assert.equal(await room.siteLinkRefresh(), false);
   assert.deepEqual(heard(), [], "told of a change it cannot read, a Room keeps nothing");

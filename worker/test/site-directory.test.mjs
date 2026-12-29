@@ -444,7 +444,8 @@ test("regression: one silent Room costs the other Rooms neither its players nor 
   assert.deepEqual([arcade.sent.at(-1).full, arcade.sent.at(-1).changes.length], [true, 3]);
 });
 
-test("contract: the directory coalesces invalidations, retries missing sources and advances after a wake", async () => {
+test("contract: the directory coalesces invalidations, retries missing sources and advances after a wake", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 100000 });
   const { up, down } = fixture();
   up.players.set(1, player(1, "outside"));
   const timers = [], stored = new Map();
@@ -508,7 +509,10 @@ test("contract: the directory coalesces invalidations, retries missing sources a
   down.rosterView = () => { throw new Error("unavailable"); };
   next.changed("emberden-aquarium");
   for (const delay of [500, 1000, 2000, 4000]) await run(delay);
-  assert.equal(timers.length, 0, "no background polling after the retry budget");
+  assert.equal(next.directory.rows.size, 1);
+  t.mock.timers.setTime(120000);
+  await run(20000);
+  assert.equal(timers.length, 0, "no background polling after the retry budget, and one last to drop the rows it kept");
   down.rosterView = read;
   down.players.set(8, player(8, "emberden-aquarium"));
   next.changed("island");

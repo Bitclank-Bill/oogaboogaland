@@ -49,6 +49,13 @@ export class Directory {
   suspect(name) { if (!this.repair.has(name)) this.repair.set(name, Date.now()); }
   wait(name) { return this.repair.has(name) ? Math.min(this.timeout, SUSPECT_MS) : this.timeout; }
 
+  // How long until the last of the silent Rooms' kept rows are due to go, or 0.
+  keeping(now = Date.now()) {
+    let left = 0;
+    for (const [name, since] of this.repair) if (this.views.has(name)) left = Math.max(left, since + KEEP_MS - now);
+    return left;
+  }
+
   invalidate(name) {
     if (!this.sources.includes(name)) return false;
     this.dirty.add(name);

@@ -91,7 +91,11 @@ export class SiteRoster extends DurableObject {
     finish(!whole && !!this.directory.lastBatch);
     // The next ordinary change goes out at its usual pace, and tries the failed Rooms again itself.
     if (this.directory.dirty.size) this.schedule();
-    else if (this.failures && this.failures <= 3) this.retry = setTimeout(() => this.begin()(), BATCH_MS << this.failures);
+    else if (this.failures) {
+      // Three retries, then one last to let go of the rows kept for a Room that is still silent.
+      const wait = this.failures <= 3 ? BATCH_MS << this.failures : this.directory.keeping();
+      if (wait) this.retry = setTimeout(() => this.begin()(), wait);
+    }
     await told;
   }
 }

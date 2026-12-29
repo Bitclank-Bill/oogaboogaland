@@ -448,7 +448,7 @@ Each internal RPC waits at most three seconds, or one for a Room that has just f
 batch number therefore orders both successful deliveries and failure notices, even on a retry with no visible
 change. Each Room also supplies a random identifier per wake so an old reply cannot populate a replacement
 relay. Neither value goes to the browser or storage. An unconfirmed delivery forces a fresh read and snapshot.
-After three automatic retries, the next ordinary change or sweep rechecks every suspect source. A failed
+After three automatic retries, and one last when the 20 seconds end, the next ordinary change or sweep rechecks every suspect source. A failed
 source read counts as a departure only once the 20 seconds are over. A missed acknowledgement cannot generate a duplicate notification.
 
 After a minute without a roster update, the next ordinary directory read has the Room send

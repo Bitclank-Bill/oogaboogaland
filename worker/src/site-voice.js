@@ -356,7 +356,11 @@ export function siteVoice(room) {
     await Promise.allSettled([...groups].map(async ([source, list]) => {
       let rows;
       try { rows = await bounded(remote(source).sitePublications(p.id, name, list, here)); } catch {
-        for (const { id } of list) if (routes().get(id)) silent.set(id, routes().get(id));
+        // Unless they have left it meanwhile, for a Room that may well answer.
+        for (const { id } of list) {
+          const route = routes().get(id);
+          if (route) (route.source === source ? silent : turned).set(id, route);
+        }
         return;
       }
       if (room.players.get(p.id) !== p || !local(p) || !p.voice.sub) return;
@@ -437,6 +441,8 @@ export function siteVoice(room) {
       const version = await bounded(island().linkRevision());
       if (seq !== read) return latest;
       if (!told && ready && known === version) return settled();
+      // The links have changed, whoever's notice was lost. Only reading them will do now.
+      told = true;
       // A Commons read shares linkRead. It can supersede the snapshot without
       // notifying the players. Retry once before treating the read as lost.
       for (let attempt = 0; ; attempt++) {
@@ -458,8 +464,9 @@ export function siteVoice(room) {
       failedAt ||= Date.now();
       clearTimeout(retryTimer);
       retryTimer = setTimeout(() => room.background(refresh(true)), RETRY_MS * (1 << Math.min(3, tries++)));
-      if (!told && ready && Date.now() - failedAt < KEEP_MS) return false;
+      // A snapshot still on its way is dropped either way: it may be older than the next one read.
       room.linkRead++;
+      if (!told && ready && Date.now() - failedAt < KEEP_MS) return false;
       ready = false;
       room.links.clear();
       room.enforceStudio();
@@ -477,6 +484,7 @@ export function siteVoice(room) {
     try { read = await bounded(refresh(true)) !== false; } catch { /* Too slow to wait for. */ }
     if (read || name === "island") return;
     known = undefined;
+    room.linkRead++;
     room.links.delete(p.id);
   }
   function invalidate() {

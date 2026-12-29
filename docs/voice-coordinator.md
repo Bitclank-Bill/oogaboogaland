@@ -53,8 +53,8 @@ revision with the copy held and reads the links again if it moved, before the we
 at most. Without an answer that player's own links stay closed there until the next good read.
 
 A Room that cannot read the links tries again after 1, 2, 4 and then every 8 seconds while anyone is there.
-A routine check that fails keeps the last links for 20 seconds. After news of a change the Room closes every
-link at once, because the news may be a withdrawal.
+A routine check that fails keeps the last links for 20 seconds. After news of a change, a notice or a new
+revision, the Room closes every link at once, because it may be a withdrawal.
 
 The registered public destinations include the casino, Sphere, Studio and Arcade. A linked Studio
 partner can listen remotely. A Studio publication requires current host authorization and the
