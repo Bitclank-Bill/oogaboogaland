@@ -2029,6 +2029,8 @@ export class Room extends DurableObject {
     clearTimeout(p.held.timer);
     const away = Date.now() - p.held.at;
     p.held = null;
+    // Its page may have changed place meanwhile. It sends its pose and its zone again, as a new connection does.
+    p.zoneTold = false;
     p.ws = server;
     if (this.socketHome) {
       p.seat = who.seat;
@@ -2289,6 +2291,8 @@ export class Room extends DurableObject {
     } else if (msg.t === "pose") {
       if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)
           || this.bedrooms && !this.bedrooms.admit(p, msg)) { meter?.refusedPose(); return; }
+      // A new connection's pose comes before its zone, which may not be the mainland the checks below take it for.
+      if (this.motion && !p.zoneTold) p.firstPose = { x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw };
       // No home can decide if the body, its pet or its broadcast eye may enter HQ.
       if (this.islandName && this.partitionedIsland) {
         if (fenced(p.zone, msg.x, msg.y, msg.z)) { meter?.refusedPose(); return; }
@@ -2298,8 +2302,6 @@ export class Room extends DurableObject {
       this.pressure?.pose(p, p.seenAt);
       meter?.pose(p, p.seenAt);
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
-      // A new connection's pose comes before its zone, which may not be the mainland the checks below take it for.
-      if (this.authority && !p.zoneTold) p.firstPose = { x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw };
       // All four bridges and the air off the rim share mainland coordinates.
       // Keep validating each step so returning inland isn't one long move.
       if (this.authority && (p.zone === "outside" || p.zone === "between")) this.authority.pose(p, msg);
@@ -2414,8 +2416,11 @@ export class Room extends DurableObject {
       // connection sends its pose first, then its first zone.
       if (!first && !BLEND.sameFrame(from, p.zone)) p.zoneSeq = p.poseSeq || 0;
       if (p.zone === "outside" || p.zone === "between") this.authority?.restore(p, from);
-      // Another land's coordinates were never the mainland's to correct: they stand where their page has them.
-      else if (first && spot && !fenced(p.zone, spot.x, spot.y, spot.z)) Object.assign(p, spot);
+      else {
+        if (from === "outside" || from === "between") this.authority?.leave(p, p.zone);
+        // Another land's coordinates were never the mainland's to correct: they stand where their page has them.
+        if (first && spot && !fenced(p.zone, spot.x, spot.y, spot.z)) Object.assign(p, spot);
+      }
       if (this.bedrooms) p.outsidePose = false;
       // A fresh connection sends its cached pose before its zone.
       if (p.bedroom) {

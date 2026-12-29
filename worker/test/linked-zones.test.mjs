@@ -103,15 +103,23 @@ function world(t, vars = {}) {
       waitUntil() {}, storage: disk() }, env) });
     await ready;
     if (!rooms.includes(room)) rooms.push(room);
-    await room.fetch({ url: "https://island.invalid/room", headers: new Headers({ upgrade: "websocket", "x-player-id": String(id),
-      "x-player-login": "player-" + id, "x-player-display": "Player " + id, "x-player-contributor": "1", ...route.headers }) });
+    const dial = (headers, query = "") => room.fetch({ url: "https://island.invalid/room" + query, headers: new Headers({ upgrade: "websocket",
+      "x-player-id": String(id), "x-player-login": "player-" + id, "x-player-display": "Player " + id, "x-player-contributor": "1", ...headers }) });
+    await dial(route.headers);
     const ws = sockets.at(-1), p = room.players.get(id), seen = new Map();
     let read = 0;
     // Past the claim, which the cast decides and other checks cover.
     p.body = "fixture-" + id;
     room.motion.changed(p);
     const me = { id, room, ws, p, home: route.name,
-      say: msg => room.handleMessage(ws, JSON.stringify(msg)),
+      say: msg => room.handleMessage(me.ws, JSON.stringify(msg)),
+      // The same page back on a new socket, with the key its last welcome gave.
+      async drop() {
+        await dial((await routeUpgrade(env, { id, login: "player-" + id })).headers, "?resume=" + p.resumeKey);
+        me.ws = sockets.at(-1);
+        assert.equal(room.players.get(id), p, "The record is resumed");
+        assert.equal(p.ws, me.ws);
+      },
       zone(name) { me.say({ t: "zone", name }); },
       pose(x, y, z) { me.say({ t: "pose", x, y, z, yaw: 0 }); },
       // The other homes' players as this page has them: what net.js keeps of each `outside` part of a frame.
@@ -230,6 +238,22 @@ test("regression: with the server's movement checks on, a returning page stands 
   const kept = {};
   b.room.attachmentSession(b.p, kept);
   assert.equal(kept.zoneTold, true);
+});
+
+test("regression: a page returning to rock that is HQ's in the island's numbers, or to another land than it left, stands where it is (#2014)", async t => {
+  for (const vars of [{}, { MOVEMENT_AUTHORITY: "1" }]) {
+    const w = world(t, vars), a = await w.join(1), b = await w.join(2);
+    a.zone("outside"); a.pose(1, 0, 30); a.zone("byzantine-keep.hbeneath"); a.pose(1, -7, 5);
+    // A fresh connection in the Volcano Cave, 7 m down.
+    b.pose(4, -7, 6); b.zone("byzantine-keep.hbeneath");
+    await w.until(() => a.others().has(2), "cave");
+    assert.ok(spot(a.others().get(2), 4, -7, 6), JSON.stringify(a.others().get(2)));
+    // The connection drops, the page crosses into the lab, and says so on its return without another step.
+    await b.drop(); b.pose(3, 0, 8); b.zone("lab.hall");
+    a.zone("lab.hall"); a.pose(1, 0, 5);
+    await w.until(() => a.others().get(2)?.zone === "lab.hall", "resumed");
+    assert.ok(spot(a.others().get(2), 3, 0, 8), JSON.stringify(a.others().get(2)));
+  }
 });
 
 test("regression: a fighter who leaves the main island gives up the membership their fight was made under (#2014)", async t => {
