@@ -291,7 +291,7 @@
     const digest = await BL.roomData.digest(art);
     signal.throwIfAborted();
     if (digest !== site.layout.interior) throw new Error("Interior changed");
-    const sweeps = [], data = BL.roomData.publication(art, sweeps);
+    const sweeps = [], data = BL.roomData.forDisplay(art, sweeps);
     const group = BL.scene.createNode({ position: { x: room.x, y: room.floor, z: room.z },
       rotation: { x: 0, y: Math.PI - room.angle, z: 0 }, visible: false });
     const nodes = install(group, data);

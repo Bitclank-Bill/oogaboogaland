@@ -265,6 +265,28 @@ production entitlements.
 - Arrays below and pixel bytes use canonical padded base64, little-endian.
   All indices start at zero. Numbers must be finite.
 
+### Optional lossless packing
+
+Keep the editable `obl-interior-1` file. To make a smaller publication
+copy, give the packer a new output path. It never overwrites a file.
+
+```sh
+node scripts/room-format.mjs --pack study.json room-data.json
+node scripts/room-format.mjs --portable room-data.json
+```
+
+Use the resulting file for both preview and publication. Compare the
+reported sizes. Plain JSON can be smaller for a tiny room. The packed
+format is `obl-interior-pack-1`. Its `geometries` field is canonical base64
+of the Ooga packer's output for an object containing just the geometry
+list. Everything else stays readable, including the seat anchors.
+
+Both 96 KiB checks apply to the complete published JSON, including base64.
+The digest names its normalized bytes. The reader bounds mesh counts
+before allocating arrays, caps the expanded document at 2 MiB, and checks
+the same geometry, instances and swept clearances as for plain rooms.
+Packing never rounds coordinates or changes the triangle budget.
+
 ### Meshes
 
 Use the existing Ooga mesh representation. No personal shaders or textures
