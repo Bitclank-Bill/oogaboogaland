@@ -108,7 +108,12 @@ The room holds a player's current seat, book or bed on their socket, including
 its attachment across hibernation. Nearby players receive occupied positions
 and the corresponding island player IDs. Only the requesting player gets their
 own permission result. A study beanbag stays occupied while the connected
-player switches tabs. Leaving or disconnecting releases the position.
+player switches tabs. Leaving releases the position. During a network dropout
+only a confirmed study beanbag can follow the returning player. Its position
+and player ID remain visible to nearby players during the 10-second socket
+hold and briefly during revalidation, at most 12 seconds from the drop.
+The room releases it on expiry, a new session or a failed seat or access
+check. An ordinary room poll releases an unconfirmed seat.
 Offline interaction changes last only for the local visit.
 
 Only when all claimable bedrooms are claimed does the room service compare

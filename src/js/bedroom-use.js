@@ -29,7 +29,8 @@
   const resume = same => {
     if (!returning) return;
     if (!same || Date.now() >= deadline) returning.clear(false, same);
-    else returning.request(-1, false);
+    // Only a page that kept a confirmed bag sets "on" for a read.
+    else returning.request(-1, true);
   };
   const reportHomes = (now, beds, revision) => {
     const state = BL.net.state;

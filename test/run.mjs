@@ -25023,11 +25023,12 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       // A dropout may reuse a live capture only after a fresh owner reply
       // and publication. Exercise the real controls without opening a picker.
       const capture = BL.screenShare, source = document.createElement("canvas").captureStream(0);
-      let picks = 0, forward, recovered;
+      let picks = 0, forward, renew, recovered;
       try {
         BL.screenShare = { ...capture, select: async () => { picks++; return source; },
-          create: ({ send }) => {
+          create: ({ send, watch }) => {
             forward = send;
+            renew = watch;
             return { volume() {}, update() {}, dispose() {} };
           } };
         await choice("Share screen").onclick();
@@ -25037,6 +25038,10 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         const sent = [];
         const reconnect = () => media.connect(data => sent.push(typeof data === "string" ? JSON.parse(data).op : "frame"), true);
         reconnect();
+        // A slow watch reply crosses a renewal tick. Keep one outstanding
+        // watch so a second empty reply cannot cancel the new publication.
+        const clock = Date.now, late = clock() + 3100;
+        try { Date.now = () => late; renew(); } finally { Date.now = clock; }
         forward(new ArrayBuffer(4));
         media.receive({ key, owner: true, level: 0 });
         forward(new ArrayBuffer(4));
@@ -62493,6 +62498,11 @@ const roomSocketChecks = async BL => {
   // Regression: a network interruption stood up a confirmed sitter.
   chair.request(17, true, () => true);
   snapshot([[17, 71]]);
+  study.net.setBody("YellowBrokeIt");
+  study.net.setZone("hq");
+  const bagPose = new Int16Array(23);
+  bagPose[17] = 1002;
+  study.net.sendPose(2, -12, -37, 0, null, 0, 0, bagPose);
   const returnToStudy = resumed => {
     page.onclose({ code: 1006, wasClean: false });
     chair.step(1, true, true);
@@ -62504,14 +62514,16 @@ const roomSocketChecks = async BL => {
     return waiting;
   };
   switchTab(true);
-  const waitingForSeat = returnToStudy(true) && study.sent.at(-1).i === -1 && !chair.ready;
+  study.sent.length = 0;
+  const waitingForSeat = returnToStudy(true) && study.sent.at(-1).i === -1 && study.sent.at(-1).on && !chair.ready;
+  const stayedSeated = study.sent.some(m => m.t === "pose" && m.v?.[17] === 1002);
   snapshot([[17, 71]]);
   switchTab(false);
   const returned = chair.held === 17 && stood === 1 && chair.ready;
   const freshLogin = returnToStudy(false);
   record("room socket: only a resumed page with a confirmed study seat stays seated, even in the source tab",
-    waitingForSeat && returned && freshLogin && chair.held === -1 && stood === 2,
-    JSON.stringify({ waitingForSeat, returned, freshLogin, held: chair.held, stood }));
+    waitingForSeat && stayedSeated && returned && freshLogin && chair.held === -1 && stood === 2,
+    JSON.stringify({ waitingForSeat, stayedSeated, returned, freshLogin, held: chair.held, stood }));
   // Regression #624: the old path discarded close/leave reasons, so a brief removal could not be classified.
   const capture = netFixture(BL, reply, 0);
   const D = capture.net, observed = [];

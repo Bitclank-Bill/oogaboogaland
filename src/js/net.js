@@ -1144,8 +1144,10 @@
         if (visualKnown) {
           visualSent[3] &= 7;
           visualSent.fill(0, 4, 15);
-          // In a bed the gait and mix locate the sleeper within the current turn.
-          if (!restActive || !restSent[0]) visualSent.fill(0, VISUAL_BODY);
+          // A hidden sitter cannot send another gait after this pose.
+          // Remote beanbag rendering also requires the room's occupancy.
+          const seated = samePlayer && state.interiors && BL.bedroomUse.recovering && visualSent[VISUAL_BODY] === 1002;
+          if (!seated && (!restActive || !restSent[0])) visualSent.fill(0, VISUAL_BODY);
         }
         const extra = state.bodyKind === "gorilla" && poseHasG ? `,"g":[${gSent[0]},${gSent[1].toFixed(3)},${gSent[2].toFixed(3)},${gSent[3].toFixed(3)},${gSent[4].toFixed(3)},${gSent[5].toFixed(3)}]` + (gxHas ? extraText(gxSent) : "")
           : (jetSent ? `,"j":${jetSent}` : "") + (fuelSent < 100 ? `,"f":${fuelSent}` : "") + (weaponSent ? `,"w":${weaponSent}` : "") + (signatureSent ? `,"sg":${signatureSent}` : "") + (visualKnown ? `,"v":[${visualSent.join(",")}]` : "")

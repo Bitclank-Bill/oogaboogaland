@@ -217,7 +217,9 @@ export const refreshBags = async (room, hiddenOnly = false) => {
   const bags = [];
   for (const p of room.players.values()) {
     const seat = p.interior;
-    if (seat?.bagSeat && (!hiddenOnly || seat.until === null)) bags.push({ p, seat });
+    // Admission is deliberately empty between hold and the restored pose.
+    // The returning sitter has a bounded deadline and its own fresh read.
+    if (seat?.bagSeat && !seat.reconnecting && (!hiddenOnly || seat.until === null)) bags.push({ p, seat });
   }
   if (!bags.length) return;
   const readSeat = room.env.DB.prepare(query(room.env, -1));
@@ -225,7 +227,7 @@ export const refreshBags = async (room, hiddenOnly = false) => {
   for (let i = 0; i < bags.length; i++) {
     const { p, seat } = bags[i], row = rows[i].results[0];
     const revision = await roomRevision(row, seat.key);
-    if (room.players.get(p.id) === p && p.interior === seat) checkUse(room, p, row, revision);
+    if (room.players.get(p.id) === p && p.interior === seat && !seat.reconnecting) checkUse(room, p, row, revision);
   }
 };
 // Admission can survive a grant change at a public door. Release a book
@@ -297,7 +299,7 @@ export const command = async (room, p, m) => {
   }
   // The source tab can still be in front on resume. Allow only a read
   // of that player's existing bag, never a new action from a hidden tab.
-  const renewal = m.i === -1 && p.interior?.bagSeat && p.interior.key === m.key &&
+  const renewal = m.i === -1 && m.on && p.interior?.bagSeat && p.interior.key === m.key &&
     p.interior.revision === m.revision && p.interior.reconnecting;
   const live = () => room.players.get(p.id) === p && nearby(p, m.key, renewal) && p.interiorBusy === m;
   if (p.interiorBusy || !nearby(p, m.key, renewal) || room.interiorEdits?.has(m.key) && m.i >= 0) return;
@@ -319,7 +321,9 @@ export const command = async (room, p, m) => {
     if (!live()) return;
     const seat = p.interior;
     if (seat?.key === m.key) {
-      if (expired(seat, Date.now())) leave(room, p);
+      // A normal read (including an older page's) means the page never
+      // kept this seat. A grant could have been lost along with the socket.
+      if (expired(seat, Date.now()) || seat.reconnecting && !renewal) leave(room, p);
       else checkUse(room, p, row, revision);
     }
     if (revision !== m.revision) return reply({ denied: true });

@@ -56,7 +56,7 @@
     const audience = { video: false, audio: false };
     let controls, end, project, seek, stream, tab, youtube, media, at, level, owner = false;
     let picking = 0, disposed = false, waiting = false, closeTimer, responseAt = Date.now();
-    let recoverUntil = 0, restarting = false;
+    let recoverUntil = 0, awaiting = "";
     const slider = (parent, title, min, max, initial, change) => {
       const row = element(parent, "div");
       row.className = "sound-mixer-row sound-mixer-everything";
@@ -279,14 +279,15 @@
         // A fresh watch confirms ownership. Publication checks the desk
         // again. No frames leave this page until the second reply.
         if (!msg.media) {
-          if (restarting) { leave(); return; }
-          restarting = true;
+          if (awaiting !== "watch") { leave(); return; }
+          awaiting = "tab";
           write("tab", { audio: stream.getAudioTracks()[0]?.readyState === "live" });
           return;
         }
-        if (!restarting || msg.media.op !== "tab" || msg.level !== 2) { leave(); return; }
+        if (awaiting !== "tab" || msg.media.op !== "tab" || msg.level !== 2) { leave(); return; }
         clearTimeout(closeTimer);
         recoverUntil = 0;
+        awaiting = "";
         at = msg.at;
         media = msg.media;
         if (project) project.disabled = false;
@@ -372,7 +373,8 @@
         recoverUntil = responseAt + 12000;
         closeTimer = setTimeout(leave, recoverUntil - now);
       }
-      audience.video = audience.audio = restarting = false;
+      audience.video = audience.audio = false;
+      awaiting = "";
       if (project) project.disabled = true;
       summary.textContent = roomLabel + " · Reconnecting…";
       note("Screen sharing paused. Reconnecting…");
@@ -380,9 +382,10 @@
     const watch = () => {
       const now = Date.now();
       if (now - responseAt >= 12000) { leave(); return; }
-      if (recoverUntil && (!send || BL.bedroomUse.recovering || restarting)) return;
+      if (recoverUntil && (!send || BL.bedroomUse.recovering || awaiting)) return;
       if (now - lastWatch < 2800) return;
       lastWatch = now;
+      if (recoverUntil) awaiting = "watch";
       write("watch");
     };
     const refresh = setInterval(watch, 3000);
