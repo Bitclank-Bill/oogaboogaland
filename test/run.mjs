@@ -25020,13 +25020,56 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         return !card.hidden && panel && card.contains(panel) && !panel.hidden && !!choice("Share screen");
       };
       const roaming = inHall("hq", room.floor) && inHall("hq-basement", H.basement.floor) && ops.join() === "watch";
+      // A dropout may reuse a live capture only after a fresh owner reply
+      // and publication. Exercise the real controls without opening a picker.
+      const capture = BL.screenShare, source = document.createElement("canvas").captureStream(0);
+      let picks = 0, forward, renew, recovered;
+      try {
+        BL.screenShare = { ...capture, select: async () => { picks++; return source; },
+          create: ({ send, watch }) => {
+            forward = send;
+            renew = watch;
+            return { volume() {}, update() {}, dispose() {} };
+          } };
+        await choice("Share screen").onclick();
+        const shared = { key, owner: true, media: { op: "tab", audio: false }, viewers: 1, listeners: 0, level: 2, projecting: true };
+        media.receive({ ...shared, at: 1 });
+        media.pause();
+        const sent = [];
+        const reconnect = () => media.connect(data => sent.push(typeof data === "string" ? JSON.parse(data).op : "frame"), true);
+        reconnect();
+        // A slow watch reply crosses a renewal tick. Keep one outstanding
+        // watch so a second empty reply cannot cancel the new publication.
+        const clock = Date.now, late = clock() + 3100;
+        try { Date.now = () => late; renew(); } finally { Date.now = clock; }
+        forward(new ArrayBuffer(4));
+        media.receive({ key, owner: true, level: 0 });
+        forward(new ArrayBuffer(4));
+        // The old publication is gone. The new one starts with the
+        // projector off, then acknowledges the host's restore command.
+        media.receive({ ...shared, at: 2, projecting: false });
+        media.receive({ ...shared, at: 2 });
+        forward(new ArrayBuffer(4));
+        const restored = source.active && media.sharing && picks === 1 && sent.join() === "watch,tab,project,frame";
+        media.pause();
+        document.querySelector(".bedroom-live button").click();
+        reconnect();
+        recovered = restored && !source.active && !media.sharing && sent.length === 4 && ops.join() === "watch,tab";
+      } finally {
+        BL.screenShare = capture;
+        for (const track of source.getTracks()) track.stop();
+      }
+      media.connect(data => ops.push(JSON.parse(data).op));
+      M.step(-1, hall, H.basement.floor);
+      media.receive({ key, owner: true, level: 0 });
+      const remounted = card.querySelector(".bedroom-media");
       card.querySelector(".modal-close").click();
       const basement = card.hidden && !controls.closest("[hidden]");
       const away = !document.querySelector(".hq-room-bar #bedroom-volume");
       controls.click();
       // Resting in a vacant bunk stops capture even without a furnished room.
       M.step(-1, hall, H.basement.floor, 0, null, null, 12, "hq-basement", true);
-      const resting = !card.hidden && !card.contains(panel) && ops.at(-1) === "leave";
+      const resting = !card.hidden && remounted && !card.contains(remounted) && !card.contains(panel) && ops.at(-1) === "leave";
       M.step(-1, hall, H.basement.floor);
       const left = ["disc", "rainforest", "outside"].every(where => {
         if (card.hidden) {
@@ -25038,7 +25081,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         // lip of the window can still be within the room bounds.
         M.step(-1, where === "rainforest" ? room.back : hall, room.floor, 0, null, null, 12, where);
         return card.hidden && !!controls.closest("[hidden]") && ops.at(-1) === "leave";
-      }) && resting && ops.join() === "watch,leave,watch,leave,watch,leave,watch,leave";
+      }) && recovered && resting && ops.join() === "watch,tab,watch,leave,watch,leave,watch,leave,watch,leave";
       // A visitor can set their own level before playback, with no host actions or socket command.
       rooms[0].owner = other;
       account = {};
@@ -62419,12 +62462,15 @@ const roomSocketChecks = async BL => {
     closedToReturn && asked && kept, JSON.stringify({ code: firstSocket.closeCode, url: again && again.url, resumes: h.voice.resumes, restarts: h.voice.restarts - restartsBefore }));
   // A tab switch used to send an explicit release and stand the sitter up.
   const study = netFixture(BL, reply);
-  runInNewContext(readFileSync(join(root, "src/js/bedroom-use.js"), "utf8"), { window: { BL: study.BL }, document: study.document });
+  runInNewContext(readFileSync(join(root, "src/js/bedroom-use.js"), "utf8"),
+    { window: { BL: study.BL }, document: study.document, setTimeout, clearTimeout });
   await study.net.start();
-  const page = study.sockets[0], receive = msg => page.onmessage({ data: JSON.stringify(msg) });
+  let page = study.sockets[0];
+  const receive = msg => page.onmessage({ data: JSON.stringify(msg) });
   page.onopen();
   study.net.setHub(true);
-  receive({ t: "welcome", you: { id: 71 }, players: [], now: Date.now(), features: [], interiors: true });
+  const studyWelcome = { t: "welcome", you: { id: 71 }, players: [], now: Date.now(), features: [], interiors: true, resume: "study-1" };
+  receive(studyWelcome);
   let stood = 0;
   const chair = study.BL.bedroomUse.create({ key: "HQ-12", revision: "study" }, () => {}, () => stood++, () => {}, true);
   const snapshot = taken => receive({ ...study.sent.at(-1), ok: true, taken });
@@ -62449,6 +62495,43 @@ const roomSocketChecks = async BL => {
   record("room socket: a tab switch keeps the beanbag until a fresh snapshot says it is gone",
     messages.map(m => m.t).join() === "visible,hub,hub,visible,interior" && messages.at(-1).i === -1 &&
     seated && chair.held === -1 && stood === 1, JSON.stringify({ messages, seated, stood }));
+  // Regression: a network interruption stood up a confirmed sitter.
+  chair.request(17, true, () => true);
+  snapshot([[17, 71]]);
+  study.net.setBody("YellowBrokeIt");
+  study.net.setZone("hq");
+  const bagPose = new Int16Array(23);
+  const returnToStudy = resumed => {
+    page.onclose({ code: 1006, wasClean: false });
+    chair.step(1, true, true);
+    const waiting = !chair.ready && chair.held === 17 && !chair.allowed(18);
+    study.timers.at(-1).fn();
+    page = study.sockets.at(-1);
+    page.onopen();
+    receive({ ...studyWelcome, resumed });
+    return waiting;
+  };
+  const poses = [1002, 1003, 1142].map(gait => {
+    bagPose[17] = gait;
+    study.net.sendPose(2, -12, -37, 0, null, 0, 0, bagPose);
+    switchTab(true);
+    study.sent.length = 0;
+    const waiting = returnToStudy(true) && study.sent.at(-1).i === -1 && study.sent.at(-1).on && !chair.ready;
+    const seated = study.sent.some(m => m.t === "pose" && m.v?.[17] === gait);
+    snapshot([[17, 71]]);
+    const hidden = !chair.ready && !study.BL.bedroomUse.recovering && chair.held === 17;
+    switchTab(false);
+    study.sent.length = 0;
+    chair.step(0, true, true);
+    const read = study.sent.at(-1);
+    if (read?.i === -1) snapshot([[17, 71], [18, 72]]);
+    const fresh = read?.i === -1 && !read.on && chair.taken[18] === 72 && !chair.allowed(18);
+    return { gait, waiting, seated, hidden, fresh, kept: chair.held === 17 && stood === 1 && chair.ready };
+  });
+  const freshLogin = returnToStudy(false);
+  record("room socket: only a resumed page with a confirmed study seat stays seated, even in the source tab",
+    poses.every(p => p.waiting && p.seated && p.hidden && p.fresh && p.kept) && freshLogin && chair.held === -1 && stood === 2,
+    JSON.stringify({ poses, freshLogin, held: chair.held, stood }));
   // Regression #624: the old path discarded close/leave reasons, so a brief removal could not be classified.
   const capture = netFixture(BL, reply, 0);
   const D = capture.net, observed = [];
