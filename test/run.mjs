@@ -65055,6 +65055,25 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
       floor.farCount === 3 && floor.indices[floor.count] === 65535 && floor.indices.at(-1) === 65537 });
   record("mesh indices: boundary faces and joined rigs retain their last corner without a primitive restart, and plainCount counts indices", rows.every(row => row.valid), JSON.stringify(rows));
 };
+const mirrorBodyChecks = async () => {
+  const context = { window: {} };
+  for (const name of ["math", "scene", "models", "mirror-body"]) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  const BL = context.window.BL, scene = BL.scene.createNode();
+  const add = (geometry, x, z) => { const node = BL.scene.createNode({ geometry, position: { x, y: 0, z } }); BL.scene.addChild(scene, node); return node; };
+  const glass = BL.models.box({ w: 2, h: 2, d: 0.01, color: "#ffffff" }), panes = [add(glass, 0, 0), add(glass, 10, 0)];
+  const body = add(BL.models.box({ w: 0.5, h: 1, d: 0.5, color: "#ffffff" }), 0, 2);
+  const [near, far] = panes.map(node => BL.mirrorBody.create(node, new Map()));
+  near.track(body, 2); far.track(body, 2);
+  const blank = near.pixels.slice(), shared = near.pixels === far.pixels, step = z => { body.position.z = z; for (const pane of [near, far]) pane.update(1 / 30); };
+  for (let z = 2; z > 0; z -= .1) step(z);
+  const touched = near.pixels, drawn = touched !== far.pixels && touched.some((v, i) => v !== blank[i]) && near.contacts === 1;
+  for (let n = 0; n < 60; n++) step(2);
+  const kept = near.pixels === touched && near.contacts === 0, still = far.pixels.every((v, i) => v === blank[i]) && far.version === 0;
+  near.pause(true); near.pause(false);
+  const cleared = near.pixels.every((v, i) => v === blank[i]);
+  record("mirror contact: panes share one blank picture until a body touches one, whose own picture never shows on another and clears again",
+    shared && drawn && kept && still && cleared, JSON.stringify({ shared, drawn, kept, still, cleared }));
+};
 const raceRigChecks = async () => {
   const context = { window: {}, location: { search: "?debug=1&rain=0" }, URLSearchParams, crypto: webcrypto };
   for (const name of ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "characters", "character-baked"]) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
@@ -70944,6 +70963,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   const emptyPeers = await emptyPeerPreviewProof();
   record("gorilla body previews: preserve exact poses and peer rejection; limbs overlap scenery and stay attached without affecting animation", emptyPeers.cases === 291 && emptyPeers.failures === 0 && emptyPeers.samples > 0 && emptyPeers.callbacks > 0 && emptyPeers.contact.length === 4 && emptyPeers.arms.length === 4 && emptyPeers.rollback.length === 6, JSON.stringify(emptyPeers));
   await raceRigChecks();
+  await mirrorBodyChecks();
   await buildSliceChecks();
   meshIndexChecks();
   await qualityFramebufferChecks();
