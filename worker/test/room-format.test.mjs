@@ -548,6 +548,47 @@ test("contract: packed publication keeps the small revision and checks the expan
   assert.throws(() => publication(JSON.stringify(file)), /invalid pack/);
 });
 
+test("contract: room finishes and lights survive packing, follow the room and respect reduced motion", () => {
+  const data = screen(), mesh = data.geometries[0];
+  data.pictures = [];
+  delete mesh.picture;
+  mesh.materials = encode(Uint8Array, [7]);
+  const lamp = { position: [1, 2, 3], color: "#ff8030", reach: 3, strength: 1.5, flicker: true };
+  data.lights = [lamp, lamp, lamp];
+  const art = globalThis.BL.roomData.forDisplay(packRoom(JSON.stringify(data)));
+  assert.deepEqual(art, data);
+  const BL = { math: globalThis.BL.math, roomData: globalThis.BL.roomData };
+  const context = { BL, window: { BL } };
+  for (const file of ["scene", "room-art"])
+    runInNewContext(readFileSync(new URL("../../src/js/" + file + ".js", import.meta.url), "utf8"), context);
+  const root = BL.scene.createNode({ position: { x: 10, y: -12, z: 4 }, rotation: { x: 0, y: Math.PI / 2, z: 0 } });
+  const nodes = BL.roomArt.install(root, art);
+  assert.equal(nodes.get("screen").geometry.faces[0].roomMaterial, 7);
+  const rig = root.artLights, opts = { lights: new Float32Array(24), lightCount: 1 };
+  assert.equal(rig.wanted(), 3);
+  rig.light(opts, 1);
+  assert.equal(opts.lightCount, 2);
+  assert.deepEqual(Array.from(opts.lights.slice(8, 13)), [13, -10, 3, 3, 1.5]);
+  assert.equal(opts.lights[20], 0);
+  rig.sample(1, false);
+  rig.preview(opts);
+  assert.ok(opts.lights[4] < 1.5);
+  rig.sample(1, true);
+  rig.preview(opts);
+  assert.equal(opts.lights[4], 1.5);
+  for (const bad of [{ position: [4, 1, 0] }, { reach: 4.5 }, { strength: 3 }, { color: "red" }, { flicker: 1 }, { period: 1 }]) {
+    data.lights = [{ ...lamp, ...bad }];
+    assert.throws(() => check(data), /light/);
+  }
+  data.lights = Array(4).fill(lamp);
+  assert.throws(() => check(data), /lights/);
+  delete data.lights;
+  for (const ids of [[], [8], [1, 2]]) {
+    mesh.materials = encode(Uint8Array, ids);
+    assert.throws(() => check(data), /materials/);
+  }
+});
+
 test("rule: a live room never builds meshes for a stale revision, mismatched file or invalid document", async t => {
   const art = JSON.stringify(screen()), revision = "a".repeat(64);
   const hash = async text => Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).toString("hex");

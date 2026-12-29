@@ -37,7 +37,7 @@
   // The same five little-endian arrays as an Ooga mesh. Charge instances
   // separately so repeating one cheap-to-store mesh cannot evade draw limits.
   const mesh = (g, pictures, at, pilot, review) => {
-    fields(g, ["verts", "sizes", "index", "colors", "emissive", "smooth", "castShadow", "glass", "water", "beam", "picture"], at);
+    fields(g, ["verts", "sizes", "index", "colors", "emissive", "smooth", "castShadow", "glass", "water", "beam", "picture", "materials"], at);
     const v = array(g.verts, Float32Array, at), sizes = array(g.sizes, Uint8Array, at);
     const indices = array(g.index, Uint32Array, at), colors = array(g.colors, Uint8Array, at);
     const glow = array(g.emissive, Float64Array, at);
@@ -49,6 +49,10 @@
     for (const flag of ["smooth", "castShadow", "water"])
       requireField(g[flag] === undefined || typeof g[flag] === "boolean", at + "." + flag);
     requireField((g.glass === undefined || range(g.glass, 0, 1)) && (g.beam === undefined || range(g.beam, 0, 8)), at);
+    if (g.materials !== undefined) {
+      const ids = array(g.materials, Uint8Array, at + ".materials");
+      requireField(!pilot && ids.length === sizes.length && ids.every(n => n <= 7), at + ".materials");
+    }
     if (g.picture !== undefined) {
       const p = g.picture;
       fields(p, ["image", "rect", "add"], at + ".picture");
@@ -79,7 +83,7 @@
   const reviewRoom = (text, pilot = false) => reviewData(parse(text, pilot), pilot);
   const reviewData = (data, pilot) => {
     const keys = ["name", "frame", "geometries", "pictures", "nodes", "bed", "interactions"];
-    fields(data, keys.concat(pilot ? ["draft", "suggested", "stand"] : ["format", "motions"]), "document");
+    fields(data, keys.concat(pilot ? ["draft", "suggested", "stand"] : ["format", "motions", "lights"]), "document");
     requireField(pilot ? data.draft === 0 : data.format === "obl-interior-1", "version");
     requireField(plainText(data.name, 64), "name");
     const frame = data.frame;
@@ -148,6 +152,12 @@
       requireField(motion.kind === "sway" && names.has(motion.node) && !floor.has(motion.node) && !moving.has(motion.node)
         && vector(motion.move, 3, 0.5) && range(motion.period, 2, 60), "sway");
       moving.add(motion.node);
+    }
+    if (data.lights !== undefined) for (const lamp of list(data.lights, 3, "lights")) {
+      fields(lamp, ["position", "color", "reach", "strength", "flicker"], "light");
+      requireField(anchor(lamp.position) && typeof lamp.color === "string" && /^#[0-9a-f]{6}$/i.test(lamp.color)
+        && range(lamp.reach, 0.1, 4.4) && range(lamp.strength, 0.01, 2)
+        && (lamp.flicker === undefined || typeof lamp.flicker === "boolean"), "light");
     }
     const actions = list(data.interactions, 16, "interactions");
     const ids = new Set(), feeding = new Set();

@@ -1060,7 +1060,12 @@
       const eye = camera.position;
       let target = null;
       for (let i = 0; i < visible.length; i++) {
-        const props = visible[i].group?.interiors;
+        const { group, room } = visible[i];
+        if (group?.visible && group.artLights) {
+          if (holds(room, eye.x, eye.y, eye.z, 0)) return group.artLights;
+          if (holds(room, focus.x, focus.y, focus.z, 0)) target = group.artLights;
+        }
+        const props = group?.interiors;
         if (!props) continue;
         if (props.inside(eye, eye.y)) return props.fire;
         if (props.inside(focus, focus.y)) target = props.fire;
