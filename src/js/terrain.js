@@ -2298,7 +2298,7 @@
       cavityAt, rampColumnAt, frontageColumnAt, isPath, isGrassAt, onLand } = forMesh(geometry, rampFaces);
     // The road's cells, then the quads they join into: a quarter as many on the open meadow, so those grow by need.
     const pathCells = new Int32Array(PATH_CAPACITY);
-    let pathData = new Float32Array(12288 * 20);
+    let pathData = new Float32Array(8192 * 20);
     let pathCount = 0, pathVersion = 0, pathReflows = 0, ringPathCount = 0, visibleSpokeCount = 0;
     let requestedInner = 0, ringInner = 0, ringCenter = 0, ringOuter = 0, pathVisible = false;
     const tileInnerRadius = (x, z) => Math.hypot(Math.max(0, Math.abs(x) - PATH_UNIT / 2), Math.max(0, Math.abs(z) - PATH_UNIT / 2));

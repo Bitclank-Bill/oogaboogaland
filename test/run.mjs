@@ -65160,12 +65160,12 @@ const visibilitySourceBakeProof = () => {
   const math = readFileSync(new URL("../src/js/math.js", import.meta.url), "utf8");
   const source = readFileSync(new URL("../src/js/character-visibility.js", import.meta.url), "utf8");
   const compact = readFileSync(new URL("../src/js/compact-geometry.js", import.meta.url), "utf8");
-  const expose = source.replace("BL.characterVisibility = { create, meshOf };", "BL.characterVisibility = { create, meshOf }; window.__meshProof={meshOf,meshes,startMesh,builds};");
+  const expose = source.replace("BL.characterVisibility = { create, meshOf };", "BL.characterVisibility = { create, meshOf }; window.__meshProof={meshOf,treeOf,meshes,startMesh,builds};");
   return runInNewContext(math + "\n" + compact + "\n" + expose + `
 (() => {
     const sameTree = (a, b) => ["bounds", "left", "right", "starts", "counts", "order"].every(key =>
       a[key].length === b[key].length && a[key].every((v, i) => Object.is(v, b[key][i])));
-    const {meshOf,meshes,startMesh,builds}=window.__meshProof;
+    const {meshOf,treeOf,meshes,startMesh,builds}=window.__meshProof;
     const source={verts:new Float64Array([0,0,0, 1,0,0, 0,1,0, 0,0,1]),faces:[{i:[0,1,2]},{i:[0,2,3]}]};
     const wrapper=()=>({...source,faces:source.faces.map(f=>({...f,matrixCave:2,matrixLocalGlyphSurface:true})),matrixSourceGeometry:source});
     const first=wrapper(), baked=meshOf(first);let cases=0;
@@ -65212,6 +65212,26 @@ const visibilitySourceBakeProof = () => {
     check(data && packed.verts instanceof Float64Array && Array.isArray(packed.faces),'Compact storage lost its explicit representation');
     check(packed.verts.every((v,i)=>Object.is(v,original.verts[i])),'Compact source doubles or signed zero changed');
     check(JSON.stringify(Array.from(actual.indices))===JSON.stringify(Array.from(expected.indices)) && sameTree(actual, expected),'Compact visibility triangles differ');
+    // A packed mesh's tree names each triangle once, by its place in the mesh's corners: the leaves read the plain tree's
+    // triangles in its order, for fans of every size and corner lists either side of 16 bits.
+    for (const [faces, most] of [[700, 3], [700, 4], [700, 9], [9000, 4], [9000, 9]]) {
+      const fan={verts:[],faces:[],lines:[]};
+      for (let f=0;f<faces;f++) {
+        const size=3+f%(most-2), at=fan.verts.length/3;
+        for (let k=0;k<size;k++) fan.verts.push(f%31+Math.cos(k*6.28/size), f*7%23+Math.sin(k*6.28/size), f%5);
+        fan.faces.push({i:Array.from({length:size},(_,k)=>at+k),color:[1,2,3],visibility:f%11?undefined:false});
+      }
+      const twin=C.pack({verts:fan.verts.slice(),faces:fan.faces.slice(),lines:[]},{immutable:true,renderOnly:true,precision:64});
+      const tree=treeOf(twin), {fans,shift}=tree, ids=C.storageOf(twin).indices, whole=meshOf(fan), named=[], read=[];
+      check(fans && !tree.indices && !tree.order && fans.length===whole.order.length,'A packed tree kept lists its mesh already holds');
+      for (let k=0;k<fans.length;k++) {
+        const at=fans[k]>>>shift, slot=whole.order[k]*3;
+        named.push(ids[at-(fans[k]&(1<<shift)-1)-1]*3,ids[at]*3,ids[at+1]*3); read.push(whole.indices[slot],whole.indices[slot+1],whole.indices[slot+2]);
+      }
+      check(named.join()===read.join(),'A packed tree names other triangles');
+      const written=meshOf(twin);
+      check(written===tree && !tree.fans && sameTree(tree,whole) && tree.indices.join()===whole.indices.join(),'A packed tree written out differs');
+    }
     const firstFace=C.readFace(packed,0,cursor);
     check(firstFace.metadata===metadata && firstFace.matrixCave===2 && firstFace.emissive===.9 && firstFace.color.length===4 && firstFace.color[3]===-1,'Compact material metadata changed');
     check(C.readFace(packed,1,cursor)===firstFace && cursor.visibility===false && cursor.water===true && cursor.color[0]===255,'Compact face cursor lost reuse or tags');
@@ -72067,6 +72087,17 @@ const unitChecks = async () => {
       const expected = C.pack({ verts: verts.slice(), faces, lines: [] }, { immutable: true, renderOnly: true, precision: 64 });
       return isDeepStrictEqual(bare(C.storageOf(made)), bare(C.storageOf(expected)));
     })();
+    // Faces share their few sets of fields as kinds, and the road's instances grow by need: this road
+    // passes the room they start with, and every quad laid before and after the move reads back whole.
+    const lean = !!data && data.kinds.length === data.count && data.columns.every(({ codes }) => codes.length < data.count / 8);
+    const road = { rooms: [island.path.instanceData.length / 20], fits: true, most: 0 };
+    for (const radius of [2, 6, 12, 2]) {
+      const node = {}; island.path.setRadius(radius); island.path.apply(node);
+      road.rooms.push(node.instanceData.length / 20); road.most = Math.max(road.most, node.instanceCount);
+      road.fits &&= node.instanceData === island.path.instanceData && node.instanceCount * 20 <= node.instanceData.length;
+      for (let n = 0; road.fits && n < node.instanceCount; n++) road.fits = node.instanceData[n * 20] === 1 && node.instanceData[n * 20 + 15] === 1 && node.instanceData[n * 20 + 16] >= 1;
+    }
+    road.fits &&= road.most > road.rooms[0] && road.rooms.at(-1) < road.most * 2;
     // The background builder's own bundle, whole: a module missing from it fails there without a word on the page.
     const bundled = await (async () => {
       const { writeTerrainWorker } = await import("../scripts/distribution-terrain.mjs"), out = mkdtempSync(join(tmpdir(), "terrain-worker-"));
@@ -72079,7 +72110,7 @@ const unitChecks = async () => {
       } catch { return false; } finally { rmSync(out, { recursive: true }); }
     })();
     record("terrain memory: the ground and the mesh drawn from it are packed, no reader leaves its faces standing as objects, the drawn parts match those cut from plain faces, and the background builder makes the same ground",
-      !!data && data.legacy.size === 0 && stable && split && mutable && wallsMatch && written && bundled, JSON.stringify({ packed: !!data, standing: data?.legacy.size, stable, split, mutable, wallsMatch, wallDiff, written, bundled, faces: geo.faces.length }));
+      !!data && data.legacy.size === 0 && stable && split && mutable && wallsMatch && written && bundled && lean && road.fits, JSON.stringify({ packed: !!data, standing: data?.legacy.size, stable, split, mutable, wallsMatch, wallDiff, written, bundled, lean, road, faces: geo.faces.length }));
   }
 
   const backends = ["webgl2"];
