@@ -271,7 +271,8 @@
   };
   // Faces of a packed mesh as a mesh of their own on the same vertices: `picks` are its face numbers in order, and
   // `corners`, if any, holds the vertex list of any pick cut to another shape. No face stands as an object on the way,
-  // and the two meshes share one list of kinds. A mesh already chosen from `source` is chosen again in place, in the arrays it has while they are long enough; its owner first releases what was read from it.
+  // and the two meshes share one list of kinds. A mesh already chosen from `source` is chosen again in place,
+  // in the arrays it has while they are long enough; its owner first releases what was read from it.
   const select = (geometry, source, picks, corners = null) => {
     const from = storageOf(source), old = storageOf(geometry), count = picks.length;
     const { offsets: starts, indices: ids, colors: shades, flags: marks, kinds: sorts } = from;
