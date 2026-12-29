@@ -446,8 +446,10 @@
   };
   // What a wall between two players lets through, from 0 to 1.
   const throughWalls = (id) => {
-    const transmission = BL.mainRoom?.transmission, s = BL.net.state, source = BL.net.remotes.get(id), world = BL.voiceBlend.world;
-    return transmission && world(s.zone) && source && world(source.zone) && source.poseZone === source.zone && s.self.zone === s.zone ? transmission(s.self, source) : 1;
+    const transmission = BL.mainRoom?.transmission;
+    if (!transmission) return 1;
+    const s = BL.net.state, source = BL.net.remotes.get(id), world = BL.voiceBlend.world;
+    return world(s.zone) && source && world(source.zone) && source.poseZone === source.zone && s.self.zone === s.zone ? transmission(s.self, source) : 1;
   };
   // Two zones a crossing joins share coordinates, so a voice across it is measured too.
   const withinRange = (id) => {
