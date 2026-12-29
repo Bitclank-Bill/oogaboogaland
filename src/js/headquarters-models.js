@@ -689,8 +689,9 @@
     }
   };
   // Paving lies millimetres over rock floor faces up to 56 m long. The slope bias keeps it on top where a phone
-  // interpolates their depth a little out, which let bars of bare rock through.
-  const skin = geo => Object.assign(geo, { castShadow: false, depthOffset: true, depthSlope: 1 });
+  // interpolates their depth a little out, which let bars of bare rock through. Two pixels cover the 19 mm seen on
+  // one, on a tall screen too.
+  const skin = geo => Object.assign(geo, { castShadow: false, depthOffset: true, depthSlope: 2 });
   // The walk stays bare above the drop. The lip, coloured stripe and studs all face into the hall
   // below the balcony floor. Paint sits just above the solid voxel floor, clear of the shaft bevel.
   const hall = (island, level) => {
