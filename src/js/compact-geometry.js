@@ -272,15 +272,15 @@
   };
   // Lists every mesh of plain quads repeats, each the start of one long one: `step` 1 counts its corners, 4 its faces'
   // first corners, 0 is a field no face carries. `room` is the longest the caller knows it will ask for; none is made
-  // longer than its numbers can count.
+  // longer than its numbers can count. The meshes reading one keep it: it goes with the last of them.
   const runs = new Map();
   const run = (step, Type, length, room = length) => {
-    const key = `${step} ${Type.name}`;
-    let list = runs.get(key);
+    const key = `${step} ${Type.name}`, buffer = runs.get(key)?.deref();
+    let list = buffer && new Type(buffer);
     if (!list || list.length < length) {
       list = new Type(Math.max(length, Math.min(Math.max(room, list ? list.length * 2 : 4096), 256 ** Type.BYTES_PER_ELEMENT / step)));
       if (step) for (let i = 0; i < list.length; i++) list[i] = i * step;
-      runs.set(key, list);
+      runs.set(key, new WeakRef(list.buffer));
     }
     return list.subarray(0, length);
   };
