@@ -3,6 +3,7 @@
 // The Room named `island` keeps them, as it keeps voice links, and holds no player for it. A home checks its own
 // player (body, place, rate), then asks. The owner decides and tells every occupied Room, in one order (`seq`), and each
 // keeps a copy for its pages. A page's messages are the same as in one Room. A venue's Room hears the chats alone.
+// Homes and venues keep their copies in memory. Only `island` stores anything.
 // Internal calls only: account ids, names the pages already see and queue places. Never a session or a connection's key.
 // Re-exported by protocol.js, as Tess's queue is, so the Room's checks load it with the protocol.
 
@@ -23,6 +24,13 @@ const print = marks => {
   return text.length + ":" + (h >>> 0);
 };
 
+// Players' live free wallets, as their home last told them. They end by themselves within half a minute.
+function keepWallets(room, id, home, list) {
+  const now = Date.now();
+  for (const [other, far] of room.farWallets) if (!far.list.some(w => w.end > now)) room.farWallets.delete(other);
+  if (list.length) room.farWallets.set(id, { home, list }); else room.farWallets.delete(id);
+}
+
 function owner(room, tools) {
   // A later owner always counts from a later start, so its word replaces an earlier one's.
   const epoch = Date.now(), homes = new Map(), out = [];
@@ -30,6 +38,7 @@ function owner(room, tools) {
   const quiet = new Set();
   let seq = 0, chatSeq = 0, readAt = 0, casting = false, sweptAt = 0, seatsDue = 0, seatTurn = Promise.resolve();
   const seats = room.farSeats = new Map();
+  room.farWallets = new Map();
   const mailbox = name => {
     if (!homes.has(name)) homes.set(name, { frames: [], busy: false, asked: 0 });
     return homes.get(name);
@@ -52,7 +61,7 @@ function owner(room, tools) {
   }
   async function readHomes() {
     try {
-      const names = new Set((await bounded(room.occupied())).filter(n => n !== "island" && n !== "emberden-aquarium"));
+      const names = new Set((await bounded(room.occupied())).filter(n => n !== "island"));
       for (const name of [...homes.keys(), ...quiet]) if (!names.has(name)) { homes.delete(name); quiet.delete(name); }
       for (const name of names) if (!quiet.has(name)) mailbox(name);
       readAt = Date.now();
@@ -106,7 +115,10 @@ function owner(room, tools) {
 
   return {
     owner: true, cast,
-    wallet: (p, zone, msg, list) => cast("wallet", { home: "island", id: p.id, zone, msg, list }),
+    wallet(p, zone, msg, list) {
+      keepWallets(room, p.id, "island", list);
+      cast("wallet", { home: "island", id: p.id, zone, msg, list });
+    },
     restore(rows) {
       for (const s of Array.isArray(rows) ? rows : []) if (s && tools.CABINETS.get(s.id) && Number.isSafeInteger(s.player)) seats.set(s.id, s);
     },
@@ -128,8 +140,12 @@ function owner(room, tools) {
       if (holder && known !== epoch && !room.chalkEditor) room.chalkEditor = { ...holder, guest: home, session: tools.CHALK.session(room.chalk), at: now };
       const e = room.chalkEditor, reply = { epoch, seq, chatSeq, chats: [...room.chatRosters || []] };
       if (chalk === null) return reply;
-      return { ...reply, editor: e && { id: e.id, home: e.guest, session: { ...e.session } }, ...(print(room.chalk.marks) === chalk ? {} : { marks: room.chalk.marks }),
-        tess: tools.tess.whole(room), seats: seatRows() };
+      // A page given the whole board starts from no open line, so the writer's line ends here for everyone. Their next
+      // point is answered with the board, as any edit is that does not follow.
+      const whole = print(room.chalk.marks) !== chalk;
+      if (e && whole) e.session = tools.CHALK.session(room.chalk);
+      return { ...reply, editor: e && { id: e.id, home: e.guest, session: { ...e.session } }, ...(whole ? { marks: room.chalk.marks } : {}),
+        tess: tools.tess.whole(room), seats: seatRows(), wallets: [...room.farWallets].filter(([, far]) => far.home !== home) };
     },
     // A home's players' chalk, queue and wallet messages, in its order. Whatever is for the asker alone is answered.
     ask(home, asks) {
@@ -142,6 +158,7 @@ function owner(room, tools) {
         else if (kind === "tess") tools.tess.message(room, p, m);
         else if (kind === "tess-here") tools.tess.presence(room, p, m.gone, m.revoked);
         else if (kind === "wallet") {
+          keepWallets(room, id, home, m.list);
           cast("wallet", { home, id, ...m });
           if (m.msg) room.walletSend(m.zone, m.msg);
         }
@@ -229,9 +246,7 @@ function home(room, tools) {
     else if (kind === "tess-pose") tools.tess.pose(room, data.id, data.a);
     else if (kind === "seats") seatsAre(data);
     else if (kind === "wallet" && data.home !== name) {
-      const now = Date.now();
-      for (const [id, list] of room.farWallets) if (!list.some(w => w.end > now)) room.farWallets.delete(id);
-      room.farWallets.set(data.id, data.list);
+      keepWallets(room, data.id, data.home, data.list);
       if (data.msg) room.walletSend(data.zone, data.msg);
     }
   }
@@ -246,9 +261,19 @@ function home(room, tools) {
     if (reply.marks) room.chalk = tools.CHALK.board(structuredClone(reply.marks));
     editorIs(id, e?.home, e ? { ...e.session } : undefined);
     if (reply.marks) room.broadcast({ t: "chalk-board", marks: room.chalk.marks, editor: id });
-    else if (was !== id) room.broadcast({ t: "chalk-lock", id });
+    // After the board too: a page that asked for the chalk opens it on this alone.
+    if (reply.marks || was !== id) room.broadcast({ t: "chalk-lock", id });
     tessIs(reply.tess);
     seatsAre(reply.seats);
+    walletsAre(reply.wallets);
+  }
+  // What this home had not heard of goes to its players already in that zone. The rest see it as they walk in.
+  function walletsAre(rows) {
+    const now = Date.now(), had = new Set([...room.farWallets.values()].flatMap(far => far.list.map(w => JSON.stringify(w))));
+    room.farWallets = new Map(rows);
+    const fresh = rows.flatMap(([, far]) => far.list).filter(w => w.end > now && !had.has(JSON.stringify(w)));
+    for (const zone of new Set(fresh.map(w => w.zone)))
+      room.walletSend(zone, { t: "wallets", list: fresh.filter(w => w.zone === zone).map(w => w.view) });
   }
   // Read everything from the owner. Frames that come meanwhile wait, and those it already covers are dropped.
   function sync() {
@@ -356,5 +381,5 @@ function home(room, tools) {
 export function islandShared(room, tools) {
   if (!room.partitionedIsland || !room.env?.ROOM) return null;
   if (room.ctx.id?.name === "island") return owner(room, tools);
-  return room.islandName || room.venue || room.casino && room.splitCasino ? home(room, tools) : null;
+  return room.islandName || room.venue || room.aquarium || room.casino && room.splitCasino ? home(room, tools) : null;
 }

@@ -83,6 +83,16 @@ function world(t) {
   }
   return { rooms, stores, env, calls, down, lose, open, join, settle, tick: ms => t.mock.timers.tick(ms) };
 }
+// The board as a page has it from what it was sent, as net.js keeps it.
+const drawn = x => {
+  let board, session;
+  for (const m of x.ws.sent) {
+    if (m.t === "chalk-board") { board = CHALK.board(CHALK.restore(m.marks)); session = CHALK.session(board); }
+    else if (m.t === "chalk-lock") session = CHALK.session(board);
+    else if (m.t === "chalk") CHALK.apply(board, CHALK.parse({ v: CHALK.VERSION, ...m }), session);
+  }
+  return board.marks;
+};
 const chalk = (k, more = {}) => ({ t: "chalk", v: CHALK.VERSION, k, ...more });
 const line = n => chalk("line", { m: "c", p: [n, n, n + 50, n + 50] });
 const sit = (q, slot = 0) => ({ t: "cabinet", op: "take", id: SEAT, q, slot });
@@ -169,8 +179,15 @@ test("regression: one chalkboard for every home, with the drawing `island` alway
   const c = await w.join(3, "island:3"), marks = w.rooms.get("island").chalk.marks;
   assert.equal(marks.length, old.length + 1);
   assert.deepEqual([c.heard("chalk-board").at(-1).marks, c.heard("chalk-board").at(-1).editor], [structuredClone(marks), 1], "a home that opens mid-drawing");
+  // The whole board ends the open line for everyone: the writer's page is given the board and starts another.
+  const boards = a.heard("chalk-board").length;
   await a.say(chalk("more", { p: [400, 400] }));
-  assert.equal(c.heard("chalk").length, 1, "and follows the same line from there");
+  assert.equal(a.heard("chalk-board").length, boards + 1);
+  await a.say(line(400));
+  await a.say(chalk("more", { p: [500, 500] }));
+  assert.deepEqual(c.heard("chalk").map(m => m.k), ["line", "more"], "and follows from there");
+  assert.deepEqual(drawn(c), structuredClone(marks), "a page there has every stroke");
+  assert.deepEqual(drawn(b), structuredClone(marks));
   for (const x of [a, b, c]) assert.deepEqual(structuredClone(x.room().chalk.marks), structuredClone(marks));
   // The writer goes without letting go.
   await a.go();
@@ -193,13 +210,26 @@ test("rule: a home that missed a stroke, and one whose `island` restarted, get t
   const marks = () => structuredClone(w.rooms.get("island").chalk.marks);
   assert.deepEqual(structuredClone(b.room().chalk.marks), marks());
   assert.deepEqual(b.heard("chalk-board").at(-1).marks, marks(), "the page is given the whole board");
+  // The stroke before the grant is missed: the page that asked still hears the chalk is its own.
+  await a.say(chalk("more", { p: [260, 260] }));
+  assert.deepEqual(drawn(b), marks(), "nothing of the stroke that went on is lost to a page there");
+  await b.board();
+  w.down.add("island:2");
+  await a.say(line(250));
+  await a.say(chalk("drop"));
+  w.down.delete("island:2");
+  await b.say(chalk("take"));
+  assert.equal(b.ws.sent.filter(m => m.t.startsWith("chalk-")).at(-1).t, "chalk-lock");
+  assert.equal(b.heard("chalk-lock").at(-1).id, 2);
+  await b.say(chalk("drop"));
+  await a.say(chalk("take"));
   // A deploy of `island` alone: it saved the last stroke, and forgot who held the chalk.
   w.rooms.get("island").chalkSave();
   await w.settle();
   w.tick(1000);
   await w.open("island");
   await a.say(line(300));
-  assert.equal(marks().length, CHALK.initial().length + 3, "the writer keeps the chalk");
+  assert.equal(marks().length, CHALK.initial().length + 4, "the writer keeps the chalk");
   assert.deepEqual(structuredClone(b.room().chalk.marks), marks());
   assert.equal(b.room().chalkEditor.id, 1);
   // Their letting go is lost on the way. The next minute's check finds nobody at the board.
@@ -211,6 +241,11 @@ test("rule: a home that missed a stroke, and one whose `island` restarted, get t
   await w.settle();
   assert.equal(w.rooms.get("island").chalkEditor, null);
   assert.equal(b.heard("chalk-lock").at(-1).id, 0);
+  // Gone before the answer to their take, and nobody else on that home to hand it back.
+  w.tick(1100);
+  b.now(chalk("take"));
+  await b.go();
+  assert.equal(w.rooms.get("island").chalkEditor, null);
 });
 
 test("regression: Tess keeps one queue for every home (#1993)", async t => {
@@ -242,12 +277,13 @@ test("regression: Tess keeps one queue for every home (#1993)", async t => {
 });
 
 test("regression: every home and venue shows the hosted chats, and only those reach a venue (#1993)", async t => {
-  const w = world(t), chat = "a".repeat(16), a = await w.join(1, "island:1"), v = await w.join(9, "arcade", "arcade.hall");
+  const w = world(t), chat = "a".repeat(16), a = await w.join(1, "island:1"), v = await w.join(9, "arcade", "arcade.hall"), q = await w.join(8, "emberden-aquarium", "emberden-aquarium");
   const island = await w.open("island");
   const say = (...args) => island.chatMembers(chat, ...args);
   say("Fireside", 1, 4, ["gh:1", "x:7"], [], "gh:1");
   await w.settle();
-  for (const x of [a, v]) assert.deepEqual(x.heard("chat-summary").at(-1), { t: "chat-summary", chat, title: "Fireside", speakers: 1, listeners: 4 });
+  for (const x of [a, v, q]) assert.ok(x.heard("welcome")[0].features.includes("chat-summary-v1"), "a page reads them only where the welcome says so");
+  for (const x of [a, v, q]) assert.deepEqual(x.heard("chat-summary").at(-1), { t: "chat-summary", chat, title: "Fireside", speakers: 1, listeners: 4 });
   assert.equal(a.room().chatRosters.get(chat).publisher, "gh:1", "so their camera is let through there");
   const b = await w.join(2, "island:2");
   assert.equal(b.room().chatRosters.size, 1, "a home that opens later has them too");
@@ -262,6 +298,8 @@ test("regression: every home and venue shows the hosted chats, and only those re
     assert.equal(x.room().chatRosters.size, 0);
     assert.equal(x.heard("chat-summary").at(-1).listeners, 0);
   }
+  // Names stay in memory there, so an empty Room never keeps them past the chat.
+  for (const name of ["island:1", "island:2", "arcade", "emberden-aquarium"]) assert.equal(w.stores.get(name).has("chatMembers"), false);
   // Nobody left in the venue: told once, then left asleep.
   await v.go();
   say("Again", 1, 0, []); await w.settle();
@@ -280,6 +318,9 @@ test("regression: DSB Land's free wallets are seen from every home (#1993)", asy
   await a.say({ t: "wallet", k: "down", u: 1, f: 30, x: 1, y: 0, z: 2 });
   await c.say({ t: "zone", name: zone });
   assert.deepEqual(c.heard("wallets").at(-1).list.map(v => [v[0], v[1], v[4], v[6]]), [[1, 1, 1, 2]], "someone who walks in later sees it lying there");
+  const late = await w.join(5, "island:3");
+  await late.say({ t: "zone", name: zone });
+  assert.equal(late.heard("wallets").at(-1)?.list[0][1], 1, "from a home that opened after it landed too");
   await a.say({ t: "wallet", k: "blast", u: [1] });
   assert.deepEqual(b.heard("wallet").at(-1), { t: "wallet", k: "blast", id: 1, u: [1] });
   const d = await w.join(4, "island:2");

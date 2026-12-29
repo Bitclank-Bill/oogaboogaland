@@ -333,7 +333,7 @@ export class Room extends DurableObject {
       await this.restoring("chatVoices", (stored) => {
         this.chatVoices = new Map((Array.isArray(stored) ? stored : []).filter((e) => Array.isArray(e) && Number.isSafeInteger(e[0]) && typeof e[1] === "string"));
       }, () => { this.chatVoices = new Map(); });
-      await this.restoring("chatMembers", (stored) => chatMembersRoom.restore(this, stored), () => { this.chatRosters = new Map(); });
+      if (!this.shared?.home) await this.restoring("chatMembers", (stored) => chatMembersRoom.restore(this, stored), () => { this.chatRosters = new Map(); });
       await this.restoring("chatSources", (sources) => { this.chatSources = audienceRoom.cleanSources(sources); },
         () => { this.chatSources = []; });
       // The clouds Ooga Chat speakers sit on (#668), as the Audience last sent them, at their revision.
@@ -489,6 +489,7 @@ export class Room extends DurableObject {
     }
     if (this.hubRelay && this.players.size) this.hubRelay.changed();
     if (this.publicChat && !this.publicChat.central && this.players.size) this.background(this.publicChat.seed(true));
+    if (this.shared?.home && this.players.size) this.shared.arrived();
     if(this.aquarium)this.scheduleSlotPull();
   }
 
@@ -1926,7 +1927,7 @@ export class Room extends DurableObject {
     if (this.serverProps) shared.push("server-props-v1");
     if (this.authority) shared.push("movement-authority-v1");
     if (this.roster) shared.push(ROSTER_FEATURE);
-    const localVenue = this.venue && [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE,
+    const localVenue = this.venue && [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, REACT_FEATURE,
       HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared, ...(this.venue === "timechain-sphere" ? ["door", ROOM_LOCK_FEATURE] :
         this.venue === "arcade" ? [CABINETS.FEATURE, "hockey-v4", BLOCK.FEATURE] : [])];
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, ...(this.hq && this.bedReporter === p ? { bedReporter: this.bedRevision } : {}), followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
@@ -1934,7 +1935,7 @@ export class Room extends DurableObject {
       ...(this.laptop && this.bedrooms ? { laptop: true } : {}),
       ...(this.chairs ? { outlook: this.chairs } : {}),
       ...(lighting.enabled(this.env) && !this.aquarium && this.bedrooms ? { lighting: true } : {}),
-      ...(this.aquarium || this.casino ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
+      ...(this.aquarium || this.casino ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
         : { features: ["broadcast-v1", PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...shared] }),
       ...(!this.copy && this.wideReceiver() ? { wideVoice: true } : {}),
       // The account speaks from Ooga Chat on another device: this page's own voice waits for the visitor's word.
@@ -4142,9 +4143,7 @@ export class Room extends DurableObject {
     const home = this.shared?.whole;
     if (msg.k === "drop") {
       // A home may not have heard yet that the take it passed on was granted.
-      if (home && !holding && p.chalkAsked) this.shared.chalk(p, msg);
-      p.chalkAsked = false;
-      if (holding) this.chalkLetGo(p);
+      if (holding || home) this.chalkLetGo(p);
       return;
     }
     if (!p.chalkBucket) p.chalkBucket = { tokens: CHALK_BURST, at: now };
@@ -4221,7 +4220,11 @@ export class Room extends DurableObject {
   }
 
   chalkLetGo(p) {
-    if (!this.chalkEditor || this.chalkEditor.id !== p.id || this.chalkEditor.guest !== p.guest) return;
+    if (!this.chalkEditor || this.chalkEditor.id !== p.id || this.chalkEditor.guest !== p.guest) {
+      // Gone or walked off before `island` answered: whatever it grants is handed back.
+      if (this.shared?.whole && p.chalkAsked) { p.chalkAsked = false; this.shared.chalk(p, { t: "chalk", k: "drop" }); }
+      return;
+    }
     if (this.shared?.whole) {
       if (!this.chalkEditor.dropped) this.chalkEditor.dropped = this.shared.chalk(p, { t: "chalk", k: "drop" });
       return;
@@ -4306,7 +4309,7 @@ export class Room extends DurableObject {
     }
     const now = Date.now(), list = [];
     for (const o of this.players.values()) if (o !== p) for (const w of this.liveWallets(o, now)) if (w.end > now && this.walletZone(o, w) === p.zone) list.push(this.walletView(o, w));
-    if (this.farWallets) for (const [id, far] of this.farWallets) if (!this.players.has(id)) for (const w of far) if (w.end > now && w.zone === p.zone) list.push(w.view);
+    if (this.farWallets) for (const [id, far] of this.farWallets) if (!this.players.has(id)) for (const w of far.list) if (w.end > now && w.zone === p.zone) list.push(w.view);
     if (list.length) this.send(p.ws, { t: "wallets", list });
     const carried = this.liveWallets(p, now).find(w => w.s === "c" && w.end > now);
     if (!carried) return;

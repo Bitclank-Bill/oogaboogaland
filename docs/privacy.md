@@ -314,7 +314,9 @@ path. There is no additional history or browser storage.
 The Room `island` keeps [one chalkboard, one Tess queue and one player a cabinet](auth-and-presence.md#one-of-each-shared-thing)
 for every numbered home. The homes send it the account ID, and for the chalk and a cabinet the shown name, of a player who uses one, and it
 passes these to the other occupied homes. It stores who sits at which outdoor cabinet (account ID, shown name and home) until they
-leave it, or until a check once a minute finds their home empty. No history of seats is kept. A free wallet's place and end time travel the same way and stay in memory.
+leave it, or until a check once a minute finds their home empty. No history of seats is kept.
+It also passes hosted chats' counts and the names of people in them through Ooga Chat's app to the occupied homes and venues,
+whose pages already show them. Those copies are in memory only. A free wallet's place and end time travel the same way and stay in memory.
 
 The disabled [interaction pilot](partition-interactions.md) uses the private staging movement identity. The movement writer can keep a last action and receipt for that session, a prop hold for ten seconds, an encounter with participant IDs and health through its deadline, and up to 32 pending deliveries per session for 30 seconds. Its alarm retires expired state. On activation the Room sends the participant's results, current held slot and encounter health to their own browser with a one-use batch number. The practice marker's holder ID and version are visible to other outside participants. A practice request sends the Room's latest accepted position to the writer. The page clears its in-memory snapshot on disconnect or assignment loss. No new browser storage or external service.
 

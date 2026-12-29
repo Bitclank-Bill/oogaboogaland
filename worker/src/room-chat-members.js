@@ -90,7 +90,8 @@ export const chatMembersRoom = {
     room.chatOnline = undefined;
     room.chatPeopleSig = undefined;
   },
-  keep(room) { room.later(room.ctx.storage.put("chatMembers", [...room.chatRosters])); },
+  // A numbered home or venue has its copy in memory alone, and reads it from `island` again (island-shared.js).
+  keep(room) { if (!room.shared?.home) room.later(room.ctx.storage.put("chatMembers", [...room.chatRosters])); },
   /** A chat's word: its title and counts now, replacing what was kept; nobody in it drops it. Every page hears a change. */
   update(room, chat, title, speakers, listeners, ids, people = [], publisher = null) {
     if (typeof chat !== "string" || !CHAT.test(chat)) return { ok: false };
