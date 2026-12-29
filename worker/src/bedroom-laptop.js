@@ -47,13 +47,14 @@ const published = async (env, id, key) => {
 // Switching to the capture source clears inHub. Publishing still requires
 // the same live player, accepted HQ pose and watch lease. The host can
 // walk away, but must still have admission when inside the study.
+// Vacant bunks report a bed ID in the pose alone. ID zero is a hammock.
 const present = (room, p) => !p.held && !!p.body &&
   !p.cabinet && !p.bedroomPending && room.players.get(p.id) === p;
 const live = (room, p) => present(room, p) && p.bedroomPose;
 const inHQ = p => p.zone === "hq" || p.zone === "hq-basement";
 const owns = (room, p, r, crossing = false) => r && r.owner === p.id && inHQ(p) && present(room, p) &&
   (p.bedroomPose || crossing) && (p.bedroom === r || !insideBedroom(r.key, p)) &&
-  !(p.interior?.i >= 20) && canHost(room.env, p.id, r.key);
+  !p.r?.[0] && !(p.interior?.i >= 20) && canHost(room.env, p.id, r.key);
 
 // Each opening carries audio only on its own side. Outside the glass a
 // jetpack rider can leave the HQ zone. Require a fresh accepted outdoor pose.

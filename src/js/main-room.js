@@ -1076,7 +1076,7 @@
       }
       return null;
     };
-    const step = (now, p, feet, dt = 0, actors, pet, hour = 12, zone = BL.net.state.zone) => {
+    const step = (now, p, feet, dt = 0, actors, pet, hour = 12, zone = BL.net.state.zone, sleeping = false) => {
       // The local Worker can enforce admission even on a page opened
       // without the debug controls.
       if (!spaces.length && (previewDoors || BL.bedroomSession?.gates.size)) enablePrivacy();
@@ -1146,7 +1146,7 @@
       const asleep = laptop?.bed ? laptop.group.interiors.sleeping() : laptop?.group.interiors?.ownerResting();
       if (laptop) BL.bedroomLaptop.fold(laptop.group.laptop, !!asleep, dt);
       const deskOwner = !!laptop && laptop.owner === login;
-      const stop = deskOwner && !inHQ || asleep && (deskOwner || BL.bedroomInteriors.preview);
+      const stop = deskOwner && (!inHQ || sleeping || asleep) || asleep && BL.bedroomInteriors.preview;
       BL.bedroomMedia.step(stop ? null : laptop, camera, p, feet, showMedia, deskOwner);
       laptop?.group.projector?.step(dt);
       for (let i = 0; i < visible.length; i++) {

@@ -2718,7 +2718,7 @@
     const seat = player?.camp?.seat;
     // Stop capture on the crossing frame. The tab can be hidden before the roster's zone hold expires.
     headquarters.mainRooms.step(now, p, hqSeat(seat) ? seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet, skyHour,
-      zoneHeld || BL.net.state.zone);
+      zoneHeld || BL.net.state.zone, crew.sleeping);
     BL.bedroomPower.step(headquarters, player && p, dt);
     if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses, headquarters.mainRooms.bedRevision);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
@@ -9575,6 +9575,8 @@
     if (!cloudPlaying() && (!islandWorld || BL.net.state.room === "live" && BL.net.state.hostId === BL.net.state.selfId)) npcSync.update(dt);
     if (!cloudPlaying()) npcStatusBeams?.update(dt);
     if (homeTrip) stepHomeTrip(dt);
+    // Resolve a window crossing before publishing the zone and checking room controls.
+    updatePlayerCave(pilot.player);
     if (!deepCrossing) shareDrivenActor(dt);
     hideSeatGlows();
     if (cloudsCopied) copyBenchesPlain();
@@ -9615,7 +9617,6 @@
       loseAbyssAmmo(player);
       respawnAtPile();
     }
-    updatePlayerCave(player);
     if (player && player.jet && !cloudHopper?.held && !jetpackAllowed(player)) {
       crew.removeJetpack(player);
       pilot.showAct();

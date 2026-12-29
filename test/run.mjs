@@ -24971,6 +24971,10 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       card.querySelector(".modal-close").click();
       const basement = card.hidden && !controls.closest("[hidden]");
       controls.click();
+      // Resting in a vacant bunk stops capture even without a furnished room.
+      M.step(-1, hall, H.basement.floor, 0, null, null, 12, "hq-basement", true);
+      const resting = !card.hidden && !card.contains(panel) && ops.at(-1) === "leave";
+      M.step(-1, hall, H.basement.floor);
       const left = ["disc", "rainforest", "outside"].every(where => {
         if (card.hidden) {
           net.zone = "hq";
@@ -24981,7 +24985,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         // lip of the window can still be within the room bounds.
         M.step(-1, where === "rainforest" ? room.back : hall, room.floor, 0, null, null, 12, where);
         return card.hidden && !!controls.closest("[hidden]") && ops.at(-1) === "leave";
-      }) && ops.join() === "watch,leave,watch,leave,watch,leave";
+      }) && resting && ops.join() === "watch,leave,watch,leave,watch,leave,watch,leave";
       media.connect(null);
       rooms = [{ key, owner }];
       vacant = keys.filter(k => k !== dest);

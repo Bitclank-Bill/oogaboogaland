@@ -258,8 +258,9 @@ test("contract: a guest cannot publish and each opening carries only nearby audi
   // Either bunk, even at another door, cuts off packets before the next sync, and
   // the host receives the same revocation that releases the capture.
   owner.inHub = true;
-  for (const [door, i] of [[key, 20], [key, 21], ["HQ-12", 20]]) {
-    owner.interior = { key: door, i };
+  for (const seat of [{ key, i: 20 }, { key, i: 21 }, { key: "HQ-12", i: 20 }, null]) {
+    owner.interior = seat;
+    owner.r = seat ? 0 : [34, 2, 0, 0, 0, 0]; // A vacant bunk has no interior controller.
     sent.length = 0;
     laptop.nextSound = laptop.nextPicture = 0;
     laptop.frame(owner, picture, VIDEO);
@@ -273,6 +274,7 @@ test("contract: a guest cannot publish and each opening carries only nearby audi
     await command(owner, "tab", { audio: true });
     assert.equal(laptop.source, null);
     owner.interior = null;
+    owner.r = 0;
     await command(owner, "tab", { audio: true });
     assert.equal(laptop.source.host, owner);
   }
