@@ -1146,7 +1146,9 @@
           visualSent.fill(0, 4, 15);
           // A hidden sitter cannot send another gait after this pose.
           // Remote beanbag rendering also requires the room's occupancy.
-          const seated = samePlayer && state.interiors && BL.bedroomUse.recovering && visualSent[VISUAL_BODY] === 1002;
+          const gait = visualSent[VISUAL_BODY];
+          const seated = samePlayer && state.interiors && BL.bedroomUse.recovering &&
+            (gait === 1002 || gait === 1003 || gait >= 1100 && gait <= 1199);
           if (!seated && (!restActive || !restSent[0])) visualSent.fill(0, VISUAL_BODY);
         }
         const extra = state.bodyKind === "gorilla" && poseHasG ? `,"g":[${gSent[0]},${gSent[1].toFixed(3)},${gSent[2].toFixed(3)},${gSent[3].toFixed(3)},${gSent[4].toFixed(3)},${gSent[5].toFixed(3)}]` + (gxHas ? extraText(gxSent) : "")

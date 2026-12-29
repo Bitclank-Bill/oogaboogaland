@@ -62501,8 +62501,6 @@ const roomSocketChecks = async BL => {
   study.net.setBody("YellowBrokeIt");
   study.net.setZone("hq");
   const bagPose = new Int16Array(23);
-  bagPose[17] = 1002;
-  study.net.sendPose(2, -12, -37, 0, null, 0, 0, bagPose);
   const returnToStudy = resumed => {
     page.onclose({ code: 1006, wasClean: false });
     chair.step(1, true, true);
@@ -62513,17 +62511,27 @@ const roomSocketChecks = async BL => {
     receive({ ...studyWelcome, resumed });
     return waiting;
   };
-  switchTab(true);
-  study.sent.length = 0;
-  const waitingForSeat = returnToStudy(true) && study.sent.at(-1).i === -1 && study.sent.at(-1).on && !chair.ready;
-  const stayedSeated = study.sent.some(m => m.t === "pose" && m.v?.[17] === 1002);
-  snapshot([[17, 71]]);
-  switchTab(false);
-  const returned = chair.held === 17 && stood === 1 && chair.ready;
+  const poses = [1002, 1003, 1142].map(gait => {
+    bagPose[17] = gait;
+    study.net.sendPose(2, -12, -37, 0, null, 0, 0, bagPose);
+    switchTab(true);
+    study.sent.length = 0;
+    const waiting = returnToStudy(true) && study.sent.at(-1).i === -1 && study.sent.at(-1).on && !chair.ready;
+    const seated = study.sent.some(m => m.t === "pose" && m.v?.[17] === gait);
+    snapshot([[17, 71]]);
+    const hidden = !chair.ready && !study.BL.bedroomUse.recovering && chair.held === 17;
+    switchTab(false);
+    study.sent.length = 0;
+    chair.step(0, true, true);
+    const read = study.sent.at(-1);
+    if (read?.i === -1) snapshot([[17, 71], [18, 72]]);
+    const fresh = read?.i === -1 && !read.on && chair.taken[18] === 72 && !chair.allowed(18);
+    return { gait, waiting, seated, hidden, fresh, kept: chair.held === 17 && stood === 1 && chair.ready };
+  });
   const freshLogin = returnToStudy(false);
   record("room socket: only a resumed page with a confirmed study seat stays seated, even in the source tab",
-    waitingForSeat && stayedSeated && returned && freshLogin && chair.held === -1 && stood === 2,
-    JSON.stringify({ waitingForSeat, stayedSeated, returned, freshLogin, held: chair.held, stood }));
+    poses.every(p => p.waiting && p.seated && p.hidden && p.fresh && p.kept) && freshLogin && chair.held === -1 && stood === 2,
+    JSON.stringify({ poses, freshLogin, held: chair.held, stood }));
   // Regression #624: the old path discarded close/leave reasons, so a brief removal could not be classified.
   const capture = netFixture(BL, reply, 0);
   const D = capture.net, observed = [];

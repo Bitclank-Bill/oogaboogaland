@@ -124,6 +124,9 @@
       if (returning === api) {
         if (Date.now() >= deadline || taken[held] !== BL.net.state.selfId) { clear(); return; }
         finish(true);
+        // Background tabs do not receive room updates. Keep the confirmed
+        // pose, then read current permissions and occupancy on return.
+        if (document.hidden) { clear(true); return; }
       }
       if (held >= 0 && taken[held] !== BL.net.state.selfId) { held = -1; revoke(); }
       const fresh = msg.version >= version;
