@@ -17,7 +17,7 @@ const SEAT = CABINETS.outdoorSeat(CABINETS.entries[0].id);
 
 function world(t) {
   t.mock.timers.enable({ apis: ["Date"], now: 1766430000000 });
-  const rooms = new Map(), stores = new Map(), work = [], calls = [], down = new Set(), occupied = new Set();
+  const rooms = new Map(), stores = new Map(), work = [], calls = [], down = new Set(), occupied = new Set(), mute = new Set();
   const socket = () => ({ sent: [], closed: null, store: null,
     send(text) { if (this.closed) throw new Error("closed"); this.sent.push(JSON.parse(text)); },
     close(code, reason) { this.closed = { code, reason }; },
@@ -43,7 +43,10 @@ function world(t) {
       if (down.has(name)) throw new Error("down");
       const room = rooms.get(name) || await open(name);
       if (typeof room[op] !== "function") return undefined;
-      return structuredClone(await room[op](...structuredClone(args)));
+      const reply = structuredClone(await room[op](...structuredClone(args)));
+      // Done, but the answer never came back.
+      if (mute.has(name)) throw new Error("timed out");
+      return reply;
     } }) } };
   async function open(name, sockets = []) {
     if (!stores.has(name)) stores.set(name, new Map());
@@ -82,7 +85,7 @@ function world(t) {
     await settle();
     return a;
   }
-  return { rooms, stores, env, calls, down, occupied, open, join, settle,
+  return { rooms, stores, env, calls, down, mute, occupied, open, join, settle,
     // Slept and woken: a new object, with the sockets still open.
     wake: async name => { const r = await open(name, rooms.get(name).accepted); await settle(); return r; }, tick: ms => t.mock.timers.tick(ms) };
 }
@@ -243,6 +246,7 @@ test("rule: a home that missed a stroke, and one whose `island` restarted, get t
   b.now(chalk("drop")); b.now(chalk("take"));
   await w.settle();
   w.down.delete("island:2");
+  w.tick(6000);
   b.room().shared.sweep();
   await w.settle();
   assert.ok(b.heard("chalk-lock").length > locks);
@@ -263,6 +267,7 @@ test("rule: a home that missed a stroke, and one whose `island` restarted, get t
   await a.say(chalk("drop"));
   a.p.x += 50;
   w.down.delete("island");
+  w.tick(6000);
   a.room().shared.sweep();
   await w.settle();
   assert.equal(w.rooms.get("island").chalkEditor, null);
@@ -276,6 +281,7 @@ test("rule: a home that missed a stroke, and one whose `island` restarted, get t
   await w.settle();
   w.tick(1000);
   await w.open("island");
+  w.tick(6000);
   b.room().shared.sweep();
   await w.settle();
   assert.equal(w.rooms.get("island").chalkEditor, null);
@@ -325,6 +331,7 @@ test("rule: Backspace still takes back what was typed before a home opened or `i
   await w.settle();
   w.tick(1000);
   await w.open("island");
+  w.tick(6000);
   a.room().shared.sweep();
   await w.settle();
   await a.say(chalk("back"));
@@ -332,6 +339,71 @@ test("rule: Backspace still takes back what was typed before a home opened or `i
   await a.say(chalk("back"));
   await a.say(chalk("back"));
   assert.deepEqual(structuredClone(w.rooms.get("island").chalk.marks), CHALK.initial(), "and no further than they began");
+});
+
+// A page at the board, as net.js keeps it: its own edits drawn at once, everyone else's as they come. `read` is how much
+// of what it was sent has arrived.
+const page = x => {
+  let board, session, editor = 0, n, read = 0;
+  const hear = (count = Infinity) => {
+    for (; read < x.ws.sent.length && count-- > 0; read++) {
+      const m = x.ws.sent[read];
+      if (m.t === "chalk-board") { board = CHALK.board(CHALK.restore(m.marks)); session = CHALK.session(board, m.from); editor = m.editor; n = m.n; }
+      else if (m.t === "chalk-lock") { editor = m.id; session = CHALK.session(board, m.from); }
+      else if (m.t === "chalk" && m.id === editor && m.id !== x.id) CHALK.apply(board, CHALK.parse(m), session);
+    }
+  };
+  return { hear, holds: () => editor === x.id, marks: () => { hear(); return board.marks; },
+    edit(op) { if (!CHALK.apply(board, op, session)) x.now({ t: "chalk", v: CHALK.VERSION, b: n, ...op }); },
+    drop() { if (editor === x.id) { editor = 0; session = CHALK.session(board); } x.now(chalk("drop")); } };
+};
+
+test("rule: whatever calls are lost, every page's board ends as `island`'s, the writer's too", async t => {
+  const first = Number(process.env.CHALK_FIRST) || 1, runs = Number(process.env.CHALK_SEEDS) || 6;
+  for (let seed = first; seed < first + runs; seed++) {
+    let r = seed * 7919;
+    const roll = n => (r = Math.imul(r ^ r >>> 15, 2246822507) + 0x9e3779b9 | 0, (r >>> 8) % n);
+    t.mock.timers.reset();
+    const w = world(t), pages = [];
+    for (const [id, home] of [[1, "island:1"], [2, "island:2"], [3, "island:2"]]) {
+      const x = await w.join(id, home);
+      await x.board();
+      pages.push({ x, ...page(x) });
+    }
+    for (let i = 0; i < 120; i++) {
+      const p = pages[roll(3)], fault = roll(28), any = () => ["island", "island:1", "island:2"][roll(3)], at = () => roll(900) + 20;
+      if (fault === 0) w.down.add(any());
+      else if (fault === 1) w.mute.add(any());
+      else if (fault < 5) { w.down.clear(); w.mute.clear(); }
+      else if (fault === 5) { w.rooms.get("island").chalkSave(); await w.open("island"); }
+      else if (fault === 6) for (const home of ["island:1", "island:2"]) w.rooms.get(home).shared.sweep();
+      else if (fault === 7) {
+        // A home sleeps only once it is idle, and keeps its pages.
+        const home = `island:${roll(2) + 1}`;
+        await w.settle();
+        await w.wake(home);
+        for (const { x } of pages) if (x.room() === w.rooms.get(home)) await x.board();
+      }
+      w.tick(roll(3) ? 60 : 2500);
+      p.hear(roll(4) ? Infinity : roll(4));
+      if (!p.holds()) { if (!roll(3)) p.x.now(chalk("take")); }
+      else if (!roll(12)) p.drop();
+      else for (let n = roll(4) + 1; n; n--) p.edit([() => ({ k: "type", c: [["abc"[roll(3)], at(), at()]] }), () => ({ k: "back" }),
+        () => ({ k: "line", m: "c", p: [at(), at(), at(), at()] }), () => ({ k: "more", p: [at(), at()] })][[0, 0, 1, 1, 2, 3][roll(6)]]());
+      if (roll(2)) await w.settle(); else await null;
+    }
+    // Calls work again, and the minute's check comes round.
+    w.down.clear();
+    w.mute.clear();
+    await w.settle();
+    for (let i = 0; i < 2; i++) {
+      w.tick(60000);
+      for (const home of ["island:1", "island:2"]) w.rooms.get(home).shared.sweep();
+      await w.settle();
+    }
+    const marks = structuredClone(w.rooms.get("island").chalk.marks);
+    for (const p of pages) assert.deepEqual(p.marks(), marks, `seed ${seed}: the page of ${p.x.id}`);
+  }
 });
 
 test("regression: Tess keeps one queue for every home (#1993)", async t => {

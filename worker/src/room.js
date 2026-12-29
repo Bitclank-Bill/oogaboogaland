@@ -219,7 +219,10 @@ export class Room extends DurableObject {
     // The EntropyLab chalkboard (chalk-board.js), who holds it ({ id, session, at }) and when it last went to storage.
     this.chalk = CHALK.board();
     this.chalkEditor = null;
+    // The number of the last whole board sent. A woken Room counts on from the clock, so no number comes twice.
+    this.chalkBoards = Date.now();
     this.chalkTimer = 0;
+    this.chalkLate = 0;
     this.chalkDirty = false;
     this.chalkStored = false;
     this.spawnSlot = 0;
@@ -1982,7 +1985,7 @@ export class Room extends DurableObject {
       if (this.venue === "dsb-studio" && p.zone === STUDIO_ZONE) this.sendStudio(p);
     } else {
       this.sendCabinets(server);
-      this.send(server, { t: "chalk-board", marks: this.chalk.marks, editor: this.chalkEditor ? this.chalkEditor.id : 0, from: this.chalkEditor?.session.from });
+      this.chalkShow(p);
       audienceRoom.welcome(this, p);
       duel.welcome(this, p);
     }
@@ -4149,6 +4152,8 @@ export class Room extends DurableObject {
       if (holding || home) this.chalkLetGo(p);
       return;
     }
+    // Made before the page had the last board it was sent, which does not have it and is what everyone sees.
+    if (msg.b !== undefined && p.chalkBoard !== undefined && msg.b !== p.chalkBoard) return;
     if (!p.chalkBucket) p.chalkBucket = { tokens: CHALK_BURST, at: now };
     const paced = takeToken(p.chalkBucket, CHALK_HZ, now, CHALK_BURST), refusal = this.chalkRefusal(p);
     if (home) {
@@ -4214,18 +4219,35 @@ export class Room extends DurableObject {
   // The board as the room has it, to one page, at most once every CHALK_TELL_MS; whether it went.
   chalkTell(p, editor, now) {
     // Their home has the same board, and paces how often it sends it.
-    if (p.guest) { this.shared.cast("tell", { home: p.guest, id: p.id }); return true; }
+    if (p.guest) { p.told = true; this.shared.cast("tell", { home: p.guest, id: p.id }); return true; }
     if (now - (p.chalkToldAt || 0) < CHALK_TELL_MS) return false;
     p.chalkToldAt = now;
-    this.send(p.ws, { t: "chalk-board", marks: this.chalk.marks, editor });
+    this.chalkShow(p, editor);
     return true;
+  }
+
+  // A page whose last edits were dropped, with no edit after them to be answered with the board. As seldom as any other
+  // corrective board (`chalkTell`): one that is not due yet goes when it is.
+  chalkCatchUp() {
+    const now = Date.now();
+    for (const p of this.players.values()) if (p.chalkBehind && !p.held) {
+      if (now - (p.chalkToldAt || 0) >= CHALK_TELL_MS) { p.chalkToldAt = now; this.chalkShow(p); }
+      else if (!this.chalkLate) this.chalkLate = setTimeout(() => { this.chalkLate = 0; this.chalkCatchUp(); }, CHALK_TELL_MS);
+    }
+  }
+
+  // The whole board to one page, or to all of them, and its number (`chalkMessage`).
+  chalkShow(p = null, editor = this.chalkEditor ? this.chalkEditor.id : 0) {
+    const board = { t: "chalk-board", marks: this.chalk.marks, editor, n: ++this.chalkBoards, from: this.chalkEditor?.session.from };
+    for (const q of p ? [p] : this.players.values()) { q.chalkBoard = board.n; q.chalkBehind = false; }
+    if (p) this.send(p.ws, board); else this.broadcast(board);
   }
 
   // The holder's page and the room disagree: the room's board wins, and the holder starts a fresh line. Until it can
   // be told, the holder stays behind and its edits are not applied.
   chalkResync(p, now) {
     p.chalkBehind = !this.chalkTell(p, p.id, now);
-    if (!p.chalkBehind) this.chalkEditor.session = CHALK.session(this.chalk);
+    if (!p.chalkBehind) this.chalkEditor.session.open = -1;
   }
 
   chalkLetGo(p) {
@@ -4241,6 +4263,7 @@ export class Room extends DurableObject {
     this.chalkEditor = null;
     this.chalkSave();
     this.broadcast({ t: "chalk-lock", id: 0 });
+    this.chalkCatchUp();
     if (this.shared?.owner) this.shared.cast("chalk", { t: "chalk-lock", id: 0 });
   }
 
@@ -5011,7 +5034,7 @@ export class Room extends DurableObject {
   // Private calls between `island` and the other Rooms (island-shared.js).
   occupied() { return occupiedRooms(this.env); }
   sharedSync(home, held) { return this.shared.sync(home, held); }
-  sharedAsk(home, asks) { return this.shared.ask(home, asks); }
+  sharedAsk(home, asks, known) { return this.shared.ask(home, asks, known); }
   sharedSeat(home, seat) { return this.shared.seat(home, seat); }
   sharedSeats(home, seats) { return this.shared.seatsOf(home, seats); }
   sharedSeated(id, player) { return this.shared?.whole ? this.shared.seated(id, player) : false; }

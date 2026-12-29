@@ -7,7 +7,7 @@
 // Internal calls only: account ids, names the pages already see and queue places. Never a session or a connection's key.
 // Re-exported by protocol.js, as Tess's queue is, so the Room's checks load it with the protocol.
 
-const WAIT_MS = 3000, HOMES_MS = 5000, RESYNC_MS = 60000, QUEUE = 128, ASKS = 64;
+const WAIT_MS = 3000, HOMES_MS = 5000, RESYNC_MS = 60000, QUEUE = 128, ASKS = 64, WRITING_MS = 5000;
 
 async function bounded(call) {
   let timer;
@@ -139,25 +139,34 @@ function owner(room, tools) {
       const now = Date.now();
       if (now - sweptAt >= RESYNC_MS) { sweptAt = now; room.background(tools.chats.sweep(room)); room.background(readHomes()); }
       // This Room slept and forgot who was writing. Their home has not.
-      if (holder && known !== epoch && !room.chalkEditor) room.chalkEditor = { id: holder.id, display: holder.display, guest: home, session: tools.CHALK.session(room.chalk, holder.from), at: now };
+      const same = chalk !== null && print(room.chalk.marks) === chalk;
+      if (holder && known !== epoch && !room.chalkEditor) room.chalkEditor = { id: holder.id, display: holder.display, guest: home, at: now,
+        // What they typed is theirs to take back only if nobody has written since.
+        session: tools.CHALK.session(room.chalk, same ? holder.from : undefined) };
       const e = room.chalkEditor, reply = { epoch, seq, chatSeq, chats: [...room.chatRosters || []] };
       if (chalk === null) return reply;
       // A page given the whole board starts from no open line, so the writer's line ends here for everyone. Their next
       // point is answered with the board, as any edit is that does not follow. A home that woke, or last heard an owner
       // before this one, can have the same board and pages that do not.
-      const whole = known !== epoch || print(room.chalk.marks) !== chalk;
+      const whole = known !== epoch || !same;
       if (e && whole) e.session.open = -1;
       return { ...reply, editor: e && { id: e.id, home: e.guest, session: { ...e.session } }, ...(whole ? { marks: room.chalk.marks } : {}),
         tess: tools.tess.whole(room), seats: seatRows(), wallets: [...room.farWallets].filter(([, far]) => far.home !== home) };
     },
     // A home's players' chalk, queue and wallet messages, in its order. Whatever is for the asker alone is answered.
-    ask(home, asks) {
+    // A home that has not heard this owner yet is told so (null): it reads everything first, and hands back its writer.
+    ask(home, asks, known) {
       asker(home);
+      if (known !== epoch) return null;
       const replies = [];
       for (const { kind, id, name, m, behind } of asks) {
         const p = { id, display: name, guest: home, seenAt: Date.now(), chalkBehind: behind, inHub: true, zone: tools.OUTSIDE,
           ws: { send: text => { replies.push({ id, text }); } } };
-        if (kind === "chalk") room.chalkMessage(p, m);
+        if (kind === "chalk") {
+          room.chalkMessage(p, m);
+          // Said here as well as in its turn (`tell`), which can be lost on the way.
+          if (p.told) replies.push({ id, refused: m.b });
+        }
         else if (kind === "tess") tools.tess.message(room, p, m);
         else if (kind === "tess-here") tools.tess.presence(room, p, m.gone, m.revoked);
         else if (kind === "wallet") {
@@ -200,7 +209,7 @@ function home(room, tools) {
   // `last`: the owner and the frame this copy is up to, or null for a copy not to be trusted.
   // `known`: the owner last heard from. `count`: which of its two counts this Room follows.
   const count = whole ? "seq" : "chat";
-  let last = null, known = 0, woken = true, syncing = null, held = [], asks = [], asking = false, seatTurn = Promise.resolve(), pushing = false;
+  let last = null, known = 0, woken = true, missing = null, wroteAt = 0, syncing = null, held = [], asks = [], asking = false, seatTurn = Promise.resolve(), pushing = false;
   const mine = () => [...room.players.values()].filter(p => p.cabinet && tools.CABINETS.get(p.cabinet.id)?.outdoor)
     .map(p => ({ id: p.cabinet.id, player: p.id, name: p.display || p.login }));
 
@@ -237,14 +246,19 @@ function home(room, tools) {
     if (kind === "chalk") {
       if (data.t === "chalk-lock") {
         editorIs(data.id, data.home);
-        return room.broadcast({ t: "chalk-lock", id: data.id });
+        room.broadcast({ t: "chalk-lock", id: data.id });
+        return room.chalkCatchUp();
       }
       if (!room.chalkEditor || tools.CHALK.apply(room.chalk, data, room.chalkEditor.session)) return false;
-      room.broadcast(data, room.players.get(data.id)?.ws);
+      wroteAt = Date.now();
+      const p = room.players.get(data.id);
+      room.broadcast(data, p?.ws);
+      // Sent before their page had the last board it was given, which came without it.
+      if (p && !p.held && data.b !== undefined && p.chalkBoard !== undefined && data.b !== p.chalkBoard) missing = p;
     } else if (kind === "tell") {
       // The board as it stood when the owner refused the edit: every edit before it has been applied here.
       const p = data.home === name && room.players.get(data.id);
-      if (room.chalkEditor?.id === data.id) room.chalkEditor.session = tools.CHALK.session(room.chalk);
+      if (room.chalkEditor?.id === data.id) room.chalkEditor.session.open = -1;
       if (p && !p.held) p.chalkBehind = !room.chalkTell(p, room.chalkEditor?.id || 0, Date.now());
     } else if (kind === "tess") tessIs(data);
     else if (kind === "tess-pose") tools.tess.pose(room, data.id, data.a);
@@ -258,6 +272,7 @@ function home(room, tools) {
   function begin(reply) {
     // Everyone left meanwhile. The next arrival reads it afresh.
     if (!room.players.size) { last = null; return; }
+    const skipped = !last || last.epoch !== reply.epoch || last.seq !== reply.seq;
     last = { epoch: known = reply.epoch, seq: whole ? reply.seq : reply.chatSeq };
     const chats = new Map(reply.chats);
     room.chatsReading = true;
@@ -278,11 +293,14 @@ function home(room, tools) {
     const p = room.players.get(id), waiting = !!p?.chalkAsked;
     editorIs(id, e?.home, e ? { ...e.session } : undefined);
     const from = e?.session.from;
-    if (reply.marks) room.broadcast({ t: "chalk-board", marks: room.chalk.marks, editor: id, from });
+    if (reply.marks) room.chalkShow();
     // After the board too: a page that asked for the chalk opens it on this alone.
     if (reply.marks || was !== id) room.broadcast({ t: "chalk-lock", id, from });
     // They let go and took it again while this home heard neither. To them alone: a lock ends every page's open line.
     else if (waiting && !p.held) room.send(p.ws, { t: "chalk-lock", id, from });
+    // The writer's page drew on a board without what was skipped, even where this one has come to the same marks.
+    if (skipped) for (const q of [room.players.get(was), p]) if (q && !reply.marks) q.chalkBehind = true;
+    room.chalkCatchUp();
     tessIs(reply.tess);
     seatsAre(reply.seats);
     walletsAre(reply.wallets);
@@ -311,6 +329,14 @@ function home(room, tools) {
     })();
   }
   function receive(batch) {
+    const heard = follow(batch);
+    if (missing) {
+      if (room.players.get(missing.id) === missing && !missing.held) room.chalkShow(missing);
+      missing = null;
+    }
+    return heard;
+  }
+  function follow(batch) {
     // Nobody here to tell. The next arrival reads it all.
     if (!room.players.size) { last = null; return false; }
     if (syncing) { held.push(batch); if (held.length > QUEUE) held.shift(); return true; }
@@ -333,7 +359,14 @@ function home(room, tools) {
         const batch = asks;
         asks = [];
         let replies;
-        try { replies = await bounded(island().sharedAsk(name, batch)); } catch {
+        try {
+          replies = await bounded(island().sharedAsk(name, batch, known));
+          if (!replies) {
+            await sync();
+            replies = await bounded(island().sharedAsk(name, batch, known));
+          }
+          if (!replies) throw new Error("Shared island unavailable");
+        } catch {
           for (const { kind, id, m } of batch) {
             const p = kind === "chalk" && room.players.get(id);
             if (!p) continue;
@@ -342,9 +375,12 @@ function home(room, tools) {
           }
           continue;
         }
-        for (const { id, text } of replies) {
+        for (const { id, text, refused } of replies) {
           const p = room.players.get(id);
-          if (p && !p.held) room.send(p.ws, text);
+          if (!p || p.held) continue;
+          if (text) room.send(p.ws, text);
+          // Unless they have had a newer board since.
+          else if (refused !== undefined && refused === p.chalkBoard) p.chalkBehind = true;
         }
       }
     } finally { asking = false; }
@@ -384,11 +420,14 @@ function home(room, tools) {
       room.chatRosters = new Map();
       tools.chats.keep(room);
     },
-    sweep() { if (room.players.size) room.background(sync()); },
+    // Not while someone writes: strokes on their way would look like a difference and end the line, and a lost one shows
+    // in the next one's number anyway.
+    sweep() { if (room.players.size && !(last && Date.now() - wroteAt < WRITING_MS)) room.background(sync()); },
     chalk(p, m) {
-      if (ask({ kind: "chalk", id: p.id, name: p.display || p.login, m, behind: !!p.chalkBehind })) p.chalkBehind = false;
-      else p.chalkBehind = true;
-      return !p.chalkBehind;
+      // Behind until the board has gone to their page (`chalkShow`): the word that it should can be lost as well.
+      const asked = ask({ kind: "chalk", id: p.id, name: p.display || p.login, m, behind: !!p.chalkBehind });
+      if (!asked) p.chalkBehind = true;
+      return asked;
     },
     ready: () => !!last,
     tess: (p, m) => ask({ kind: "tess", id: p.id, m }),

@@ -109,7 +109,10 @@
     let turn = 1, lastMove = null;
     let changed = false, activePointer = -1, animation = null, liveTimer = 0, worldDirty = false;
     let cursorX = TEXT_MARGIN, cursorY = TEXT_MARGIN + TEXT_SIZE, textStartX = TEXT_MARGIN;
-    const typeHistory = [];
+    // What was typed, to go back over, and what Backspace has taken off the end of it since, last taken last.
+    const typeHistory = [], undone = [];
+    const typed = (x, y, mark) => { typeHistory.push({ x, y, mark }); undone.length = 0; };
+    const forgetTyping = () => { typeHistory.length = undone.length = 0; };
     const coords = (e) => {
       const r = canvas.getBoundingClientRect();
       return [clamp((e.clientX - r.left) / r.width), clamp((e.clientY - r.top) / r.height)];
@@ -241,7 +244,7 @@
         if (ch === "\n") {
           const x = cursorX, y = cursorY;
           if (!newTextLine()) break;
-          typeHistory.push({ x, y, mark: null });
+          typed(x, y, null);
           continue;
         }
         if (/[\x00-\x1f\x7f]/.test(ch)) continue;
@@ -253,7 +256,7 @@
         if (cursorX + advance > W - TEXT_MARGIN && !newTextLine()) break;
         if (edit({ k: "type", c: [[ch, Math.round(cursorX / W * 1000), Math.round(cursorY / H * 1000)]] })) break;
         const mark = lastMark();
-        typeHistory.push({ x, y, mark });
+        typed(x, y, mark);
         paintText(mark);
         cursorX += advance;
         placeCaret();
@@ -264,6 +267,7 @@
     const backspaceText = () => {
       const previous = typeHistory.pop();
       if (!previous) return;
+      undone.push({ ...previous, afterX: cursorX, afterY: cursorY });
       cursorX = previous.x;
       cursorY = previous.y;
       placeCaret();
@@ -271,6 +275,30 @@
       paint();
       changed = true;
       markWorld();
+    };
+    // A new board from the room may lack letters typed here, or still have some taken back. The caret goes to the end
+    // of what it does have of them, and the next letter never lands on another.
+    const followBoard = () => {
+      const all = [...typeHistory, ...undone.slice().reverse()], marks = board().marks;
+      if (!all.length) return;
+      const end = undone[0] || { afterX: cursorX, afterY: cursorY };
+      const stands = (n) => {
+        let at = marks.length;
+        for (let i = n - 1; i >= 0; i--) {
+          const m = all[i].mark;
+          if (!m) continue;
+          const k = marks[--at];
+          if (!k || k.t !== "t" || k.ch !== m.ch || k.p[0] !== m.p[0] || k.p[1] !== m.p[1]) return false;
+        }
+        return at < marks.length;
+      };
+      let n = all.length;
+      while (n && !stands(n)) n--;
+      cursorX = n && all[n] ? all[n].x : end.afterX;
+      cursorY = n && all[n] ? all[n].y : end.afterY;
+      forgetTyping();
+      typeHistory.push(...all.slice(0, n));
+      placeCaret();
     };
     const finishAnimation = () => {
       if (!animation) return;
@@ -335,7 +363,7 @@
       frame.classList.toggle("typing", tool === "k");
       caret.hidden = tool !== "k";
       if (tool === "k") { pointer.classList.remove("visible"); placeCaret(); typeInput.focus({ preventScroll: true }); }
-      else { typeInput.blur(); typeHistory.length = 0; }
+      else { typeInput.blur(); forgetTyping(); }
       if (tool === "e") hint.textContent = touch ? "Drag to erase · Tap Eraser again to turn it" : "Drag to erase · Click Eraser again or press R to turn it";
       else if (tool === "c") hint.textContent = touch ? "Drag on the board to write" : "Drag on the board to write · Esc to leave";
       else if (tool === "k") hint.textContent = touch ? "Tap the board to place the cursor, then type" : "Type to write · Click board to place cursor · Enter for a new line";
@@ -419,7 +447,7 @@
         cursorX = Math.max(TEXT_MARGIN, Math.min(W - TEXT_MARGIN - 48, x * W));
         textStartX = cursorX;
         cursorY = Math.max(TEXT_MARGIN + TEXT_SIZE, Math.min(H - TEXT_MARGIN, y * H + TEXT_SIZE));
-        typeHistory.length = 0;
+        forgetTyping();
         placeCaret();
         typeInput.focus({ preventScroll: true });
         return;
@@ -464,7 +492,7 @@
       if (e.key === "Enter") {
         e.preventDefault();
         const x = cursorX, y = cursorY;
-        if (newTextLine()) typeHistory.push({ x, y, mark: null });
+        if (newTextLine()) typed(x, y, null);
       } else if (e.key === "Backspace") { e.preventDefault(); backspaceText(); }
     }, { signal: listeners.signal });
     on(typeInput, "beforeinput", (e) => {
@@ -499,6 +527,7 @@
       else if (kind === "board") {
         if (stroke) stroke.line = false;
         if (dialog.open && !holding()) { dialog.close(); return; }
+        if (dialog.open) followBoard();
         paint();
       } else if (kind === "lock") {
         const c = shared(), mine = holding();
