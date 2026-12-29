@@ -11,6 +11,8 @@ import * as studio from "../src/studio-policy.js";
 import { sha256Hex } from "../src/crypto.js";
 import { sfuClient } from "../src/sfu.js";
 import { islandMotion } from "../src/island-motion.js";
+import { movementAuthority } from "../src/movement-authority.js";
+import { placeNotes } from "../src/place-note.js";
 import { fenced, linkedZone, offsetOf } from "../src/linked-zones.js";
 import { MOST } from "../src/partition-policy.js";
 import { routeUpgrade, socketHome, splitIsland, venueName } from "../src/socket-home.js";
@@ -59,11 +61,12 @@ function world(t, vars = {}) {
   globalThis.WebSocketPair = class { constructor() { const a = new Socket(), b = new Socket(); a.peer = b; b.peer = a; return [a, b]; } };
   // One object per name, made on its first call and started before it answers.
   const namespace = Type => {
-    const made = new Map();
-    return { made, getByName(name) {
+    const made = new Map(), disks = new Map();
+    return { made, restart() { made.clear(); }, getByName(name) {
       if (!made.has(name)) {
         let ready = Promise.resolve();
-        const object = new Type({ id: { name }, storage: disk(), waitUntil() {}, getWebSockets: () => [],
+        if (!disks.has(name)) disks.set(name, disk());
+        const object = new Type({ id: { name }, storage: disks.get(name), waitUntil() {}, getWebSockets: () => [],
           blockConcurrencyWhile: fn => (ready = Promise.resolve(fn())) }, env);
         made.set(name, new Proxy(object, { get: (o, k) => typeof o[k] !== "function" ? undefined :
           async (...args) => { await ready; return o[k](...args); } }));
@@ -81,13 +84,14 @@ function world(t, vars = {}) {
   const homes = new Map(), rooms = [];
   const socket = () => ({ sent: [], store: null, send(text) { this.sent.push(JSON.parse(text)); }, close(...why) { this.closed = why; },
     serializeAttachment(v) { this.store = JSON.parse(JSON.stringify(v)); }, deserializeAttachment() { return this.store; } });
-  const context = { ...protocol, ...studio, sfuClient, sha256Hex, CAST_ROWS: [], splitIsland, venueName, socketHome, islandMotion, fenced, MOST,
+  const context = { ...protocol, ...studio, sfuClient, sha256Hex, CAST_ROWS: [], splitIsland, venueName, socketHome, islandMotion, movementAuthority, placeNotes, fenced, MOST,
     multiplayerRuntime: () => true, DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair: class { constructor() { this[0] = socket(); this[1] = socket(); } },
     Response: class { constructor(body, init = {}) { this.status = init.status; this.webSocket = init.webSocket; } },
     WebSocketRequestResponsePair: class {}, URL, crypto, Date, Map, Set, console,
     setTimeout: (fn, ms) => { const timer = setTimeout(fn, ms); timer.unref?.(); return timer; }, clearTimeout };
   runInNewContext(code, context);
+  Object.defineProperty(context.Room, "propSurface", { value: { sweep: () => true, ray: () => true, ground: () => 0 } });
   async function join(id) {
     const route = await routeUpgrade(env, { id, login: "player-" + id });
     let ready, { room, sockets } = homes.get(route.name) || { sockets: [] };
@@ -137,7 +141,7 @@ function world(t, vars = {}) {
     }
     assert.fail(what + "\n" + JSON.stringify(rooms.map(r => r.motion.stats())));
   }
-  return { join, until, env };
+  return { join, until, env, homes, Room: context.Room };
 }
 const spot = (a, x, y, z) => a && Math.hypot(a.x - x, a.y - y, a.z - z) < .01;
 
@@ -202,6 +206,61 @@ test("rule: a returning page's own position counts, and a land can be left out o
   await wait(400);
   assert.ok(!a.others().has(2));
   assert.equal(a.p.motionSession, null);
+});
+
+test("regression: with the server's movement checks on, a returning page stands in its land where it was, never at the island's spot (#2014)", async t => {
+  const w = world(t, { MOVEMENT_AUTHORITY: "1" }), a = await w.join(1), b = await w.join(2);
+  a.zone("outside"); a.pose(1, 0, 30); a.zone("byzantine-keep"); a.pose(1, 0, 40);
+  const start = [b.p.x, b.p.y, b.p.z];
+  b.pose(140, 0, 90);
+  assert.deepEqual([b.p.x, b.p.y, b.p.z].map(n => +n.toFixed(3)), start.map(n => +n.toFixed(3)), "Refused as a step on the island");
+  b.zone("byzantine-keep");
+  await w.until(() => a.others().has(2), "arrived");
+  assert.ok(spot(a.others().get(2), 140, 0, 90), JSON.stringify(a.others().get(2)));
+  // Only a first zone brings a position with it, and a page that starts on the island still answers to its checks.
+  const c = await w.join(3), was = [c.p.x, c.p.y, c.p.z];
+  c.pose(140, 0, 90); c.zone("outside");
+  assert.deepEqual([c.p.x, c.p.y, c.p.z], was);
+  c.zone("byzantine-keep");
+  assert.notEqual(c.p.x, 140);
+  // The connection remembers its first zone through a wake.
+  const kept = {};
+  b.room.attachmentSession(b.p, kept);
+  assert.equal(kept.zoneTold, true);
+});
+
+test("regression: a fighter who leaves the main island gives up the membership their fight was made under (#2014)", async t => {
+  const w = world(t), a = await w.join(1), b = await w.join(2);
+  for (const p of [a, b]) { p.zone("outside"); p.pose(p.id, 0, 30); }
+  await w.until(() => a.others().has(2) && b.others().has(1), "outside");
+  const before = b.p.motionSession;
+  b.zone("between"); b.zone("outside");
+  assert.equal(b.p.motionSession, before, "Out of a fight the membership stays");
+  b.p.sharedFight = { id: 1, other: 1 };
+  b.zone("between");
+  assert.notEqual(b.p.motionSession, before);
+  b.p.sharedFight = null;
+  b.pose(2, 0, 31);
+  await w.until(() => spot(a.others().get(2), 2, 0, 31), "linked again");
+});
+
+test("regression: a restarted owner never seeds a player whose land it no longer knows (#2014)", async t => {
+  const w = world(t), a = await w.join(1), b = await w.join(2);
+  for (const p of [a, b]) { p.zone("outside"); p.pose(p.id, 0, 30); p.zone("byzantine-keep"); p.pose(p.id, 0, 40); }
+  await w.until(() => a.others().has(2) && b.others().has(1), "together");
+  // Every owner object restarts on its own storage while the players stand still. A newcomer then has the graph seeded again.
+  w.env.MOVEMENT_OWNERS.restart();
+  const c = await w.join(3);
+  c.zone("outside"); c.pose(3, 0, 30);
+  const wrong = [];
+  await w.until(() => {
+    for (const p of [a, b, c]) for (const [id, at] of p.others()) if (id !== 3 && at.zone === "outside") wrong.push([p.id, id]);
+    return c.room.motion.assignment(c.p) && c.ws.sent.some(m => m.t === "state" || m.outside);
+  }, "seeded");
+  await wait(600);
+  assert.ok(!c.others().has(1) && !c.others().has(2), JSON.stringify([...c.others()]));
+  assert.deepEqual(wrong, []);
+  await w.until(() => a.others().get(2)?.zone === "byzantine-keep" && b.others().get(1)?.zone === "byzantine-keep", "still together");
 });
 
 test("rule: HQ's rock is private in the island scene, and open ground in lands with coordinates of their own", () => {
