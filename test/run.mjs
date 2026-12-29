@@ -64670,10 +64670,20 @@ const keepSnapshotChecks = () => {
   }
   const saved = S.open(S.pack({ many }, "test"), "test"), direct = P.unpack(saved, "many", C.packQuads).next().value;
   const packed = C.pack(P.unpack(saved, "many").next().value, { immutable: true, renderOnly: true });
-  const plain = (g) => { const { faces, legacy, ...data } = g.compactGeometry; return { ...g, faces: g.faces.length, compactGeometry: data }; };
-  record("keep snapshot: a page's faces arrive packed, column for column what packing the restored mesh makes, and none stands as an object",
-    C.storageOf(direct) && isDeepStrictEqual(plain(direct), plain(packed)) && direct.compactGeometry.legacy.size === 0 && direct.compactGeometry.count === quads
+  // A page's corners count up, a face wound the other way round having its points in that order instead.
+  const plain = (g) => { const { faces, legacy, offsets, indices, positions, ...data } = g.compactGeometry; return { ...g, verts: Array.from(indices).flatMap((i) => Array.from(positions.subarray(i * 3, i * 3 + 3))), offsets: Array.from(offsets), faces: g.faces.length, compactGeometry: data }; };
+  record("keep snapshot: a page's faces arrive packed, column for column and corner for corner what packing the restored mesh makes, and none stands as an object",
+    C.storageOf(direct) && isDeepStrictEqual(plain(direct), plain(packed)) && direct.compactGeometry.indices.every((i, n) => i === n) && direct.compactGeometry.legacy.size === 0 && direct.compactGeometry.count === quads
       && direct.compactGeometry.colorExtras.size > 0 && direct.compactGeometry.columns.length === 4, JSON.stringify(direct.compactGeometry && direct.compactGeometry.columns.map(({ key, values }) => [key, values])));
+  // The lab's repeated outfits and character parts alone cost a phone 27 MB while every mesh held its own.
+  const lists = ["positions", "offsets", "indices", "colors", "flags", "kinds"], twin = (move = 0) => { const g = P.unpack(saved, "many").next().value; g.verts[4000] += move; return C.pack(g, { immutable: true, renderOnly: true }); };
+  const first = twin(), second = twin(), moved = twin(0.35), of = (g, k) => C.storageOf(g)[k], cut = { lines: [], refilled: true };
+  const one = lists.filter((k) => of(first, k) !== of(second, k) && of(first, k).buffer !== of(second, k).buffer), apart = lists.filter((k) => of(first, k) !== of(moved, k) && of(first, k).buffer !== of(moved, k).buffer);
+  C.select(cut, first, [...many.faces.keys()]);
+  const before = JSON.stringify(Array.from(of(first, "colors"))); C.select(cut, first, [5, 4, 3, 2, 1]);
+  const own = lists.slice(1, 5).filter((k) => of(cut, k).buffer === of(first, k).buffer), whole = JSON.stringify(Array.from(of(first, "colors"))) === before;
+  record("packed meshes: lists that hold the same numbers are held once, one that differs keeps its own, and a mesh chosen again in place never writes into a shared one",
+    first !== second && !one.length && apart.join() === "positions" && !own.length && whole && of(direct, "indices").buffer.byteLength >= quads * 8, JSON.stringify({ one, apart, own, whole }));
 };
 
 const distributionAudioChecks = async () => {
