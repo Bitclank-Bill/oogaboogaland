@@ -688,6 +688,9 @@
       for (let j = -1; j <= 1; j++) octagon(a + turn / 2 + j * 0.066, width * (j ? 0.22 : 0.37), j ? clay : ochre);
     }
   };
+  // Paving lies millimetres over rock floor faces up to 56 m long. The slope bias keeps it on top where a phone
+  // interpolates their depth a little out, which let bars of bare rock through.
+  const skin = geo => Object.assign(geo, { castShadow: false, depthOffset: true, depthSlope: 1 });
   // The walk stays bare above the drop. The lip, coloured stripe and studs all face into the hall
   // below the balcony floor. Paint sits just above the solid voxel floor, clear of the shaft bevel.
   const hall = (island, level) => {
@@ -746,8 +749,7 @@
       course(geo, hole.mouthRadius - 0.18, floor + 0.025, hole.radius, floor - hole.rimDepth + 0.17, 120, rim, 0.23);
       course(geo, hole.mouthRadius + 0.12, floor + 0.031, hole.mouthRadius, floor + 0.031, 120, () => gold, 0.78);
     }
-    geo.castShadow = false;
-    return geo;
+    return skin(geo);
   };
 
   // Follow the playable support mesh on the descent. The landing takes
@@ -777,8 +779,7 @@
       }
       if (finish) break;
     }
-    geo.castShadow = false;
-    return geo;
+    return skin(geo);
   };
   const benchGeometry = logs => {
     const { bevelBox, turnedY, moved } = BL.models;
