@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import { roomActions } from "../../scripts/room-actions.mjs";
 import { inspectInterior, migrationReview } from "../../scripts/room-geometry.mjs";
-import { reviewRoom } from "../../scripts/room-format.mjs";
+import { packRoom, reviewRoom } from "../../scripts/room-format.mjs";
 import { parseMainRoom } from "../src/main-room.js";
 
 const encode = (Type, values) => Buffer.from(new Type(values).buffer).toString("base64");
@@ -521,6 +521,31 @@ test("rule: a portable interior must clear every eligible approach and fit the s
   assert.equal(result.over.nodes, data.nodes.length - result.limits.nodes);
   assert.ok(result.blockers.length);
   assert.throws(() => globalThis.BL.roomData.publication(" ".repeat(98305)), /publication size/);
+});
+
+test("contract: packed publication keeps the small revision and checks the expanded mesh at every visit", () => {
+  const { publication, forDisplay, MAX_ART } = globalThis.BL.roomData;
+  const data = screen(), mesh = data.geometries[0];
+  // More than 96 KiB in the editable file, even without whitespace.
+  mesh.verts = encode(Float32Array, [0, 0, 0, 1, 0, 0, 0, 1, 0, ...Array(21000).fill(0)]);
+  const source = JSON.stringify(data), packed = packRoom(source);
+  assert.ok(source.length > MAX_ART && packed.length < MAX_ART);
+  assert.throws(() => publication(source), /publication size/);
+  assert.equal(JSON.stringify(publication(packed)), packed);
+  assert.deepEqual(forDisplay(packed), data);
+  assert.deepEqual(inspectInterior(packed, door), inspect(data));
+  const file = JSON.parse(packed);
+  file.nodes[0].position = [1, 0, -3.5];
+  assert.throws(() => publication(JSON.stringify(file)), /entrance/);
+  file.nodes = data.nodes;
+  const block = Buffer.from(file.geometries, "base64");
+  for (const bytes of [block.subarray(0, -1), Buffer.concat([block, Buffer.of(0)])]) {
+    file.geometries = bytes.toString("base64");
+    assert.throws(() => publication(JSON.stringify(file)), /invalid pack/);
+  }
+  const excessive = globalThis.BL.characterBaked.pack({ geometries: Array(6).fill(mesh) });
+  file.geometries = Buffer.from(excessive).toString("base64");
+  assert.throws(() => publication(JSON.stringify(file)), /invalid pack/);
 });
 
 test("rule: a live room never builds meshes for a stale revision, mismatched file or invalid document", async t => {

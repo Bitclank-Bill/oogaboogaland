@@ -131,7 +131,7 @@ const attach = (root, text, key) => {
     })));
   if (!level) throw new Error(key + " preview lacks the level HQ rock floor");
   const group = BL.scene.createNode();
-  BL.roomArt.install(group, BL.roomData.publication(text));
+  BL.roomArt.install(group, BL.roomData.forDisplay(text));
   BL.scene.addChild(root, group);
   return visible => { group.visible = visible; };
 };
