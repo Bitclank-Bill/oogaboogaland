@@ -65,11 +65,11 @@ export function outsidePeers(room) {
           continue;
         }
         // A look of only the zone says nothing of the rest.
-        let status = WELL;
+        const bare = !!row.look && row.look.endsWith(";");
+        let status = WELL, blendTo = null, blendK = 0;
         if (row.look) {
           // Up to one decoded sample per approved profile, shared by all
           // listeners here. Never pass the control row to stateOf.
-          const bare = row.look.endsWith(";");
           let sample = looks.get(actor);
           if (sample?.look !== row.look) {
             const pose = readLook(row.look);
@@ -80,21 +80,29 @@ export function outsidePeers(room) {
           }
           (poses ||= []).push(sample.pose);
           status = bare ? null : sample.pose.status || WELL;
+          if (sample.pose.blendTo) ({ blendTo, blendK } = sample.pose);
         }
         const prior = known.get(id);
+        if (bare && prior) ({ blendTo, blendK } = prior);
         if (!prior || prior.generation !== actor.generation || prior.body !== body || prior.zone !== zone ||
             prior.display !== display || prior.login !== login) {
           status ||= prior?.status || WELL;
           const { gear: _, ...shown } = status;
           add.push({ id, login, display, body, generation: actor.generation, zone,
-            x: row.x, y: row.y, z: row.z, yaw: row.yaw, ...(sameStatus(status, WELL) ? {} : shown) });
-          known.set(id, { generation: actor.generation, login, display, body, zone, status, gear: prior?.gear || 0 });
-        } else if (status && status !== prior.status) {
-          const { hp, ko, hand, handTone, handEmoji } = status, was = prior.status;
-          if (hp !== was.hp || ko !== was.ko) after.push({ t: "hp", id, v: hp, ko });
-          if (hand !== was.hand || handTone !== was.handTone || handEmoji !== was.handEmoji)
-            after.push({ t: "hand", id, on: hand, tone: handTone, e: handEmoji });
-          prior.status = status;
+            x: row.x, y: row.y, z: row.z, yaw: row.yaw, ...(sameStatus(status, WELL) ? {} : shown), ...(blendTo ? { blendTo, blendK } : {}) });
+          known.set(id, { generation: actor.generation, login, display, body, zone, status, gear: prior?.gear || 0, blendTo, blendK });
+        } else {
+          if (prior.blendTo !== blendTo || prior.blendK !== blendK) {
+            after.push({ t: "blend", id, to: blendTo, k: blendK });
+            prior.blendTo = blendTo; prior.blendK = blendK;
+          }
+          if (status && status !== prior.status) {
+            const { hp, ko, hand, handTone, handEmoji } = status, was = prior.status;
+            if (hp !== was.hp || ko !== was.ko) after.push({ t: "hp", id, v: hp, ko });
+            if (hand !== was.hand || handTone !== was.handTone || handEmoji !== was.handEmoji)
+              after.push({ t: "hand", id, on: hand, tone: handTone, e: handEmoji });
+            prior.status = status;
+          }
         }
         const peer = known.get(id), dress = peer.gear < peer.status.gear && gear.get(id, peer.status.gear);
         if (dress) {

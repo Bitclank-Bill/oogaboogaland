@@ -26,7 +26,8 @@ updates carry no audio status. Losing the row or changing zones clears those
 marks. Players on the same home keep their Room's own voice status.
 
 During an island pull the receiving Room asks each relevant source Room for its own publications.
-The source verifies the listener's Room, checks reciprocal consent on the island when needed, and
+The request says where the listener stands now, and the answer where the speaker does, because the directory hears
+of both late at every doorway. The source verifies the listener's Room, checks reciprocal consent on the island when needed, and
 checks the current publisher before answering. A paused account's links carry nothing either way (see
 [bedroom admission](auth-and-presence.md#bedroom-admission)): the private route says that they rest, and the
 source asks its own copy first. The sound of a place itself stays public. After allocation the receiver repeats the checks and
@@ -47,9 +48,9 @@ The registered public destinations include the casino, Sphere, Studio and Arcade
 partner can listen remotely. A Studio publication requires current host authorization and the
 same speaking permission used inside the venue. Private suites, locked rooms, hosted copies,
 and Ooga Chat retain their existing local
-policies. A player on a crossing is heard in both of its places, as in one Room (`voicePlaces` in `protocol.js`). A
-page has no crossing step for a speaker on another partition, so that speaker plays at full volume in both until they
-are across. The bridge does not interpolate positions or extend hearing range. Browser reconnection
+policies. A player on a crossing is heard in both of its places, as in one Room (`voicePlaces` in `protocol.js`). Their
+step along it reaches pages on other partitions with their [appearance](movement-ownership.md#the-lands), and sets
+the volume there. The bridge does not interpolate positions or extend hearing range. Browser reconnection
 and provider timing through a whole socket change still need end-to-end acceptance.
 
 ## Packed destinations

@@ -2470,6 +2470,7 @@ export class Room extends DurableObject {
       const replan = to !== p.blendTo || places(to, k) !== places(p.blendTo, p.blendK);
       p.blendTo = to; p.blendK = k;
       this.broadcast({ t: "blend", id: p.id, to, k }, p.ws);
+      this.motion?.tick();
       if (replan) this.updateVoice();
     } else if (msg.t === "poker-voice") {
       const near = msg.near ?? null;
@@ -3511,7 +3512,7 @@ export class Room extends DurableObject {
   }
   siteLinkRefresh() { return this.siteBridge()?.refresh(); }
   siteVersions(listenerRoom) { return this.siteBridge()?.versions(listenerRoom) || []; }
-  sitePublications(id, owner, requests) { return this.siteBridge()?.publications(id, owner, requests) || []; }
+  sitePublications(id, owner, requests, at) { return this.siteBridge()?.publications(id, owner, requests, at) || []; }
 
   transferVoiceWelcome(p) {
     if (this.env?.VOICE_TRANSFER !== "1" || !transferVoice.enabled(this)) return;
