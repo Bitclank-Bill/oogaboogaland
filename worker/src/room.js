@@ -3942,7 +3942,9 @@ export class Room extends DurableObject {
           tracks.push({ location: "remote", sessionId: pub, trackName: track });
           requested.set(pub, { id, track, gen: src.gen, remote: remote?.has(id), proof: src.proof });
         }
-        if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false });
+        // Named, so the page does not take a refused voice for a failure of the whole receiver.
+        const refused = () => { const gone = bridge ? [...ids].filter(id => bridge.turnedAway(p, id)) : []; return gone.length ? { refused: gone } : {}; };
+        if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false, ...refused() });
         if (Object.keys(p.voice.mids || {}).length + tracks.length > capacity) return json({ error: "close old subscriptions first" }, 409);
         const receivingSession = p.voice.sub;
         const check = verify && roomVoiceReceiver(this, p, requested);
@@ -3997,6 +3999,7 @@ export class Room extends DurableObject {
         return json({
           ...(offer ? { offer } : {}),
           tracks: kept,
+          ...refused(),
           sessionDescription: res.sessionDescription,
           requiresImmediateRenegotiation: !!res.requiresImmediateRenegotiation,
         });

@@ -36,7 +36,8 @@ function cross(a, p) {
 
 function drawing(p, zone) {
   if (p.body.startsWith("gorilla:")) {
-    if (!p.g) return "";
+    // A gorilla standing still since it arrived has no pose to draw, only its crossing.
+    if (!p.g) return p.blendTo ? cross([0], p).join(",") : "";
     const a = cross([GORILLA], p);
     a.push(p.g[0], ...p.g.slice(1).map(milli));
     if (p.gx) { a[0] |= EXTRA; a.push(...p.gx); }
