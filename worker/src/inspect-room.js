@@ -191,14 +191,16 @@ export function islandPressure(env, name, from) {
 // that does not answer. A reconnect that ends where it began has its own `join`, `resume` or `full` line.
 export async function crossing(room, request, who, open) {
   // An upgrade held by the lease of a home. Without one, a single Room has nowhere else to come from.
-  const from = who.seat?.source;
-  if (!room.inspect.on || !from) return open();
+  who.from = who.seat?.source;
+  if (!room.inspect.on || !who.from) return open();
   // Where a home sends an upgrade (room.js `joinRoom`); a venue keeps all it is sent.
   const own = room.ctx.id.name, params = new URL(request.url).searchParams;
   const asked = params.get("zone") === "emberden-aquarium" ? "emberden-aquarium" : params.get("room");
   const to = room.islandName && venueName(asked) ? asked : own;
   const began = Date.now(), here = to === own;
   const tell = (result, why) => {
+    // Read now: an upgrade that waited behind another of its account starts from where that one ended (`joinRoom`).
+    const { from } = who;
     if (from === to && (result === "arrived" || result === "full")) return;
     room.inspect.event("move", who, { from, to, home: "island:" + who.seat.home, result, ms: Date.now() - began, ...(why ? { why } : {}) });
   };

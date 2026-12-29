@@ -398,6 +398,10 @@ test("contract: each home counts who it sends a player, its own and the other ho
   };
   await w.until(right, "all six in Valhodl");
   assert.ok([...rows().values()].every(r => r.here + r.across === 5));
+  // A page that dropped is sent nothing while its place is held.
+  Object.assign(people[5].p, { held: true });
+  assert.deepEqual([rows().get(6).here, rows().get(6).across], [0, 0]);
+  Object.assign(people[5].p, { held: false });
   // One leaves for another land: gone from everyone's count, and sent nobody.
   people[0].zone("lab.hall"); people[0].pose(1, 1, 1);
   await w.until(right, "one in the lab");

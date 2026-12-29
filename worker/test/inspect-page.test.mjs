@@ -99,7 +99,7 @@ test("regression: one public venue preserves all 1000 bounded player rows while 
   assert.doesNotMatch(JSON.stringify(sample), /private value/);
   const { elements: { zones, tiles, cards } } = page([sample]);
   assert.match(zones.innerHTML, />fixture999</);
-  assert.match(zones.innerHTML, /sent 7 here \+ 3 from other homes/);
+  assert.match(zones.innerHTML, /seated by island:2 · sent 7 here \+ 3 from other homes/);
   assert.equal(sample.state.rows[999].home, "island:2");
   assert.match(tiles.innerHTML, /<b>1000<\/b><span>Room accounts/);
   assert.match(cards.innerHTML, /one Room · 2 room locks.*230 sent · 3 deferred · 1 failures.*1000 \/ 1000/);

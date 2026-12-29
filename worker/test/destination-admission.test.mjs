@@ -276,6 +276,15 @@ test("contract: a crossing between Rooms leaves one line saying from where, to w
   await dial(6);
   assert.deepEqual(await moves(), [{ room: "island:1", id: 6, from: "arcade", to: "island:1", home: "island:1", result: "arrived" }]);
 
+  // An upgrade that waits behind another of its account starts from where that one ended.
+  const back = { room: "island:1", id: 6, from: "arcade", to: "island:1", home: "island:1", result: "arrived" };
+  await Promise.all([dial(6, "?room=arcade"), dial(6)]);
+  assert.deepEqual(await moves(), [{ room: "arcade", id: 6, ...out, result: "arrived" }, back]);
+  await dial(6, "?room=arcade");
+  await moves();
+  await Promise.all([dial(6), dial(6)]);
+  assert.deepEqual(await moves(), [back], "the second is a reconnect");
+
   // A crossing whose key is not the one the player's present page was given: an older tab's.
   await dial(6, "?room=arcade&arrival=00000000-0000-4000-8000-000000000001");
   assert.deepEqual(await moves(), [{ room: "arcade", id: 6, ...out, result: "replaced" }]);

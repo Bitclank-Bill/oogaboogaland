@@ -1529,8 +1529,10 @@ export class Room extends DurableObject {
   async joinRoom(request, who, prior) {
     if (prior) try { await prior; } catch { /* the next upgrade can still proceed */ }
     const params = new URL(request.url).searchParams;
-    if (prior && this.socketHome && !await this.socketHome.verify(who, request.headers))
-      return new Response("Admission expired", { status: 503 });
+    if (prior && this.socketHome) {
+      if (!await this.socketHome.verify(who, request.headers)) return new Response("Admission expired", { status: 503 });
+      who.from = who.seat.source;
+    }
     if (who.seat?.source) {
       const headers = new Headers(request.headers);
       headers.set("x-transfer-revision", String(who.seat.revision));
@@ -4989,12 +4991,13 @@ export class Room extends DurableObject {
       if (meter && !p.held) attachMax = Math.max(attachMax, meter.payloadBytes(JSON.stringify(this.attachment(p))));
       rows.push({ id: p.id, login: p.login, zone, held: !!p.held, body: p.body || null, hub: p.inHub, visible: p.visible, since: p.joinedAt,
         heard: this.heardAt(p), voice, muted: p.muted, pulled: hears, host: p.id === this.hostId,
-        // Who they are being sent, as counts: bodies on this Room, and players of other homes over the movement link.
-        home: p.seat ? "island:" + p.seat.home : null, linked: !!this.motion?.assignment?.(p), here: 0, across: this.motion?.across?.(p) || 0 });
+        // Who they are being sent, as counts: bodies on this Room by the zone rule, and players of other homes that
+        // the movement link has put on their page. Nothing is sent to a held row.
+        home: p.seat ? "island:" + p.seat.home : null, linked: !!this.motion?.assignment?.(p), here: 0, across: !p.held && this.motion?.across?.(p) || 0 });
     }
     if (detail) {
       const others = this.inspect.othersHere(bodies, seenTogether);
-      for (const row of rows) row.here = others(row.zone, !!row.body);
+      for (const row of rows) if (!row.held) row.here = others(row.zone, !!row.body);
     }
     const host = this.players.get(this.hostId);
     const sockets = this.ctx.getWebSockets().length, commons = commonsRoom.size(this), connected = this.players.size - held;
