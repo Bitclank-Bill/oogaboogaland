@@ -130,6 +130,24 @@ test("rule: a cabinet asked for and left at once is free, and one nobody can vou
   assert.equal(a.heard("cabinet").at(-1).ok, true, "a home that lost its players holds no seat");
 });
 
+test("rule: who sat at a cabinet is forgotten when they leave, and when their home dies with nobody left to say so", async t => {
+  const w = world(t), a = await w.join(1, "island:1"), stored = () => w.stores.get("island").get("farSeats");
+  await a.say(sit(1));
+  assert.deepEqual(stored(), [{ id: SEAT, player: 1, name: "Ooga 1", home: "island:1" }]);
+  await a.say({ t: "cabinet", op: "leave", id: SEAT, q: 1, slot: 0 });
+  assert.deepEqual(stored(), []);
+  await a.say(sit(2));
+  assert.equal(stored().length, 1);
+  // Everyone is gone, and `island` slept meanwhile.
+  await w.open("island:1");
+  const island = await w.open("island");
+  assert.ok(Number.isFinite(island.nextAlarm()), "nobody has to come back for it");
+  await island.alarm();
+  await w.settle();
+  assert.deepEqual(stored(), []);
+  assert.equal(island.shared.deadline(), Infinity, "and nothing more to wake for");
+});
+
 test("regression: one chalkboard for every home, with the drawing `island` always kept (#1993)", async t => {
   const w = world(t), old = [...CHALK.initial(), { t: "c", s: 2, p: [.1, .1, .2, .2] }];
   w.stores.set("island", new Map([["chalk", { marks: old, v: CHALK.VERSION }]]));

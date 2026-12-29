@@ -4697,6 +4697,7 @@ export class Room extends DurableObject {
     let cleanup = this.sfu && this.cleanupJobs && this.cleanupJobs.length ? (this.cleanupAt || now + SWEEP_MS) : Infinity;
     if (this.voiceTransfers) for (const item of this.voiceTransfers.values()) cleanup = Math.min(cleanup, item.until);
     const next = Math.min(here ? this.sweepAt || now + SWEEP_MS : Infinity, here ? this.nextDoorExpiry() : Infinity, cleanup, outlook.deadline(this), tessQueue.deadline(this),
+      this.shared?.owner ? this.shared.deadline() : Infinity,
       this.motion?.deadline() ?? Infinity,
       this.socketHome?.deadline() ?? Infinity,
       this.hubRelay?.deadline() ?? Infinity,
@@ -4773,6 +4774,7 @@ export class Room extends DurableObject {
     block.sweep(this);
     duel.sweep(this);
     tessQueue.sweep(this);
+    if (this.shared?.owner) await this.shared.tick();
     if (this.voiceTransfers) for (const [id, item] of this.voiceTransfers)
       if (item.until <= Date.now()) await transferVoice.cancelTransfer(this, id);
     // Ooga Chat's audience told again what it missed, and grants still closing asked about again (#667).

@@ -28,7 +28,7 @@ function owner(room, tools) {
   const epoch = Date.now(), homes = new Map(), out = [];
   // Rooms that said nobody is there. Their next arrival asks, and is told of everything again.
   const quiet = new Set();
-  let seq = 0, chatSeq = 0, readAt = 0, casting = false, sweptAt = 0, seatTurn = Promise.resolve();
+  let seq = 0, chatSeq = 0, readAt = 0, casting = false, sweptAt = 0, seatsDue = 0, seatTurn = Promise.resolve();
   const seats = room.farSeats = new Map();
   const mailbox = name => {
     if (!homes.has(name)) homes.set(name, { frames: [], busy: false, asked: 0 });
@@ -93,6 +93,9 @@ function owner(room, tools) {
   function seatsChanged() {
     room.background(room.ctx.storage.put("farSeats", [...seats.values()]));
     room.sendCabinets();
+    if (!seats.size) return;
+    seatsDue ||= Date.now() + RESYNC_MS;
+    room.background(room.scheduleAlarm());
   }
   // One request at a time, so two homes asking at once have exactly one winner.
   function inTurn(work) {
@@ -106,6 +109,14 @@ function owner(room, tools) {
     wallet: (p, zone, msg, list) => cast("wallet", { home: "island", id: p.id, zone, msg, list }),
     restore(rows) {
       for (const s of Array.isArray(rows) ? rows : []) if (s && tools.CABINETS.get(s.id) && Number.isSafeInteger(s.player)) seats.set(s.id, s);
+    },
+    // While a seat is stored, a home that emptied without a word is looked for once a minute, even with nobody left to
+    // ask: who sat there is kept no longer than they sit. A woken owner looks at its first alarm.
+    deadline: () => seats.size ? seatsDue : Infinity,
+    async tick() {
+      if (!seats.size || Date.now() < seatsDue) return;
+      seatsDue = Date.now() + RESYNC_MS;
+      await readHomes();
     },
     seatsSent: () => cast("seats", seatRows()),
     // Everything a Room needs to begin from, or to check itself against.

@@ -871,8 +871,8 @@ homes the module is off and the Room keeps these things itself.
   has restarted, and once a minute while anyone is there. A lost call therefore heals within about a minute.
 - **A cabinet's seat.** `island` settles one request at a time. Before it gives away a seat that another home holds, it
   asks that home whether its player still sits there. No answer counts as occupied. A seat granted after its player left
-  is handed back. `island` stores who holds which seat (`farSeats`: seat, player id, name, home) until it is given back or
-  that home has nobody left.
+  is handed back. `island` stores who holds which seat (`farSeats`: seat, player id, name, home) until it is given back. While
+  any is stored it checks once a minute for a home that emptied without saying so. No history is kept.
 - **The chalkboard** is stored on `island` alone. A board a home stored for itself before is not used.
 - **When `island` does not answer** within 3 s, a cabinet or the chalk is refused and the page can try again. Walking,
   talking and playing do not depend on it.
