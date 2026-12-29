@@ -1057,7 +1057,9 @@
     const fireAt = focus => {
       // A first-person target can be beyond the wall. Prefer the eye's
       // room, keeping the target for an orbit looking in from outside.
-      const eye = camera.position;
+      // Public art follows its visible group even without a live socket.
+      // Only preset fires need the interactive bedroom session.
+      const eye = camera.position, presets = preview || BL.net.state.interiors;
       let target = null;
       for (let i = 0; i < visible.length; i++) {
         const { group, room } = visible[i];
@@ -1065,7 +1067,7 @@
           if (holds(room, eye.x, eye.y, eye.z, 0)) return group.artLights;
           if (holds(room, focus.x, focus.y, focus.z, 0)) target = group.artLights;
         }
-        const props = group?.interiors;
+        const props = presets && group?.interiors;
         if (!props) continue;
         if (props.inside(eye, eye.y)) return props.fire;
         if (props.inside(focus, focus.y)) target = props.fire;

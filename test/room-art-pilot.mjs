@@ -62,6 +62,19 @@ const visit = async (key, first, second) => {
     check(!reads, "download while away");
     rooms.step = frame;
     const original = await nearby(first);
+    // Regression: the selector found the lamps, but the hub only asked for
+    // them on a live socket. Check the lights the signed-out page draws.
+    if (original.artLights) {
+      check(!state.interiors && !state.me, "expected a signed-out page");
+      __ooga.pilot.navigate({ position: { x: room.x, y: room.floor, z: room.z },
+        yaw: original.rotation.y, pitch: .2, dist: 3 });
+      __ooga.advance(.5, 1 / 30);
+      const { lights, lightCount } = __ooga.renderOpts, expected = {};
+      original.artLights.preview(expected);
+      const start = (lightCount - expected.lightCount) * 8;
+      check(original.visible && start >= 0 && expected.lights.every((v, i) => v === lights[start + i]),
+        "signed-out hub light slots");
+    }
     // A feed target is reachable at its anchor. Exercise the same prompt
     // dispatch as the hub on both floors, without moving a real account.
     const data = JSON.parse(first.art), bowl = data.interactions.find(a => a.kind === "feed");

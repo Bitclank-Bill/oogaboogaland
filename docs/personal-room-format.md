@@ -339,7 +339,8 @@ digits after `#`, a reach of 0.1–4.4 metres and strength of 0.01–2.
 Only `flicker` is optional. The game supplies the timing. With reduced
 motion the light stays steady. The live room shares the hub's existing
 light budget while nearby and visible, in list order. Put the most
-important source first. The private editor shows steady light. Use the
+important source first. Visible artwork keeps its lighting when signed out
+or reconnecting. The private editor shows steady light. Use the
 animated preview to check flicker. These lights add no switches, sockets,
 collision or saved state.
 
