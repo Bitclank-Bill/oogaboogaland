@@ -1,0 +1,349 @@
+// The island's one-of-a-kind things, when its players are spread over numbered homes: the EntropyLab chalkboard, the
+// Arcade cave's cabinet seats, Tess's queue, what hosted chats say of themselves, and DSB Land's wallets in flight.
+// The Room named `island` keeps them, as it keeps voice links, and holds no player for it. A home checks its own
+// player (body, place, rate), then asks. The owner decides and tells every occupied Room, in one order (`seq`), and each
+// keeps a copy for its pages. A page's messages are the same as in one Room. A venue's Room hears the chats alone.
+// Internal calls only: account ids, names the pages already see and queue places. Never a session or a connection's key.
+// Re-exported by protocol.js, as Tess's queue is, so the Room's checks load it with the protocol.
+
+const WAIT_MS = 3000, HOMES_MS = 5000, RESYNC_MS = 60000, QUEUE = 128, ASKS = 64;
+
+async function bounded(call) {
+  let timer;
+  const reply = Promise.resolve(call).then(value => { value?.[Symbol.dispose]?.(); return value; });
+  try {
+    return await Promise.race([reply, new Promise((_, no) => { timer = setTimeout(() => no(new Error("Shared island unavailable")), WAIT_MS); })]);
+  } finally { clearTimeout(timer); }
+}
+// Whether a copy of the board is the owner's, without sending the board.
+const print = marks => {
+  const text = JSON.stringify(marks);
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return text.length + ":" + (h >>> 0);
+};
+
+function owner(room, tools) {
+  // A later owner always counts from a later start, so its word replaces an earlier one's.
+  const epoch = Date.now(), homes = new Map(), out = [];
+  // Rooms that said nobody is there. Their next arrival asks, and is told of everything again.
+  const quiet = new Set();
+  let seq = 0, chatSeq = 0, readAt = 0, casting = false, sweptAt = 0, seatTurn = Promise.resolve();
+  const seats = room.farSeats = new Map();
+  const mailbox = name => {
+    if (!homes.has(name)) homes.set(name, { frames: [], busy: false, asked: 0 });
+    return homes.get(name);
+  };
+  const asker = name => {
+    quiet.delete(name);
+    mailbox(name).asked++;
+  };
+
+  async function deliver(name, box) {
+    box.busy = true;
+    try {
+      while (box.frames.length) {
+        const frames = box.frames.splice(0), asked = box.asked;
+        const heard = await bounded(room.env.ROOM.getByName(name).sharedCast({ epoch, frames }));
+        if (heard === false && asked === box.asked) { quiet.add(name); homes.delete(name); return; }
+      }
+    } catch { box.frames.length = 0; /* The gap in `seq` has it read everything again. */ }
+    finally { box.busy = false; }
+  }
+  async function readHomes() {
+    try {
+      const names = new Set((await bounded(room.occupied())).filter(n => n !== "island" && n !== "emberden-aquarium"));
+      for (const name of [...homes.keys(), ...quiet]) if (!names.has(name)) { homes.delete(name); quiet.delete(name); }
+      for (const name of names) if (!quiet.has(name)) mailbox(name);
+      readAt = Date.now();
+      // Nobody is left in that home to give the seat back.
+      let freed = false;
+      for (const [id, s] of seats) if (!names.has(s.home)) freed = seats.delete(id);
+      if (freed) seatsChanged();
+    } catch { /* The last list stands. */ }
+  }
+  // One list of occupied Rooms serves a few seconds of drawing. A Room opened meanwhile adds itself by asking.
+  async function pump() {
+    casting = true;
+    try {
+      while (out.length) {
+        if (Date.now() - readAt >= HOMES_MS) await readHomes();
+        const frames = out.splice(0);
+        for (const [name, box] of homes) {
+          const theirs = name.startsWith("island:") ? frames : frames.filter(f => f.chat);
+          if (!theirs.length) continue;
+          if (box.frames.length + theirs.length > QUEUE) box.frames.length = 0;
+          box.frames.push(...theirs);
+          if (!box.busy) room.background(deliver(name, box));
+        }
+      }
+    } finally { casting = false; }
+  }
+  function cast(kind, data) {
+    // A venue hears the chats alone, so those are counted on their own as well.
+    out.push({ seq: ++seq, chat: kind === "chat" ? ++chatSeq : 0, kind, data });
+    if (!casting) room.background(pump());
+  }
+
+  const seatRows = () => {
+    const rows = [...seats.values()];
+    for (const p of room.players.values()) if (p.cabinet) rows.push({ id: p.cabinet.id, player: p.id, name: p.display || p.login, home: "island" });
+    return rows;
+  };
+  function seatsChanged() {
+    room.background(room.ctx.storage.put("farSeats", [...seats.values()]));
+    room.sendCabinets();
+  }
+  // One request at a time, so two homes asking at once have exactly one winner.
+  function inTurn(work) {
+    const turn = seatTurn.then(work);
+    seatTurn = turn.catch(() => {});
+    return turn;
+  }
+
+  return {
+    owner: true, cast,
+    wallet: (p, zone, msg, list) => cast("wallet", { home: "island", id: p.id, zone, msg, list }),
+    restore(rows) {
+      for (const s of Array.isArray(rows) ? rows : []) if (s && tools.CABINETS.get(s.id) && Number.isSafeInteger(s.player)) seats.set(s.id, s);
+    },
+    seatsSent: () => cast("seats", seatRows()),
+    // Everything a Room needs to begin from, or to check itself against.
+    sync(home, { chalk = null, holder = null, known = 0 } = {}) {
+      asker(home);
+      const now = Date.now();
+      if (now - sweptAt >= RESYNC_MS) { sweptAt = now; room.background(tools.chats.sweep(room)); room.background(readHomes()); }
+      // This Room slept and forgot who was writing. Their home has not.
+      if (holder && known !== epoch && !room.chalkEditor) room.chalkEditor = { ...holder, guest: home, session: tools.CHALK.session(room.chalk), at: now };
+      const e = room.chalkEditor, reply = { epoch, seq, chatSeq, chats: [...room.chatRosters || []] };
+      if (chalk === null) return reply;
+      return { ...reply, editor: e && { id: e.id, home: e.guest, session: { ...e.session } }, ...(print(room.chalk.marks) === chalk ? {} : { marks: room.chalk.marks }),
+        tess: tools.tess.whole(room), seats: seatRows() };
+    },
+    // A home's players' chalk, queue and wallet messages, in its order. Whatever is for the asker alone is answered.
+    ask(home, asks) {
+      asker(home);
+      const replies = [];
+      for (const { kind, id, name, m, behind } of asks) {
+        const p = { id, display: name, guest: home, seenAt: Date.now(), chalkBehind: behind, inHub: true, zone: tools.OUTSIDE,
+          ws: { send: text => { replies.push({ id, text }); } } };
+        if (kind === "chalk") room.chalkMessage(p, m);
+        else if (kind === "tess") tools.tess.message(room, p, m);
+        else if (kind === "tess-here") tools.tess.presence(room, p, m.gone, m.revoked);
+        else if (kind === "wallet") {
+          cast("wallet", { home, id, ...m });
+          if (m.msg) room.walletSend(m.zone, m.msg);
+        }
+      }
+      return replies;
+    },
+    // A seat another home holds is asked about first: that home alone knows whether its player is still sitting there.
+    seat: (home, { id, player, name }) => inTurn(async () => {
+      asker(home);
+      for (const p of room.players.values()) if (p.cabinet?.id === id) return false;
+      const held = seats.get(id);
+      if (held && (held.home !== home || held.player !== player)) {
+        let still = true;
+        try { still = await bounded(room.env.ROOM.getByName(held.home).sharedSeated(id, held.player)); } catch { /* Not known to be free. */ }
+        if (still) return false;
+      }
+      for (const [other, s] of seats) if (s.player === player) seats.delete(other);
+      seats.set(id, { id, player, name, home });
+      seatsChanged();
+      return true;
+    }),
+    // The seats a home's players really hold now. Anything else under its name is free.
+    seatsOf: (home, rows) => inTurn(() => {
+      for (const [id, s] of seats) if (s.home === home) seats.delete(id);
+      for (const s of rows) if (!seats.has(s.id)) seats.set(s.id, { ...s, home });
+      seatsChanged();
+    }),
+  };
+}
+
+function home(room, tools) {
+  const name = room.ctx.id.name, whole = !!room.islandName;
+  const island = () => room.env.ROOM.getByName("island");
+  room.farSeats = new Map();
+  room.farWallets = new Map();
+  // `last`: the owner and the frame this copy is up to, or null for a copy not to be trusted.
+  // `known`: the owner last heard from. `count`: which of its two counts this Room follows.
+  const count = whole ? "seq" : "chat";
+  let last = null, known = 0, syncing = null, held = [], asks = [], asking = false, seatTurn = Promise.resolve(), pushing = false;
+  const mine = () => [...room.players.values()].filter(p => p.cabinet && tools.CABINETS.get(p.cabinet.id)?.outdoor)
+    .map(p => ({ id: p.cabinet.id, player: p.id, name: p.display || p.login }));
+
+  function editorIs(id, from, session = tools.CHALK.session(room.chalk)) {
+    const p = room.players.get(id);
+    room.chalkEditor = id ? { id, session } : null;
+    // Granted after they walked off or left, or their letting go was lost.
+    if (id && from === name && (!p || p.held || room.chalkRefusal(p)))
+      room.chalkEditor.dropped = ask({ kind: "chalk", id, name: "", m: { t: "chalk", k: "drop" } });
+  }
+  function tessIs(state) {
+    tools.tess.adopt(room, state);
+    // Back within the queue's grace, or gone, before this copy knew they were in it.
+    for (const e of state.entries) {
+      const p = room.players.get(e.id), on = !!p && !p.held && tools.tess.eligible(p);
+      if (on ? e.away : e.home === name && !e.away) here({ id: e.id }, !on);
+    }
+  }
+  function seatsAre(rows) {
+    room.farSeats.clear();
+    const own = [];
+    for (const s of rows) if (s.home === name) own.push(s); else room.farSeats.set(s.id, s);
+    room.sendCabinets();
+    // A release that never arrived, or a seat the owner no longer has.
+    const now = mine().filter(s => !room.farSeats.has(s.id));
+    if (own.length !== now.length || now.some(s => !own.some(o => o.id === s.id && o.player === s.player))) pushSeats();
+  }
+  const chatIs = (chat, e) => tools.chats.update(room, chat, e?.title || "", e?.speakers || 0, e?.listeners || 0, e?.ids || [], e?.people || [], e?.publisher || null);
+
+  function take({ kind, data }) {
+    if (kind === "chat") return chatIs(...data);
+    if (!whole) return;
+    if (kind === "chalk") {
+      if (data.t === "chalk-lock") {
+        editorIs(data.id, data.home);
+        return room.broadcast({ t: "chalk-lock", id: data.id });
+      }
+      if (!room.chalkEditor || tools.CHALK.apply(room.chalk, data, room.chalkEditor.session)) return false;
+      room.broadcast(data, room.players.get(data.id)?.ws);
+    } else if (kind === "tell") {
+      // The board as it stood when the owner refused the edit: every edit before it has been applied here.
+      const p = data.home === name && room.players.get(data.id);
+      if (room.chalkEditor?.id === data.id) room.chalkEditor.session = tools.CHALK.session(room.chalk);
+      if (p && !p.held) p.chalkBehind = !room.chalkTell(p, room.chalkEditor?.id || 0, Date.now());
+    } else if (kind === "tess") tessIs(data);
+    else if (kind === "tess-pose") tools.tess.pose(room, data.id, data.a);
+    else if (kind === "seats") seatsAre(data);
+    else if (kind === "wallet" && data.home !== name) {
+      const now = Date.now();
+      for (const [id, list] of room.farWallets) if (!list.some(w => w.end > now)) room.farWallets.delete(id);
+      room.farWallets.set(data.id, data.list);
+      if (data.msg) room.walletSend(data.zone, data.msg);
+    }
+  }
+
+  function begin(reply) {
+    last = { epoch: known = reply.epoch, seq: whole ? reply.seq : reply.chatSeq };
+    const chats = new Map(reply.chats);
+    for (const chat of [...room.chatRosters?.keys() || []]) if (!chats.has(chat)) chatIs(chat, null);
+    for (const [chat, e] of chats) chatIs(chat, e);
+    if (!whole) return;
+    const was = room.chalkEditor?.id || 0, e = reply.editor, id = e?.id || 0;
+    if (reply.marks) room.chalk = tools.CHALK.board(structuredClone(reply.marks));
+    editorIs(id, e?.home, e ? { ...e.session } : undefined);
+    if (reply.marks) room.broadcast({ t: "chalk-board", marks: room.chalk.marks, editor: id });
+    else if (was !== id) room.broadcast({ t: "chalk-lock", id });
+    tessIs(reply.tess);
+    seatsAre(reply.seats);
+  }
+  // Read everything from the owner. Frames that come meanwhile wait, and those it already covers are dropped.
+  function sync() {
+    return syncing ||= (async () => {
+      try {
+        const e = room.chalkEditor, p = e && room.players.get(e.id);
+        begin(await bounded(island().sharedSync(name, whole ? { known, chalk: print(room.chalk.marks),
+          holder: p ? { id: p.id, display: p.display || p.login } : null } : {})));
+      } catch { last = null; }
+      syncing = null;
+      const waited = held;
+      held = [];
+      // Without a reply this copy stays as it is until the next arrival, message or sweep asks again.
+      if (last) for (const batch of waited) receive(batch);
+    })();
+  }
+  function receive(batch) {
+    // Nobody here to tell. The next arrival reads it all.
+    if (!room.players.size) { last = null; return false; }
+    if (syncing) { held.push(batch); if (held.length > QUEUE) held.shift(); return true; }
+    if (last && batch.epoch < last.epoch) return true;
+    for (const f of batch.frames) {
+      if (last && batch.epoch === last.epoch && f[count] <= last.seq) continue;
+      if (!last || batch.epoch !== last.epoch || f[count] !== last.seq + 1 || take(f) === false) {
+        room.background(sync());
+        return true;
+      }
+      last.seq = f[count];
+    }
+    return true;
+  }
+
+  async function sendAsks() {
+    asking = true;
+    try {
+      while (asks.length) {
+        const batch = asks;
+        asks = [];
+        let replies;
+        try { replies = await bounded(island().sharedAsk(name, batch)); } catch {
+          for (const { kind, id, m } of batch) {
+            const p = kind === "chalk" && room.players.get(id);
+            if (!p) continue;
+            if (m.k === "take") room.send(p.ws, { t: "chalk-refused", why: "wait" });
+            else p.chalkBehind = true;
+          }
+          continue;
+        }
+        for (const { id, text } of replies) {
+          const p = room.players.get(id);
+          if (p && !p.held) room.send(p.ws, text);
+        }
+      }
+    } finally { asking = false; }
+  }
+  function ask(a) {
+    if (asks.length >= ASKS) return false;
+    asks.push(a);
+    if (!asking) room.background(sendAsks());
+    return true;
+  }
+  const here = (p, gone = false, revoked = false) => ask({ kind: "tess-here", id: p.id, m: { gone, revoked } });
+
+  function seatInTurn(work) {
+    const turn = seatTurn.then(work);
+    seatTurn = turn.catch(() => {});
+    return turn;
+  }
+  function pushSeats() {
+    if (pushing) return;
+    pushing = true;
+    // Read when its turn comes, so a seat granted just before it is in it.
+    room.background(seatInTurn(async () => {
+      pushing = false;
+      await bounded(island().sharedSeats(name, mine()));
+    }).catch(() => { /* The next list of seats shows the difference. */ }));
+  }
+
+  return {
+    home: true, whole, receive, here, pushSeats,
+    // Someone is in: the first one into an empty or woken home has everything read again.
+    arrived() { if (!last || room.players.size === 1) room.background(sync()); },
+    sweep() { if (room.players.size) room.background(sync()); },
+    chalk(p, m) {
+      if (ask({ kind: "chalk", id: p.id, name: p.display || p.login, m, behind: !!p.chalkBehind })) p.chalkBehind = false;
+      else p.chalkBehind = true;
+      return !p.chalkBehind;
+    },
+    ready: () => !!last,
+    tess: (p, m) => ask({ kind: "tess", id: p.id, m }),
+    wallet: (p, zone, msg, list) => ask({ kind: "wallet", id: p.id, m: { zone, msg, list } }),
+    // Whether the seat is this player's. `done` runs in the same turn, before any later list of seats is sent.
+    seat: (p, id, done) => room.background(seatInTurn(async () => {
+      let ok = null;
+      try { ok = await bounded(island().sharedSeat(name, { id, player: p.id, name: p.display || p.login })); } catch { /* Not known. */ }
+      if (!done(ok) && ok !== false) pushSeats();
+    })),
+    seated(id, player) {
+      const p = room.players.get(player);
+      return p?.cabinet?.id === id || p?.cabinetAsk?.id === id;
+    },
+  };
+}
+
+export function islandShared(room, tools) {
+  if (!room.partitionedIsland || !room.env?.ROOM) return null;
+  if (room.ctx.id?.name === "island") return owner(room, tools);
+  return room.islandName || room.venue || room.casino && room.splitCasino ? home(room, tools) : null;
+}

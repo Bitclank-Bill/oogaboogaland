@@ -47,7 +47,7 @@ import {
   PM_FEATURE, PM_HZ, PM_BURST, PM_INVITE_HZ, PM_INVITE_BURST, PM_CONTROL_HZ, PM_CONTROL_BURST, PM_INVITES, PM_BLOCKS, PM_ACCOUNT_KEEP,
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
   chatLog, flooding, floodList, IDLE_MS, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
-  broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, equipmentRoom, roomFeeds, sessionGone, cleanupPass, CLEANUP_BUDGET_MS,
+  broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, islandShared, equipmentRoom, roomFeeds, sessionGone, cleanupPass, CLEANUP_BUDGET_MS,
   roomRoster, ROSTER_FEATURE, BedroomLaptop, laptopEnabled, VIDEO, AUDIO,
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
@@ -260,6 +260,8 @@ export class Room extends DurableObject {
     // temporarily lose its record during replacement, but keeps its seat.
     this.pendingSeats = this.capacity > MAX_PLAYERS ? new Set() : null;
     if (this.capacity > MAX_PLAYERS) this.venueRoster = venueRoster(this, bodyName);
+    // The chalkboard, cabinet seats, Tess's queue and hosted chats, one of each for every home (island-shared.js).
+    this.shared = islandShared(this, { CHALK, CABINETS, OUTSIDE, tess: tessQueue, chats: chatMembersRoom });
     this.crossings = this.arrivals ? { attempts: 0, recovered: 0, reconciled: 0, conflicts: 0, failed: 0 } : null;
     this.chat = chatLog();
     this.chatId = 0;
@@ -301,7 +303,9 @@ export class Room extends DurableObject {
       });
       await this.restoring(null, () => hockey.restore(this), () => { this.hockeyTables = [null, null, null]; });
       await this.restoring(null, () => block.restore(this), () => { this.blockMatch = null; this.blockSeen = new Map(); });
-      await this.restoring("tessQueue", (stored) => tessQueue.restore(this, stored), () => { this.tessQueue = { entries: [], pose: null }; });
+      if (this.shared?.owner) await this.restoring("farSeats", (seats) => this.shared.restore(seats), () => {});
+      // A numbered home copies the queue and the board from `island`. What it stored before is not theirs.
+      if (!this.shared?.whole) await this.restoring("tessQueue", (stored) => tessQueue.restore(this, stored), () => { this.tessQueue = { entries: [], pose: null }; });
       await this.restoring("studio", async (studio) => {
         if (studio !== undefined && (!studio || typeof studio !== "object" || Array.isArray(studio))) throw new InvalidStoredValue("studio is not an object");
         this.studio = studio || studioState();
@@ -390,7 +394,7 @@ export class Room extends DurableObject {
       audienceRoom.restore(this);
       // A rollback must reach even a quiet receiver that survived a deployment.
       if ([...this.players.values()].some(p => p.voice?.suppress)) this.updateVoice();
-      await this.restoring("chalk", async (chalk) => {
+      if (!this.shared?.whole) await this.restoring("chalk", async (chalk) => {
         const marks = chalk && CHALK.restore(chalk.marks);
         // A board stored before the board grew (no `v`) is widened as it loads; the next save stores it widened.
         if (marks) this.chalk = CHALK.board(chalk.v === CHALK.VERSION ? marks : CHALK.widen(marks));
@@ -1877,6 +1881,7 @@ export class Room extends DurableObject {
       }else this.broadcast(join,server);
     }
     chatMembersRoom.players(this);
+    if (this.shared?.home) this.shared.arrived();
     if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.changed(this, p);
     else this.sendStudio(p);
     this.updateVoice();
@@ -2066,6 +2071,7 @@ export class Room extends DurableObject {
     if(this.aquarium)this.scheduleSlotPull();
     if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.changed(this, p);
       this.rearrive(p);
+      if (this.shared?.home) this.shared.arrived();
       tessQueue.presence(this, p);
       this.sendStudio(p);
     this.electHost();
@@ -2690,29 +2696,56 @@ export class Room extends DurableObject {
   sendCabinets(ws = null) {
     const seats = [];
     for (const p of this.players.values()) if (p.cabinet) seats.push({ id: p.cabinet.id, player: p.id, name: p.display || p.login });
+    if (this.farSeats) for (const { id, player, name } of this.farSeats.values()) if (!seats.some(s => s.id === id)) seats.push({ id, player, name });
     const message = { t: "cabinets", seats };
-    if (ws) this.send(ws, message); else this.broadcast(message);
+    if (ws) { this.send(ws, message); return; }
+    this.broadcast(message);
+    if (this.shared?.owner) this.shared.seatsSent();
   }
 
   releaseCabinet(p) {
+    p.cabinetAsk = null;
     if (!p.cabinet) return;
+    const outdoor = CABINETS.get(p.cabinet.id)?.outdoor;
     p.cabinet = null;
     p.ws.serializeAttachment(this.attachment(p));
     this.sendCabinets();
+    if (outdoor && this.shared?.whole) this.shared.pushSeats();
   }
 
   cabinetMessage(p, msg) {
     if (msg.op === "leave") {
+      if (p.cabinetAsk?.id === msg.id && p.cabinetAsk.q === msg.q) p.cabinetAsk = null;
       if (p.cabinet?.id === msg.id && p.cabinet.q === msg.q) this.releaseCabinet(p);
       return;
     }
-    const reply = reason => this.send(p.ws, { t: "cabinet", id: msg.id, q: msg.q, ok: !reason, reason });
+    const reply = reason => this.send(p.ws, { t: "cabinet", id: msg.id, q: msg.q, slot: msg.slot, ok: !reason, reason });
     p.cabinetBucket ||= { tokens: 3, at: Date.now() };
     if (!takeToken(p.cabinetBucket, 2, Date.now(), 3)) { reply("Please wait before trying again"); return; }
     const seat = CABINETS.get(msg.id);
-    if (!p.body || p.zone !== (seat.outdoor ? OUTSIDE : "arcade.hall") || p.ko) { reply("Stand in the arcade with your Ooga first"); return; }
+    const away = () => !p.body || p.zone !== (seat.outdoor ? OUTSIDE : "arcade.hall") || p.ko;
+    if (away()) { reply("Stand in the arcade with your Ooga first"); return; }
     if (p.cabinet) { reply(p.cabinet.id === msg.id && p.cabinet.q === msg.q ? null : "You already have a cabinet open"); return; }
     for (const other of this.players.values()) if (other.cabinet?.id === msg.id) { reply("This cabinet is occupied"); return; }
+    if (seat.outdoor && this.shared?.whole) {
+      if (p.cabinetAsk) { reply("Please wait before trying again"); return; }
+      const ask = p.cabinetAsk = { id: msg.id, q: msg.q };
+      this.shared.seat(p, msg.id, ok => {
+        // Left the seat, the island or this connection while `island` was asked.
+        if (this.players.get(p.id) !== p || p.held || p.cabinetAsk !== ask) return false;
+        p.cabinetAsk = null;
+        const why = ok === null ? "The arcade did not answer. Please try again" : !ok ? "This cabinet is occupied"
+          : away() ? "Stand in the arcade with your Ooga first" : null;
+        if (why) reply(why); else this.seatAt(p, msg, seat, reply);
+        return !why;
+      });
+      return;
+    }
+    if (seat.outdoor && this.farSeats?.has(msg.id)) { reply("This cabinet is occupied"); return; }
+    this.seatAt(p, msg, seat, reply);
+  }
+
+  seatAt(p, msg, seat, reply) {
     // No await between checking and assigning: concurrent requests have exactly one winner.
     const at = seat.outdoor ? CABINETS.slot(msg.slot) : seat;
     p.cabinet = { id: msg.id, q: msg.q };
@@ -4098,19 +4131,39 @@ export class Room extends DurableObject {
 
   // The chalkboard (chalk-board.js, CHALK_HZ in protocol.js): why this player may not write on it now, or null.
   chalkRefusal(p) {
+    // A numbered home checked where its own player stands before asking (island-shared.js).
+    if (p.guest) return null;
     if (!p.body || p.body.startsWith("gorilla:") || p.zone !== OUTSIDE) return "away";
     return CHALK.near(p.x, p.y, p.z) ? null : "away";
   }
 
   chalkMessage(p, msg) {
-    const C = CHALK, now = p.seenAt, editor = this.chalkEditor, holding = !!editor && editor.id === p.id;
+    const C = CHALK, now = p.seenAt, editor = this.chalkEditor, holding = !!editor && editor.id === p.id && editor.guest === p.guest;
+    const home = this.shared?.whole;
     if (msg.k === "drop") {
+      // A home may not have heard yet that the take it passed on was granted.
+      if (home && !holding && p.chalkAsked) this.shared.chalk(p, msg);
+      p.chalkAsked = false;
       if (holding) this.chalkLetGo(p);
       return;
     }
     if (!p.chalkBucket) p.chalkBucket = { tokens: CHALK_BURST, at: now };
     const paced = takeToken(p.chalkBucket, CHALK_HZ, now, CHALK_BURST), refusal = this.chalkRefusal(p);
-    const other = editor && !holding ? this.players.get(editor.id) : null, taken = !!other && now - editor.at < CHALK_IDLE_MS;
+    if (home) {
+      if (msg.k === "take" ? refusal || !paced : !paced) {
+        if (msg.k === "take") this.send(p.ws, { t: "chalk-refused", why: refusal || "wait" });
+        else if (holding) p.chalkBehind = true;
+        return;
+      }
+      if (refusal) {
+        if (holding) this.chalkLetGo(p);
+        else if (this.shared.ready()) this.chalkTell(p, editor ? editor.id : 0, now);
+        return;
+      }
+      p.chalkAsked = true;
+      return this.shared.chalk(p, msg);
+    }
+    const other = editor && editor.id !== p.id ? editor.guest ? editor : this.players.get(editor.id) : null, taken = !!other && now - editor.at < CHALK_IDLE_MS;
     if (msg.k === "take") {
       if (refusal || taken || !paced) return this.send(p.ws, { t: "chalk-refused", why: refusal || (taken ? "busy" : "wait"), ...(taken && !refusal ? { name: other.display || other.login } : {}) });
       if (holding) { editor.at = now; return this.send(p.ws, { t: "chalk-lock", id: p.id }); }
@@ -4137,6 +4190,7 @@ export class Room extends DurableObject {
     if (msg.k === "wipe" && C.preset(this.chalk) === msg.to) return;
     if (C.apply(this.chalk, msg, held.session)) return this.chalkResync(p, now);
     this.broadcast({ ...msg, id: p.id }, p.ws);
+    if (this.shared?.owner) this.shared.cast("chalk", { ...msg, id: p.id });
     this.chalkDirty = true;
     if (msg.k === "wipe") this.chalkSave();
     else if (!this.chalkTimer) this.chalkTimer = setTimeout(() => { this.chalkTimer = 0; this.chalkSave(); }, CHALK_SAVE_MS);
@@ -4144,12 +4198,15 @@ export class Room extends DurableObject {
 
   chalkGrant(p, now) {
     if (this.chalkEditor) this.chalkSave();
-    this.chalkEditor = { id: p.id, session: CHALK.session(this.chalk), at: now };
+    this.chalkEditor = { id: p.id, session: CHALK.session(this.chalk), at: now, ...(p.guest ? { guest: p.guest, display: p.display } : {}) };
     this.broadcast({ t: "chalk-lock", id: p.id });
+    if (this.shared?.owner) this.shared.cast("chalk", { t: "chalk-lock", id: p.id, home: p.guest });
   }
 
   // The board as the room has it, to one page, at most once every CHALK_TELL_MS; whether it went.
   chalkTell(p, editor, now) {
+    // Their home has the same board, and paces how often it sends it.
+    if (p.guest) { this.shared.cast("tell", { home: p.guest, id: p.id }); return true; }
     if (now - (p.chalkToldAt || 0) < CHALK_TELL_MS) return false;
     p.chalkToldAt = now;
     this.send(p.ws, { t: "chalk-board", marks: this.chalk.marks, editor });
@@ -4164,10 +4221,15 @@ export class Room extends DurableObject {
   }
 
   chalkLetGo(p) {
-    if (!this.chalkEditor || this.chalkEditor.id !== p.id) return;
+    if (!this.chalkEditor || this.chalkEditor.id !== p.id || this.chalkEditor.guest !== p.guest) return;
+    if (this.shared?.whole) {
+      if (!this.chalkEditor.dropped) this.chalkEditor.dropped = this.shared.chalk(p, { t: "chalk", k: "drop" });
+      return;
+    }
     this.chalkEditor = null;
     this.chalkSave();
     this.broadcast({ t: "chalk-lock", id: 0 });
+    if (this.shared?.owner) this.shared.cast("chalk", { t: "chalk-lock", id: 0 });
   }
 
   // At most one write every CHALK_SAVE_MS while someone writes (a short timer after an edit, which also keeps the
@@ -4192,6 +4254,11 @@ export class Room extends DurableObject {
   liveWallets(p, now) { return (p.wallets || []).filter(w => w.end > now - 5000); }
   walletZone(p, w) { return w.s === "c" ? p.zone : w.zone; }
   walletView(p, w) { return [p.id, w.u, w.l, w.s, w.x, w.y, w.z, w.vx, w.vy, w.vz, w.at, w.end]; }
+  // To the other homes' players in that zone too, with this player's live wallets for whoever walks in there later.
+  walletShare(p, zone = null, msg = null) {
+    if (!this.shared?.whole && !this.shared?.owner) return;
+    this.shared.wallet(p, zone, msg, this.liveWallets(p, Date.now()).map(w => ({ end: w.end, zone: this.walletZone(p, w), view: this.walletView(p, w) })));
+  }
   walletSend(zone, msg, except) {
     const text = JSON.stringify(msg);
     for (const o of this.players.values()) if (o !== except && o.zone === zone) this.send(o.ws, text);
@@ -4207,7 +4274,9 @@ export class Room extends DurableObject {
       const gone = list.filter(w => msg.u.includes(w.u));
       if (!gone.length) return;
       p.wallets = list.filter(w => !msg.u.includes(w.u));
-      return this.walletSend(this.walletZone(p, gone[0]), { t: "wallet", k: "blast", id: p.id, u: gone.map(w => w.u) }, p);
+      const zone = this.walletZone(p, gone[0]), blast = { t: "wallet", k: "blast", id: p.id, u: gone.map(w => w.u) };
+      this.walletShare(p, zone, blast);
+      return this.walletSend(zone, blast, p);
     }
     let w = list.find(v => v.u === msg.u);
     const carrying = list.some(v => v.s === "c" && v !== w);
@@ -4223,17 +4292,27 @@ export class Room extends DurableObject {
       w.s = msg.k === "down" ? "d" : "f"; w.zone = p.zone;
       w.x = msg.x; w.y = msg.y; w.z = msg.z; w.vx = msg.vx || 0; w.vy = msg.vy || 0; w.vz = msg.vz || 0;
     }
-    this.walletSend(this.walletZone(p, w), { t: "wallet", k: msg.k, w: this.walletView(p, w) }, p);
+    const zone = this.walletZone(p, w), told = { t: "wallet", k: msg.k, w: this.walletView(p, w) };
+    this.walletShare(p, zone, told);
+    this.walletSend(zone, told, p);
   }
 
   // A page arriving in a DSB zone gets the live wallets there, and the one it carries in reaches the pages there.
   walletsArrive(p) {
-    if (!p.zone.startsWith("dsb-")) return;
+    if (!p.zone.startsWith("dsb-")) {
+      // One carried out of DSB Land is in no zone there any more.
+      if (p.wallets?.length) this.walletShare(p);
+      return;
+    }
     const now = Date.now(), list = [];
     for (const o of this.players.values()) if (o !== p) for (const w of this.liveWallets(o, now)) if (w.end > now && this.walletZone(o, w) === p.zone) list.push(this.walletView(o, w));
+    if (this.farWallets) for (const [id, far] of this.farWallets) if (!this.players.has(id)) for (const w of far) if (w.end > now && w.zone === p.zone) list.push(w.view);
     if (list.length) this.send(p.ws, { t: "wallets", list });
     const carried = this.liveWallets(p, now).find(w => w.s === "c" && w.end > now);
-    if (carried) this.walletSend(p.zone, { t: "wallet", k: "take", w: this.walletView(p, carried) }, p);
+    if (!carried) return;
+    const told = { t: "wallet", k: "take", w: this.walletView(p, carried) };
+    this.walletShare(p, p.zone, told);
+    this.walletSend(p.zone, told, p);
   }
 
   persistStudio() {
@@ -4741,7 +4820,8 @@ export class Room extends DurableObject {
       }
       await commonsRoom.sweep(this, now, (login, id) => !!ownedBody(this.cast, login, true, id), STALE_MS);
         // A chat that ended without its last word reaching here leaves every page's Online Oogas.
-        if (this.players.size) await chatMembersRoom.sweep(this);
+        if (this.shared?.home) this.shared.sweep();
+        else if (this.players.size) await chatMembersRoom.sweep(this);
     }
     // Cleanup retries run on every wake, not only at sweep time, and last: a pass is bounded (`cleanupPass`), and the
     // sweep's account and stale checks never wait behind an SFU slow to answer.
@@ -4909,10 +4989,19 @@ export class Room extends DurableObject {
   rosterView() {
     if (!this.roster) throw new Error("Directory disabled");
     const view = this.roster.view(p => ownedBody(this.cast, p.login, p.contributor, p.id));
-    return { ...view, chats: !this.aquarium && this.chatRosters.size > 0 };
+    return { ...view, chats: !this.aquarium && !this.shared?.home && this.chatRosters.size > 0 };
   }
   rosterUpdate(frame) { return this.roster?.apply(frame) ?? false; }
   rosterChatCount(ids) { return this.roster && !this.aquarium ? chatMembersRoom.siteCount(this, new Set(ids)) : 0; }
+
+  // Private calls between `island` and the other Rooms (island-shared.js).
+  occupied() { return occupiedRooms(this.env); }
+  sharedSync(home, held) { return this.shared.sync(home, held); }
+  sharedAsk(home, asks) { return this.shared.ask(home, asks); }
+  sharedSeat(home, seat) { return this.shared.seat(home, seat); }
+  sharedSeats(home, seats) { return this.shared.seatsOf(home, seats); }
+  sharedSeated(id, player) { return this.shared?.whole ? this.shared.seated(id, player) : false; }
+  sharedCast(batch) { return this.shared?.home ? this.shared.receive(batch) : false; }
 
   // WorldWatch asking as a map viewer connects (world-report.js `watch`): the view now, and reports from now on.
   worldWatch() {

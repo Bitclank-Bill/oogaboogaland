@@ -1,0 +1,270 @@
+// One chalkboard, one Tess queue, one player a cabinet, whatever numbered home a player is on (island-shared.js). The
+// real Rooms, `island` and its homes, with every call between them copied as the platform copies it.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import * as protocol from "../src/protocol.js";
+import { sha256Hex } from "../src/crypto.js";
+import { getPlayer } from "../src/db.js";
+import { sfuClient } from "../src/sfu.js";
+import * as studio from "../src/studio-policy.js";
+import { MOST } from "../src/partition-policy.js";
+import { splitIsland, venueName } from "../src/socket-home.js";
+
+const { CHALK, CABINETS } = protocol;
+const SEAT = CABINETS.outdoorSeat(CABINETS.entries[0].id);
+
+function world(t) {
+  t.mock.timers.enable({ apis: ["Date"], now: 1766430000000 });
+  const rooms = new Map(), stores = new Map(), work = [], calls = [], down = new Set(), lose = new Set();
+  const socket = () => ({ sent: [], closed: null, store: null,
+    send(text) { if (this.closed) throw new Error("closed"); this.sent.push(JSON.parse(text)); },
+    close(code, reason) { this.closed = { code, reason }; },
+    serializeAttachment(v) { this.store = JSON.parse(JSON.stringify(v)); }, deserializeAttachment() { return this.store; } });
+  const source = readFileSync(new URL("../src/room.js", import.meta.url), "utf8").replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
+    .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
+  const context = { ...protocol, ...studio, sfuClient, sha256Hex, getPlayer, CAST_ROWS: [], splitIsland, venueName, MOST,
+    socketHome: () => null, hubRelay: () => null, islandMotion: () => ({ changed() {}, ready() {}, tick() {}, deadline: () => Infinity }),
+    multiplayerRuntime: () => true, fenced: () => false,
+    occupiedRooms: async () => {
+      if (down.has("seats")) throw new Error("down");
+      return ["island", ...[...rooms].filter(([n, r]) => !n.startsWith("island:") ? n !== "island" : r.players.size).map(([n]) => n)];
+    },
+    DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
+    WebSocketPair: class { constructor() { this[0] = socket(); this[1] = socket(); } },
+    Response: class { constructor(body, init = {}) { this.status = init.status; this.webSocket = init.webSocket; } },
+    WebSocketRequestResponsePair: class {}, URL, crypto, Date, Map, Set, console, structuredClone, setTimeout: () => 1, clearTimeout() {} };
+  runInNewContext(source, context);
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_CONTROL: {}, MOTION_CONTROL: {}, OOGA_CHAT_FEATURES: "chats",
+    DESTINATION_ADMISSION: "1", DESTINATION_ARCADE: "1",
+    ROOM: { getByName: name => new Proxy({}, { get: (_, op) => op === "then" ? undefined : async (...args) => {
+      calls.push([name, op]);
+      if (down.has(name)) throw new Error("down");
+      const room = rooms.get(name) || await open(name);
+      if (typeof room[op] !== "function") return undefined;
+      if (lose.delete(op)) return undefined;
+      return structuredClone(await room[op](...structuredClone(args)));
+    } }) } };
+  async function open(name) {
+    if (!stores.has(name)) stores.set(name, new Map());
+    const saved = stores.get(name), accepted = [];
+    let restoring;
+    const room = new context.Room({ id: { name }, setWebSocketAutoResponse() {}, blockConcurrencyWhile: fn => (restoring = fn()),
+      acceptWebSocket: ws => accepted.push(ws), getWebSockets: () => accepted.filter(ws => !ws.closed), getWebSocketAutoResponseTimestamp: () => null,
+      waitUntil: p => work.push(Promise.resolve(p).catch(() => {})),
+      storage: { get: async k => Array.isArray(k) ? new Map() : structuredClone(saved.get(k)), put: async (k, v) => { saved.set(k, structuredClone(v)); },
+        delete: async k => saved.delete(k), list: async () => new Map(), getAlarm: async () => 0, setAlarm: async () => {}, deleteAlarm: async () => {} } }, env);
+    room.accepted = accepted;
+    await restoring;
+    rooms.set(name, room);
+    return room;
+  }
+  const settle = async () => {
+    for (let idle = 0; idle < 3; idle++) {
+      while (work.length) { await work.shift(); idle = 0; }
+      await new Promise(r => setImmediate(r));
+    }
+  };
+  async function join(id, home, zone = "outside") {
+    const room = rooms.get(home) || await open(home), at = room.accepted.length;
+    // Past the seat directory and the crossing, which have checks of their own.
+    await room.openPlayer({ url: "https://island.invalid/room", headers: new Headers() }, { id, login: "ooga" + id, display: "Ooga " + id, contributor: true });
+    const ws = room.accepted[at], p = room.players.get(id);
+    Object.assign(p, { body: "fixture-" + id, zone, inHub: true });
+    const a = { id, p, ws, room: () => rooms.get(home),
+      say: async m => { t.mock.timers.tick(1100); room.handleMessage(ws, JSON.stringify(m)); await settle(); },
+      now: m => room.handleMessage(ws, JSON.stringify(m)),
+      heard: type => ws.sent.filter(m => m.t === type),
+      board: async () => { Object.assign(p, { x: CHALK.AT.x + CHALK.AT.frontX, y: CHALK.AT.y, z: CHALK.AT.z + CHALK.AT.frontZ }); },
+      go: async () => { room.webSocketClose(ws, 1000, "", true); room.drop(p, "left"); await settle(); } };
+    await settle();
+    return a;
+  }
+  return { rooms, stores, env, calls, down, lose, open, join, settle, tick: ms => t.mock.timers.tick(ms) };
+}
+const chalk = (k, more = {}) => ({ t: "chalk", v: CHALK.VERSION, k, ...more });
+const line = n => chalk("line", { m: "c", p: [n, n, n + 50, n + 50] });
+const sit = (q, slot = 0) => ({ t: "cabinet", op: "take", id: SEAT, q, slot });
+
+test("regression: two homes never seat two players at one cabinet by the Arcade's mouth (#1993)", async t => {
+  const w = world(t), a = await w.join(1, "island:1"), b = await w.join(2, "island:2");
+  // Both ask before either is answered.
+  w.tick(1100);
+  a.now(sit(1)); b.now(sit(1));
+  await w.settle();
+  const won = [a, b].filter(x => x.heard("cabinet").at(-1)?.ok), lost = won[0] === a ? b : a;
+  assert.equal(won.length, 1, "one seat, one player");
+  assert.equal(lost.heard("cabinet").at(-1).reason, "This cabinet is occupied");
+  assert.deepEqual(lost.heard("cabinets").at(-1).seats, [{ id: SEAT, player: won[0].id, name: "Ooga " + won[0].id }], "and the other home's page is told who sits there");
+  await won[0].say({ t: "cabinet", op: "leave", id: SEAT, q: 1, slot: 0 });
+  assert.deepEqual(lost.heard("cabinets").at(-1).seats, []);
+  await lost.say(sit(2));
+  assert.equal(lost.heard("cabinet").at(-1).ok, true, "a seat given back is free on every home");
+  // Its player's connection drops.
+  await lost.go();
+  assert.deepEqual(won[0].heard("cabinets").at(-1).seats, []);
+  assert.equal(w.rooms.get("island").farSeats.size, 0);
+});
+
+test("rule: a cabinet asked for and left at once is free, and one nobody can vouch for is refused politely", async t => {
+  const w = world(t), a = await w.join(1, "island:1"), b = await w.join(2, "island:2");
+  w.tick(1100);
+  a.now(sit(1)); a.now({ t: "cabinet", op: "leave", id: SEAT, q: 1, slot: 0 });
+  await w.settle();
+  assert.ok(!a.p.cabinet);
+  assert.equal(w.rooms.get("island").farSeats.size, 0, "the late yes was handed back");
+  w.down.add("island");
+  await b.say(sit(1));
+  assert.match(b.heard("cabinet").at(-1).reason, /did not answer/);
+  w.down.delete("island");
+  await b.say(sit(2));
+  assert.equal(b.heard("cabinet").at(-1).ok, true);
+  // The home that holds the seat can't be asked: not known to be free. A new home there has nobody sitting.
+  w.down.add("island:2");
+  await a.say(sit(3));
+  assert.equal(a.heard("cabinet").at(-1).reason, "This cabinet is occupied");
+  w.down.delete("island:2");
+  await w.open("island:2");
+  await a.say(sit(4));
+  assert.equal(a.heard("cabinet").at(-1).ok, true, "a home that lost its players holds no seat");
+});
+
+test("regression: one chalkboard for every home, with the drawing `island` always kept (#1993)", async t => {
+  const w = world(t), old = [...CHALK.initial(), { t: "c", s: 2, p: [.1, .1, .2, .2] }];
+  w.stores.set("island", new Map([["chalk", { marks: old, v: CHALK.VERSION }]]));
+  w.stores.set("island:1", new Map([["chalk", { marks: [], v: CHALK.VERSION }]]));
+  const a = await w.join(1, "island:1"), b = await w.join(2, "island:2");
+  for (const x of [a, b]) {
+    await x.board();
+    assert.deepEqual(x.heard("chalk-board").at(-1).marks, old, "the drawing from before the homes, not a home's own");
+  }
+  await a.say(chalk("take"));
+  assert.deepEqual(a.heard("chalk-lock").at(-1), { t: "chalk-lock", id: 1 });
+  assert.deepEqual(b.heard("chalk-lock").at(-1), { t: "chalk-lock", id: 1 });
+  await b.say(chalk("take"));
+  assert.deepEqual(b.heard("chalk-refused").at(-1), { t: "chalk-refused", why: "busy", name: "Ooga 1" });
+  await a.say(line(100));
+  await a.say(chalk("more", { p: [300, 300] }));
+  assert.deepEqual(b.heard("chalk").map(m => [m.k, m.id]), [["line", 1], ["more", 1]]);
+  assert.equal(a.heard("chalk").length, 0, "the writer's own page already drew them");
+  const c = await w.join(3, "island:3"), marks = w.rooms.get("island").chalk.marks;
+  assert.equal(marks.length, old.length + 1);
+  assert.deepEqual([c.heard("chalk-board").at(-1).marks, c.heard("chalk-board").at(-1).editor], [structuredClone(marks), 1], "a home that opens mid-drawing");
+  await a.say(chalk("more", { p: [400, 400] }));
+  assert.equal(c.heard("chalk").length, 1, "and follows the same line from there");
+  for (const x of [a, b, c]) assert.deepEqual(structuredClone(x.room().chalk.marks), structuredClone(marks));
+  // The writer goes without letting go.
+  await a.go();
+  assert.deepEqual(b.heard("chalk-lock").at(-1), { t: "chalk-lock", id: 0 });
+  await b.say(chalk("take"));
+  assert.equal(b.heard("chalk-lock").at(-1).id, 2);
+  await b.say(chalk("wipe", { to: "clean" }));
+  assert.deepEqual(w.stores.get("island").get("chalk"), { marks: [], v: CHALK.VERSION }, "stored in one place");
+  assert.equal(w.stores.get("island:2").has("chalk"), false);
+});
+
+test("rule: a home that missed a stroke, and one whose `island` restarted, get the board as it is", async t => {
+  const w = world(t), a = await w.join(1, "island:1"), b = await w.join(2, "island:2");
+  await a.board();
+  await a.say(chalk("take"));
+  w.down.add("island:2");
+  await a.say(line(100));
+  w.down.delete("island:2");
+  await a.say(line(200));
+  const marks = () => structuredClone(w.rooms.get("island").chalk.marks);
+  assert.deepEqual(structuredClone(b.room().chalk.marks), marks());
+  assert.deepEqual(b.heard("chalk-board").at(-1).marks, marks(), "the page is given the whole board");
+  // A deploy of `island` alone: it saved the last stroke, and forgot who held the chalk.
+  w.rooms.get("island").chalkSave();
+  await w.settle();
+  w.tick(1000);
+  await w.open("island");
+  await a.say(line(300));
+  assert.equal(marks().length, CHALK.initial().length + 3, "the writer keeps the chalk");
+  assert.deepEqual(structuredClone(b.room().chalk.marks), marks());
+  assert.equal(b.room().chalkEditor.id, 1);
+  // Their letting go is lost on the way. The next minute's check finds nobody at the board.
+  w.down.add("island");
+  await a.say(chalk("drop"));
+  a.p.x += 50;
+  w.down.delete("island");
+  a.room().shared.sweep();
+  await w.settle();
+  assert.equal(w.rooms.get("island").chalkEditor, null);
+  assert.equal(b.heard("chalk-lock").at(-1).id, 0);
+});
+
+test("regression: Tess keeps one queue for every home (#1993)", async t => {
+  const w = world(t), a = await w.join(1, "island:1"), b = await w.join(2, "island:2"), c = await w.join(3, "island:2");
+  const told = x => x.heard("tess-guide").filter(m => m.op === "state").at(-1), tess = (op, more) => ({ t: "tess-guide", op, ...more });
+  await a.say(tess("join"));
+  await b.say(tess("join"));
+  assert.deepEqual([told(a).phase, told(a).position, told(b).phase, told(b).position, told(c).count], ["ready", 1, "wait", 2, 2]);
+  assert.equal(told(c).token, "", "nobody is sent another's place");
+  await a.say(tess("accept", { token: told(a).token }));
+  assert.equal(told(b).busy, true);
+  const pose = [1, 2, 3, 1, 0, 0, 0, 0, 0, 0, 1, 0];
+  await a.say(tess("pose", { token: told(a).token, a: pose }));
+  assert.deepEqual(b.heard("tess-guide").at(-1), { t: "tess-guide", op: "pose", a: pose });
+  assert.notEqual(a.heard("tess-guide").at(-1).op, "pose");
+  // The visitor drops out: the place is held a while, then the next is called.
+  await a.go();
+  assert.equal(told(b).phase, "wait");
+  w.tick(16000);
+  await w.rooms.get("island").alarm();
+  await w.settle();
+  assert.deepEqual([told(b).phase, told(b).count], ["ready", 1]);
+  // Back on another home, their place there is the same place.
+  const again = await w.join(2, "island:1");
+  await b.go();
+  assert.equal(told(again).phase, "ready");
+  assert.equal(w.rooms.get("island").tessQueue.entries[0].home, "island:1");
+  assert.equal(w.rooms.get("island").tessQueue.entries[0].away, 0, "the home they left cannot give it up");
+});
+
+test("regression: every home and venue shows the hosted chats, and only those reach a venue (#1993)", async t => {
+  const w = world(t), chat = "a".repeat(16), a = await w.join(1, "island:1"), v = await w.join(9, "arcade", "arcade.hall");
+  const island = await w.open("island");
+  const say = (...args) => island.chatMembers(chat, ...args);
+  say("Fireside", 1, 4, ["gh:1", "x:7"], [], "gh:1");
+  await w.settle();
+  for (const x of [a, v]) assert.deepEqual(x.heard("chat-summary").at(-1), { t: "chat-summary", chat, title: "Fireside", speakers: 1, listeners: 4 });
+  assert.equal(a.room().chatRosters.get(chat).publisher, "gh:1", "so their camera is let through there");
+  const b = await w.join(2, "island:2");
+  assert.equal(b.room().chatRosters.size, 1, "a home that opens later has them too");
+  const before = w.calls.filter(([n, op]) => n === "arcade" && op === "sharedCast").length;
+  await a.board();
+  await a.say(chalk("take"));
+  await a.say(line(100));
+  assert.equal(w.calls.filter(([n, op]) => n === "arcade" && op === "sharedCast").length, before, "no chalk for a venue");
+  say("", 0, 0, []);
+  await w.settle();
+  for (const x of [a, b, v]) {
+    assert.equal(x.room().chatRosters.size, 0);
+    assert.equal(x.heard("chat-summary").at(-1).listeners, 0);
+  }
+  // Nobody left in the venue: told once, then left asleep.
+  await v.go();
+  say("Again", 1, 0, []); await w.settle();
+  const asleep = w.calls.filter(([n]) => n === "arcade").length;
+  say("Again", 1, 1, []); await w.settle();
+  assert.equal(w.calls.filter(([n]) => n === "arcade").length, asleep);
+  const back = await w.join(9, "arcade", "arcade.hall");
+  assert.equal(back.room().chatRosters.get(chat).listeners, 1);
+});
+
+test("regression: DSB Land's free wallets are seen from every home (#1993)", async t => {
+  const w = world(t), zone = "dsb-outside", a = await w.join(1, "island:1", zone), b = await w.join(2, "island:2", zone), c = await w.join(3, "island:2");
+  await a.say({ t: "wallet", k: "take", u: 1, l: 2, f: 30 });
+  assert.equal(b.heard("wallet").at(-1).w[0], 1);
+  assert.equal(c.heard("wallet").length, 0, "only in the zone it is in");
+  await a.say({ t: "wallet", k: "down", u: 1, f: 30, x: 1, y: 0, z: 2 });
+  await c.say({ t: "zone", name: zone });
+  assert.deepEqual(c.heard("wallets").at(-1).list.map(v => [v[0], v[1], v[4], v[6]]), [[1, 1, 1, 2]], "someone who walks in later sees it lying there");
+  await a.say({ t: "wallet", k: "blast", u: [1] });
+  assert.deepEqual(b.heard("wallet").at(-1), { t: "wallet", k: "blast", id: 1, u: [1] });
+  const d = await w.join(4, "island:2");
+  await d.say({ t: "zone", name: zone });
+  assert.equal(d.heard("wallets").length, 0);
+});

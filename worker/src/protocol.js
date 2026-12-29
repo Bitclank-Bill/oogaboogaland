@@ -1,5 +1,6 @@
 import { tessQueue } from "./tess-queue.js";
 export { tessQueue };
+export { islandShared } from "./island-shared.js";
 export { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { parseLaptop } from "./bedroom-laptop.js";
 export { BedroomLaptop, laptopEnabled, VIDEO, AUDIO } from "./bedroom-laptop.js";

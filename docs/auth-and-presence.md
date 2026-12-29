@@ -60,7 +60,7 @@ Before a signed-in player opens a cabinet, the page sends `{ t: "cabinet", op: "
 
 While reserved, the room keeps the player's body, hall zone and canonical standing pose; game-world movement cannot move that avatar. The page stays in the same voice group. The matching `{ t: "cabinet", op: "leave", id, q }` releases the cabinet. Disconnect, stale-socket cleanup, socket replacement and forced body release also free it. Socket attachments preserve reservations across room hibernation. A late acknowledgement after cancellation is released using its own sequence, so it cannot release a newer visit.
 
-Four more stand in the island's Arcade cave (#554), which `arcade-outdoor-v1` in welcome's features admits: a seat there is `<id>@out`, separate from the game's hall seat so the two play at once, taken with the spot it stands at (`{ t: "cabinet", op: "take", id: "mine@out", q, slot }`, `slot` an index into `arcadeCabinets.slots`) from zone `outside`. One player still holds one cabinet. A player at one stays in the main island's voice for the whole game, their zone held at `outside` as the seat holds it: they hear the island's players and nobody in the hall. Which game a cave cabinet shows is the page's own reading of the plays (`arcade-popular.js`), so two pages briefly disagreeing about a slot's game still arbitrate by the game's seat.
+Four more stand in the island's Arcade cave (#554), which `arcade-outdoor-v1` in welcome's features admits: a seat there is `<id>@out`, separate from the game's hall seat so the two play at once, taken with the spot it stands at (`{ t: "cabinet", op: "take", id: "mine@out", q, slot }`, `slot` an index into `arcadeCabinets.slots`) from zone `outside`. One player still holds one cabinet. A player at one stays in the main island's voice for the whole game, their zone held at `outside` as the seat holds it: they hear the island's players and nobody in the hall. Which game a cave cabinet shows is the page's own reading of the plays (`arcade-popular.js`), so two pages briefly disagreeing about a slot's game still arbitrate by the game's seat. With players on numbered homes, `island` keeps these seats for all of them ([One of each shared thing](#one-of-each-shared-thing)).
 
 The page waits for acceptance, refuses live play on an older server without the feature, and returns to the arcade after losing the connection. Signed-out play is local and does not reserve a cabinet. Public game links enter through the corresponding arcade cabinet; debug scene fixtures can still open games directly. No game progress or new personal data is stored in the reservation.
 
@@ -748,7 +748,7 @@ The sound is an eight-second crackle over an ember rumble, synthesized in Web Au
 
 ## Shared Tess
 
-Off for now with her pop-up (#1700): no visitor joins the queue unless the page has `debug=1&tesspopup=1`. With it on, the island guide uses an opt-in FIFO queue for signed-in room visitors. Turns and visual movement are shared; conversation text and camera controls stay private. See [Shared Tess](shared-tess.md) for timing, reconnect, persistence and standalone behavior.
+Off for now with her pop-up (#1700): no visitor joins the queue unless the page has `debug=1&tesspopup=1`. With it on, the island guide uses an opt-in FIFO queue for signed-in room visitors. Turns and visual movement are shared; conversation text and camera controls stay private. See [Shared Tess](shared-tess.md) for timing, reconnect, persistence and standalone behavior. On numbered homes `island` keeps the one queue ([One of each shared thing](#one-of-each-shared-thing)).
 
 ## Voice
 
@@ -844,7 +844,7 @@ Two signed-in players can talk privately, one conversation at a time (#188). The
 
 ## The EntropyLab chalkboard
 
-The chalkboard on the lab roof is one board for every signed-in player (`src/js/chalk-board.js`, `src/js/chalkboard.js`, `net.js`, `worker/src/room.js`, the `CHALK_*` rules in `worker/src/protocol.js`). Signed out, or with no backend, each visitor keeps their own board in the browser, as before.
+The chalkboard on the lab roof is one board for every signed-in player (`src/js/chalk-board.js`, `src/js/chalkboard.js`, `net.js`, `worker/src/room.js`, the `CHALK_*` rules in `worker/src/protocol.js`). Signed out, or with no backend, each visitor keeps their own board in the browser, as before. On numbered homes the Room below is `island`, and each home checks where its own Ooga stands and how fast it sends ([One of each shared thing](#one-of-each-shared-thing)).
 
 - **One writer at a time.** An Ooga standing in front of the board, within 2.4 m of its writing surface and 1.2 m vertically of its base, gets the WRITE prompt; Space, the act button or a tap asks the room to hold the board (`take`). The room grants it only to an Ooga body in the `outside` zone whose last pose stands there (`chalk-board.js` `near`, the same spot the hub checks against where it places the board), and only while nobody else holds it, and tells every page (`chalk-lock`). Anyone else asking is refused with the holder's name; the board's tooltip names them too.
 - **Letting go.** Closing the board lets go (`drop`). So does the room, when the holder's pose leaves the board, their zone or body changes, or their socket closes. A holder who has sent nothing for a minute (`CHALK_IDLE_MS`) gives way to the next Ooga to ask; nothing runs on a timer for this. The room forgets who holds the board when it sleeps; the holder's next edit takes it back if it is still free and they still stand there.
@@ -854,9 +854,34 @@ The chalkboard on the lab roof is one board for every signed-in player (`src/js/
 - **Mixed versions.** The room advertises `chalk-v2` in `welcome.features`. A page on an older room keeps its own board. A page from before the board grew still shows the room's board, smaller in its smaller board, but the room takes none of its frames. A page from before the eraser's footprint reads `f` as nothing and draws those lines as its old wide band until it reloads.
 - **Cost.** One `chalk-board` to each page as it joins (a few KB, up to the full board), and the holder's edits to every page, about ten small frames a second while someone draws, none otherwise. Pages repaint the board's texture at most ten times a second while edits arrive, as they did while drawing locally. Untested: real two-account play on staging, phones, and Durable Object storage and request usage, which need a deploy.
 
+## One of each shared thing
+
+Signed-in players are spread over numbered homes (`island:1` to `island:32`), yet some things on the island exist once:
+the chalkboard, each cabinet by the Arcade's mouth, Tess's queue, what hosted chats say of themselves, and where a free
+wallet lies. `worker/src/island-shared.js` gives each of them one owner, the Room named `island`, as voice links have.
+The player stays on their home, and the page's messages are the same as in one Room. Where players are not on numbered
+homes the module is off and the Room keeps these things itself.
+
+- **Asking.** A home checks what only it knows (the body, where it stands, how fast its page sends), then passes the
+  message to `island`, in order. `island` decides and answers.
+- **Telling.** `island` sends each change to every occupied Room in one numbered order. Each home keeps a copy and tells
+  its own pages. A venue's Room is told of the hosted chats alone. A Room with nobody in it is told once, then left
+  asleep until someone arrives.
+- **Catching up.** A home reads everything again when its first player arrives, when a number is missing, when `island`
+  has restarted, and once a minute while anyone is there. A lost call therefore heals within about a minute.
+- **A cabinet's seat.** `island` settles one request at a time. Before it gives away a seat that another home holds, it
+  asks that home whether its player still sits there. No answer counts as occupied. A seat granted after its player left
+  is handed back. `island` stores who holds which seat (`farSeats`: seat, player id, name, home) until it is given back or
+  that home has nobody left.
+- **The chalkboard** is stored on `island` alone. A board a home stored for itself before is not used.
+- **When `island` does not answer** within 3 s, a cabinet or the chalk is refused and the page can try again. Walking,
+  talking and playing do not depend on it.
+
+Tested with several real Rooms in one process (`worker/test/island-shared.test.mjs`), not yet with signed-in players.
+
 ## DSB Land's free hardware wallets
 
-The vending machine's exploding parody wallets (`src/js/wallet-bombs.js`, `worker/src/room.js`, the `WALLET_*` rules in `worker/src/protocol.js`) are shared between signed-in players in the same zone. Signed out, each page has its own, as before.
+The vending machine's exploding parody wallets (`src/js/wallet-bombs.js`, `worker/src/room.js`, the `WALLET_*` rules in `worker/src/protocol.js`) are shared between signed-in players in the same zone, whichever numbered home each is on ([One of each shared thing](#one-of-each-shared-thing)). Signed out, each page has its own, as before.
 
 - **Each page runs its own.** The page sends what happens to its own visitor's devices: `take` (with its look), `down` where it lands, `up`, `throw` from where and how fast, and `blast` (the devices that went off together). Every event carries the owner's seconds left, which the room turns into an end time on its own clock, so every page counts the fuse down together. Nothing is hit or kept; drawing only.
 - **Others' are mirrors.** Another player's device is drawn from those events: carried over their head, set down, or flying on from the throw by its age, with its name and seconds as one's own. A mirror cannot be picked up. Mirrors take at most 9 of the page's 16 device slots (`MIRROR_CAP`), so the 7 the visitor's own can need at once (one every 3 s for a 21 s fuse) are always free, however many play nearby; a mirror past that is not drawn. A blast heard from its owner sets it off with the flash, fireball, scorch and knock-back of one's own, and it chains into the devices on this page, which then report their own blast. A mirror whose blast never comes (its owner left, or their tab stopped) goes off 1.5 s past its end; one carried by nobody in sight just goes.

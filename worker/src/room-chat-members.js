@@ -105,6 +105,7 @@ export const chatMembersRoom = {
     const shown = JSON.stringify(message(chat, before)) !== JSON.stringify(message(chat, e));
     if (e) room.chatRosters.set(chat, e); else room.chatRosters.delete(chat);
     chatMembersRoom.keep(room);
+    if (room.shared?.owner) room.shared.cast("chat", [chat, e]);
     room.roster?.changed();
     if (on(room) && shown) room.broadcast(message(chat, e));
     chatMembersRoom.players(room);
