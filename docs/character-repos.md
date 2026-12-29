@@ -1236,9 +1236,9 @@ at the doorway and jumps to the current line on return.
 From the aisle, face a chair and press Space (tap SIT) to sit, or face
 the computer and press Space (tap WATCH) for a closer look over your shoulder.
 Move or press Space again (tap BACK) to return without interrupting the
-typing. Your weapons stay out of view throughout the room and reappear
-when you leave. The assigned Ooga sleeps on the flat pillow on the right
-side of the bed.
+typing. Your weapons stay visible as you walk or stand in the room.
+They tuck away while you sit, sleep or watch the computer up close.
+The assigned Ooga sleeps on the flat pillow on the right side of the bed.
 Canvas and failed loads keep the ordinary room.
 
 HQ 33 also has a built-in interior on WebGL for its owner's active permanent

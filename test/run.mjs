@@ -24586,7 +24586,7 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     await b.sleep(40);
     await b.evaluate(`__ooga.advance(.025, 1 / 60)`);
   }
-  const result = await b.evaluate(`(async () => {
+  const { rooms, ...result } = await b.evaluate(`(async () => {
     const { claim, claimed, seats, bed, sleep, boxes, count, player } = __hearth, B = __ooga;
     const paired = seats().length === 2 && seats().some(s => s.adult) && seats().some(s => !s.adult);
     const assigned = B.crew.mayUseBed(bed, player) && !B.crew.mayUseBed(bed, {}) && bed.collisionBoxes !== boxes;
@@ -24596,13 +24596,15 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const room = bed.room, pet = player.pet;
     const {club, gun, gunFlash} = player.parts;
     const hidden = () => club.cameraHidden && gun.cameraHidden && gunFlash.cameraHidden;
-    const released = () => !club.cameraHidden && !gun.cameraHidden && !gunFlash.cameraHidden;
+    const carrying = () => club.visible && gun.visible && !BL.scene.hiddenFromCamera(club) && !BL.scene.hiddenFromCamera(gun)
+      && !gunFlash.cameraHidden && !player.parts.chukTrail?.some(node => node.cameraHidden);
     const visit = (at, turn = 0) => {
       B.pilot.navigate({ position: { x: at.x, y: room.floor, z: at.z }, yaw: -room.angle + turn, pitch: .2, dist: 3 });
       B.advance(.2, 1 / 30);
       return pet.node.visible;
     };
-    const companion = !pet.node.visible && hidden() && visit(room.approach) && released() && !visit(room) && hidden();
+    // Crossing the doorway used to hide the driven Ooga's weapons only on its own page.
+    const companion = !pet.node.visible && carrying() && visit(room.approach) && carrying() && !visit(room) && carrying();
     const c = Math.cos(-room.angle), s = Math.sin(-room.angle);
     const atDesk = { x: room.x - 1.4*c + 1.75*s, z: room.z + 1.4*s + 1.75*c };
     visit(atDesk, Math.PI/2);
@@ -24628,7 +24630,7 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const seated = sit && player.camp.seat?.hearthChair === "armchair" && !desk.action.reading && hidden();
     const fire = player.camp.seat?.fire;
     press();
-    const stood = !player.camp.seat && hidden();
+    const stood = !player.camp.seat && carrying();
     // Standing up used to put the tall backrest between the player's eyes and the fire.
     // Stop just in front of the grate, which is itself solid.
     const spot = player.root.position;
@@ -24646,7 +24648,7 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     press(); B.advance(.9, 1/30);
     const before = desk && position();
     B.advance(2, 1/30);
-    const back = desk && !desk.action.reading && !player.root.cameraHidden && hidden() && distance() > 1 && position() > before;
+    const back = desk && !desk.action.reading && !player.root.cameraHidden && carrying() && distance() > 1 && position() > before;
     press(); B.advance(1.5, 1/30);
     desk?.step(60, player, -1.4/.94, 1.75/.96);
     const scrolled = desk?.cursor[2] > 0;
@@ -24661,13 +24663,13 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     B.advance(2, 1/30);
     const terminal = running && focused && typed && back && scrolled && paged && looped && position() > after
       && !BL.hq21.desk && !desk.action.reading
-      && !player.root.cameraHidden && hidden() && !document.body.classList.contains("hq21-reading");
+      && !player.root.cameraHidden && carrying() && !document.body.classList.contains("hq21-reading");
     visit(room.approach);
     const exit = desk.cursor.slice(), lastPage = desk.revision;
     B.advance(2, 1/30);
-    const idle = released() && !BL.hq21.desk && desk.revision === lastPage && exit.every((v,i) => v === desk.cursor[i]);
+    const idle = carrying() && !BL.hq21.desk && desk.revision === lastPage && exit.every((v,i) => v === desk.cursor[i]);
     visit(atDesk, Math.PI/2);
-    const resumed = hidden() && BL.hq21.desk === desk && !desk.action.reading;
+    const resumed = carrying() && BL.hq21.desk === desk && !desk.action.reading;
     const returned = position();
     B.advance(2, 1/30);
     const outside = idle && resumed && position() > returned;
@@ -24692,10 +24694,10 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
       && !club.visible && !gun.visible && !player.parts.gunFlash.visible;
     const woke = B.crew.wakePlayer();
     B.advance(.3, 1/30);
-    const weapons = stowed && woke && hidden() && club.parent !== player.sleepWeapons && gun.parent !== player.sleepWeapons
+    const weapons = stowed && woke && carrying() && club.parent !== player.sleepWeapons && gun.parent !== player.sleepWeapons
       && club.visible === carried[0] && gun.visible === carried[1] && player.weapon.selectedSlot === carried[2];
     await claim([]);
-    const restored = released() && pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
+    const restored = carrying() && pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
       && B.headquarters.solids.props.stats.nodes === count;
     // The portable hearth can move to the formerly fixed HQ4. A repeated
     // accepted feed must retain the wider mattress's fitted sleep geometry.
@@ -24707,12 +24709,33 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     for (let n=0;n<120&&!fitted.hearth;n++) {await new Promise(r=>setTimeout(r,40));B.advance(.025,1/60);}
     const fitSleep=fitted.sleep, fitBoxes=fitted.collisionBoxes;
     await claim(moved,true);
-    const movedStable=fitted.hearth&&fitted.sleep===fitSleep&&fitted.collisionBoxes===fitBoxes&&fitSleep.pillowTop===fitBoxes[10];
+    const movedStable=carrying()&&fitted.hearth&&fitted.sleep===fitSleep&&fitted.collisionBoxes===fitBoxes&&fitSleep.pillowTop===fitBoxes[10];
+    // Keep the hearth active while visiting every door, including a furnished basement room.
+    const layout = { ...BL.bedroomInteriors.fixture().rooms[0].layout, room: "B1-10" };
+    await claim([...moved, { owner: "reader", key: layout.room, layout }], true);
+    const walk = type => window.dispatchEvent(new KeyboardEvent(type, { key: "w", code: "KeyW", bubbles: true }));
+    const failures = [], visited = [];
+    for (const { room: r } of H.roomSigns) {
+      B.pilot.navigate({ position: { x: r.x, y: r.floor, z: r.z }, yaw: -r.angle, pitch: .2, dist: 3 });
+      B.advance(.1, 1/30);
+      const p = player.root.position, x = p.x, z = p.z;
+      const standing = B.pilot.view === "orbit" && carrying();
+      walk("keydown");
+      try { B.advance(.1, 1/30); } finally { walk("keyup"); }
+      const walking = B.pilot.view === "orbit" && carrying() && Math.hypot(p.x - x, p.z - z) > .01;
+      if (!standing || !walking) failures.push({ key: r.roomKey, standing, walking, view: B.pilot.view });
+      visited.push(r.roomKey);
+    }
+    const furnished = !!H.mainRooms.sites.get(BL.scenes.hub.bedroom(layout.room))?.group;
     await claim([],true);
-    return { paired, assigned, stable, pillow, companion, insideWall, watch, clearView, terminal, outside, skipped, synced, weapons, restored, movedStable };
+    return { paired, assigned, stable, pillow, companion, insideWall, watch, clearView, terminal, outside, skipped, synced, weapons, restored, movedStable,
+      rooms: { visited, failures, furnished } };
   })()`);
-  record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed, two seats and a working terminal, the companion hides only inside and removal restores the room",
+  record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed, two seats and a working terminal, the companion hides inside, carried weapons stay visible and removal restores the room",
     cold && Object.values(result).every(Boolean) && site.fetched.filter(chunkOf("hq-hearth")).length === 1, JSON.stringify({ cold, result }));
+  const { roomKeys } = await import("../worker/src/main-room.js");
+  record("regression: the driven Ooga keeps both weapons in third person while standing and walking in every HQ and basement bedroom",
+    rooms.furnished && !rooms.failures.length && roomKeys.every(key => rooms.visited.includes(key)), JSON.stringify(rooms));
 } };
 // The dressed room on the hosted page a visitor gets, its code fetched as it is neared, then the round trip with it up.
 const hubHostedDenRoom = { name: "hub hosted den room", label: "den room", why: "rule: the dressed room on the hosted page is fetched and readied on approach, unchanged in structure, run only in view and names blocks NEW BLOCK; contract: the island left and entered again with it up", run: async (b, site) => {
