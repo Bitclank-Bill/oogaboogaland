@@ -4691,6 +4691,9 @@ export class Room extends DurableObject {
     // expires door state and reschedules; it must not turn account reads and stale checks into a high-frequency poll.
     if (sweepDue) {
       this.inspect.meter?.sweep();
+      // A block or room quarantine need not publish a character change.
+      // The hidden page has stopped sending its own renewal reads.
+      try { await interiors.refreshBags(this, true); } catch { /* Retry with the next account sweep. */ }
       try { await this.refreshHighscores(); } catch { /* Pending D1 revisions survive until the next sweep. */ }
       if (this.env.EQUIPMENT_ENABLED === "1") {
         try { await equipmentRoom.refreshAll(this); } catch { /* Durable choices survive a failed read; retry at the next sweep. */ }

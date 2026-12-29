@@ -115,6 +115,7 @@ const query = (env, i) => {
       AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision = ?3)`;
 };
 const read = (env, id, m) => env.DB.prepare(query(env, m.i)).bind(id, m.key, m.revision).first();
+const roomRevision = (row, key) => row && revisionOf({ ...row, subject: key, kind: "room" });
 const write = (env, p, m, row) => env.DB.prepare(`INSERT INTO bedroom_interiors (owner,slot,bits,version)
   SELECT owner, slot, (bits & ~?4) | ?5, version + 1 FROM (${query(env)})
   WHERE operate AND version = ?6 AND slot = ?7 AND owner = ?8 AND token = ?9 AND layout = ?10
@@ -187,6 +188,35 @@ export const presence = (room, p) => {
     p.interiorBusy = null;
     seat.until = null;
   } else leave(room, p);
+};
+// A renewal can beat the roster refresh when an earlier slot goes away.
+// Only the same public revision can carry a claim to the lower slot.
+const checkUse = (room, p, row, revision) => {
+  const seat = p.interior;
+  if (!row || seat.revision !== revision || !admitted(room, p, seat.key) ||
+      seat.slot < row.slot || !chair(seat.i) && !row.operate) leave(room, p);
+  else if (seat.slot > row.slot) {
+    seat.slot = row.slot;
+    room.saveAttachment(p);
+  }
+};
+// Use the renewal query for both the sitter and the publication, even on
+// wake. Batch the occupied bags only. A sweep can race a new reservation.
+export const refreshBags = async (room, hiddenOnly = false) => {
+  if (!enabled(room.env)) return;
+  const bags = [];
+  for (const p of room.players.values()) {
+    const seat = p.interior;
+    if (seat?.bagSeat && (!hiddenOnly || seat.until === null)) bags.push({ p, seat });
+  }
+  if (!bags.length) return;
+  const readSeat = room.env.DB.prepare(query(room.env, -1));
+  const rows = await room.env.DB.batch(bags.map(({ p, seat }) => readSeat.bind(p.id, seat.key, seat.revision)));
+  for (let i = 0; i < bags.length; i++) {
+    const { p, seat } = bags[i], row = rows[i].results[0];
+    const revision = await roomRevision(row, seat.key);
+    if (room.players.get(p.id) === p && p.interior === seat) checkUse(room, p, row, revision);
+  }
 };
 // Admission can survive a grant change at a public door. Release a book
 // or bunk at the roster refresh, before the next renewal or layout edit.
@@ -262,7 +292,7 @@ export const command = async (room, p, m) => {
   p.interiorBusy = m;
   try {
     const row = await read(room.env, p.id, m);
-    const revision = row && await revisionOf({ ...row, subject: m.key, kind: "room" });
+    const revision = await roomRevision(row, m.key);
     const i = m.i, layout = i >= 0 && row && JSON.parse(row.layout);
     let anchor = null;
     if (layout?.interior && revision === m.revision && row.slot === m.slot && admitted(room, p, m.key) &&
@@ -274,10 +304,7 @@ export const command = async (room, p, m) => {
     }
     if (!live()) return;
     const seat = p.interior;
-    // A renewal can beat the roster refresh when an earlier slot goes
-    // away. The same revision pins both the claim and the exact layout.
-    if (seat?.key === m.key && seat.revision === revision && seat.slot > row.slot) seat.slot = row.slot;
-    if (seat?.key === m.key && (!admitted(room, p, m.key) || seat.revision !== revision || seat.slot !== row?.slot || !chair(seat.i) && !row?.operate)) leave(room, p);
+    if (seat?.key === m.key) checkUse(room, p, row, revision);
     if (revision !== m.revision) return reply({ denied: true });
     if (p.interior?.key === m.key) {
       seat.until = Date.now() + USE_MS;

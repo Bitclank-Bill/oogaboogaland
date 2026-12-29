@@ -3,7 +3,7 @@
 import { access as bedroomsEnabled, editing, refreshOtherDoors } from "./bedroom-features.js";
 import "../../src/js/bedroom-window.js";
 import { bedroomBoundary, inactiveRooms } from "./main-room.js";
-import { revisionOf, visibleRevisions } from "./appearance-revisions.js";
+import { visibleRevisions } from "./appearance-revisions.js";
 
 const { outside, crosses } = globalThis.BL.bedroomWindow;
 const along = (room, p) => p.x * room.sin - p.z * room.cos;
@@ -73,26 +73,20 @@ export class BedroomPrivacy {
     const slot = editor ? "(SELECT json_extract(designs, '$.active') FROM bedroom_layouts WHERE player_id = b.player_id)" : "NULL";
     const grants = this.owners === claims ? "NULL AS guest" : "g.guest";
     const join = this.owners === claims ? "" : "LEFT JOIN bedroom_guests g ON g.owner = b.player_id";
-    const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login, m.layout, o.token, ${slot} AS active,
+    const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login, m.layout, ${slot} AS active,
       CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.palette') END AS palette,
       CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.architecture') END AS architecture,
       v.locked, v.dnd, v.suspend, coalesce(v.away, 1) AS away, v.pane, v.hold_revision, ${grants}
       FROM ${this.owners} b JOIN players p ON p.id = b.player_id
       LEFT JOIN main_room_claims m ON m.room_key = b.room_key AND m.player_id = b.player_id
-      LEFT JOIN appearance_owners o ON o.player_id = b.player_id
       LEFT JOIN bedroom_privacy v ON v.player_id = b.player_id ${join}`).all();
-    // A hidden sitter won't renew after a repository update. Check the
-    // claimed revision itself, including on wake when no old roster exists.
-    const rooms = new Map(), bags = new Map();
-    for (const p of this.room.players.values()) if (p.interior?.bagSeat) bags.set(p.interior.key, null);
+    const rooms = new Map();
     let changed = false;
     for (const row of results) {
       const key = row.room_key, frame = bedroomBoundary(key);
       if (!frame) continue;
       if (!rooms.has(key)) {
         const old = this.rooms.get(key);
-        if (bags.has(key) && row.layout)
-          bags.set(key, await revisionOf({ kind: "room", subject: key, token: row.token, layout: row.layout }));
         if (old?.owner !== row.owner || old.layout !== row.layout) changed = true;
         const r = old?.owner === row.owner ? old : { ...frame, key, owner: row.owner, held: false, present: false,
           door: frame.zone === "hq" ? 25.12 : 16.62, back: frame.radius + 4.3, mask: 0 };
@@ -126,8 +120,6 @@ export class BedroomPrivacy {
       if (!r.present) r.held = false;
     }
     for (const p of this.room.players.values()) {
-      const seat = p.interior;
-      if (seat?.bagSeat && seat.revision !== bags.get(seat.key)) this.protocol.interiors.leave(this.room, p);
       const r = this.at(p);
       if (p.held || p.bedroomPending) { p.gate = null; p.bedroom = null; continue; }
       if (p.bedroom !== r || r && (r.present || r.away || !guest(r, p))) this.cancelGrace(p);
@@ -158,6 +150,7 @@ export class BedroomPrivacy {
     // A public entrance can keep a former guest inside after their
     // permission to hold the bed or a book has ended.
     this.protocol.interiors?.refreshAccess?.(this.room);
+    await this.protocol.interiors?.refreshBags?.(this.room);
   }
 
   at(p) {
