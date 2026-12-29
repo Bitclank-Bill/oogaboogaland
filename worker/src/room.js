@@ -2298,6 +2298,8 @@ export class Room extends DurableObject {
       this.pressure?.pose(p, p.seenAt);
       meter?.pose(p, p.seenAt);
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
+      // A new connection's pose comes before its zone, which may not be the mainland the checks below take it for.
+      if (this.authority && !p.zoneTold) p.firstPose = { x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw };
       // All four bridges and the air off the rim share mainland coordinates.
       // Keep validating each step so returning inland isn't one long move.
       if (this.authority && (p.zone === "outside" || p.zone === "between")) this.authority.pose(p, msg);
@@ -2384,8 +2386,9 @@ export class Room extends DurableObject {
       this.inspect.event("visible", p, { visible: msg.on });
       block.visibility(this, p);
     } else if (msg.t === "zone") {
-      const first = !p.zoneTold;
+      const first = !p.zoneTold, spot = p.firstPose;
       p.zoneTold = true;
+      p.firstPose = null;
       if (msg.name === p.zone) return;
       const room = this.roomOf(msg.name);
       if (room >= 0 && !this.mayEnter(p, room, Date.now())) { this.send(p.ws, { t: "door", op: "denied", reason: "locked" }); return; }
@@ -2411,6 +2414,8 @@ export class Room extends DurableObject {
       // connection sends its pose first, then its first zone.
       if (!first && !BLEND.sameFrame(from, p.zone)) p.zoneSeq = p.poseSeq || 0;
       if (p.zone === "outside" || p.zone === "between") this.authority?.restore(p, from);
+      // Another land's coordinates were never the mainland's to correct: they stand where their page has them.
+      else if (first && spot && !fenced(p.zone, spot.x, spot.y, spot.z)) Object.assign(p, spot);
       if (this.bedrooms) p.outsidePose = false;
       // A fresh connection sends its cached pose before its zone.
       if (p.bedroom) {
@@ -4552,6 +4557,7 @@ export class Room extends DurableObject {
   attachmentSession(p, data) {
     if (this.authority) data.outsideAnchor = this.authority.anchor(p);
     if (this.motion && p.motionSession) data.motionSession = p.motionSession;
+    if (this.motion && p.zoneTold) data.zoneTold = true;
     if (this.socketHome && p.seat) data.seat = p.seat;
   }
 
