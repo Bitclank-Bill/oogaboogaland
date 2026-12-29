@@ -437,7 +437,7 @@ end of each conversation or invitation. A replacement page receives nothing.
 * A public row carries the authenticated owner's `profile` handle and optional `outfit` revision. Selecting it loads the existing public profile with its current appearance. Both Online Oogas and Contributing Oogas use this reference. The crosshair can point to the next public door. Direct aim and distance still require a matching visible pose in shared coordinates. Controls recheck the account generation and zone at activation. Private, locked, held and transferring rows omit the reference. Older display-only rows still work.
 * Subsequent `{t:"site-roster", revision, changes, chatOnline}` frames advance by one per batch. Each account has at most one upsert or `{id,generation,left:true}` removal. A clean travel close or replacement keeps the old display entry eligible for three seconds. A live owner wins immediately. The directory echoes each Room’s private sample number so a delayed pre-departure update cannot cancel a newer hold. No seat, body or voice is reserved by that display hold. The existing reconnect hold remains independent.
 * The browser ignores replays and older generations, retaining at most 2,560 departure generations until the next snapshot. On a gap it shows a labelled local list and asks for `{t:"site-roster-resync"}` on its own socket. The Room rate limits this to once per two seconds per player. A welcome or resync is silent. A directory wake reserves a higher revision range and reconstructs from the Rooms. A full frame with `reconcile:true` lets an already synchronized viewer announce just the accounts gained or lost.
-* An unavailable source triggers local-only mode, bounded retries and recovery on the normal sweep. A failed relay leaves the other deliveries intact. The directory rechecks samples older than a minute on a subsequent flush. Empty rosters generate no continuous polling.
+* An unavailable source goes local-only by itself, with bounded retries. The other Rooms keep its last rows for up to 20 seconds, then drop them as departures at the next batch, and their own changes keep their usual pace. While it is suspect each batch waits one second for it, not three. A directory that has just woken has no last rows, so its first miss sends nothing and leaves every Room with the list it had. A Room left without a list asks again at its minute sweep. A failed relay leaves the other deliveries intact. The directory rechecks samples older than a minute on a subsequent flush. Empty rosters generate no continuous polling.
 
 Only one dirty signal can be in flight from each Room. Changes during that call request one more batch. A rejected
 snapshot counts as a failed relay. If the destination reports a newer arrival first, the directory discards the
@@ -446,12 +446,12 @@ previous owner's cached row so a subsequent departure cannot restore it. The pri
 times, counts of connected, held and transferring accounts, the separate chat count and synchronization status.
 A cold read returns a warming status without polling either Room. Player frames contain none of this operator detail.
 
-Each internal RPC waits at most three seconds. The caller can stop waiting before the peer finishes. A private
+Each internal RPC waits at most three seconds, or one for a Room that has just failed. The caller can stop waiting before the peer finishes. A private
 batch number therefore orders both successful deliveries and failure notices, even on a retry with no visible
 change. Each Room also supplies a random identifier per wake so an old reply cannot populate a replacement
 relay. Neither value goes to the browser or storage. An unconfirmed delivery forces a fresh read and snapshot.
-After three automatic retries, the next ordinary change or sweep rechecks every suspect source. A failed
-source read never counts as a departure. A missed acknowledgement cannot generate a duplicate notification.
+After three automatic retries, and one last when the 20 seconds end, the next ordinary change or sweep rechecks every suspect source. A failed
+source read counts as a departure only once the 20 seconds are over. A missed acknowledgement cannot generate a duplicate notification.
 
 After a minute without a roster update, the next ordinary directory read has the Room send
 `{t:"site-roster", verify:true, revision}` to its connected players. This catches a missed last delta even
