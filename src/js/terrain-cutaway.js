@@ -315,7 +315,8 @@
     const perimeterNodes = perimeterGeometry.map((geometry) => createNode({ geometry, visible: false }));
     const windowRoofNodes = windowRoofGeometry.map((geometry) => createNode({ geometry }));
     addChild(node, keptNode, ...cutNodes, ...lowerFloorNodes, ...windowRoofNodes, ...perimeterNodes);
-    const removable = [], lowerFloorFaces = [];
+    // What a cutaway moves: numbers of canonical faces, each with the part of the route it covers.
+    const removable = { faces: [], parts: [] }, lowerFloor = { faces: [], parts: [] };
     // Low byte is the station and the next two bits are the owning channel.
     // Zero remains the no-path sentinel, so hot rebuilds need no object result.
     const pathPart = (key) => {
@@ -355,7 +356,7 @@
     };
     const compact = BL.compactGeometry, packed = compact.storageOf(canonicalGeometry), faceAt = compact.reader(canonicalGeometry,
       ["cutawayPathKey", "cutawayPathBottom", "cutawayWindowMask", "cutawayWindowColumn", "cutawayFloorChannel", "cutawayFloorStation"]);
-    // The stable meshes are lists of the canonical faces, packed as it is; only what a cutaway moves stands as objects.
+    // Every partition is a list of the canonical faces, packed as it is.
     const basePicks = [], windowRoofPicks = windowRoofGeometry.map(() => []), cut = new Map();
     const fill = (geometry, picks, cut) => {
       if (packed) { if (picks.length) compact.select(geometry, canonicalGeometry, picks, cut); }
@@ -364,15 +365,16 @@
     for (let i = 0, count = canonicalGeometry.faces.length; i < count; i++) {
       const face = faceAt(i);
       if (face.cutawayFloorChannel >= 2 && face.cutawayFloorChannel < 4 && face.cutawayFloorStation) {
-        lowerFloorFaces.push({ face: compact.copyFace(canonicalGeometry, i), channel: face.cutawayFloorChannel, station: face.cutawayFloorStation });
+        lowerFloor.faces.push(i); lowerFloor.parts.push(face.cutawayFloorStation | face.cutawayFloorChannel << 8);
         continue;
       }
       const windowLevel = windowRoofLevel(face);
       if (windowLevel >= 0) { windowRoofPicks[windowLevel].push(i); continue; }
       const part = aboveCeiling(face) && pathPart(face.cutawayPathKey);
-      if (part) removable.push({ face: compact.copyFace(canonicalGeometry, i), channel: part >>> 8, station: part & 255 });
+      if (part) { removable.faces.push(i); removable.parts.push(part); }
       else basePicks.push(i);
     }
+    for (const list of [removable, lowerFloor]) { list.faces = Uint32Array.from(list.faces); list.parts = Uint16Array.from(list.parts); }
     const levels = new Set();
     for (const h of halls) { levels.add(h.ceiling); levels.add(h.floor); levels.add(h.balconyFloor); }
     joinHallTiles(canonicalGeometry, faceAt, basePicks, cut, source, levels);
@@ -396,7 +398,7 @@
       if (!part) continue;
       pathCells[written] = cell; pathOwners[written++] = part;
     }
-    const stats = { baseFaces: baseGeometry.faces.length, removableFaces: removable.length, keptFaces: 0,
+    const stats = { baseFaces: baseGeometry.faces.length, removableFaces: removable.faces.length, keptFaces: 0,
       cutFaces: new Uint32Array(4), lowerFloorFaces: new Uint32Array(2), windowRoofFaces: new Uint32Array(windowRoofGeometry.map(geometry => geometry.faces.length)), perimeterFaces: new Uint32Array(4), rebuilds: 0 };
     let initialized = false, disposed = false, lastActive = false;
     const selected = (channel, station) => station >= lastLo[channel] && station <= lastHi[channel];
@@ -408,17 +410,22 @@
       }
       for (let floor = 0; floor < 2; floor++) releaseGeometry(lowerFloorGeometry[floor]);
     };
-    const clearMutable = () => {
-      keptGeometry.faces.length = 0;
-      stats.keptFaces = 0;
-      for (let channel = 0; channel < 4; channel++) {
-        cutGeometry[channel].faces.length = 0;
-        perimeterGeometry[channel].verts.length = boundVerts.length;
-        perimeterGeometry[channel].faces.length = 0;
-        stats.cutFaces[channel] = stats.perimeterFaces[channel] = 0;
-      }
-      for (let floor = 0; floor < 2; floor++) lowerFloorGeometry[floor].faces.length = stats.lowerFloorFaces[floor] = 0;
+    // Refills a mutable mesh, released before it, with the faces of `list` whose part is `wanted`.
+    const chosen = new Uint32Array(Math.max(removable.faces.length, lowerFloor.faces.length));
+    const refill = (geometry, { faces, parts }, wanted) => {
+      let count = 0;
+      for (let i = 0; i < faces.length; i++) if (wanted(parts[i])) chosen[count++] = faces[i];
+      if (packed) { if (count || compact.storageOf(geometry)) compact.select(geometry, canonicalGeometry, chosen, null, count); return; }
+      geometry.faces.length = 0;
+      for (let n = 0; n < count; n++) geometry.faces.push(canonicalGeometry.faces[chosen[n]]);
     };
+    const opened = (part) => selected(part >>> 8, part & 255), kept = (part) => !opened(part);
+    const cutOf = cutGeometry.map((_, channel) => (part) => part >>> 8 === channel && opened(part));
+    // Outside bird's-eye every physical face is present. During a cut,
+    // reveal only the prefix whose cover the global scan has consumed, or
+    // a local section after its matching roof has become fully transparent.
+    const floorOf = lowerFloorGeometry.map((_, floor) => (part) => part >>> 8 === floor + 2
+      && (!lastActive || (part & 255) < lastLo[floor + 2] || lastFloorOpen[floor] && opened(part)));
     const appendPerimeter = (geometry, x, z, edge, y0, y1, color) => {
       const left = paths.origin.x + x * paths.unit, right = left + paths.unit;
       const front = paths.origin.z + z * paths.unit, back = front + paths.unit;
@@ -431,20 +438,13 @@
     };
     const rebuild = () => {
       releaseMutable();
-      clearMutable();
-      for (let i = 0; i < removable.length; i++) {
-        const entry = removable[i];
-        if (selected(entry.channel, entry.station)) cutGeometry[entry.channel].faces.push(entry.face);
-        else keptGeometry.faces.push(entry.face);
+      refill(keptGeometry, removable, kept);
+      for (let channel = 0; channel < 4; channel++) {
+        refill(cutGeometry[channel], removable, cutOf[channel]);
+        perimeterGeometry[channel].verts.length = boundVerts.length;
+        perimeterGeometry[channel].faces.length = 0;
       }
-      for (let i = 0; i < lowerFloorFaces.length; i++) {
-        const entry = lowerFloorFaces[i], floor = entry.channel - 2;
-        // Outside bird's-eye every physical face is present. During a cut,
-        // reveal only the prefix whose cover the global scan has consumed, or
-        // a local section after its matching roof has become fully transparent.
-        if (!lastActive || entry.station < lastLo[entry.channel]
-          || lastFloorOpen[floor] && selected(entry.channel, entry.station)) lowerFloorGeometry[floor].faces.push(entry.face);
-      }
+      for (let floor = 0; floor < 2; floor++) refill(lowerFloorGeometry[floor], lowerFloor, floorOf[floor]);
       if (paths) {
         activeCells.fill(0);
         for (let i = 0; i < pathCells.length; i++) {
@@ -534,18 +534,15 @@
       if (disposed) return;
       releaseGeometry(baseGeometry);
       releaseMutable();
-      keptGeometry.faces.length = removable.length = lowerFloorFaces.length = 0;
       for (let level = 0; level < windowRoofGeometry.length; level++) {
         releaseGeometry(windowRoofGeometry[level]);
         windowRoofNodes[level].geometry = null;
       }
       for (let channel = 0; channel < 4; channel++) {
-        cutGeometry[channel].faces.length = 0;
         perimeterGeometry[channel].verts.length = perimeterGeometry[channel].faces.length = 0;
         cutNodes[channel].geometry = perimeterNodes[channel].geometry = null;
       }
       for (let floor = 0; floor < 2; floor++) {
-        lowerFloorGeometry[floor].faces.length = 0;
         lowerFloorNodes[floor].geometry = null;
       }
       keptNode.geometry = null; node.visible = false; disposed = true;

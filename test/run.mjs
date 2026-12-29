@@ -72124,14 +72124,33 @@ const unitChecks = async () => {
   {
     // The ground stood as 367,000 face objects for as long as the island did, twice over while it was built.
     const C = BL.compactGeometry, geo = island.geometry, data = C.storageOf(geo), halls = [island.headquarters, island.headquarters.basement];
-    const parts = (geometry) => BL.terrainCutaway.createRampRoof(island.cutawaySource, geometry, () => {}, halls).partitionGeometries;
+    const roofOf = (geometry) => BL.terrainCutaway.createRampRoof(island.cutawaySource, geometry, () => {}, halls);
     const faceOf = (geometry, n) => { const { i, color, ...rest } = C.copyFace(geometry, n); return JSON.stringify([i, color, Object.entries(rest).filter(([, value]) => value !== undefined).sort()]); };
     const same = (a, b) => a.faces.length === b.faces.length && a.verts === b.verts && Array.from({ length: a.faces.length }, (_, n) => n).every(n => faceOf(a, n) === faceOf(b, n));
     // The drawn parts cut from the packed ground against those cut from plain faces, and the faces it left standing.
-    const plainGeo = data ? C.unpack(geo) : geo, packed = data ? parts(geo) : [], plain = data ? parts(plainGeo) : [];
+    const plainGeo = data ? C.unpack(geo) : geo, roof = data && roofOf(geo), plainRoof = data && roofOf(plainGeo);
+    const packed = data ? roof.partitionGeometries : [], plain = data ? plainRoof.partitionGeometries : [];
     const split = packed.length > 0 && packed.every((part, n) => same(part, plain[n])), stable = !!data && !!C.storageOf(packed[0]) && packed[0].faces.length > geo.faces.length / 2;
-    // Mutable ramp cutaway pieces must not inherit the canonical mesh's compact culling marker.
-    const mutable = packed.length >= 8 && packed.slice(1, 8).every(part => !part.compactGeometry);
+    // Mutable ramp cutaway pieces must not inherit the canonical mesh's compact culling marker: a marked one owns its
+    // faces. Cut anywhere, and whole again, they are the pieces a plain mesh is cut into, refilled in the same arrays.
+    const mutable = packed.length >= 8 && packed.slice(1, 8).every(part => !part.compactGeometry || !!C.storageOf(part) && C.storageOf(part) !== data);
+    const whole = data && C.storageOf(packed[1]), room = whole && [whole.indices, whole.offsets, whole.colors, whole.flags, whole.kinds], most = data && packed[1].faces.length;
+    const cuts = [{ lo: [1, 1, 1, 1], hi: [90, 140, 200, 60], mix: [0.5, 0.5, 1, 0.5] }, { lo: [40, 60, 30, 80], hi: [256, 256, 120, 256], mix: [1, 0, 0, 1] }, null].map(state => {
+      const at = state && { active: true, ...state };
+      if (data) { roof.update(at); plainRoof.update(at); }
+      return { same: packed.length > 0 && packed.every((part, n) => same(part, plain[n])), kept: packed[1]?.faces.length, moved: packed.slice(2, 6).reduce((sum, part) => sum + part.faces.length, 0) };
+    });
+    const recut = cuts.every(cut => cut.same) && cuts[0].moved > 1000 && cuts[1].moved > 1000 && cuts[0].moved !== cuts[1].moved && !cuts[2].moved && cuts[2].kept === most
+      && C.storageOf(packed[1]) === whole && [whole.indices, whole.offsets, whole.colors, whole.flags, whole.kinds].every((array, n) => array === room[n]);
+    // The ramps' own triangles say what the mesh says of them, in one array a colour.
+    const paved = island.rampFaces, shades = new Map();
+    let firstPaved = 0;
+    for (const { i } = paved[0]; data && firstPaved < data.count && !(data.offsets[firstPaved + 1] - data.offsets[firstPaved] === i.length && i.every((id, k) => data.indices[data.offsets[firstPaved] + k] === id));) firstPaved++;
+    const rampsMatch = !!data && paved.length > 10000 && paved.every((face, n) => {
+      const drawn = C.copyFace(geo, firstPaved + n), key = face.color.join();
+      if (!shades.has(key)) shades.set(key, face.color);
+      return shades.get(key) === face.color && isDeepStrictEqual([face.i, face.color, face.headquartersRamp, face.headquartersBasementRamp], [drawn.i, drawn.color, drawn.headquartersRamp, drawn.headquartersBasementRamp]);
+    });
     // The plain snapshot and fresh packed terrain must produce identical interior wall triangles,
     // including the HQ and basement landings whose ramp faces must be excluded from wall outlines.
     const walls = guides => guides.contexts.filter(c => ["common", "room", "ramp"].includes(c.kind));
@@ -72181,7 +72200,7 @@ const unitChecks = async () => {
       } catch { return false; } finally { rmSync(out, { recursive: true }); }
     })();
     record("terrain memory: the ground and the mesh drawn from it are packed, no reader leaves its faces standing as objects, the drawn parts match those cut from plain faces, and the background builder makes the same ground",
-      !!data && data.legacy.size === 0 && stable && split && mutable && wallsMatch && written && bundled && lean && road.fits, JSON.stringify({ packed: !!data, standing: data?.legacy.size, stable, split, mutable, wallsMatch, wallDiff, written, bundled, lean, road, faces: geo.faces.length }));
+      !!data && data.legacy.size === 0 && stable && split && mutable && recut && rampsMatch && wallsMatch && written && bundled && lean && road.fits, JSON.stringify({ packed: !!data, standing: data?.legacy.size, stable, split, mutable, cuts, recut, rampsMatch, wallsMatch, wallDiff, written, bundled, lean, road, faces: geo.faces.length }));
   }
 
   const backends = ["webgl2"];
