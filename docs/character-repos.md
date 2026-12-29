@@ -1338,7 +1338,7 @@ active **Pan** button has focus. Zooming back to 100% recentres the room.
 your placement, active layout and undo history alone.
 
 With bedroom access enabled, open **My Room** in your profile to see your
-saved layouts and which one is active. Choose **Preview** to look around.
+saved layouts and which one is active. Choose a layout by name in the **Preview** row to look around.
 **Use layout** asks for confirmation before it changes the room. Viewing
 other designs leaves the selection alone. Visit your room to move furniture.
 
