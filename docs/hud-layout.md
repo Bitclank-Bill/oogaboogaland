@@ -139,8 +139,10 @@ Standalone [Ooga Chat](ooga-chat-app.md) keeps its near-black page and the share
 keeps the island colours.
 
 On small screens the chalkboard reserves room for tools before fitting its 8 by 5 canvas. In phone landscape
-the tools sit beside it. The controller editor scrolls between its header and footer. On narrow portrait screens, both pages keep the live controller diagram. Button mapping also shows the layout picker. Selecting a map destination
-expands the phone sheet to leave room for its settings. In short landscape windows the list sits beside the map
+the tools sit beside it. The controller editor scrolls between its header and footer. On narrow portrait screens, both pages keep the live controller diagram. Button mapping also shows the layout picker.
+The map tabs stay in reach as the panel scrolls. A gold stripe marks the one expanded row in the visible list.
+Details open below the row without resizing the map. Selecting bare ground or a marker can expand the mainland phone sheet.
+In short landscape windows the list sits beside the map
 with the switches below the map.
 
 Someone else's Ooga or gorilla, tapped, simply stays put: the refusal that it is not the visitor's own goes unsaid
