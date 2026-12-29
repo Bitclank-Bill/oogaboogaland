@@ -91,8 +91,9 @@
   };
 
   /** The night over the Sphere at `site` (timechain-models.js `build`). `pieces()`: how much confetti a landing may throw;
-   *  `sparks()`: how many pieces of fireworks (fireworks.js) a frame may hold. */
-  const create = ({ root, camera, site, clouds, jumbotron, fx, hud, reduced, pieces, sparks, preview = NaN }) => {
+   *  `sparks()`: how many pieces of fireworks (fireworks.js) a frame may hold. `flat`: Canvas 2D, which cannot draw their
+   *  batches of pictures, so it has the block and the confetti alone. */
+  const create = ({ root, camera, site, clouds, jumbotron, fx, hud, reduced, pieces, sparks, flat = false, preview = NaN }) => {
     const rehearsed = Number.isFinite(preview), midnight = rehearsed ? Date.now() + preview * 1000 : MIDNIGHT;
     const until = rehearsed ? midnight + UNTIL - MIDNIGHT : UNTIL;
     const { x, y, z } = site.place, rest = y + SITE.shellY + SITE.radius - SINK;
@@ -102,8 +103,8 @@
     addChild(node, createNode({ geometry: stone(), sightHidden: true }), glyph, rig);
     addChild(root, node);
     // The block and its confetti stand by themselves: without the fireworks' file there is just no show over them.
-    const works = BL.fireworks ? BL.fireworks.create({ root, camera, place: site.place, pieces: sparks, reduced }) : null;
-    const dress = BL.newYearSphere ? BL.newYearSphere.create({ root, camera, site, clouds, year: YEAR, reduced }) : null;
+    const works = BL.fireworks && !flat ? BL.fireworks.create({ root, camera, place: site.place, pieces: sparks, reduced }) : null;
+    const dress = BL.newYearSphere ? BL.newYearSphere.create({ root, camera, site, clouds, year: YEAR, reduced, flat }) : null;
     let shown = null, told = false, before = NaN, thrown = WAVES, hush = null, left = 0;
 
     // What the board says: a number of the count, the landing's line, or null for its own pages.
@@ -122,16 +123,20 @@
           3.4 + Math.random() * 1.8, 3 + Math.random() * 4, 5, -Infinity);
       }
     };
+    // A kept hub stops its frames without a dispose, so it closes the sounds itself.
+    const silence = () => { if (hush) hush(); if (works) works.hush(); };
     const dispose = () => {
-      if (hush) hush();
+      silence();
       if (shown !== null) say(null);
       if (works) works.dispose();
       if (dress) dress.dispose();
       removeChild(root, node);
     };
-    const update = () => {
+    // `away`: Cloud Hopper has taken the Sphere off the map, so nothing hangs, bursts or sounds where it was.
+    const update = (away = false) => {
       const at = Date.now();
       if (at >= until) { dispose(); return false; }
+      node.visible = !away;
       left = (midnight - at) / 1000;
       const still = reduced.matches, since = -left;
       // The block turns with the ball it hangs over, so it lands square and stays put on it.
@@ -141,7 +146,7 @@
         node.position.y = rest + DROP * (still ? 1 : 1 - (gone - beat + pull) / COUNT);
         rig.position.y = 0; rig.visible = true;
         glyph.glow = still ? 1 : 1 + 0.6 * Math.max(0, 1 - left / 10);
-        if (!told && left <= COUNT && left > 5) { told = true; hud.toast("Midnight in under a minute · look over the Timechain Sphere"); }
+        if (!told && !away && left <= COUNT && left > 5) { told = true; hud.toast("Midnight in under a minute · look over the Timechain Sphere"); }
         say(left <= COUNT ? Math.ceil(left) : null);
       } else {
         node.position.y = rest + (still || since > 1.5 ? 0 : Math.abs(Math.sin(since * 9)) * Math.exp(-since * 4) * 0.5);
@@ -149,17 +154,17 @@
         rig.visible = !still && since < LEAVE_S;
         rig.position.y = since * since * 0.45;
         glyph.glow = 1.6;
-        if (before > 0 && since < SEEN_S) { hush = clonk(); thrown = still ? WAVES : 0; }
+        if (before > 0 && since < SEEN_S) { hush = away ? null : clonk(); thrown = still || away ? WAVES : 0; }
         while (thrown < WAVES && since >= thrown * WAVE_S) { toss(Math.floor(pieces() / WAVES)); thrown++; }
         say(since < BOARD_S ? 0 : null);
       }
-      if (works) works.update(since);
-      if (dress) dress.update(since);
+      if (works) works.update(since, away);
+      if (dress) dress.update(since, away);
       before = left;
       return true;
     };
     update();
-    return { node, works, dress, update, dispose, get left() { return left; }, get active() { return left < COUNT && left > -(works ? BL.fireworks.SHOW : LEAVE_S); } };
+    return { node, works, dress, update, hush: silence, dispose, get left() { return left; }, get active() { return left < COUNT && left > -(works ? BL.fireworks.SHOW : LEAVE_S); } };
   };
 
   BL.newYear = { create, MIDNIGHT, UNTIL };

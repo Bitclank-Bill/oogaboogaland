@@ -239,7 +239,10 @@
         pool.push({ tone: filter.frequency, level: gain.gain, free: 0 });
       }
       noise.start();
+      document.addEventListener("visibilitychange", hidden);
     };
+    // A hidden tab draws no frames, so `update` cannot close it there.
+    const hidden = () => { if (document.hidden) close(); };
     const play = (kind, distance) => {
       if (!ctx) return;
       const at = ctx.currentTime + 0.012 + distance / 340;
@@ -263,6 +266,7 @@
     };
     const close = () => {
       if (!ctx) return;
+      document.removeEventListener("visibilitychange", hidden);
       noise.stop(); channel.release(); ctx.close().catch(ignore);
       ctx = null; pool.length = 0;
     };
@@ -539,8 +543,9 @@
       }
     };
 
-    const update = (since) => {
-      const near = !dead && !reduced.matches && since >= -EARLY && since < SHOW, on = near && since >= 0, step = since - before;
+    // `away`: the Sphere is off the map (Cloud Hopper), so nothing is seen or heard over it.
+    const update = (since, away) => {
+      const near = !dead && !away && !reduced.matches && since >= -EARLY && since < SHOW, on = near && since >= 0, step = since - before;
       // Only sound the moments a page actually watches go by. Never play a backlog after a jump.
       const heard = near && step > 0 && step < 0.5 && !document.hidden && !BL.sound.muted &&
         typeof AudioContext !== "undefined" && navigator.userActivation?.hasBeenActive;
@@ -609,7 +614,7 @@
       sound.close();
       removeChild(root, group);
     };
-    return { update, dispose, get sparks() { return sparks; } };
+    return { update, hush: sound.close, dispose, get sparks() { return sparks; } };
   };
 
   BL.fireworks = { create, SHOW, FULL, LITE };

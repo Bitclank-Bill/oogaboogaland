@@ -143,7 +143,7 @@
   const CLEAR = 0.45, THIN = 0.25;
 
   /** The dress over the ball at `site`. `since` is in seconds from the visitor's midnight. */
-  const create = ({ root, camera, site, year, reduced, clouds = [] }) => {
+  const create = ({ root, camera, site, year, reduced, clouds = [], flat = false }) => {
     const { x, y, z, ry } = site.place, cy = y + Y;
     const node = createNode({ position: { x, y, z } }), wheel = createNode({});
     const belt = mesh(), rails = mesh(), common = mesh(), before = mesh(), after = mesh();
@@ -340,17 +340,27 @@
     addChild(wheel, writing, old, fresh);
     addChild(node, solid(belt), edging, wheel);
     addChild(root, node);
-    for (const b of site.logoBatches) b.node.cameraHidden = true;
+    // The painted ₿s are batches, which `cameraHidden` does not hide on WebGL.
+    const logos = site.logoBatches.map(({ node: n }) => ({ n, count: n.drawInstanceCount }));
+    for (const { n } of logos) n.drawInstanceCount = 0;
     // The hub's clouds keep their size and their tracks. The camera sees a smaller copy of one near the Sphere.
     const passing = clouds.map(({ node: n }) => {
       const copy = createNode({ geometry: n.geometry, matrixCloud: true, sightHidden: true, visible: false });
       addChild(root, copy);
       return { n, copy };
     });
-    batch(sprite(0), 220);
-    batch(sprite(1), lights[1].length);
+    // Canvas 2D cannot draw batches of pictures, so there the glass goes without its twinkles.
+    const pictures = flat ? 0 : 2;
+    if (!flat) { batch(sprite(0), 220); batch(sprite(1), lights[1].length); }
 
-    const update = (since) => {
+    // `away`: the Sphere is off the map (Cloud Hopper), and its dress with it.
+    const update = (since, away) => {
+      node.visible = !away;
+      for (let i = 0; i < batches.length; i++) batches[i].visible = !away;
+      if (away) {
+        for (let i = 0; i < passing.length; i++) passing[i].copy.visible = false;
+        return;
+      }
       const still = reduced.matches, lit = since >= 0, t = still ? 0 : since;
       const angle = still ? 0 : turn(t), c = Math.cos(ry + angle), s = Math.sin(ry + angle);
       const power = still ? 1 : 0.70 + 0.30 * smooth(1 + t / 60);
@@ -372,8 +382,9 @@
         const n = passing[i].n, copy = passing[i].copy, p = n.position, q = copy.position;
         const off = Math.abs(Math.atan2(p.x * z - p.z * x, p.x * x + p.z * z));
         const f = smooth((off - CLEAR) / THIN);
-        n.cameraHidden = f < 1;
-        copy.visible = n.visible && f > 0.02 && f < 1;
+        BL.scene.hideFromCamera(n, node, f < 1);
+        // No copy of a cloud the first visit's flight (island-arrival.js) hides too.
+        copy.visible = n.visible && f > 0.02 && f < 1 && n.cameraOwners.size < 2;
         if (!copy.visible) continue;
         copy.geometry = n.geometry;
         q.x = p.x; q.y = p.y; q.z = p.z;
@@ -408,7 +419,7 @@
 
       // Tangent quads clear the settings. Fade grazing views and keep the spill small on the bridge.
       let area = 0;
-      for (let k = 0; k < 2; k++) {
+      for (let k = 0; k < pictures; k++) {
         const list = lights[k], n = batches[k + 3], d = n.instanceData;
         let count = 0;
         for (let i = 0; i < list.length && count * 20 < d.length; i++) {
@@ -469,9 +480,9 @@
     };
 
     const dispose = () => {
-      for (const b of site.logoBatches) b.node.cameraHidden = false;
+      for (const { n, count } of logos) n.drawInstanceCount = count;
       for (const { n, copy } of passing) {
-        n.cameraHidden = false;
+        BL.scene.hideFromCamera(n, node, false);
         removeChild(root, copy);
       }
       removeChild(root, node);

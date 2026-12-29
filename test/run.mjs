@@ -35063,28 +35063,34 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
 const hubNewYear = { name: "hub new year", why: "rule: the block, the count and the confetti follow the visitor's own midnight, reduced motion gets neither movement nor confetti, and nothing is left on 2 January", run: async (b) => {
   const r = await b.evaluate(`(() => {
     const N=BL.newYear, site=BL.scenes.hub.debug.timechainIsland.site, clock=Date.now;
-    const night=(matches,sparks=400)=>{
-      const root=BL.scene.createNode(), seen={thrown:0,toasts:0,notices:0,board:null};
-      const show=N.create({root,site,camera:{position:{x:0,y:12,z:0},target:{x:site.place.x,y:50,z:site.place.z}},sparks:()=>sparks,reduced:{matches},pieces:()=>60,hud:{toast(){seen.toasts++;}},
+    const S=BL.scene, sky=S.createNode({geometry:BL.hubModels.cloud(1),position:{x:site.place.x,y:60,z:site.place.z}}), logos=(count)=>site.logoBatches.every(b=>b.node.drawInstanceCount===count);
+    const night=(matches,sparks=400,flat=false)=>{
+      const root=S.createNode(), seen={thrown:0,toasts:0,notices:0,board:null};
+      const show=N.create({root,site,flat,clouds:[{node:sky}],camera:{position:{x:0,y:12,z:0},target:{x:site.place.x,y:50,z:site.place.z}},sparks:()=>sparks,reduced:{matches},pieces:()=>60,hud:{toast(){seen.toasts++;}},
         fx:{spawnParticle(){seen.thrown++;}},jumbotron:{setNotice(paint){seen.board=paint;seen.notices++;}}});
-      const at=(s)=>{Date.now=()=>N.MIDNIGHT+s*1000;const on=show.update();return {on,y:show.node.position.y,board:!!seen.board,thrown:seen.thrown,kids:root.children.length,sparks:show.works?.sparks,year:show.dress?.year};};
+      const at=(s,away)=>{Date.now=()=>N.MIDNIGHT+s*1000;const on=show.update(away);return {on,up:root.children.filter(n=>n.visible).length,pictures:root.children.some(n=>n.geometry?.imageSurface)||!!show.works,y:show.node.position.y,board:!!seen.board,thrown:seen.thrown,kids:root.children.length,sparks:show.works?.sparks,year:show.dress?.year};};
       return {seen,at};
     };
     try {
       Date.now=()=>N.MIDNIGHT-3600000;
-      const a=night(false), hang=a.at(-3600), half=a.at(-30), sameSecond=a.seen.notices, again=a.at(-29.9).on&&a.seen.notices-sameSecond, last=a.at(-.1), land=a.at(.1), shower=[a.at(1),a.at(2),a.at(3)].pop(), day=a.at(43200), over=a.at(86400);
+      S.hideFromCamera(sky,"flight",true);
+      const a=night(false), hang=a.at(-3600), dressed=logos(0), half=a.at(-30), sameSecond=a.seen.notices, again=a.at(-29.9).on&&a.seen.notices-sameSecond, last=a.at(-.1), land=a.at(.1), shower=[a.at(1),a.at(2),a.at(3)].pop(), day=a.at(43200), over=a.at(86400);
+      const undressed=logos(undefined)&&sky.cameraHidden; S.hideFromCamera(sky,"flight",false);
+      Date.now=()=>N.MIDNIGHT-3600000;
+      const g=night(false), gone=[g.at(-1),g.at(.1,true),g.at(2,true),g.at(4)], flat=night(false,400,true).at(2);
+      const shared={dressed,undressed:undressed&&!!sky.cameraHidden,gone,flat}; g.at(86400);
       Date.now=()=>N.MIDNIGHT-3600000;
       const c=night(true), still=[c.at(-3600).y,c.at(-30).y,c.at(-1).y], stood=c.at(.1), calm=c.at(5).thrown;
       Date.now=()=>N.MIDNIGHT+3600000;
       const late=night(false), missed=late.at(3601);
       Date.now=()=>N.MIDNIGHT-3600000;
-      const F=BL.fireworks, sky=(matches,sparks)=>{const n=night(matches,sparks), before=n.at(-30).sparks;let most=0,dark=0;for(let s=.25;s<F.SHOW-1;s+=.25){const k=n.at(s).sparks;most=Math.max(most,k);dark+=!k;}return {before,most,dark,after:n.at(F.SHOW+1).sparks};};
-      const light=sky(false,F.LITE), full=sky(false,F.FULL), none=sky(true,F.FULL);
+      const F=BL.fireworks, burst=(matches,sparks)=>{const n=night(matches,sparks), before=n.at(-30).sparks;let most=0,dark=0;for(let s=.25;s<F.SHOW-1;s+=.25){const k=n.at(s).sparks;most=Math.max(most,k);dark+=!k;}return {before,most,dark,after:n.at(F.SHOW+1).sparks};};
+      const light=burst(false,F.LITE), full=burst(false,F.FULL), none=burst(true,F.FULL);
       let alone;
       const W=BL.newYearSphere;
       BL.fireworks=BL.newYearSphere=undefined;
       try { const n=night(false); alone=[n.at(-1),n.at(.1),n.at(2),n.at(86400)]; } finally { BL.fireworks=F; BL.newYearSphere=W; }
-      return {light,full,none,alone,caps:[F.LITE,F.FULL],hang,half,again,last,land,shower,day,over,toasts:a.seen.toasts,still,stood,calm,missed};
+      return {light,full,none,alone,shared,caps:[F.LITE,F.FULL],hang,half,again,last,land,shower,day,over,toasts:a.seen.toasts,still,stood,calm,missed};
     } finally { Date.now=clock; }
   })()`);
   record("hub new year: the block hangs, comes down through the last minute and stays landed, with the board's line and the year on the Sphere, until 2 January clears it",
@@ -35096,6 +35102,9 @@ const hubNewYear = { name: "hub new year", why: "rule: the block, the count and 
   record("hub new year: the fireworks fill their 27 seconds and no more, within a phone's cap and the full one, and reduced motion gets none",
     [r.light, r.full].every((s, i) => s.before === 0 && s.dark === 0 && s.after === 0 && s.most <= r.caps[i]) && r.full.most > r.caps[0] && r.none.most === 0,
     JSON.stringify([r.light, r.full, r.none, r.caps]));
+  record("hub new year: the dress hides the painted ₿s and gives them and a cloud another owner hides back as they were, Cloud Hopper's empty sky shows and throws nothing, and Canvas 2D gets no batch of pictures",
+    r.shared.dressed && r.shared.undressed && r.shared.gone[0].up > 0 && r.shared.gone.slice(1, 3).every(s => s.up === 0 && s.sparks === 0 && s.thrown === 0) && r.shared.gone[3].up > 0 && r.shared.gone[3].thrown === 0
+      && r.shared.flat.up > 0 && !r.shared.flat.pictures && r.shared.gone[0].pictures, JSON.stringify(r.shared));
   record("hub new year: the block, the count and the confetti run without the fireworks or the Sphere's dress",
     r.alone[0].board && r.alone[1].on && r.alone[2].thrown === 60 && !r.alone[3].on && r.alone[3].kids === 0, JSON.stringify(r.alone));
 } };
