@@ -3,7 +3,7 @@
 // The Room named `island` keeps them, as it keeps voice links, and holds no player for it. A home checks its own
 // player (body, place, rate), then asks. The owner decides and tells every occupied Room, in one order (`seq`), and each
 // keeps a copy for its pages. A page's messages are the same as in one Room. A venue's Room hears the chats alone.
-// Homes and venues keep their copies in memory. Only `island` stores anything.
+// Homes and venues keep their copies in memory, and store only the ids of the chats their pages were told of.
 // Internal calls only: account ids, names the pages already see and queue places. Never a session or a connection's key.
 // Re-exported by protocol.js, as Tess's queue is, so the Room's checks load it with the protocol.
 
@@ -65,10 +65,6 @@ function owner(room, tools) {
       for (const name of [...homes.keys(), ...quiet]) if (!names.has(name)) { homes.delete(name); quiet.delete(name); }
       for (const name of names) if (!quiet.has(name)) mailbox(name);
       readAt = Date.now();
-      // Nobody is left in that home to give the seat back.
-      let freed = false;
-      for (const [id, s] of seats) if (!names.has(s.home)) freed = seats.delete(id);
-      if (freed) seatsChanged();
     } catch { /* The last list stands. */ }
   }
   // One list of occupied Rooms serves a few seconds of drawing. A Room opened meanwhile adds itself by asking.
@@ -122,13 +118,19 @@ function owner(room, tools) {
     restore(rows) {
       for (const s of Array.isArray(rows) ? rows : []) if (s && tools.CABINETS.get(s.id) && Number.isSafeInteger(s.player)) seats.set(s.id, s);
     },
-    // While a seat is stored, a home that emptied without a word is looked for once a minute, even with nobody left to
-    // ask: who sat there is kept no longer than they sit. A woken owner looks at its first alarm.
+    // While a seat is stored, its home is asked once a minute whether its player still sits there: one that emptied, or
+    // whose word was lost, may never say. A woken owner asks at its first alarm.
     deadline: () => seats.size ? seatsDue : Infinity,
     async tick() {
       if (!seats.size || Date.now() < seatsDue) return;
       seatsDue = Date.now() + RESYNC_MS;
-      await readHomes();
+      let freed = false;
+      await Promise.all([...seats].map(async ([id, s]) => {
+        try {
+          if (await bounded(room.env.ROOM.getByName(s.home).sharedSeated(id, s.player)) === false && seats.get(id) === s) freed = seats.delete(id);
+        } catch { /* Not known to be free. Asked again in a minute. */ }
+      }));
+      if (freed) seatsChanged();
     },
     seatsSent: () => cast("seats", seatRows()),
     // Everything a Room needs to begin from, or to check itself against.
@@ -197,13 +199,14 @@ function home(room, tools) {
   // `last`: the owner and the frame this copy is up to, or null for a copy not to be trusted.
   // `known`: the owner last heard from. `count`: which of its two counts this Room follows.
   const count = whole ? "seq" : "chat";
-  let last = null, known = 0, syncing = null, held = [], asks = [], asking = false, seatTurn = Promise.resolve(), pushing = false;
+  let last = null, known = 0, woken = true, syncing = null, held = [], asks = [], asking = false, seatTurn = Promise.resolve(), pushing = false;
   const mine = () => [...room.players.values()].filter(p => p.cabinet && tools.CABINETS.get(p.cabinet.id)?.outdoor)
     .map(p => ({ id: p.cabinet.id, player: p.id, name: p.display || p.login }));
 
   function editorIs(id, from, session = tools.CHALK.session(room.chalk)) {
     const p = room.players.get(id);
     room.chalkEditor = id ? { id, session } : null;
+    if (p) p.chalkAsked = false;
     // Granted after they walked off or left, or their letting go was lost.
     if (id && from === name && (!p || p.held || room.chalkRefusal(p)))
       room.chalkEditor.dropped = ask({ kind: "chalk", id, name: "", m: { t: "chalk", k: "drop" } });
@@ -256,13 +259,23 @@ function home(room, tools) {
     const chats = new Map(reply.chats);
     for (const chat of [...room.chatRosters?.keys() || []]) if (!chats.has(chat)) chatIs(chat, null);
     for (const [chat, e] of chats) chatIs(chat, e);
+    // Its pages may still hold the number and names from before it slept.
+    if (woken) {
+      woken = false;
+      room.chatOnline = undefined;
+      room.chatPeopleSig = "";
+      tools.chats.players(room);
+    }
     if (!whole) return;
     const was = room.chalkEditor?.id || 0, e = reply.editor, id = e?.id || 0;
     if (reply.marks) room.chalk = tools.CHALK.board(structuredClone(reply.marks));
+    const p = room.players.get(id), waiting = !!p?.chalkAsked;
     editorIs(id, e?.home, e ? { ...e.session } : undefined);
     if (reply.marks) room.broadcast({ t: "chalk-board", marks: room.chalk.marks, editor: id });
     // After the board too: a page that asked for the chalk opens it on this alone.
     if (reply.marks || was !== id) room.broadcast({ t: "chalk-lock", id });
+    // They let go and took it again while this home heard neither. To them alone: a lock ends every page's open line.
+    else if (waiting && !p.held) room.send(p.ws, { t: "chalk-lock", id });
     tessIs(reply.tess);
     seatsAre(reply.seats);
     walletsAre(reply.wallets);

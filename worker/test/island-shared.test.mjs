@@ -17,7 +17,7 @@ const SEAT = CABINETS.outdoorSeat(CABINETS.entries[0].id);
 
 function world(t) {
   t.mock.timers.enable({ apis: ["Date"], now: 1766430000000 });
-  const rooms = new Map(), stores = new Map(), work = [], calls = [], down = new Set(), lose = new Set();
+  const rooms = new Map(), stores = new Map(), work = [], calls = [], down = new Set(), occupied = new Set();
   const socket = () => ({ sent: [], closed: null, store: null,
     send(text) { if (this.closed) throw new Error("closed"); this.sent.push(JSON.parse(text)); },
     close(code, reason) { this.closed = { code, reason }; },
@@ -29,7 +29,7 @@ function world(t) {
     multiplayerRuntime: () => true, fenced: () => false,
     occupiedRooms: async () => {
       if (down.has("seats")) throw new Error("down");
-      return ["island", ...[...rooms].filter(([n, r]) => !n.startsWith("island:") ? n !== "island" : r.players.size).map(([n]) => n)];
+      return ["island", ...[...rooms].filter(([n, r]) => !n.startsWith("island:") ? n !== "island" : r.players.size || occupied.has(n)).map(([n]) => n)];
     },
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair: class { constructor() { this[0] = socket(); this[1] = socket(); } },
@@ -43,12 +43,11 @@ function world(t) {
       if (down.has(name)) throw new Error("down");
       const room = rooms.get(name) || await open(name);
       if (typeof room[op] !== "function") return undefined;
-      if (lose.delete(op)) return undefined;
       return structuredClone(await room[op](...structuredClone(args)));
     } }) } };
-  async function open(name) {
+  async function open(name, sockets = []) {
     if (!stores.has(name)) stores.set(name, new Map());
-    const saved = stores.get(name), accepted = [];
+    const saved = stores.get(name), accepted = [...sockets];
     let restoring;
     const room = new context.Room({ id: { name }, setWebSocketAutoResponse() {}, blockConcurrencyWhile: fn => (restoring = fn()),
       acceptWebSocket: ws => accepted.push(ws), getWebSockets: () => accepted.filter(ws => !ws.closed), getWebSocketAutoResponseTimestamp: () => null,
@@ -81,7 +80,9 @@ function world(t) {
     await settle();
     return a;
   }
-  return { rooms, stores, env, calls, down, lose, open, join, settle, tick: ms => t.mock.timers.tick(ms) };
+  return { rooms, stores, env, calls, down, occupied, open, join, settle,
+    // Slept and woken: a new object, with the sockets still open.
+    wake: async name => { const r = await open(name, rooms.get(name).accepted); await settle(); return r; }, tick: ms => t.mock.timers.tick(ms) };
 }
 // The board as a page has it from what it was sent, as net.js keeps it.
 const drawn = x => {
@@ -156,6 +157,18 @@ test("rule: who sat at a cabinet is forgotten when they leave, and when their ho
   await w.settle();
   assert.deepEqual(stored(), []);
   assert.equal(island.shared.deadline(), Infinity, "and nothing more to wake for");
+  // Another of that home's players is in a venue, so the seat directory still counts the home.
+  const b = await w.join(2, "island:1");
+  await b.say(sit(1));
+  w.occupied.add("island:1");
+  w.down.add("island");
+  await b.go();
+  w.down.delete("island");
+  assert.equal(stored().length, 1);
+  w.tick(61000);
+  await island.alarm();
+  await w.settle();
+  assert.deepEqual(stored(), []);
 });
 
 test("regression: one chalkboard for every home, with the drawing `island` always kept (#1993)", async t => {
@@ -221,6 +234,17 @@ test("rule: a home that missed a stroke, and one whose `island` restarted, get t
   await b.say(chalk("take"));
   assert.equal(b.ws.sent.filter(m => m.t.startsWith("chalk-")).at(-1).t, "chalk-lock");
   assert.equal(b.heard("chalk-lock").at(-1).id, 2);
+  // Let go, and taken again, with only the grant's number to show that something was missed.
+  w.down.add("island:2");
+  w.tick(1100);
+  const locks = b.heard("chalk-lock").length;
+  b.now(chalk("drop")); b.now(chalk("take"));
+  await w.settle();
+  w.down.delete("island:2");
+  b.room().shared.sweep();
+  await w.settle();
+  assert.ok(b.heard("chalk-lock").length > locks);
+  assert.equal(b.heard("chalk-lock").at(-1).id, 2, "their page is told the chalk is theirs");
   await b.say(chalk("drop"));
   await a.say(chalk("take"));
   // A deploy of `island` alone: it saved the last stroke, and forgot who held the chalk.
@@ -300,6 +324,19 @@ test("regression: every home and venue shows the hosted chats, and only those re
   }
   // Names stay in memory there, so an empty Room never keeps them past the chat.
   for (const name of ["island:1", "island:2", "arcade", "emberden-aquarium"]) assert.equal(w.stores.get(name).has("chatMembers"), false);
+  // A home sleeps with a page connected, and the chat ends meanwhile.
+  say("Late", 1, 1, ["x:7"], [{ id: "x:7", login: "guest", display: "Guest", speaking: false }]);
+  await w.settle();
+  assert.equal(b.heard("chat-people").at(-1).people.length, 1);
+  assert.deepEqual([...w.stores.get("island:2").get("chatIds")], [chat], "it stores which chats, never who is in them");
+  w.down.add("island:2");
+  say("", 0, 0, []);
+  await w.settle();
+  w.down.delete("island:2");
+  await w.wake("island:2");
+  assert.equal(b.heard("chat-summary").at(-1).listeners, 0);
+  assert.equal(b.heard("chat-online").at(-1).n, 0);
+  assert.deepEqual(b.heard("chat-people").at(-1).people, []);
   // Nobody left in the venue: told once, then left asleep.
   await v.go();
   say("Again", 1, 0, []); await w.settle();

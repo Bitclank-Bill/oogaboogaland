@@ -333,7 +333,8 @@ export class Room extends DurableObject {
       await this.restoring("chatVoices", (stored) => {
         this.chatVoices = new Map((Array.isArray(stored) ? stored : []).filter((e) => Array.isArray(e) && Number.isSafeInteger(e[0]) && typeof e[1] === "string"));
       }, () => { this.chatVoices = new Map(); });
-      if (!this.shared?.home) await this.restoring("chatMembers", (stored) => chatMembersRoom.restore(this, stored), () => { this.chatRosters = new Map(); });
+      if (this.shared?.home) await this.restoring("chatIds", (ids) => chatMembersRoom.restoreIds(this, ids), () => { this.chatRosters = new Map(); });
+      else await this.restoring("chatMembers", (stored) => chatMembersRoom.restore(this, stored), () => { this.chatRosters = new Map(); });
       await this.restoring("chatSources", (sources) => { this.chatSources = audienceRoom.cleanSources(sources); },
         () => { this.chatSources = []; });
       // The clouds Ooga Chat speakers sit on (#668), as the Audience last sent them, at their revision.
@@ -434,6 +435,8 @@ export class Room extends DurableObject {
         this.cleanupAt = Date.now();
         await this.restoring(null, () => this.scheduleAlarm());
       }
+      // Woken with players: read again what `island` keeps, now that this Room's own records are back.
+      if (this.shared?.home && this.players.size) this.shared.arrived();
     });
     // A woken room rebuilds its roster from the attachments its sockets carry. The runtime still lists a socket that is
     // closing, newest first, and a half-open one can stay closing for minutes: it must never take a player's record from
@@ -489,7 +492,6 @@ export class Room extends DurableObject {
     }
     if (this.hubRelay && this.players.size) this.hubRelay.changed();
     if (this.publicChat && !this.publicChat.central && this.players.size) this.background(this.publicChat.seed(true));
-    if (this.shared?.home && this.players.size) this.shared.arrived();
     if(this.aquarium)this.scheduleSlotPull();
   }
 
@@ -4159,7 +4161,9 @@ export class Room extends DurableObject {
         else if (this.shared.ready()) this.chalkTell(p, editor ? editor.id : 0, now);
         return;
       }
-      p.chalkAsked = true;
+      // Until `island` says who holds it. A page that is already writing waits for nothing.
+      p.chalkAsked = msg.k === "take" || !holding || !!editor.dropped;
+      if (holding && msg.k === "take") editor.dropped = false;
       return this.shared.chalk(p, msg);
     }
     const other = editor && editor.id !== p.id ? editor.guest ? editor : this.players.get(editor.id) : null, taken = !!other && now - editor.at < CHALK_IDLE_MS;

@@ -866,14 +866,14 @@ homes the module is off and the Room keeps these things itself.
   message to `island`, in order. `island` decides and answers.
 - **Telling.** `island` sends each change to every occupied Room in one numbered order. Each home keeps a copy and tells
   its own pages. A venue's Room, the Aquarium's included, is told of the hosted chats alone. Homes and venues hold
-  these copies in memory, and only `island` stores anything. A Room with nobody in it is told once, then left
+  these copies in memory, and store only the ids of the chats their pages were told of, to end them after a sleep. A Room with nobody in it is told once, then left
   asleep until someone arrives.
 - **Catching up.** A home reads everything again when its first player arrives, when a number is missing, when `island`
   has restarted, and once a minute while anyone is there. A lost call therefore heals within about a minute.
 - **A cabinet's seat.** `island` settles one request at a time. Before it gives away a seat that another home holds, it
   asks that home whether its player still sits there. No answer counts as occupied. A seat granted after its player left
   is handed back. `island` stores who holds which seat (`farSeats`: seat, player id, name, home) until it is given back. While
-  any is stored it checks once a minute for a home that emptied without saying so. No history is kept.
+  any is stored it asks that home once a minute whether the player still sits there. No history is kept.
 - **The chalkboard** is stored on `island` alone. A home given the whole board ends the line being drawn, so every page
   starts the next one together. A board a home stored for itself before is not used.
 - **When `island` does not answer** within 3 s, a cabinet or the chalk is refused and the page can try again. Walking,
