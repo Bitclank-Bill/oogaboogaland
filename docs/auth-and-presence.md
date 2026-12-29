@@ -273,7 +273,7 @@ receive the lower bunk's `home` flag on reads and when it changes. An NPC owner
 returning to sleep releases the player's lower bunk claim and leaves the
 upper bunk alone. The Sleep action returns when the owner gets up.
 
-**Study beanbags.** The page reports itself hidden before it stops showing the hub and reverses that order on return. The room pauses the renewal deadline for a confirmed study seat while the tab is hidden. The socket’s idle and disconnect rules, admission checks, layout changes and NPC priority still apply. The first read back confirms the seat or stands the player up.
+**Study beanbags.** The page reports itself hidden before it stops showing the hub and reverses that order on return. The room pauses the renewal deadline for a confirmed study seat while the tab is hidden. A committed placement in the active room releases its beanbag reservations immediately, even when only the rug moved. The socket’s idle and disconnect rules, admission checks and NPC priority still apply. The first read back confirms the seat or stands the player up.
 
 While the room reports a seated visitor on seat 17 or 18 in the simple study, viewers use the existing head pitch and aim yaw for the seated look. The seat sets the sitter’s hip height on every page while the wire keeps the feet at or above the floor for room admission. The ownership flags determine which gear rests against the wall.
 
