@@ -24977,9 +24977,9 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
           M.step(-1, hall, room.floor);
           controls.click();
         }
-        net.zone = where;
-        // The outside lip of the window can still be within the room bounds.
-        M.step(-1, where === "rainforest" ? room.back : hall, room.floor);
+        // The tab can hide before the roster zone changes. Even the outer
+        // lip of the window can still be within the room bounds.
+        M.step(-1, where === "rainforest" ? room.back : hall, room.floor, 0, null, null, 12, where);
         return card.hidden && !!controls.closest("[hidden]") && ops.at(-1) === "leave";
       }) && ops.join() === "watch,leave,watch,leave,watch,leave";
       media.connect(null);

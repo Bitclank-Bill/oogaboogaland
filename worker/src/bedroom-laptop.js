@@ -53,7 +53,7 @@ const live = (room, p) => present(room, p) && p.bedroomPose;
 const inHQ = p => p.zone === "hq" || p.zone === "hq-basement";
 const owns = (room, p, r, crossing = false) => r && r.owner === p.id && inHQ(p) && present(room, p) &&
   (p.bedroomPose || crossing) && (p.bedroom === r || !insideBedroom(r.key, p)) &&
-  !(p.interior?.key === r.key && p.interior.i >= 20) && canHost(room.env, p.id, r.key);
+  !(p.interior?.i >= 20) && canHost(room.env, p.id, r.key);
 
 // Each opening carries audio only on its own side. Outside the glass a
 // jetpack rider can leave the HQ zone. Require a fresh accepted outdoor pose.

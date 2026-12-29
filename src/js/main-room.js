@@ -627,15 +627,15 @@
       const privateDoor = access && (!site || !held && !site.daysAway && site.owner === access.login);
       doorActions.hidden = !privateDoor || !!review;
       const hidden = !near || !privateDoor && !doors.has(near.roomKey) || !privateDoor && !!site && !held && !mine && !site.daysAway && !owner ||
-        owner && !site && !privateDoor && !vacant.includes(near.roomKey);
+        !site && !privateDoor && (near === homeRoom || owner && !vacant.includes(near.roomKey));
       actions.className = "";
       actions.hidden = !owner || hidden; count = 0;
       if (!owner || hidden || folded) review = null;
-      const available = !hidden || !!interior || !!media || !!otherRoom;
+      const available = !hidden || !!interior || !!media || !!homeRoom;
       switchRoom.hidden = !otherRoom;
       switchRoom.disabled = busy;
       if (otherRoom) switchRoom.textContent = near === homeRoom ? "Nearby room · " + labelOf(otherRoom) : "My room · " + labelOf(homeRoom);
-      awayHint.hidden = !homeRoom || near !== homeRoom || interior === homeRoom || !!review;
+      awayHint.hidden = !homeRoom || !own || near !== homeRoom || interior === homeRoom || !!review;
       card.hidden = !available || folded;
       bar.hidden = !available || !folded;
       reopen.setAttribute("aria-expanded", String(!card.hidden));
@@ -652,12 +652,12 @@
       if (hidden) {
         primary.parentNode.hidden = true;
         if (!available) return;
-        title.textContent = labelOf(interior || near || media.room) + " · Room controls";
+        title.textContent = labelOf(near || interior || media.room) + " · Room controls";
         timer.textContent = "";
         reopen.textContent = "Room controls";
         return;
       }
-      const waiting = backup === near.roomKey, unavailable = own && !mine || backup && !waiting;
+      const waiting = backup === near.roomKey, unavailable = (own || homeRoom) && !mine || backup && !waiting;
       const reserve = custom && open(near) && !unavailable && !mine;
       const label = labelOf(near);
       title.textContent = label + " · " + (mine ? held ? "Reserved for you" : "Your room" : held ? "Reserved" : owner && site ? "Claimed" : "Open");
@@ -703,7 +703,7 @@
       near = room; review = selected = null;
       controls?.render();
       readDoor();
-      const home = !!own && !own.expiresAt && own.room === near;
+      const home = near === homeRoom || !!own && !own.expiresAt && own.room === near;
       const site = sites.get(near);
       const claimed = site && !site.expiresAt && !site.daysAway || near && !doors.has(near.roomKey);
       folded = !keepOpen && (!near || (home ? !claim?.offers?.some(incoming) : !!claimed));
@@ -1076,7 +1076,7 @@
       }
       return null;
     };
-    const step = (now, p, feet, dt = 0, actors, pet, hour = 12) => {
+    const step = (now, p, feet, dt = 0, actors, pet, hour = 12, zone = BL.net.state.zone) => {
       // The local Worker can enforce admission even on a page opened
       // without the debug controls.
       if (!spaces.length && (previewDoors || BL.bedroomSession?.gates.size)) enablePrivacy();
@@ -1113,10 +1113,14 @@
         if (inside || closest) break;
       }
       if (BL.petPresence?.home) BL.petPresence.visit(root, sites.get(closest), closest && viewed(closest) && holds(closest, p.x, feet, p.z, 0));
-      const zone = BL.net.state.zone, inHQ = zone === "hq" || zone === "hq-basement";
+      const inHQ = zone === "hq" || zone === "hq-basement";
+      // A lost repository link can hide the public listing while the
+      // private session still identifies the owner's door.
+      const assigned = BL.bedroomSession?.own;
       const permanent = own && own.owner === login && !own.expiresAt && !own.daysAway &&
-        (claim?.home === own.key || BL.bedroomSession.own?.key === own.key);
-      const home = inHQ && permanent ? own.room : null;
+        (claim?.home === own.key || assigned?.key === own.key) ? own.room :
+        !own && login && assigned && BL.net.state.bedroomAccess ? doors.get(assigned.key)?.room : null;
+      const home = inHQ ? permanent : null;
       if (permanent && !inHQ) closest = inside = null;
       const other = home && closest !== home ? closest : null;
       const changedRoom = inside !== interior || other !== otherRoom || home !== homeRoom;

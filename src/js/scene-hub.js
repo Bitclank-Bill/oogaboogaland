@@ -2716,7 +2716,9 @@
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
     if (player && BL.bedroomSession.correction) returnToHall(BL.bedroomSession.correction, player);
     const seat = player?.camp?.seat;
-    headquarters.mainRooms.step(now, p, hqSeat(seat) ? seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet, skyHour);
+    // Stop capture on the crossing frame. The tab can be hidden before the roster's zone hold expires.
+    headquarters.mainRooms.step(now, p, hqSeat(seat) ? seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet, skyHour,
+      zoneHeld || BL.net.state.zone);
     BL.bedroomPower.step(headquarters, player && p, dt);
     if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses, headquarters.mainRooms.bedRevision);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
