@@ -24996,6 +24996,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       media.receive({ key, owner: true, level: 0 });
       if (card.hidden) controls.click();
       const panel = card.querySelector(".bedroom-media");
+      const hostVolume = card.querySelector("#bedroom-volume")?.offsetWidth > 0;
       const hall = { x: 0, z: 0 };
       const inHall = (where, floor) => {
         net.zone = where;
@@ -25043,6 +25044,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const remounted = card.querySelector(".bedroom-media");
       card.querySelector(".modal-close").click();
       const basement = card.hidden && !controls.closest("[hidden]");
+      const away = !document.querySelector(".hq-room-bar #bedroom-volume");
       controls.click();
       // Resting in a vacant bunk stops capture even without a furnished room.
       M.step(-1, hall, H.basement.floor, 0, null, null, 12, "hq-basement", true);
@@ -25059,7 +25061,25 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         M.step(-1, where === "rainforest" ? room.back : hall, room.floor, 0, null, null, 12, where);
         return card.hidden && !!controls.closest("[hidden]") && ops.at(-1) === "leave";
       }) && recovered && resting && ops.join() === "watch,tab,watch,leave,watch,leave,watch,leave,watch,leave";
+      // A visitor can set their own level before playback, with no host actions or socket command.
+      rooms[0].owner = other;
+      account = {};
+      await visit(room);
+      media.receive({ key, owner: false, level: 0 });
+      const fader = document.querySelector(".hq-room-bar #bedroom-volume"), before = ops.length;
+      const expand = fader.parentNode.querySelector('[aria-label="Fullscreen for me"]');
+      const idle = fader.offsetWidth > 0 && fader.value === "70" && !expand.offsetWidth && !controls.offsetWidth;
+      fader.value = 36;
+      fader.dispatchEvent(new Event("input"));
+      const mute = fader.parentNode.querySelector("button");
+      mute.click();
+      const muted = fader.value === "0";
+      media.receive({ key, owner: false, level: 2, at: 1, media: { op: "tab", audio: false } });
+      mute.click();
+      const personalVolume = hostVolume && away && idle && muted && fader.value === "36" && expand.offsetWidth > 0 &&
+        !controls.offsetWidth && card.hidden && !card.querySelector(".bedroom-project") && ops.length === before;
       media.connect(null);
+      account = { home: key, offers: [] };
       rooms = [{ key, owner }];
       vacant = keys.filter(k => k !== dest);
       await visit(target);
@@ -25111,7 +25131,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const swap = change?.action === "accept" && change.source === dest && change.room === key && change.token === "latest" &&
         canEdit && choice("Edit room")?.disabled;
       account = {}; rooms = []; await M.refresh();
-      return { roaming, basement, left, nearby, replacementOnly, review, cancel, move, guestBar, offer, stale, safeFocus, swap, all, mapped, single, home, movedDen, returned, persistent, free, restarted, protectedHold,
+      return { roaming, basement, left, personalVolume, nearby, replacementOnly, review, cancel, move, guestBar, offer, stale, safeFocus, swap, all, mapped, single, home, movedDen, returned, persistent, free, restarted, protectedHold,
         restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
         M.open(room) && H.solids.props.stats.nodes === solids };
     } finally {
@@ -35674,9 +35694,16 @@ const roomBanner = phone => ({ name: "room banner", why: "regression: the folded
       const join = box(note), returned = box(reopen), mapReturned = box(radar);
       reopen.click();
       BL.hud.placeMic();
-      const open = box(card);
-      return { alone, held, stacked, join, returned, open, rail, mapAlone, mapStacked, mapReturned,
-        fits: [alone, held, stacked, returned, open].every(clear),
+      BL.hud.showMic({ micWanted: true, publishing: true, muted: true }, true, true);
+      const covered = !note.offsetHeight && !card.hidden;
+      card.querySelector(".modal-close").click();
+      BL.hud.placeMic();
+      const restored = card.hidden && (${phone} ? !note.offsetHeight : note.offsetHeight > 0 && box(note).top >= box(reopen).bottom);
+      reopen.click();
+      BL.hud.showMic({ micWanted: true, held: true }, false, true);
+      const open = box(card), below = box(note);
+      return { alone, held, stacked, join, returned, open, below, covered, restored, rail, mapAlone, mapStacked, mapReturned,
+        fits: [alone, held, stacked, returned, open, below].every(clear),
         shared: card.matches(".menu-panel") && document.getElementById("sound-mixer").matches(".menu-panel") &&
           card.querySelector("nav button").offsetHeight > 0 && !reopen.offsetHeight };
     } finally {
@@ -35724,11 +35751,12 @@ const roomBanner = phone => ({ name: "room banner", why: "regression: the folded
     } finally { await turn(PHONE_SIZE.w, PHONE_SIZE.h); }
   }
   record("room banner: visible actions take the first free row, the card clears the controls and the touch radar fits below Menu on rotation",
-    result.fits && result.shared && held.height > 0 && stacked.top >= held.bottom && open.top >= returned.top &&
+    result.fits && result.shared && held.height > 0 && held.top >= stacked.bottom && open.top >= returned.top &&
+    result.covered && result.restored && result.below.top >= open.bottom && stacked.top === alone.top &&
     (phone ? !join.width && returned.top === alone.top && result.mapAlone.width > 0 && result.mapAlone.top >= alone.bottom &&
-      result.mapStacked.top >= stacked.bottom && result.mapReturned.top === result.mapAlone.top &&
+      result.mapStacked.top >= held.bottom && result.mapReturned.top === result.mapAlone.top &&
       result.portrait && result.range && result.landscape && result.short && result.drawer.shown && result.drawer.top >= result.drawer.button
-      : alone.top === rail.top && join.top === rail.top && returned.top >= join.bottom),
+      : alone.top === rail.top && returned.top === rail.top && join.top >= returned.bottom),
     JSON.stringify(result));
 } });
 // Exercise the menu handoff with a local identity. Count calls at the network boundary without leaving the page.
