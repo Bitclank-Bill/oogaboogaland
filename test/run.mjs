@@ -72717,8 +72717,13 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
         const at={...p};key(" ",true);key(" ",false);P.advance(.1);
         return !S.active&&!context.textContent.includes("Ride Slide")&&Math.hypot(p.x-at.x,p.z-at.z)<3;
       });
-      P.advance(1);B.pilot.navigate(S.padView);P.advance(.3);
-      key(" ",true);key(" ",false);P.advance(3.6);
+      // Boarding from beside the pad goes round the sign's posts.
+      const sx=dock.x+3.2*Math.cos(dock.yaw),sz=dock.z-3.2*Math.sin(dock.yaw);
+      P.advance(1);B.pilot.navigate({position:{x:sx,y:D.land.heightAt(sx,sz),z:sz},yaw:dock.yaw,pitch:.18,dist:5});P.advance(.3);
+      const posts=BL.solidProps.create();posts.add(dock.shell);posts.sync();
+      let clear=true;
+      key(" ",true);key(" ",false);
+      P.advance(1,()=>{clear&&=S.active&&posts.clearAt(p.x,p.y-.1,p.z,.1,.3);});P.advance(2.9);
       const arrival=S.state.phase==="slide"&&skipButton.hidden&&!dock.jet.visible&&Math.abs(p.y-S.track.start.y)<3;
       const coast=P.until(()=>S.state.phase==="splash",30);
       let obstruction=null;
@@ -72806,14 +72811,14 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const normal=!guest.quaternion&&S.rideRoot.visible;
       peer(81,"portlandhodl",chutePose);P.advance(.1);BL.net.remotes.delete(81);P.advance(.1);
       const gone=S.rideRoot.visible&&!guest.quaternion&&!D.remotes.body(81)&&!S.active&&B.pilot.player===A;
-      return {beside,stepOn,strays,crossing,together,atLip,launch,rescue,normal,gone,pad,boarding,rising,arrival,results,again,canceled,approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
+      return {beside,stepOn,strays,clear,crossing,together,atLip,launch,rescue,normal,gone,pad,boarding,rising,arrival,results,again,canceled,approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
     })()`);
     const {idle,stopped,launched,flying,impact,aboard,returned,obstruction}=ride;
     record("DSB slide: spectators see simultaneous riders, launch and rescue, then keep the course on exit or disconnect",
       ride.together&&ride.atLip&&ride.launch&&ride.rescue&&ride.normal&&ride.gone,JSON.stringify(ride));
     record("DSB slide: the pad, tower and course stand outside the view the Portara arrives on",ride.beside,JSON.stringify(ride));
     record("DSB slide: the player walks onto the lift under a camera that eases round, and only the pad boards",
-      ride.stepOn.moved>.02&&ride.stepOn.moved<.3&&ride.stepOn.panned<.5&&ride.strays.every(Boolean),JSON.stringify(ride));
+      ride.stepOn.moved>.02&&ride.stepOn.moved<.3&&ride.stepOn.panned<.5&&ride.clear&&ride.strays.every(Boolean),JSON.stringify(ride));
     record("DSB slide: a replay from the booth crosses the island only while the view is dark",ride.crossing.moved>50&&ride.crossing.hidden,JSON.stringify(ride));
     record("DSB slide: summit prompt, skippable ascent and a full lift to the plunge",ride.boarding&&ride.rising&&ride.arrival,JSON.stringify(ride));
     record("DSB slide: results match, replay resets tricks and canceling the lift restores control at the pad",ride.results&&ride.again&&ride.canceled,JSON.stringify(ride));

@@ -127,7 +127,7 @@
     let ticketTime=0,originX=0,originY=0,originZ=0,flips=0,twists=0,corks=0;
     // Boarding runs on negative ticks ahead of the lift. From beside the pad the Ooga walks onto the
     // piston while the camera eases round. A replay from the booth crosses the island under a fade.
-    const from={x:0,y:0,z:0,yaw:0,fov:0,eye:{x:0,y:0,z:0},target:{x:0,y:0,z:0}};
+    const from={x:0,y:0,z:0,yaw:0,bendX:0,bendZ:0,span:0,fov:0,eye:{x:0,y:0,z:0},target:{x:0,y:0,z:0}};
     let boarding=0,away=false,fade=0;
     const dismiss=()=>{ticket.hidden=true;ticketTime=0;};
     const count=(n,name)=>n+" "+name+(n===1?"":"s");
@@ -152,7 +152,7 @@
     };
     const atDock=(radius=5)=>{
       const x=p.x-lift.x,z=p.z-lift.z;
-      return Math.abs(p.y-avatar.baseY-lift.y)<2&&x*x+z*z<radius*radius&&x*Math.sin(lift.yaw)+z*Math.cos(lift.yaw)>-1;
+      return Math.abs(p.y-avatar.baseY-lift.y)<2&&x*x+z*z<radius*radius&&x*Math.sin(lift.yaw)+z*Math.cos(lift.yaw)>-.5;
     };
     // The sign can be tapped from across the summit. Only an Ooga at the pad can board.
     const invite=hit=>{
@@ -207,13 +207,15 @@
         Object.assign(eye,from.eye);Object.assign(target,from.target);camera.fov=from.fov;
         return;
       }
-      const dx=q.x-from.x,dz=q.z-from.z,span=Math.hypot(dx,dz),mix=smooth(k);
-      const course=span>.3?nearest(from.yaw,Math.atan2(dx,dz)):from.yaw;
+      // Bend toward the open front of the pad. A straight walk from its side would cross the sign's posts.
+      const rest=1-k,mix=smooth(k),cx=from.bendX,cz=from.bendZ;
+      const dx=rest*(cx-from.x)+k*(q.x-cx),dz=rest*(cz-from.z)+k*(q.z-cz);
+      const course=Math.hypot(dx,dz)>.05?nearest(from.yaw,Math.atan2(dx,dz)):from.yaw;
       let yaw=lerp(from.yaw,course,smooth(k*4));
       yaw=lerp(yaw,nearest(yaw,lift.yaw-Math.PI),smooth((k-.7)/.3));
-      BL.crew.poseGait(avatar,BL.crew.GAIT.walk,span*k*2.9);
+      BL.crew.poseGait(avatar,BL.crew.GAIT.walk,from.span*k*2.9);
       quat.fromEuler(pose,0,yaw,0);
-      place(from.x+dx*k,lerp(from.y,q.y,Math.min(1,k*1.6))+avatar.bodyHeight*.5,from.z+dz*k,yaw);
+      place(rest*rest*from.x+2*k*rest*cx+k*k*q.x,lerp(from.y,q.y,Math.min(1,k*6))+avatar.bodyHeight*.5,rest*rest*from.z+2*k*rest*cz+k*k*q.z,yaw);
       const a=from.eye,b=from.target;
       set(eye,lerp(a.x,eye.x,mix),lerp(a.y,eye.y,mix),lerp(a.z,eye.z,mix));
       set(target,lerp(b.x,target.x,mix),lerp(b.y,target.y,mix),lerp(b.z,target.z,mix));
@@ -263,7 +265,10 @@
       if(reduced.matches)dive();
       else{
         phase("lift","Olympus Express",touch?"Straight to the top!":"Enter to skip lift");
-        boarding=tick=away?-60:-clamp(Math.round(26*Math.hypot(lift.x-from.x,lift.z-from.z)),30,130);
+        const aside=Math.abs((from.x-lift.x)*Math.cos(lift.yaw)-(from.z-lift.z)*Math.sin(lift.yaw)),front=4.2*Math.min(1,aside/1.2);
+        from.bendX=lift.x+front*Math.sin(lift.yaw);from.bendZ=lift.z+front*Math.cos(lift.yaw);
+        from.span=.8*(Math.hypot(from.bendX-from.x,from.bendZ-from.z)+front);
+        boarding=tick=away?-60:-clamp(Math.round(24*from.span),30,150);
         skip.hidden=false;track.sample(1.25,at);ascent(0);
       }
       startSound();
