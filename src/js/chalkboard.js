@@ -303,8 +303,10 @@
       };
       let n = all.length;
       while (n && !stands(n)) n--;
-      cursorX = n && all[n] ? all[n].x : end.afterX;
-      cursorY = n && all[n] ? all[n].y : end.afterY;
+      // None of them at its end: back to where they began, unless they are there with another's marks after them.
+      const next = n || !all.some(({ mark }) => mark && marks.some((k) => k.t === "t" && k.ch === mark.ch && k.p[0] === mark.p[0] && k.p[1] === mark.p[1])) ? all[n] : null;
+      cursorX = next ? next.x : end.afterX;
+      cursorY = next ? next.y : end.afterY;
       forgetTyping();
       typeHistory.push(...all.slice(0, n));
       // One it lacks may still be on its way, and be on the next board.
@@ -538,6 +540,14 @@
       else if (kind === "board") {
         if (stroke) stroke.line = false;
         if (dialog.open && !holding()) { dialog.close(); return; }
+        // A wash or rewrite still playing was meant for the board before.
+        if (animation) {
+          cancelAnimationFrame(animation.raf);
+          animation = null;
+          clean.disabled = reset.disabled = eraser.disabled = chalk.disabled = keyboard.disabled = false;
+          select("c");
+          hint.textContent = "The board changed. Try again";
+        }
         if (dialog.open) followBoard();
         paint();
       } else if (kind === "lock") {

@@ -166,6 +166,7 @@ function owner(room, tools) {
           room.chalkMessage(p, m);
           // Said here as well as in its turn (`tell`), which can be lost on the way.
           if (p.told) replies.push({ id, refused: m.b });
+          if (p.holds) replies.push({ id, held: seq });
         }
         else if (kind === "tess") tools.tess.message(room, p, m);
         else if (kind === "tess-here") tools.tess.presence(room, p, m.gone, m.revoked);
@@ -385,10 +386,15 @@ function home(room, tools) {
           }
           continue;
         }
-        for (const { id, text, refused } of replies) {
+        for (const { id, text, refused, held: heldAt } of replies) {
           const p = room.players.get(id);
           if (!p || p.held) continue;
           if (text) room.send(p.ws, text);
+          // Theirs already. Their page hears it once this home is as far as `island` was, so it never writes on an older board.
+          else if (heldAt !== undefined) {
+            if (last && last.seq >= heldAt && room.chalkEditor?.id === id) room.send(p.ws, { t: "chalk-lock", id });
+            else room.background(sync());
+          }
           // Unless they have had a newer board since.
           else if (refused !== undefined && refused === p.chalkBoard) p.chalkBehind = true;
         }

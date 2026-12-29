@@ -54,7 +54,8 @@ function world(t) {
       if (down.has(name)) throw new Error("down");
       const room = rooms.get(name) || await open(name);
       if (typeof room[op] !== "function") return undefined;
-      const reply = structuredClone(await room[op](...structuredClone(args)));
+      // The reply as it stood when the method returned, as a call between Rooms sends it.
+      const out = room[op](...structuredClone(args)), reply = structuredClone(typeof out?.then === "function" ? await out : out);
       // Done, but the answer never came back.
       if (mute.has(name)) throw new Error("timed out");
       return reply;
@@ -353,19 +354,22 @@ test("rule: Backspace still takes back what was typed before a home opened or `i
 });
 
 // A page at the board, as net.js keeps it: its own edits drawn at once, everyone else's as they come. `read` is how much
-// of what it was sent has arrived.
+// of what it was sent has arrived, and `seen` every letter it has shown.
+const letters = marks => marks.filter(m => m.t === "t").map(m => m.ch + m.p);
 const page = x => {
   let board, session, editor = 0, n, read = 0;
+  const seen = new Set(), look = () => { for (const l of letters(board.marks)) seen.add(l); };
   const hear = (count = Infinity) => {
     for (; read < x.ws.sent.length && count-- > 0; read++) {
       const m = x.ws.sent[read];
       if (m.t === "chalk-board") { board = CHALK.board(CHALK.restore(m.marks)); session = CHALK.session(board, m.from, m.open); editor = m.editor; n = m.n; }
       else if (m.t === "chalk-lock") { editor = m.id; session = CHALK.session(board, m.from); }
       else if (m.t === "chalk" && m.id === editor && m.id !== x.id) CHALK.apply(board, CHALK.parse(m), session);
+      if (board) look();
     }
   };
-  return { hear, holds: () => editor === x.id, marks: () => { hear(); return board.marks; },
-    edit(op) { if (!CHALK.apply(board, op, session)) x.now({ t: "chalk", v: CHALK.VERSION, b: n, ...op }); },
+  return { hear, seen, holds: () => editor === x.id, marks: () => { hear(); return board.marks; },
+    edit(op) { if (!CHALK.apply(board, op, session)) look(), x.now({ t: "chalk", v: CHALK.VERSION, b: n, ...op }); },
     drop() { if (editor === x.id) { editor = 0; session = CHALK.session(board); } x.now(chalk("drop")); } };
 };
 
@@ -394,6 +398,42 @@ test("rule: a page never wipes a drawing it was not shown, and one given the boa
   await w.settle();
   assert.deepEqual(structuredClone(w.rooms.get("island").chalk.marks), before, "the wipe was made on an older board");
   assert.deepEqual(pa.marks(), before);
+  // Idle, so another takes the chalk, and the idle one's home hears none of that turn. `island` never restarts.
+  pa.drop();
+  await w.settle();
+  await a.say(chalk("take"));
+  pa.hear();
+  w.tick(61000);
+  w.down.add("island:1");
+  await b.say(chalk("take"));
+  pb.hear();
+  pb.edit({ k: "type", c: [["c", 520, 500]] });
+  await w.settle();
+  pb.drop();
+  await w.settle();
+  w.down.clear();
+  const after = structuredClone(w.rooms.get("island").chalk.marks);
+  assert.equal(after.at(-1).ch, "c");
+  pa.hear();
+  assert.ok(pa.holds());
+  pa.edit({ k: "wipe", to: "clean" });
+  await w.settle();
+  assert.deepEqual(structuredClone(w.rooms.get("island").chalk.marks), after, "nor one from a writer whose turn has passed");
+  assert.deepEqual(pa.marks(), after);
+  assert.equal(pa.holds(), false);
+  // Granted, but the word is lost: asking again brings the board along with the chalk.
+  await b.say(chalk("take"));
+  pb.hear();
+  w.down.add("island:1");
+  pb.edit({ k: "type", c: [["d", 540, 500]] });
+  await w.settle();
+  pb.drop();
+  await w.settle();
+  await a.say(chalk("take"));
+  w.down.clear();
+  await a.say(chalk("take"));
+  assert.equal(pa.marks().at(-1).ch, "d");
+  assert.ok(pa.holds());
   // Their dropped edits are made good while the next writer draws a line.
   pa.drop();
   await w.settle();
@@ -432,12 +472,22 @@ test("rule: whatever calls are lost, every page's board ends as `island`'s, the 
       await x.board();
       pages.push({ x, ...page(x) });
     }
+    // Nobody wipes a letter their page never showed.
+    const watch = () => {
+      const island = w.rooms.get("island"), message = island.chalkMessage;
+      island.chalkMessage = function (p, m) {
+        const before = letters(this.chalk.marks), who = pages.find(q => q.x.id === p.id);
+        message.call(this, p, m);
+        if (m.k === "wipe" && !this.chalk.marks.length) for (const l of before) if (!who.seen.has(l)) unseen.push([p.id, l]);
+      };
+    }, unseen = [];
+    watch();
     for (let i = 0; i < 120; i++) {
       const p = pages[roll(3)], fault = roll(28), any = () => ["island", "island:1", "island:2"][roll(3)], at = () => roll(900) + 20;
       if (fault === 0) w.down.add(any());
       else if (fault === 1) w.mute.add(any());
       else if (fault < 5) { w.down.clear(); w.mute.clear(); }
-      else if (fault === 5) { w.rooms.get("island").chalkSave(); await w.open("island"); }
+      else if (fault === 5) { w.rooms.get("island").chalkSave(); await w.open("island"); watch(); }
       else if (fault === 6) for (const home of ["island:1", "island:2"]) w.rooms.get(home).shared.sweep();
       else if (fault === 7) {
         // A home sleeps only once it is idle, and keeps its pages.
@@ -446,7 +496,8 @@ test("rule: whatever calls are lost, every page's board ends as `island`'s, the 
         await w.wake(home);
         for (const { x } of pages) if (x.room() === w.rooms.get(home)) await x.board();
       }
-      w.tick(roll(3) ? 60 : 2500);
+      // Now and then long enough for the chalk to be taken from an idle writer.
+      w.tick(!roll(25) ? 61000 : roll(3) ? 60 : 2500);
       p.hear(roll(4) ? Infinity : roll(4));
       if (!p.holds()) { if (!roll(3)) p.x.now(chalk("take")); }
       else if (!roll(12)) p.drop();
@@ -463,6 +514,7 @@ test("rule: whatever calls are lost, every page's board ends as `island`'s, the 
       for (const home of ["island:1", "island:2"]) w.rooms.get(home).shared.sweep();
       await w.settle();
     }
+    assert.deepEqual(unseen, [], `seed ${seed}: wiped unseen`);
     const marks = structuredClone(w.rooms.get("island").chalk.marks);
     for (const p of pages) assert.deepEqual(p.marks(), marks, `seed ${seed}: the page of ${p.x.id}`);
   }

@@ -881,7 +881,8 @@ homes the module is off and the Room keeps these things itself.
   made before its page had the newest board is dropped. One already applied by then has the board sent to the writer
   again. The page moves the caret to the end of what the board still has of their typing. A board a home stored for
   itself before is not used. Edits wait on a home while a call is out. If the home is given another drawing meanwhile,
-  they are dropped, so nobody wipes what they never saw.
+  they are dropped. `island` answers an edit from a home's player who no longer holds the chalk with the board, and does
+  not give it back to them. So nobody wipes what they never saw.
 - **When `island` does not answer** within 3 s, a cabinet or the chalk is refused and the page can try again. Walking,
   talking and playing do not depend on it.
 

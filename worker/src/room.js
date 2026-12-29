@@ -4179,7 +4179,13 @@ export class Room extends DurableObject {
     const other = editor && editor.id !== p.id ? editor.guest ? editor : this.players.get(editor.id) : null, taken = !!other && now - editor.at < CHALK_IDLE_MS;
     if (msg.k === "take") {
       if (refusal || taken || !paced) return this.send(p.ws, { t: "chalk-refused", why: refusal || (taken ? "busy" : "wait"), ...(taken && !refusal ? { name: other.display || other.login } : {}) });
-      if (holding) { editor.at = now; return this.send(p.ws, { t: "chalk-lock", id: p.id }); }
+      if (holding) {
+        editor.at = now;
+        // Their home may have missed the grant, and with it others' marks (island-shared.js `ask`).
+        if (p.guest) p.holds = true;
+        else this.send(p.ws, { t: "chalk-lock", id: p.id });
+        return;
+      }
       this.chalkGrant(p, now);
       return;
     }
@@ -4191,9 +4197,10 @@ export class Room extends DurableObject {
     }
     // An edit from a page that does not hold the board: the room slept and forgot the holder, or the page lost it and
     // has not heard yet. A free board goes back to an Ooga still standing at it; otherwise the page gets the board
-    // as it is and who holds it.
+    // as it is and who holds it. So does one on another home: that home hands its writer back itself (island-shared.js
+    // `sync`), and otherwise others may have written since, which this page has not seen.
     if (!holding) {
-      if (refusal || taken) return this.chalkTell(p, editor && other ? editor.id : 0, now);
+      if (refusal || taken || p.guest) return this.chalkTell(p, editor && other ? editor.id : 0, now);
       this.chalkGrant(p, now);
     } else if (refusal) return this.chalkLetGo(p);
     const held = this.chalkEditor;
