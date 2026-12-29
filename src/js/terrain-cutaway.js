@@ -295,9 +295,10 @@
     const paths = source?.cutawayPaths;
     const birdseyeWindows = source?.birdseyeWindows;
     const makeGeometry = (template = canonicalGeometry) => ({ ...template, compactGeometry: undefined, verts: template.verts, faces: [], lines: [] });
-    const baseGeometry = makeGeometry(), keptGeometry = makeGeometry();
-    const cutGeometry = Array.from({ length: 4 }, () => makeGeometry());
-    const lowerFloorGeometry = Array.from({ length: 2 }, () => makeGeometry());
+    const refilledGeometry = () => ({ ...makeGeometry(), refilled: true });
+    const baseGeometry = makeGeometry(), keptGeometry = refilledGeometry();
+    const cutGeometry = Array.from({ length: 4 }, refilledGeometry);
+    const lowerFloorGeometry = Array.from({ length: 2 }, refilledGeometry);
     const windowRoofGeometry = Array.from({ length: birdseyeWindows?.levels || 0 }, () => makeGeometry());
     // Ordinary terrain geometry on purpose: the renderer's global cut plane
     // continues to clip these newly exposed walls just like the island.

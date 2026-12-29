@@ -67154,6 +67154,67 @@ const speechHoldChecks = (BL) => {
   record("speech anchors: an answer held between exact checks follows the wall hiding or clearing a speaker within a quarter second, a speaker in plain view shows at once, and the anchor stays on the head",
     seen === 0 && hidden > 0 && hidden <= 15 && back <= 15 && cut <= 15 && drift < 1e-6, JSON.stringify({ seen, hidden, back, cut, drift }));
 };
+// regression: the ramp cutaway refills its packed roof pieces in place, and what readers had kept of the last fill (the
+// Canvas 2D face boxes, a speaker's sight tree, a tree half built while idle) was then read against other faces.
+const refilledMeshChecks = (BL) => {
+  const C = BL.compactGeometry, S = BL.scene, noop = () => {}, wide = 40, high = 30;
+  // Two walls of quads facing the view, the second far off to the right.
+  const grid = { verts: [], faces: [], lines: [] };
+  for (const left of [-4, 60]) for (let n = 0; n < wide * high; n++) {
+    const x = left + n % wide * 0.2, y = -3 + Math.floor(n / wide) * 0.2, at = grid.verts.length / 3;
+    grid.verts.push(x, y, 0, x + 0.2, y, 0, x + 0.2, y + 0.2, 0, x, y + 0.2, 0);
+    grid.faces.push({ i: [at, at + 1, at + 2, at + 3], color: [200, 90, 40], emissive: 1 });
+  }
+  const source = C.pack(grid, { immutable: true, renderOnly: true, precision: 64 }), all = wide * high;
+  const picks = (from, to) => Uint32Array.from({ length: to - from }, (_, n) => from + n);
+  const mesh = () => ({ lines: [], refilled: true });
+  const camera = S.createCamera({ fov: 60, near: 0.1, far: 200 }); camera.position = { x: 0, y: 0, z: 8 }; camera.target = { x: 0, y: 0, z: 0 };
+  let corners = 0;
+  const ctx = { ...document.createElement("canvas").getContext("2d"), canvas: { width: 64, height: 48 }, globalAlpha: 1, fillStyle: "", save: noop, restore: noop, clip: noop, transform: noop, setTransform: noop, drawImage: noop, fillRect: noop, moveTo() { corners++; } };
+  const R = BL.canvasRenderer.createRenderer({ width: 0, height: 0, style: {}, getContext: () => ctx }, { width: 640, height: 480 });
+  const drawn = (geometry) => { const root = S.createNode(); S.addChild(root, S.createNode({ geometry })); corners = 0; try { R.render(root, camera, { clear: [0, 0, 0] }); } catch (error) { return error.message; } return corners; };
+  // Off to the side first, then in view in the same arrays, then in view and longer than they are.
+  const kept = mesh(), canvas = [[all, all + 300], [0, 300], [0, all]].map(([from, to]) => {
+    C.select(kept, source, picks(from, to));
+    return [drawn(kept), drawn(C.select(mesh(), source, picks(from, to)))];
+  });
+  record("refilled packed meshes: Canvas 2D draws a mesh refilled in place, shorter or longer, as it draws one freshly made of the same faces",
+    canvas[1][1] >= 300 && canvas[2][1] > canvas[1][1] && canvas.every(([again, fresh]) => again === fresh), JSON.stringify({ canvas }));
+  // A speaker behind the wall: the packed piece hides it exactly as a piece of plain faces refilled alike does.
+  const head = S.createNode({ position: { x: 0, y: 0, z: -2 }, geometry: BL.models.box({ w: 0.4, h: 0.4, d: 0.4, color: "#ffffff" }) }), actor = S.createNode();
+  S.addChild(actor, head);
+  const plain = { verts: source.verts, faces: [], lines: [], refilled: true }, plainFaces = Array.from({ length: all * 2 }, (_, n) => C.copyFace(source, n));
+  const behind = (geometry, idle = null) => {
+    const root = S.createNode(), wall = S.createNode({ geometry }); S.addChild(root, actor, wall); S.updateWorld(root);
+    const view = BL.characterVisibility.create({ root, renderer: { size: { width: 800, height: 600 }, geometryReady: () => true }, camera });
+    idle?.(view); view.begin();
+    const shown = view.visible({ root: actor, parts: { head } }); view.dispose(); S.removeChild(root, actor);
+    return shown;
+  };
+  const part = mesh(), fill = (from, to) => { C.select(part, source, picks(from, to)); plain.faces.length = 0; for (let n = from; n < to; n++) plain.faces.push(plainFaces[n]); };
+  const sight = [[0, all], [all, all * 2], [0, all]].map(([from, to]) => { fill(from, to); return [behind(part), behind(plain)]; });
+  // Idle time ran out with a tree half built, and the mesh was refilled before the rest of it.
+  const idle = globalThis.requestIdleCallback, cancel = globalThis.cancelIdleCallback, resumed = [];
+  globalThis.cancelIdleCallback = noop;
+  try {
+    for (let slices = 1; slices <= 24; slices++) {
+      const half = mesh();
+      let slice = null, ran = 0;
+      globalThis.requestIdleCallback = (run) => { slice = run; return 1; };
+      C.select(half, source, picks(all, all * 2));
+      resumed.push([behind(half, (view) => {
+        view.warm();
+        for (; slice && ran < slices; ran++) { const run = slice; slice = null; run({ timeRemaining: () => 0.06 }); }
+        C.select(half, source, picks(0, all));
+      }), !!slice]);
+    }
+  } finally { globalThis.requestIdleCallback = idle; globalThis.cancelIdleCallback = cancel; }
+  const halted = resumed.filter(([, waiting]) => waiting), wrong = halted.filter(([shown]) => shown).length;
+  let refused = false;
+  try { C.select(C.select({ lines: [] }, source, picks(0, 9)), source, picks(0, 9)); } catch { refused = true; }
+  record("refilled packed meshes: a packed piece hides a speaker as its plain twin does before and after a refill, a tree half built at a refill starts over, and only a mesh marked for it is refilled",
+    !sight[0][1] && sight.every(([packed, faces]) => packed === faces) && halted.length > 0 && !wrong && refused, JSON.stringify({ sight, halted: halted.length, wrong, refused }));
+};
 // Repo Island (repo-island-data.js, repo-island-models.js, repo-feed.js): the list the page and the Worker share, the
 // island laid out from it, and the feed's boundary. The meadow's four totems are carved by the same kit at its full
 // detail. The golden includes the shared name-board lettering, updated for the readable N and R.
@@ -71180,6 +71241,7 @@ const unitChecks = async () => {
   const island = BL.terrain.island({ seed: 1 });
   terrainParityChecks(BL, island);
   speechHoldChecks(BL);
+  refilledMeshChecks(BL);
   repoIslandChecks(BL, island);
   await terrainCacheChecks(); await terrainWaitChecks();
   {

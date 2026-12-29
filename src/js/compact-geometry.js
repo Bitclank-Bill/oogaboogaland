@@ -241,7 +241,7 @@
   };
   const publish = (geometry, fields) => {
     const { positions, offsets, indices, colors, flags, kinds, columns, colorExtras, count, maxCorners, maxColor } = fields;
-    const data = { version: 1, positions, offsets, indices, colors, flags, kinds, columns, colorExtras, count, maxCorners, maxColor, byteLength: bytesOf(fields), legacy: new Map() };
+    const data = { version: 1, positions, offsets, indices, colors, flags, kinds, columns, colorExtras, count, maxCorners, maxColor, byteLength: bytesOf(fields), legacy: new Map(), fill: 0 };
     data.faces = legacyFaces(data);
     // Reassigning either throws (every module is strict); the typed positions themselves cannot refuse a write.
     Object.defineProperty(geometry, "verts", { value: positions, enumerable: true, writable: false, configurable: false });
@@ -272,9 +272,11 @@
   // Faces of a packed mesh as a mesh of their own on the same vertices: `picks` are its face numbers in order, and
   // `corners`, if any, holds the vertex list of any pick cut to another shape. No face stands as an object on the way,
   // and the two meshes share one list of kinds. A mesh already chosen from `source` is chosen again in place,
-  // in the arrays it has while they are long enough; its owner first releases what was read from it.
+  // in the arrays it has while they are long enough, if it is marked `refilled`; its owner first releases what was read
+  // from it, and each `fill` counts one, for a reader that keeps anything of its faces.
   const select = (geometry, source, picks, corners = null) => {
     const from = storageOf(source), old = storageOf(geometry), count = picks.length;
+    if (old && !geometry.refilled) throw new TypeError("Compact geometry is immutable");
     const { offsets: starts, indices: ids, colors: shades, flags: marks, kinds: sorts } = from;
     // Without cuts the source's largest face bounds every choice, so a cursor made for one reads the next.
     let total = 0, maxCorners = corners ? 0 : from.maxCorners;
@@ -298,7 +300,7 @@
     }
     const fields = { positions: from.positions, offsets, indices, colors, flags, kinds, columns: from.columns, colorExtras: extras.done(count), count, maxCorners, maxColor: from.maxColor };
     if (!old) return publish(geometry, fields);
-    Object.assign(old, fields, { byteLength: bytesOf(fields) });
+    Object.assign(old, fields, { byteLength: bytesOf(fields), fill: old.fill + 1 });
     old.legacy.clear();
     return geometry;
   };
