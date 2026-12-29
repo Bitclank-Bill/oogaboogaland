@@ -64472,6 +64472,56 @@ const integrationChecks = async BL => {
     record("integration npc ghosts: a ghost Ooga or gorilla reads its own clank, chill or sleep under the cursor while live bodies stay online, and only a shown live body in plain sight with whatever gear it shows now, never its ghost, the visitor's own name, one behind cover or gear hidden, replaced or taken off it, is found along a sight line; none once it leaves",
       picked&&ghostSkipped&&blocked&&lateGear&&detached&&ownSkipped&&ghostActivity&&companionActivity&&solidAgain,JSON.stringify({picked,ghostSkipped,blocked,lateGear:{gearFound,gearHidden,gearCameraHidden,gearBlocked,gearReplaced,gearMoved,gearBack,gearOff},detached,ownSkipped,ghostActivity,companionActivity,solidAgain,distance:liveHit.distance}));
   }
+  // A contributor in a different Room can appear in the site roster alone.
+  {
+    const saved = BL.net, site = fixture(() => ({ ok: true, headers: { get: () => "application/json" },
+      json: async () => ({ player: { id: 71, login: "YellowBrokeIt" } }) }));
+    runInNewContext(await readFile(join(root, "src/js/site-roster.js"), "utf8"), { BL: site.BL });
+    await site.net.start();
+    BL.net = site.net;
+    const send = frame => site.sockets[0].onmessage({ data: JSON.stringify(frame) });
+    const name = "w-s-bitcoin", row = { id: 73, generation: 1, display: "Visitor", zone: "arcade", profile: name.toUpperCase() };
+    const npc = BL.models.caveman(BL.contributors.traitsFor(name)), head = npc.parts.head, source = head.geometry;
+    const crew = { cavemen: new Map([[name, npc]]), refreshRosterRow() {}, headCeiling: () => Infinity };
+    const ghosts = BL.npcGhosts.create({ renderer: { releaseGeometry() {} } });
+    const pool = BL.remotePlayers.create({ root: BL.scene.createNode(), crew, visible: () => true, ghost: ghosts.set });
+    const frame = () => {
+      ghosts.prepare(crew); pool.update(.1); ghosts.paint(.1);
+      return npc.ghostTrack && head.geometry.glass === .3 && head.geometry !== source;
+    };
+    try {
+      send({ t: "welcome", you: { id: 71 }, now: Date.now(), features: ["site-roster-v1"], players: [],
+        siteRoster: { full: true, revision: 1, changes: [row] } });
+      const away = frame() && !pool.body(row.id);
+      send({ t: "join", p: { id: row.id, login: name, body: name, zone: "outside", x: 2, y: 0, z: 1, yaw: 0 } });
+      const here = frame() && pool.body(row.id)?.parts.head.geometry === source;
+      send({ t: "leave", id: row.id });
+      send({ t: "site-roster", revision: 2, changes: [{ ...row, zone: "sphere-0", profile: undefined }] });
+      const crossed = frame() && !pool.body(row.id);
+      send({ t: "site-roster", revision: 3, changes: [{ id: row.id, generation: 1, left: true }] });
+      const gone = !frame() && !npc.ghostTrack && head.geometry === source;
+      send({ t: "join", p: { id: row.id, login: name, body: null, zone: "none" } });
+      const game = frame() && !pool.body(row.id);
+      ghosts.suspend(); pool.dispose();
+      const resumed = !npc.ghostTrack && frame();
+      send({ t: "leave", id: row.id });
+      send({ t: "site-roster", revision: 4, changes: [{ id: 74, generation: 4, display: name, zone: "sphere-0" }] });
+      const solid = !frame() && !npc.ghostTrack && head.geometry === source;
+      // A replacement snapshot can include more contributors than the mainland's full rigs.
+      const cast = BL.contributors.roster.filter(c => !c.local && c.name !== "YellowBrokeIt").slice(0, BL.remotePlayers.MAX + 2);
+      const changes = cast.map((c, i) => {
+        if (c.name !== name) crew.cavemen.set(c.name, { root: BL.scene.createNode() });
+        return { ...row, id: 100 + i, generation: 5, profile: c.name };
+      });
+      send({ t: "site-roster", full: true, revision: 5, changes }); frame();
+      const all = cast.every(c => ghosts.has(crew.cavemen.get(c.name))) && !pool.actors().length;
+      site.sockets[0].onclose({ code: 1006 }); frame();
+      const offline = ghosts.stats().ghosts === 0;
+      record("regression: a mainland NPC stays ghosted across rooms and games until its owner goes offline, regardless of display name",
+        away && here && crossed && gone && game && resumed && solid && all && offline,
+        JSON.stringify({ away, here, crossed, gone, game, resumed, solid, all, offline }));
+    } finally { pool.dispose(); ghosts.dispose(); site.net.dispose(); BL.net = saved; }
+  }
 };
 
 // Staging must preserve exact recordings and hash the final script, including literal replacement tokens.
