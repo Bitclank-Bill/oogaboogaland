@@ -883,7 +883,8 @@ homes the module is off and the Room keeps these things itself.
   itself before is not used. Edits wait on a home while a call is out. If the home is given another drawing meanwhile,
   they are dropped. `island` answers an edit from a home's player who no longer holds the chalk with the board, and does
   not give it back to them. So nobody wipes what they never saw.
-- **When `island` does not answer** within 3 s, a cabinet or the chalk is refused and the page can try again. Walking,
+- **When `island` does not answer** within 3 s, a cabinet or the chalk is refused and the page can try again. A page gives up on the chalk by
+  itself after 8 s, since the answer can be lost too, and hands it back if it comes later. Walking,
   talking and playing do not depend on it.
 
 Tested with several real Rooms in one process (`worker/test/island-shared.test.mjs`), not yet with signed-in players.
