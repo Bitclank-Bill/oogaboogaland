@@ -252,14 +252,16 @@ While an allowlisted operator watches, the private Inspector also marks a player
 
 Three lists in `src/js/contributor-identities.js` are public, in the source and on the page: `PLAYERS` and `INVITED`, GitHub logins that have an Ooga and have not contributed, and `CREDITED`, logins that contributed without a commit, each with the day they were credited. A login joins `CREDITED` when a merged pull request closes their public issue, or when a maintainer adds it for a design approved in public or a merged co-author. Somebody who reported a security problem privately is added only when they ask for credit (`SECURITY.md`): the line would otherwise tell everyone who reported it.
 
-When fork activity is enabled, Oogatron checks public personal forks of OBL
-for new commits pushed and authored by their owners. It keeps the latest
-qualifying push time and scan position per known account. To recognize
-repeat pushes it also keeps up to 1,000 private commit fingerprints per
-account. It drops fingerprints older than 30 days on the next scan and
-removes accounts from this scan table after 30 days of inactivity.
-Oogatron's public stats, the game's baked snapshot and Ooga Chat carry only
-the existing login and the latest time within the last 30 days.
+Oogatron checks direct public personal forks of OBL and, when separately
+enabled, other tracked projects for new commits pushed and authored by
+their owners. It keeps the latest qualifying push time and scan position
+per known account and project. Deferred checks keep the public GitHub IDs
+of the upstream, fork and owner and the fork's last update time privately.
+Each scan retains up to 1,000 private commit fingerprints per account and
+project to recognize repeats. The next scan drops fingerprints older than
+30 days and clears scan rows idle for 30 days.
+Oogatron's public fork data, the game's baked snapshot and Ooga Chat carry only
+the upstream project, existing login and latest time within the last 30 days.
 A baked copy can remain in the build and its history.
 The island keeps the latest activity time with the crew as usual. Browsers
 send no additional requests. Fork names, branches, commit text and email
@@ -305,7 +307,11 @@ and whether the account and repository match a reviewed offline backup. It store
 the hint nor the file. No other player receives the checklist. The optional comparison
 and file verification report remain on the computer that runs the local tool.
 
-After **Copy message for my clanker**, this browser keeps the time it was copied under the account's id (localStorage `oogaboogaland.move-asked.<id>`), only to recheck migration progress on reload. It is removed on completion or a publishing hold and ignored after two days. It is never sent.
+After **Copy message for my clanker**, this browser keeps the time it was copied under the account's id (localStorage `oogaboogaland.move-asked.<id>`), only to recheck migration progress on reload. It is removed on completion, dismissal or a publishing hold and ignored after two days.
+
+**Dismiss backup reminders** and **Clear all** while an optional backup reminder is visible
+save `off` under `oogaboogaland.move-backups.<id>` in localStorage. This preference lasts
+until you clear site data in this browser. Neither the copy time nor the preference is sent.
 
 A Go Live chat named in Ooga Chat keeps that name in the island tab's sessionStorage (`ooga-go-live-title`) until Start a chat opens with it, then removes it. It arrives in the address's fragment, which no server receives.
 
@@ -453,6 +459,8 @@ In connected mode the Worker sends Shopify the buyer IP for Storefront requests,
 
 When movement authority is enabled, a numbered Room retains the last accepted position on the mainland,
 on a bridge or in the air off the rim, the islet being left until the next movement check,
+the islet whose landing the player was put on until an accepted step takes them off it,
+any coasting time left when they went into another place until they come back out,
 yaw and any unfinished turn, aim elevation, movement and fuel allowances, hover state,
 jump peak and deadline, travel cooldown, correction counter and update times in the same
 private socket attachment. Corrections go to that socket alone. The attachment expires with the player
