@@ -207,7 +207,9 @@ Deploy only through GitHub Actions, and keep Cloudflare's Git connection (Worker
 | Environment | URL | Deploys |
 |---|---|---|
 | Staging | https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev | by hand on any branch, to try a change before production: **Actions → Deploy OBL staging → Run workflow**. It stays until the next staging deploy. Ooga Chat's staging is a deploy of its own: **Deploy OC staging** |
-| Production | https://oogabooga.land | by hand when a maintainer decides, and after staging only for a change that needs trying there ([which ones](docs/pull-requests.md#after-the-merge)): **Actions → Deploy OBL production → Run workflow** on `rock` |
+| Production | https://oogabooga.land | A maintainer runs `npm run release:production` for a [routine release](docs/multiplayer-rollout.md#routine-production-releases) from `rock`, after [any required staging](docs/pull-requests.md#after-the-merge). |
+
+Preview with `npm run release:production -- --dry-run`. The release command shows the changes and saved multiplayer settings. Entering the full commit SHA approves that revision on #1480, pins the profile and starts **Deploy OBL production**. For a cutover, drain or recovery, follow the [manual procedure](docs/multiplayer-rollout.md#release-profiles).
 
 Each workflow builds the site (`npm run build:site`), runs the Worker's checks, applies D1 migrations and deploys with `wrangler.<env>.jsonc`. A deploy drops live connections for a moment, and players reconnect on their own.
 
@@ -295,11 +297,11 @@ On the beach in the Chora's lower row, **Free Hardware Wallets** (VAC 2) gives a
 
 ### Olympus Bellyflop Classic
 
-Follow the river up Olympus to the spring. Tap the water at its source and choose **Ride Slide**, or press **Space** beside the spring to dive straight in. You can see the whole slide from the island even between rides. Watch friends race down the chute, launch over the harbour and land in the sea. The ambulance brings them back to the DJ booth.
+Walk out of the Portara and turn right. The turquoise **Olympus Slide** sign stands over the boarding pad beside the gate, with the tower behind it. The slide is also on the map. Step onto the pad and press **Space** or tap **Ride Slide**. Your Ooga walks onto the lift, which rises straight to the top. The last dive drops between two harbour houses and launches you over the quay. Tapping the sign from further away points you to the pad.
 
-For a lift to the top, look for the turquoise **Olympus Slide** sign on the waterfront path east of the harbour. Tap the sign and confirm **Ride Slide**. On foot, press **Space** or tap **Ride Slide** near the platform or the second waterfall. Tap **Skip lift** or press **Enter** to go straight to the plunge. Reduced motion skips the lift automatically.
+Tap **Skip lift** or press **Enter** to go straight to the plunge. Reduced motion skips the lift automatically. Leaving the lift puts you back at the pad. Watch friends race down the chute, launch over the harbour and splash down. The ambulance brings them round to the DJ booth.
 
-Hold **W**, **↑** or push the left stick forward for turbo. The 437-metre ride takes about 12 seconds at full turbo, starting with a first-person plunge from 94 metres above the bay.
+Hold **W**, **↑** or push the left stick forward for turbo. The 495-metre ride takes about 13 seconds at full turbo, starting with a first-person plunge from 94 metres above the bay.
 
 The camera pulls back at launch. You have ten seconds to do tricks. Hold forward or back to flip, left or right to twist, or a diagonal for a corkscrew. Every completed move earns points. Mix directions and combine axes for a 10/10.
 

@@ -3613,7 +3613,7 @@
       const j = Math.floor((wy - place.y - L.ORIGIN.y) / L.UNIT);
       const k = Math.floor((localZ(wx, wz) - L.ORIGIN.z) / L.UNIT);
       return i < 0 || j < 0 || k < 0 || i >= L.SX || j >= L.SY || k >= L.SZ ? 0
-        : rockSource.data[(i * L.SY + j) * L.SZ + k];
+        : rockSource.grid.at((i * L.SY + j) * L.SZ + k);
     };
     const rockMaterialAt = (wx, wy, wz) => rockSource.palette[materialIdAt(wx, wy, wz)] || null;
     const footSurface = (wx, feet, wz) => {
@@ -13895,6 +13895,10 @@
     platformGuides = headquarters.platformGuides = BL.pileGuides.create({ pile, altar, platform: true });
     mirrorGuides = mirrorCave.guides = BL.mirrorGuides.create({ mirror: mirrorCave });
     yield* pause(slice);
+    // The still scenery packed (keep-pack.js) once the solids have read it and before the outlines size their tables
+    // from it. The cutaway roof is cut again in place as the view moves, and the sphere's paint pairs its two sides
+    // by exact points.
+    yield* BL.keepPack.steps(root, { until: 0, budget: ENTER_SLICE_MS, work: 0 }, [terrainRampRoof.node, timechainIsland.site.outer]);
     // Scenery may receive outlines, but only island rock activates the hidden character view.
     // Banana interiors keep their separate covered-view pass.
     objectGuides = headquarters.objectGuides = BL.objectGuides.create({ roots: root.children, crew, actorRoots: clankers.list.map((entry) => entry.root),

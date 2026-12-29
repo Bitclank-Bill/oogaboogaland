@@ -2416,8 +2416,11 @@ export class Room extends DurableObject {
       // connection sends its pose first, then its first zone.
       if (!first && !BLEND.sameFrame(from, p.zone)) p.zoneSeq = p.poseSeq || 0;
       if (p.zone === "outside" || p.zone === "between") this.authority?.restore(p, from);
-      // Another land's coordinates were never the mainland's to correct: they stand where their page has them.
-      else if (first && spot && !fenced(p.zone, spot.x, spot.y, spot.z)) Object.assign(p, spot);
+      else {
+        if (from === "outside" || from === "between") this.authority?.leave(p, p.zone);
+        // Another land's coordinates were never the mainland's to correct: they stand where their page has them.
+        if (first && spot && !fenced(p.zone, spot.x, spot.y, spot.z)) Object.assign(p, spot);
+      }
       if (this.bedrooms) p.outsidePose = false;
       // A fresh connection sends its cached pose before its zone.
       if (p.bedroom) {
