@@ -4822,7 +4822,12 @@ const contributorActivityChecks = async () => {
   const byLogin = new Map(live.jumbotronData.contributors.map((entry) => [entry.login.toLowerCase(), entry]));
   const matched = live.contributors.roster.map((entry) => ({ entry, source: byLogin.get((aliases[entry.name] || entry.name).toLowerCase()) })).filter((row) => row.source);
   const accepted = live.contributors.applySnapshot(live.jumbotronData, generatedAt);
-  const forkTimes = new Map((live.jumbotronData.obl_fork_activity || []).map(row => [row.login.toLowerCase(), Date.parse(row.last_seen_at)]));
+  const forkTimes = new Map(), projectTimes = new Map();
+  for (const row of [...(live.jumbotronData.obl_fork_activity || []), ...(live.jumbotronData.repo_fork_activity || [])]) {
+    const login = row.login.toLowerCase(), stamp = Date.parse(row.last_seen_at);
+    forkTimes.set(login, Math.max(forkTimes.get(login) || 0, stamp));
+    projectTimes.set(`${row.repo || "oogaboogaland"}/${login}`, stamp);
+  }
   const current = matched.every(({ entry, source }) =>
     entry.lastContributionAt === Math.max(Date.parse(source.last_seen_at), forkTimes.get(source.login.toLowerCase()) || 0));
   // Schema 3 fans activity onto each repository key: the island uses these to
@@ -4830,7 +4835,7 @@ const contributorActivityChecks = async () => {
   const loginOf = (entry) => (aliases[entry.name] || entry.name).toLowerCase();
   const perRepo = matched.every(({ entry }) => live.jumbotronData.repos.every((repo) => {
     const row = repo.contributors.find((c) => c.login.toLowerCase() === loginOf(entry));
-    const fork = repo.name === "oogaboogaland" && forkTimes.get(loginOf(entry));
+    const fork = projectTimes.get(`${repo.name}/${loginOf(entry)}`);
     return !row && !fork || entry.activity.get(live.activityRepos.keyOf(`oogaboogax/${repo.name}`)) === Math.max(row ? Date.parse(row.last_seen_at) : 0, fork || 0);
   }));
   // Data integrity of the committed bake itself: each repo's contributor rows
@@ -38262,9 +38267,11 @@ const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out 
       };
       const before = strip();
       C.applySnapshot({ meta: { org: "OogaBoogaX", schema_version: 3 },
-        obl_fork_activity: [{ login, last_seen_at: new Date(now - 60000).toISOString() }] }, now);
+        obl_fork_activity: [{ login, last_seen_at: new Date(now - 60000).toISOString() }],
+        repo_fork_activity: [{ repo: "entropylab", login, last_seen_at: new Date(now - 120000).toISOString() }] }, now);
       const fork = !row.hidden && state.dataset.state === "working" && age.textContent === "1m ago" &&
-        C.hasRecentActivity(entry, "oogaboogax/oogaboogaland", now) && before.includes("Contributions") && strip() === before;
+        C.hasRecentActivity(entry, "oogaboogax/oogaboogaland", now) && C.hasRecentActivity(entry, "oogaboogax/entropylab", now) &&
+        before.includes("Contributions") && strip() === before;
       entry.lastCommitAt = entry.lastContributionAt = now - 40 * 86400000;
       B.hud.setRosterRow(entry.name);
       C.applySnapshot({ meta: { org: "OogaBoogaX", schema_version: 3 }, contributors: [{ login, last_seen_at: new Date(now).toISOString() }] }, now);
