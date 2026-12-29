@@ -39927,7 +39927,34 @@ const hubVoiceLevels = { name: "voice levels", why: "rule: in the main world the
 } };
 // Sessions that need portlandhodl awake on the surface pin it (ooga=): by itself his state comes from the real activity snapshot, and once
 // it has aged he boots asleep in headquarters with his gorilla in bed.
-scene("hub", { label: "player stacking", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", steps: [hubPlayerStacking, hubChalkboardReach, hubChalkboardEraser, hubVoiceLevels] });
+const hubOwnBed = {
+  name: "own design bed", why: "regression: most bodies lie with their inferred feet under the floor, so the owner asleep in a room with their own design left the bedroom on the server and voice stopped both ways", run: async b => {
+    const r = await b.evaluate(`(async () => {
+      const B = __ooga, H = B.headquarters, crew = B.crew, player = crew.player, net = BL.net.state;
+      const key = "HQ-12", owner = BL.characters.ownerOf(player.traits.name), saved = window.fetch, send = BL.net.sendPose;
+      const feed = { keys: [key], rooms: [{ key, owner, portable: true, layout: { format: 1, room: key } }] };
+      window.fetch = (path, options) => path === "/api/characters/published?rooms=1&unified=1"
+        ? Promise.resolve(Response.json(feed)) : saved(path, options);
+      try { await H.mainRooms.refresh(); } finally { window.fetch = saved; }
+      const bed = H.mattresses.find(m => m.roomKey === key && !m.bunk), floor = bed.room.floor;
+      B.pilot.navigate({ position: { ...bed.walkAt, y: floor }, yaw: 0, pitch: .2, dist: 4 });
+      B.advance(1, 1 / 30);
+      const before = net.zone, slept = crew.sleepPlayer(bed);
+      let low = Infinity;
+      BL.net.sendPose = (x, y) => { low = Math.min(low, y); };
+      try { B.advance(3, 1 / 30); } finally { BL.net.sendPose = send; }
+      const r = { direct: bed.directOwner === owner, shared: !!bed.personalBunk, before, slept,
+        resting: crew.sleeping && player.bedroll === bed && player.bedTravel.mode === "rest",
+        body: player.root.position.y - player.baseY - floor, low: low - floor, zone: net.zone };
+      crew.wakePlayer(); B.advance(.5, 1 / 30);
+      return r;
+    })()`);
+    // The body must really dip, or this proves nothing. The server allows a centimetre.
+    record("own design bed: a sleeping owner whose body dips under the floor still reports the bedroom, so voice carries both ways",
+      r.direct && !r.shared && r.before === "hq" && r.slept && r.resting && r.body < -.01 && r.low >= 0 && r.zone === "hq", JSON.stringify(r));
+  }
+};
+scene("hub", { label: "player stacking", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", steps: [hubPlayerStacking, hubChalkboardReach, hubChalkboardEraser, hubVoiceLevels, hubOwnBed] });
 // A fresh page, as the phone run has: after the steps above, the peer tooltip this check measures can read as hidden.
 scene("hub", { label: "live nameplates", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", steps: [hubNameplates] });
 scene("hub", { label: "lab flask approach", query: "solo=1&character=portlandhodl&status=clankin&islandworld=0", steps: [{ name: "gorilla lab exit through Oogas", why: "regression: Ooga occupancy, body sweeps and head support blocked gorillas leaving the lab", run: async (b) => {
