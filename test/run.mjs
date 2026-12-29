@@ -72651,14 +72651,18 @@ scene("dsb",{label:"shoreline slide phone",query:"&weather=clear&time=1200",opts
     await tap(far);
     record("DSB slide: tapping the sign from the gate points to the pad without boarding",await b.evaluate(
       '__ooga.dsb.slide.offered&&!__ooga.dsb.slide.active&&document.querySelector("#dsb-ticket p").textContent.includes("pad")&&!document.querySelector(\'[data-action="dsb-board"]\').offsetWidth'),JSON.stringify(far));
-    const sign=await b.evaluate(`(()=>{
-      const B=__ooga,D=B.dsb,L=D.slide.lift,s=Math.sin(L.yaw),c=Math.cos(L.yaw),x=L.x+6*s,z=L.z+6*c;
+    await b.evaluate(`(()=>{
+      const B=__ooga,D=B.dsb,L=D.slide.lift,x=L.x+6*Math.sin(L.yaw),z=L.z+6*Math.cos(L.yaw);
       B.pilot.navigate({position:{x,y:D.land.heightAt(x,z),z},yaw:L.yaw,pitch:.14,dist:5});
       __shoreline.advance(.6);
-      return B.project(L.x-1.16*s,L.y+3.31,L.z-1.16*c,{});
     })()`);
     record("DSB slide: leaving an entrance clears the offer and the outdoor shortcut",await b.evaluate(
       '!__ooga.dsb.slide.offered&&!document.querySelector("#dsb-slide:not([hidden]),#dsb-context.slide-board:not([hidden])")'));
+    const sign=await b.evaluate(`(()=>{
+      const B=__ooga,S=B.dsb.slide,L=S.lift;
+      B.pilot.navigate(S.padView);__shoreline.advance(.6);
+      return B.project(L.x-1.16*Math.sin(L.yaw),L.y+3.31,L.z-1.16*Math.cos(L.yaw),{});
+    })()`);
     await tap(sign);
     const offer=await b.evaluate(`(()=>{
       const S=__ooga.dsb.slide,b=document.querySelector('[data-action="dsb-board"]'),r=b.getBoundingClientRect();
@@ -72723,7 +72727,7 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const posts=BL.solidProps.create();posts.add(dock.shell);posts.sync();
       let clear=true;
       key(" ",true);key(" ",false);
-      P.advance(1,()=>{clear&&=S.active&&posts.clearAt(p.x,p.y-.1,p.z,.1,.3);});P.advance(2.9);
+      P.advance(1,()=>{clear&&=S.active&&posts.clearAt(p.x,p.y-.1,p.z,.1,.3);});P.advance(3.1);
       const arrival=S.state.phase==="slide"&&skipButton.hidden&&!dock.jet.visible&&Math.abs(p.y-S.track.start.y)<3;
       const coast=P.until(()=>S.state.phase==="splash",30);
       let obstruction=null;
