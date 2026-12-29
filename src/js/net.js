@@ -841,7 +841,7 @@
       setRoom("live");
     } else if (msg.t === "bedrooms" || msg.t === "link-pause" || msg.t === "bedroom-return" || msg.t === "bedroom-line" || msg.t === "bedroom-away") {
       BL.bedroomSession?.receive(msg);
-    } else if (msg.t === "equipment") {
+    } else if (msg.t === "equipment" || msg.t === "outside-equipment") {
       BL.equipment?.receive(msg);
     } else if (msg.t === "action-state" && state.room === "live") {
       state.interactions = msg.state;
