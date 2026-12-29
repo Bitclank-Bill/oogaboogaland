@@ -176,6 +176,26 @@ test("regression: two homes show each other their players in every land, and nob
   }
 });
 
+test("regression: a page learns how far a player on another home is across a crossing, so their voice has its volume (#2015)", async t => {
+  const w = world(t), a = await w.join(1), b = await w.join(2);
+  for (const p of [a, b]) { p.zone("disc"); p.pose(p.id, 0, 40); }
+  await w.until(() => a.others().get(2)?.zone === "disc", "together");
+  const steps = () => a.ws.sent.filter(m => m.t === "blend" && m.id === 2).map(m => [m.to, m.k]);
+  // Standing still: the step comes after the last pose.
+  b.say({ t: "blend", to: "disc", k: 20 });
+  await w.until(() => steps().length, "the last step");
+  assert.deepEqual(steps(), [["disc", 20]]);
+  // Another zone of the island keeps it, and the page takes each zone as a new row.
+  const from = a.ws.sent.length;
+  b.zone("outside"); b.pose(2, 0, 41);
+  const row = () => a.ws.sent.slice(from).flatMap(m => m.outside?.add || []).find(p => p.id === 2);
+  await w.until(row, "the next zone");
+  assert.deepEqual([row().zone, row().blendTo, row().blendK], ["outside", "disc", 20]);
+  b.say({ t: "blend", to: null, k: 0 });
+  await w.until(() => steps().length > 1, "back up");
+  assert.deepEqual(steps().at(-1), [null, 0]);
+});
+
 test("rule: a player who leaves a land is gone from it at once, and arrives only where they next stand", async t => {
   const w = world(t), a = await w.join(1), b = await w.join(2);
   for (const p of [a, b]) { p.zone("outside"); p.pose(p.id, 0, 30); p.zone("byzantine-keep"); p.pose(p.id, 0, 40); }
