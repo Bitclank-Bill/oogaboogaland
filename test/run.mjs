@@ -3304,25 +3304,35 @@ const { terrainSightProbe } = (() => {
     }
     // Randomized voxel occupancy in a remote patch exercises mutations independently of authored
     // windows/ramps. Restore construction data even when a comparison throws.
-    const source = island.cutawaySource, edits = [], unit = source.unit, origin = source.origin;
+    // The packed grid keeps one copy of each run of 32 cells, so an edited run first moves to a borrowed copy of its own.
+    const source = island.cutawaySource, unit = source.unit, origin = source.origin, { runs, cells } = source.grid;
+    const kept = { cells: cells.slice(), runs: new Map() };
+    const setCell = (at, value) => {
+      const n = at >> 5;
+      if (!kept.runs.has(n)) {
+        const own = cells.length / 32 - 1 - kept.runs.size;
+        kept.runs.set(n, runs[n]); cells.set(kept.cells.subarray(runs[n] * 32, runs[n] * 32 + 32), own * 32); runs[n] = own;
+      }
+      cells[runs[n] * 32 + (at & 31)] = value;
+    };
     const cell = [8, source.sy - 8, 8], point = (x, y, z) => [origin.x + x * unit, origin.y + y * unit, origin.z + z * unit];
     const witnessHitsBefore = island.sightCacheStats.hits, retainedHitsBefore = retainedHits;
     try {
       for (let x = cell[0] - 2; x <= cell[0] + 2; x++) for (let y = cell[1] - 2; y <= cell[1] + 2; y++) for (let z = cell[2] - 2; z <= cell[2] + 2; z++) {
         const at = (x * source.sy + y) * source.sz + z;
-        edits.push([at, source.data[at]]); source.data[at] = random() < 0.35 ? 1 : 0;
+        setCell(at, random() < 0.35 ? 1 : 0);
       }
       const occupied = (cell[0] * source.sy + cell[1]) * source.sz + cell[2];
-      source.data[occupied] = 1;
+      setCell(occupied, 1);
       const a = point(cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5), b = point(cell[0] + 0.8, cell[1] + 0.5, cell[2] + 0.5);
       compareWitness(a, b, 0); compareWitness(a, b, 0);
-      const clear = compareRetained([80, 2, 80], [80, 5, 80]), kept = retained[0], hits = retainedHits;
+      const clear = compareRetained([80, 2, 80], [80, 5, 80]), held = retained[0], hits = retainedHits;
       const blocked = !compareRetained(a, b);
-      retainedReused = clear && kept === occupied && blocked && retainedHits > hits;
-      source.data[occupied] = 0;
+      retainedReused = clear && held === occupied && blocked && retainedHits > hits;
+      setCell(occupied, 0);
       const removed = compareWitness(a, b, 0);
       retainedRemoved = removed && retained[0] === occupied;
-      source.data[occupied] = 1;
+      setCell(occupied, 1);
       for (let n = 0; n < 400; n++) {
         const a = point(...cell.map(v => v + (random() - 0.5) * 7)), b = point(...cell.map(v => v + (random() - 0.5) * 7));
         compareWitness(a, b, 0); compareWitness(a, b, 0);
@@ -3332,7 +3342,7 @@ const { terrainSightProbe } = (() => {
         compareWitness(a, b, 0); compareWitness(a, b, 0);
         compareWitness(a, a, 0);
       }
-    } finally { for (const [at, value] of edits) source.data[at] = value; }
+    } finally { cells.set(kept.cells); for (const [n, run] of kept.runs) runs[n] = run; }
     // Preserve the original witness-hit requirement independently of the extra
     // shared-slot queries, so their hits cannot make the existing check pass.
     const witnessHits = island.sightCacheStats.hits - witnessHitsBefore - (retainedHits - retainedHitsBefore);
@@ -50164,6 +50174,14 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
       // A low personal bench must keep the same room on the wire, too.
       B.pilot.navigate({ position: { x: room.x, y: room.floor, z: room.z }, yaw: 0, pitch: .2, dist: 4 });
       B.advance(.5, 1 / 30);
+      // From inside a room the Canvas 2D renderer asks the island's rock what it hides.
+      const still = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], y = room.floor + 1.6;
+      const box = (x, z) => ({ min: [x - .3, y - .3, z - .3], max: [x + .3, y + .3, z + .3] });
+      try {
+        const cull = H.mainRooms.sites.get(room).group.interiors.canvasCullAt({ x: room.x, y, z: room.z }, B.island.cutawaySource);
+        result.cull = { here: cull(still, box(room.x, room.z)), hidden: 0 };
+        for (let n = 0; n < 24; n++) if (cull(still, box(room.x + 12 * Math.cos(n * Math.PI / 12), room.z + 12 * Math.sin(n * Math.PI / 12)))) result.cull.hidden++;
+      } catch (error) { result.cull = { error: error.message }; }
       const data = { interactions: [{ id: "low", kind: "seat", at: [-1, .35, 0], yaw: 0 }] };
       const visit = BL.roomArt.visitor(room, Math.PI - room.angle, data, BL.roomArt.actionsFor(data, new Map(), true), [], () => true, true);
       const send = BL.net.sendPose;
@@ -50212,6 +50230,9 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
       result.failed = failed;
       return result;
     })()`);
+    // Regression: this reader held the rock under another name and kept asking for the flat cells it no longer has.
+    record("HQ room on Canvas 2D: from inside a room the island's rock hides what stands behind it, never the room itself",
+      r.cull.here === false && r.cull.hidden > 0 && r.cull.hidden < 24, JSON.stringify(r.cull));
     record("apple beanbag: reclining with extended legs keeps the seat and voice in HQ",
       r.before === "hq" && r.sat && r.long && r.seated && r.zone === "hq" && r.voice === "hq" && r.t === 1 && r.stood &&
       r.bench && r.kept && r.feet >= r.floor && r.released, JSON.stringify(r));
@@ -66772,6 +66793,14 @@ const terrainParityChecks = (BL, island) => {
   try { Object.getOwnPropertyDescriptor = (...args) => { walked++; return describe(...args); }; restored = BL.terrainSnapshot.create(packed); }
   finally { Object.getOwnPropertyDescriptor = describe; }
   const snapshotDigest = islandDigest(restored);
+  // Every cell the builder carved, asked of the finished islands, and what the grid that answers holds: 22 MB laid out flat.
+  const carved = clone.gridData, grids = [island, restored].map(({ cutawaySource: { grid } }) => {
+    let wrong = 0;
+    if (grid) for (let i = 0; i < carved.length; i++) if (grid.at(i) !== carved[i]) wrong++;
+    return { wrong, bytes: grid ? grid.bytes : carved.byteLength };
+  });
+  record("terrain: a finished island answers for every cell of its rock from a grid of at most 3 MB, built or restored",
+    grids.every(({ wrong, bytes }) => !wrong && bytes <= 3 * 1024 * 1024), JSON.stringify({ cells: carved.length, grids }));
   const color = packed.faces.columns.findIndex(([key]) => key === "color"), values = packed.faces.columns[color][1].values;
   const refused = [
     [() => ({ ...packed, rest: { ...packed.rest, extra: { deep: [() => {}] } } }), "Executable terrain snapshot"],
