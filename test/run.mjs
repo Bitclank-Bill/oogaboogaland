@@ -57673,6 +57673,29 @@ const fogVeilChecks = BL => {
       && byShape(pic.cutout) && byShape(pic.alpha) && pic.opaque.fog.length === 1 && halfIn(pic.opaque.fog[0]) && pic.opaque.over.length === 0, JSON.stringify(pic));
 };
 
+// regression: a mesh that keeps the steps between its points had them made again inside a Canvas 2D frame after every
+// collection, 28 of Valhodl's at once (40 ms), since that renderer reads them each frame and held none.
+const keptPointsChecks = async BL => {
+  setFlagsFromString("--expose-gc");
+  const C = BL.compactGeometry, S = BL.scene, noop = () => {}, fills = [], gc = runInNewContext("gc"), made = { drawn: 0, control: 0 };
+  // A weak reference lets go only between jobs.
+  const collect = async () => { for (let i = 0; i < 3; i++) { await new Promise(r => setTimeout(r, 0)); gc(); } };
+  const make = () => Float32Array.of(-2, -2, 0, 2, -2, 0, 2, 2, 0, -2, 2, 0);
+  const wall = name => { const spread = () => { made[name]++; return make(); }; spread.byteLength = 13;
+    return C.packQuads({ lines: [] }, { positions: make(), spread, kinds: [{ color: [229, 66, 50], emissive: 0 }], kind: new Uint16Array(1), most: 1 }); };
+  const ctx = { ...document.createElement("canvas").getContext("2d"), canvas: { width: 64, height: 48 }, save: noop, restore: noop, clip: noop, transform: noop, setTransform: noop, fillStyle: "", fill() { fills.push(this.fillStyle); }, fillRect: noop };
+  const scene = S.createNode(), camera = S.createCamera({ fov: 60, near: .1, far: 200 }), control = wall("control"), rows = [];
+  camera.position = { x: 0, y: 0, z: 0 }; camera.target = { x: 0, y: 0, z: -1 };
+  S.addChild(scene, S.createNode({ geometry: wall("drawn"), position: { x: 0, y: 0, z: -8 } }));
+  const R = BL.canvasRenderer.createRenderer({ width: 0, height: 0, style: {}, getContext: () => ctx }, { width: 64, height: 48 });
+  const frame = () => { fills.length = 0; R.render(scene, camera, { clear: [0, 0, 0] }); rows.push([fills.length, made.drawn]); };
+  frame();
+  for (let i = 0; i < 2; i++) { await collect(); frame(); }
+  const undrawn = control.verts.length;
+  R.dispose();
+  record("canvas 2d kept points: a mesh that keeps only its steps is drawn frame after frame without its points being made again, though a collection takes an undrawn one's", undrawn === 12 && made.control === 1 && rows.every(([drawn]) => drawn > 0) && rows[0][1] === rows[2][1], JSON.stringify({ rows, made }));
+};
+
 // Rule: exterior dressing must preserve the exact support surface and usable routes at every tier.
 // rule: the visitor hears only their own Ooga's footsteps (#181): one on each foot plant of the driven Ooga's walk,
 // none standing, in the air, on a ladder or afloat, and none for an Ooga it does not drive.
@@ -64786,7 +64809,9 @@ const keepSnapshotChecks = () => {
   record("keep snapshot: a truncated coordinate stream is refused", rejected);
   // On a page the faces never stand as objects: they are read straight into the columns `pack` would have made of them.
   // Both in one context: `pack` takes plain records of its own.
-  const page = { URLSearchParams, TextEncoder, TextDecoder };
+  // `forget` stands for a collection: nobody was holding what a weak reference held.
+  let forget = false;
+  const page = { URLSearchParams, TextEncoder, TextDecoder, WeakRef: class { constructor(held) { this.held = held; } deref() { return forget ? undefined : this.held; } } };
   runInNewContext(`${readFileSync(join(root, "src/js/keep-snapshot.js"), "utf8")}\nvar window = { BL, location: { search: "" } };\n${readFileSync(join(root, "src/js/compact-geometry.js"), "utf8")}`, page);
   const C = page.window.BL.compactGeometry, P = page.BL.keepSnapshot, quads = 700, many = { verts: [], faces: [], lines: [], voxel: [0.35, -3.1, 0.2, 7.7], castShadow: false };
   const looks = [{ color: [10, 20, 30], emissive: 0 }, { color: [10, 20, 30], emissive: 0.6, water: "lava" }, { color: [1.5, 20, 30, -1], emissive: 0 }, { emissive: 0, color: [9, 9, 9], road: true, note: undefined }];
@@ -64798,10 +64823,21 @@ const keepSnapshotChecks = () => {
   const saved = S.open(S.pack({ many }, "test"), "test"), direct = P.unpack(saved, "many", C.packQuads).next().value;
   const packed = C.pack(P.unpack(saved, "many").next().value, { immutable: true, renderOnly: true });
   // A page's corners count up, a face wound the other way round having its points in that order instead.
-  const plain = (g) => { const { faces, legacy, offsets, indices, positions, ...data } = g.compactGeometry; return { ...g, verts: Array.from(indices).flatMap((i) => Array.from(positions.subarray(i * 3, i * 3 + 3))), offsets: Array.from(offsets), faces: g.faces.length, compactGeometry: data }; };
+  const plain = (g) => { const { faces, legacy, offsets, indices, positions, owner, byteLength, ...data } = g.compactGeometry; return { ...g, verts: Array.from(indices).flatMap((i) => Array.from(positions.subarray(i * 3, i * 3 + 3))), offsets: Array.from(offsets), faces: g.faces.length, compactGeometry: data }; };
   record("keep snapshot: a page's faces arrive packed, column for column and corner for corner what packing the restored mesh makes, and none stands as an object",
     C.storageOf(direct) && isDeepStrictEqual(plain(direct), plain(packed)) && direct.compactGeometry.indices.every((i, n) => i === n) && direct.compactGeometry.legacy.size === 0 && direct.compactGeometry.count === quads
       && direct.compactGeometry.colorExtras.size > 0 && direct.compactGeometry.columns.length === 4, JSON.stringify(direct.compactGeometry && direct.compactGeometry.columns.map(({ key, values }) => [key, values])));
+  // Valhodl's points cost a phone 25 MB while its meshes held them; hardly anything reads them once they are drawn.
+  const held = direct.verts, same = direct.verts === held && direct.compactGeometry.positions === held, copy = { ...direct };
+  forget = true;
+  const again = direct.verts, exact = again !== held && again.length === held.length && new Uint32Array(again.buffer).every((word, n) => word === new Uint32Array(held.buffer)[n]);
+  const known = C.storageOf(direct) === direct.compactGeometry;
+  forget = false;
+  const borrowed = C.storageOf({ ...direct }) === direct.compactGeometry && C.storageOf({ ...copy, verts: [0, 0, 0] }) === null;
+  let refused = false;
+  try { Object.assign(direct, { verts: [] }); } catch { refused = true; }
+  record("keep snapshot: a page keeps the steps between a mesh's points, not the points: they last while something holds them and come back bit for bit, and the mesh stays itself",
+    same && exact && known && borrowed && refused && direct.compactGeometry.byteLength < packed.compactGeometry.byteLength - held.byteLength / 2, JSON.stringify({ same, exact, known, borrowed, refused, bytes: [direct.compactGeometry.byteLength, packed.compactGeometry.byteLength, held.byteLength] }));
   // The lab's repeated outfits and character parts alone cost a phone 27 MB while every mesh held its own.
   const lists = ["positions", "offsets", "indices", "colors", "flags", "kinds"], twin = (move = 0) => { const g = P.unpack(saved, "many").next().value; g.verts[4000] += move; return C.pack(g, { immutable: true, renderOnly: true }); };
   const first = twin(), second = twin(), moved = twin(0.35), of = (g, k) => C.storageOf(g)[k], cut = { lines: [], refilled: true };
@@ -71438,6 +71474,7 @@ const unitChecks = async () => {
   walletShareChecks(BL);
   footstepChecks(BL);
   farmerChecks(BL);
+  await keptPointsChecks(BL);
   fogVeilChecks(BL);
   await voiceAloneChecks();
   await voiceFailureChecks();
