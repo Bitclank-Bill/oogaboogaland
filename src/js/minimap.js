@@ -1049,7 +1049,15 @@
       if (!anchorClick) return;
       list.style.removeProperty("--after");
       if (!anchor || !row && !card.hidden) { panel.scrollTop = 0; return; }
-      const target = panel.scrollTop + anchor.getBoundingClientRect().top - top;
+      // Hold the row in place unless its details would run off the bottom. For a long
+      // card, stop at the tabs so its heading stays visible and the rest can scroll.
+      let aim = top;
+      if (row) {
+        const bottom = panel.getBoundingClientRect().bottom - 6;
+        const fitTop = bottom - row.offsetHeight - card.offsetHeight;
+        aim = Math.min(top, Math.max(tabs.getBoundingClientRect().bottom + 6, fitTop));
+      }
+      const target = panel.scrollTop + anchor.getBoundingClientRect().top - aim;
       const limit = panel.scrollHeight - panel.clientHeight;
       if (target > 0 && target >= limit) {
         let last = list.lastElementChild;
