@@ -29,6 +29,7 @@ function onPorch(p, site, reconnect) {
   return along >= site.radius && along <= (reconnect ? deck.approach : deck.end) && Math.abs(x * deck.cos - z * deck.sin) <= deck.half;
 }
 
+const isletAt = p => Object.keys(islets).find(name => Math.hypot(p.x - islets[name].x, p.z - islets[name].z) <= islets[name].radius) ?? null;
 const isletOf = zone => zone === "rainforest-under" ? "rainforest" : Object.hasOwn(islets, zone) ? zone : null;
 
 function turn(a, target, now) {
@@ -90,6 +91,12 @@ export function movementAuthority(room, surface) {
     if (nearIslet(a, site) || p.sharedFight || p.duelRec || p.cabinet || p.travel || p.held || p.ko) return;
     const { x, y, z } = site.stop;
     Object.assign(a, { x, y, z, ceiling: y + 3, airUntil: 0, airTop: y, burn: 0, hover: false, dynamic: false, ashore: islet });
+  }
+  // A venue's return seat keeps the place and not how it was reached. One
+  // on an islet counts as its landing until steps have been accepted off it.
+  function returned(p, spot, kept) {
+    p.outsideAnchor = null;
+    return Object.assign(anchor(p, spot), kept, { ashore: isletAt(spot) });
   }
   function stopBurn(a, until) {
     a.fuel = Math.max(0, (a.fuel ?? 1) - (a.burn || 0) * Math.max(0, until - a.at) / (16000 * (a.tank ?? 1)));
@@ -398,8 +405,7 @@ export function movementAuthority(room, surface) {
         a.ceiling += lift * THRUST;
       }
       a.x = p.x; a.y = p.y; a.z = p.z;
-      const landing = a.ashore && islets[a.ashore];
-      if (landing && Math.hypot(a.x - landing.x, a.z - landing.z) > landing.radius) a.ashore = null;
+      if (a.ashore && isletAt(a) !== a.ashore) a.ashore = null;
     }
     if (crossing) capTravel(a);
     a.burn = !a.recovering && a.fuel > 0 ? power : 0;
@@ -488,5 +494,5 @@ export function movementAuthority(room, surface) {
       anchor: [x, y, z, yaw, fuel ?? 1, recovering ? 1 : 0, nextTravel || 0] });
     return result.ok === true;
   }
-  return { anchor, place, restore, ashore, leave, pose, current, onDeck, weapon, depart, settle, finishTurn };
+  return { anchor, place, returned, restore, ashore, leave, pose, current, onDeck, weapon, depart, settle, finishTurn };
 }

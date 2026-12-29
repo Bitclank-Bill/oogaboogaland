@@ -219,12 +219,15 @@ test("regression: the separate Sphere's socket comes home to the Sphere after me
 
 test("rule: coming off an islet grants its public arrival and nothing more", async t => {
   const w = world(t, { ground, arrival, sweep, ray: rockClear }), { stop } = islets.repos;
-  const { room, p, ws } = await w.join(1);
+  w.env.DESTINATION_ARCADE = "1";
+  const { room, p, ws, notes } = await w.join(1);
   const send = msg => room.handleMessage(ws, JSON.stringify(msg));
   const start = { x: 0, y: 0, z: -15, yaw: 0 };
   const visit = () => { send({ t: "zone", name: "repos" }); t.mock.timers.tick(2000); send({ t: "zone", name: "between" }); };
   room.authority.place(p, start, {});
   room.authority.restore(p);
+  await w.settle();
+  const before = notes();
   visit();
   send({ t: "pose", x: 20, y: 0, z: 20, yaw: 0 });
   assert.deepEqual([p.x, p.z], [stop.x, stop.z], "a far claim is refused");
@@ -237,6 +240,17 @@ test("rule: coming off an islet grants its public arrival and nothing more", asy
   send({ t: "pose", ...stop, yaw: 0 });
   assert.equal(room.authority.current(p), false);
   assert.equal(fires(), false, "a pose on the landing itself is no step off it");
+  // Neither a note, a new connection nor a trip to a venue makes the landing theirs.
+  await w.settle();
+  assert.deepEqual(notes(), before, "no note of the landing");
+  assert.ok(await room.authority.depart(p));
+  const back = { id: p.id, seat: p.seat, zone: "outside", body: p.body, ws: p.ws, fuel: 1 };
+  assert.ok(await room.socketHome.move(back, "arcade"));
+  assert.ok(await room.socketHome.move(back, room.islandName));
+  room.authority.restore(back);
+  assert.deepEqual([back.x, back.z], [p.x, p.z]);
+  assert.equal(room.authority.current(back), false);
+  assert.equal(room.authority.weapon(back, { t: "shot", aim: [0, 0] }), false, "nor after a venue");
   // Walking off gives their aim back.
   send({ t: "zone", name: "between" });
   for (let z = stop.z; z > 41; z -= .4) { t.mock.timers.tick(100); send({ t: "pose", x: 0, y: ground(0, z, 4, .3), z, yaw: 0 }); }

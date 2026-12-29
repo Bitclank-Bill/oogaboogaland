@@ -46,7 +46,8 @@ anchor to that islet's public arrival and checks the first pose from there. It n
 uses the page's coordinates, and never does this for a player in a fight. Naming an islet
 therefore grants what the menu does. The separate Sphere's return does the same. Until the
 player's own accepted steps have taken them off the islet they cannot fire or fight, and
-the place is not remembered for a reconnect.
+get no note of the place for a reconnect. A trip to a shared venue does not lift this: its
+return seat keeps the position alone, so one on an islet counts as a landing again.
 
 Going into any other place charges the pack for the thrust up to that moment, stops
 the burn and holds what is left of the coast for the return. Time indoors costs no fuel
