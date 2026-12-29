@@ -269,16 +269,16 @@
     return publish(geometry, { positions, offsets, indices, colors, flags, kinds: faceKinds, columns: fields.done(), colorExtras: extras.done(count), count,
       maxCorners: 4, maxColor: kinds.reduce((most, { color }) => Math.max(most, color.length), 3) });
   };
-  // Faces of a packed mesh as a mesh of their own on the same vertices: the first `count` of `picks` are its face
-  // numbers in order, and `corners`, if any, holds the vertex list of any pick cut to another shape. No face stands as
-  // an object on the way, and the two meshes share one list of kinds. A mesh already chosen from `source` is chosen
-  // again in place, in the arrays it has while they are long enough; its owner first releases what was read from it.
-  const select = (geometry, source, picks, corners = null, count = picks.length) => {
-    const from = storageOf(source), old = storageOf(geometry);
+  // Faces of a packed mesh as a mesh of their own on the same vertices: `picks` are its face numbers in order, and
+  // `corners`, if any, holds the vertex list of any pick cut to another shape. No face stands as an object on the way,
+  // and the two meshes share one list of kinds. A mesh already chosen from `source` is chosen again in place, in the arrays it has while they are long enough; its owner first releases what was read from it.
+  const select = (geometry, source, picks, corners = null) => {
+    const from = storageOf(source), old = storageOf(geometry), count = picks.length;
+    const { offsets: starts, indices: ids, colors: shades, flags: marks, kinds: sorts } = from;
     // Without cuts the source's largest face bounds every choice, so a cursor made for one reads the next.
     let total = 0, maxCorners = corners ? 0 : from.maxCorners;
     for (let n = 0; n < count; n++) {
-      const cut = corners && corners.get(n), size = cut ? cut.length : from.offsets[picks[n] + 1] - from.offsets[picks[n]];
+      const cut = corners && corners.get(n), size = cut ? cut.length : starts[picks[n] + 1] - starts[picks[n]];
       total += size; maxCorners = Math.max(maxCorners, size);
     }
     const room = old && count < old.offsets.length && total <= old.indices.length ? old : null;
@@ -286,11 +286,12 @@
     const colors = room ? room.colors : new Uint8Array(count * 3), flags = room ? room.flags : new Uint8Array(count);
     const kinds = room ? room.kinds : new from.kinds.constructor(count), extras = extrasWriter();
     for (let n = 0, at = 0; n < count; n++) {
-      const face = picks[n], cut = corners && corners.get(n), start = from.offsets[face], size = cut ? cut.length : from.offsets[face + 1] - start;
-      for (let k = 0; k < size; k++) indices[at++] = cut ? cut[k] : from.indices[start + k];
+      const face = picks[n], cut = corners && corners.get(n), start = starts[face], end = starts[face + 1];
+      if (cut) for (let k = 0; k < cut.length; k++) indices[at++] = cut[k];
+      else for (let k = start; k < end; k++) indices[at++] = ids[k];
       offsets[n + 1] = at;
-      for (let k = 0; k < 3; k++) colors[n * 3 + k] = from.colors[face * 3 + k];
-      flags[n] = from.flags[face]; kinds[n] = from.kinds[face];
+      colors[n * 3] = shades[face * 3]; colors[n * 3 + 1] = shades[face * 3 + 1]; colors[n * 3 + 2] = shades[face * 3 + 2];
+      flags[n] = marks[face]; kinds[n] = sorts[face];
       const extra = extraAt(from, face), { values } = from.colorExtras;
       if (extra) extras.set(n, values, extra + 1, values[extra]);
     }

@@ -410,22 +410,30 @@
       }
       for (let floor = 0; floor < 2; floor++) releaseGeometry(lowerFloorGeometry[floor]);
     };
-    // Refills a mutable mesh, released before it, with the faces of `list` whose part is `wanted`.
+    // Deals a list's faces out to mutable meshes, all released before: `meshAt(part)` numbers the mesh a part goes to,
+    // or -1. One pass over the few parts, one to size each mesh's share and one to fill it.
     const chosen = new Uint32Array(Math.max(removable.faces.length, lowerFloor.faces.length));
-    const refill = (geometry, { faces, parts }, wanted) => {
-      let count = 0;
-      for (let i = 0; i < faces.length; i++) if (wanted(parts[i])) chosen[count++] = faces[i];
-      if (packed) { if (count || compact.storageOf(geometry)) compact.select(geometry, canonicalGeometry, chosen, null, count); return; }
-      geometry.faces.length = 0;
-      for (let n = 0; n < count; n++) geometry.faces.push(canonicalGeometry.faces[chosen[n]]);
+    const meshOfPart = new Int8Array(1024), ends = new Uint32Array(8);
+    const deal = ({ faces, parts }, meshes, meshAt) => {
+      for (let part = 0; part < meshOfPart.length; part++) meshOfPart[part] = meshAt(part >>> 8, part & 255);
+      ends.fill(0);
+      for (let i = 0; i < parts.length; i++) { const mesh = meshOfPart[parts[i]]; if (mesh >= 0) ends[mesh + 1]++; }
+      for (let mesh = 1; mesh <= meshes.length; mesh++) ends[mesh] += ends[mesh - 1];
+      // Each share starts where the one before it ends, so filling moves its start up to its end.
+      for (let i = 0; i < parts.length; i++) { const mesh = meshOfPart[parts[i]]; if (mesh >= 0) chosen[ends[mesh]++] = faces[i]; }
+      for (let mesh = 0, from = 0; mesh < meshes.length; from = ends[mesh++]) {
+        const geometry = meshes[mesh], picks = chosen.subarray(from, ends[mesh]);
+        if (packed) { if (picks.length || compact.storageOf(geometry)) compact.select(geometry, canonicalGeometry, picks); continue; }
+        geometry.faces.length = 0;
+        for (const pick of picks) geometry.faces.push(canonicalGeometry.faces[pick]);
+      }
     };
-    const opened = (part) => selected(part >>> 8, part & 255), kept = (part) => !opened(part);
-    const cutOf = cutGeometry.map((_, channel) => (part) => part >>> 8 === channel && opened(part));
+    const roofMeshes = [...cutGeometry, keptGeometry], roofMesh = (channel, station) => selected(channel, station) ? channel : 4;
     // Outside bird's-eye every physical face is present. During a cut,
     // reveal only the prefix whose cover the global scan has consumed, or
     // a local section after its matching roof has become fully transparent.
-    const floorOf = lowerFloorGeometry.map((_, floor) => (part) => part >>> 8 === floor + 2
-      && (!lastActive || (part & 255) < lastLo[floor + 2] || lastFloorOpen[floor] && opened(part)));
+    const floorMesh = (channel, station) => channel >= 2 && (!lastActive || station < lastLo[channel]
+      || lastFloorOpen[channel - 2] && selected(channel, station)) ? channel - 2 : -1;
     const appendPerimeter = (geometry, x, z, edge, y0, y1, color) => {
       const left = paths.origin.x + x * paths.unit, right = left + paths.unit;
       const front = paths.origin.z + z * paths.unit, back = front + paths.unit;
@@ -438,13 +446,12 @@
     };
     const rebuild = () => {
       releaseMutable();
-      refill(keptGeometry, removable, kept);
+      deal(removable, roofMeshes, roofMesh);
+      deal(lowerFloor, lowerFloorGeometry, floorMesh);
       for (let channel = 0; channel < 4; channel++) {
-        refill(cutGeometry[channel], removable, cutOf[channel]);
         perimeterGeometry[channel].verts.length = boundVerts.length;
         perimeterGeometry[channel].faces.length = 0;
       }
-      for (let floor = 0; floor < 2; floor++) refill(lowerFloorGeometry[floor], lowerFloor, floorOf[floor]);
       if (paths) {
         activeCells.fill(0);
         for (let i = 0; i < pathCells.length; i++) {
