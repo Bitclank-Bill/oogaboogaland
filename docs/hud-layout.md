@@ -140,6 +140,8 @@ keeps the island colours.
 
 On small screens the chalkboard reserves room for tools before fitting its 8 by 5 canvas. In phone landscape
 the tools sit beside it. The controller editor scrolls between its header and footer. On narrow portrait screens, both pages keep the live controller diagram. Button mapping also shows the layout picker.
+On touch screens and in small windows the full map's compass turns inside the orientation button,
+keeping the map clear as visitors pan and zoom. The corner radar keeps its own compass.
 The map tabs stay in reach as the panel scrolls. A gold stripe marks the one expanded row in the visible list.
 Details open below the row without resizing the map. If they would be cut off, the list scrolls just enough
 to reveal them while keeping the row below the tabs. Selecting bare ground or a marker can expand the mainland phone sheet.

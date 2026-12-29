@@ -826,11 +826,26 @@
       if (p) lineTo(v, p.x, p.z, INK.track, INK.trackGlow, t, true);
       return guided;
     };
+    // On a phone, panning can put any marker under a compass drawn over the map.
+    // Put the same rotating dial in the orientation button, leaving the radar alone.
+    const compact = window.matchMedia("(max-width: 800px), (max-height: 500px), (pointer: coarse)");
+    const dial = document.createElement("canvas"), orientText = fullOrient.firstChild;
+    dial.width = dial.height = 80;
+    dial.setAttribute("aria-hidden", "true");
+    let dialInk = null;
+    const placeCompass = () => {
+      if (compact.matches) { fullOrient.prepend(dial); dialInk = dial.getContext("2d"); }
+      else { dial.remove(); dialInk = null; }
+    };
     const drawCompass = (v, letterAt, tickAt) => {
-      const g = v.g, k = v.k, cx = v.round ? v.mx : v.w - 44 * k, cy = v.round ? v.my : v.top + 44 * k;
+      const inButton = !v.round && dialInk !== null;
+      const g = inButton ? dialInk : v.g, k = inButton ? 2 : v.k;
+      const cx = inButton ? dial.width / 2 : v.round ? v.mx : v.w - 44 * k;
+      const cy = inButton ? dial.height / 2 : v.round ? v.my : v.top + 44 * k;
+      if (inButton) { g.clearRect(0, 0, dial.width, dial.height); letterAt = 12 * k; }
       const north = Math.atan2(v.cos, -v.sin);
       if (!v.round) {
-        g.beginPath(); g.arc(cx, cy, 30 * k, 0, TAU); g.fillStyle = "rgba(6, 22, 28, 0.72)"; g.fill();
+        g.beginPath(); g.arc(cx, cy, (inButton ? 18 : 30) * k, 0, TAU); g.fillStyle = "rgba(6, 22, 28, 0.72)"; g.fill();
         g.lineWidth = 2 * k; g.strokeStyle = INK.rim; g.stroke();
       }
       g.lineWidth = 1 * k; g.strokeStyle = INK.tick;
@@ -1375,7 +1390,7 @@
     const setOrient = north => {
       northUp = north;
       fullOrient.setAttribute("aria-pressed", String(northUp));
-      fullOrient.textContent = northUp ? "North up" : "Heading up";
+      orientText.nodeValue = northUp ? "North up" : "Heading up";
     };
     // Keep a dialog key's repeats out of the scene even after a click or Escape closes the map.
     const down = new Set(), swallowed = new Set();
@@ -1658,10 +1673,11 @@
       [full, "keydown", onFullKey], [full, "cancel", onFullCancel], [full, "close", onFullClose],
       [fullClose, "click", onCloseButton], [fullCenter, "click", onCenter], [fullOrient, "click", onOrient],
       [fullIn, "click", onFullIn], [fullOut, "click", onFullOut], [cardA, "click", onCardA], [cardB, "click", onCardB], [cardTravel, "click", onTravel],
-      [coarse, "change", placeZoom], [radarSwitch, "click", onSwitch], [tabPlaces, "click", onTabPlaces], [tabPlayers, "click", onTabPlayers], [layersBar, "click", onLayers]
+      [compact, "change", placeCompass], [coarse, "change", placeZoom], [radarSwitch, "click", onSwitch], [tabPlaces, "click", onTabPlaces], [tabPlayers, "click", onTabPlayers], [layersBar, "click", onLayers]
     ];
     for (const [node, type, fn, opts] of listeners) node?.addEventListener(type, fn, opts);
     if (coarse.matches) placeZoom();
+    if (compact.matches) placeCompass();
     showToggle();
 
     return {
@@ -1674,6 +1690,7 @@
       dispose() {
         closeFull();
         observer.disconnect();
+        dial.remove();
         if (coarse.matches) expand.after(zoomIn, zoomOut);
         radar.compass = wide.compass = null;
         for (const [node, type, fn, opts] of listeners) node?.removeEventListener(type, fn, opts);
