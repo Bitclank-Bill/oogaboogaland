@@ -953,7 +953,10 @@
         for (const row of rooms) {
           const door = doors.get(row.key), room = door?.room;
           if (!room || !unified && door.originalRoom) continue;
-          const interiors = preview || !!(BL.net.state.interiors && row.revision && !row.expiresAt && !row.revoked);
+          // A poll during a brief dropout must not rebuild the same study
+          // under its sitter. The session still requires fresh permissions.
+          const connected = BL.net.state.interiors || BL.bedroomUse.recovering || BL.bedroomMedia.recovering;
+          const interiors = preview || !!(connected && row.revision && !row.expiresAt && !row.revoked);
           const signature = JSON.stringify(row) + (interiors ? ":interactive" : ""), old = sites.get(room);
           const interior = interiorOf(row);
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),

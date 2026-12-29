@@ -3,11 +3,33 @@
 (() => {
   "use strict";
   const BL = window.BL, sessions = new Map(), homes = [];
-  let serial = 0, host = 0, nextHome = 0;
+  let serial = 0, host = 0, nextHome = 0, returning = null, deadline = 0, timer;
   const receive = frame => sessions.get(frame.key)?.receive(frame);
   const reset = (hidden = false) => {
-    for (const session of sessions.values()) session.clear(hidden);
+    for (const session of sessions.values()) if (!hidden || session !== returning) session.clear(hidden);
     host = 0;
+  };
+  // Keep only the pose of the one confirmed study sitter. No permission,
+  // furniture action or pending request carries across a socket change.
+  const hold = () => {
+    // Losing another socket invalidates the read, never extends the hold.
+    if (returning) returning.clear(true);
+    reset(true);
+    for (const session of sessions.values()) if (session.held >= 0 && !returning) {
+      returning = session;
+      deadline = Date.now() + 12000;
+      timer = setTimeout(() => session.clear(), 12000);
+    }
+  };
+  const finish = ok => {
+    clearTimeout(timer);
+    returning = null;
+    BL.bedroomMedia?.seatConfirmed(ok);
+  };
+  const resume = same => {
+    if (!returning) return;
+    if (!same || Date.now() >= deadline) returning.clear(false, same);
+    else returning.request(-1, false);
   };
   const reportHomes = (now, beds, revision) => {
     const state = BL.net.state;
@@ -32,16 +54,17 @@
     const taken = new Float64Array(22);
     let ready = false, operate = false, home = false, version = 0, slot = 0, pending = null, held = -1;
     let clock = 0, next = 0, until = 0, inside = false;
-    const release = () => {
-      if (held >= 0 || pending?.i >= 13) BL.net.interior({ t: "interior", i: -2, key });
+    const release = (notify = true) => {
+      if (returning === api) finish(false);
+      if (notify && (held >= 0 || pending?.i >= 13)) BL.net.interior({ t: "interior", i: -2, key });
       if (held >= 0) taken[held] = 0;
       held = -1;
     };
-    const clear = (hidden = false) => {
+    const clear = (hidden = false, notify = true) => {
       // Keep only a confirmed beanbag. Forget even an in-flight renewal so
       // the first visible step checks the seat against a fresh snapshot.
       if (!hidden || !study || held !== 17 && held !== 18) {
-        release();
+        release(notify);
         revoke();
       }
       if (ready) suspend();
@@ -69,6 +92,7 @@
       // A restored layout can keep its public revision but restart at
       // version zero. Only a new read can confirm which claims survived.
       if (msg.refresh) {
+        if (returning === api) { clear(); return; }
         if (pending?.i >= 13) release();
         if (ready) suspend();
         pending = null;
@@ -96,6 +120,10 @@
       if (!ready || msg.slot !== undefined && slot !== msg.slot) return;
       taken.fill(0);
       for (const [i, id] of msg.taken) taken[i] = id;
+      if (returning === api) {
+        if (Date.now() >= deadline || taken[held] !== BL.net.state.selfId) { clear(); return; }
+        finish(true);
+      }
       if (held >= 0 && taken[held] !== BL.net.state.selfId) { held = -1; revoke(); }
       const fresh = msg.version >= version;
       if (fresh) version = msg.version;
@@ -109,6 +137,10 @@
     };
     const step = (dt, near, within) => {
       clock += dt;
+      if (returning === api) {
+        if (!near || Date.now() >= deadline) clear();
+        return;
+      }
       if (within !== inside) {
         inside = within;
         next = 0;
@@ -131,5 +163,6 @@
     return api;
   };
   const requestReport = () => { host = 0; };
-  BL.bedroomUse = { create, receive, reset, reportHomes, requestReport };
+  BL.bedroomUse = { create, receive, reset, reportHomes, requestReport, hold, resume,
+    get recovering() { return !!returning; } };
 })();
