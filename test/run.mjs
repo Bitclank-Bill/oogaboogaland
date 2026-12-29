@@ -57614,6 +57614,29 @@ const fogVeilChecks = BL => {
       && byShape(pic.cutout) && byShape(pic.alpha) && pic.opaque.fog.length === 1 && halfIn(pic.opaque.fog[0]) && pic.opaque.over.length === 0, JSON.stringify(pic));
 };
 
+// regression: a mesh that keeps the steps between its points had them made again inside a Canvas 2D frame after every
+// collection, 28 of Valhodl's at once (40 ms), since that renderer reads them each frame and held none.
+const keptPointsChecks = async BL => {
+  setFlagsFromString("--expose-gc");
+  const C = BL.compactGeometry, S = BL.scene, noop = () => {}, fills = [], gc = runInNewContext("gc"), made = { drawn: 0, control: 0 };
+  // A weak reference lets go only between jobs.
+  const collect = async () => { for (let i = 0; i < 3; i++) { await new Promise(r => setTimeout(r, 0)); gc(); } };
+  const make = () => Float32Array.of(-2, -2, 0, 2, -2, 0, 2, 2, 0, -2, 2, 0);
+  const wall = name => { const spread = () => { made[name]++; return make(); }; spread.byteLength = 13;
+    return C.packQuads({ lines: [] }, { positions: make(), spread, kinds: [{ color: [229, 66, 50], emissive: 0 }], kind: new Uint16Array(1), most: 1 }); };
+  const ctx = { ...document.createElement("canvas").getContext("2d"), canvas: { width: 64, height: 48 }, save: noop, restore: noop, clip: noop, transform: noop, setTransform: noop, fillStyle: "", fill() { fills.push(this.fillStyle); }, fillRect: noop };
+  const scene = S.createNode(), camera = S.createCamera({ fov: 60, near: .1, far: 200 }), control = wall("control"), rows = [];
+  camera.position = { x: 0, y: 0, z: 0 }; camera.target = { x: 0, y: 0, z: -1 };
+  S.addChild(scene, S.createNode({ geometry: wall("drawn"), position: { x: 0, y: 0, z: -8 } }));
+  const R = BL.canvasRenderer.createRenderer({ width: 0, height: 0, style: {}, getContext: () => ctx }, { width: 64, height: 48 });
+  const frame = () => { fills.length = 0; R.render(scene, camera, { clear: [0, 0, 0] }); rows.push([fills.length, made.drawn]); };
+  frame();
+  for (let i = 0; i < 2; i++) { await collect(); frame(); }
+  const undrawn = control.verts.length;
+  R.dispose();
+  record("canvas 2d kept points: a mesh that keeps only its steps is drawn frame after frame without its points being made again, though a collection takes an undrawn one's", undrawn === 12 && made.control === 1 && rows.every(([drawn]) => drawn > 0) && rows[0][1] === rows[2][1], JSON.stringify({ rows, made }));
+};
+
 // Rule: exterior dressing must preserve the exact support surface and usable routes at every tier.
 // rule: the visitor hears only their own Ooga's footsteps (#181): one on each foot plant of the driven Ooga's walk,
 // none standing, in the air, on a ladder or afloat, and none for an Ooga it does not drive.
@@ -71352,6 +71375,7 @@ const unitChecks = async () => {
   walletShareChecks(BL);
   footstepChecks(BL);
   farmerChecks(BL);
+  await keptPointsChecks(BL);
   fogVeilChecks(BL);
   await voiceAloneChecks();
   await voiceFailureChecks();
