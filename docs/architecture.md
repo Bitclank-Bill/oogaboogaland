@@ -170,7 +170,11 @@ from the opening and fades over eight metres. Gate transmission, master
 volume, laptop volume and mute apply before playback. Shared audio stays
 outside the outgoing soundscape mix. Fullscreen uses the host's muted
 video or the viewer's received canvas. YouTube uses its own player and audio.
-Leaving disposes the tracks, contexts, player and subscriptions.
+The host keeps one capture and subscription throughout HQ and its basement.
+A floor change preserves the session through the current watch deadline.
+Delivery waits for the first accepted pose on the new floor. Visitors still
+need admission for video and an open path for nearby sound. Leaving both
+HQ floors disposes the host’s tracks, contexts, player and subscriptions.
 
 ### Go Live pilot
 
