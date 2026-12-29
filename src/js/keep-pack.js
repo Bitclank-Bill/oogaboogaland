@@ -18,13 +18,14 @@
   // A mesh that changes as it is drawn, or one of a character's (the crew's own systems read those), stays plain.
   const heavy = (g) => g.faces.length > LEAST && !g.dynamic && !g.characterPart && !BL.compactGeometry.storageOf(g);
   const gather = (node, seen, skip) => {
-    if (node === skip) return seen;
+    if (skip && skip.includes(node)) return seen;
     const g = node.geometry;
     if (g && g.faces && heavy(g)) seen.add(g);
     for (const c of node.children) gather(c, seen, skip);
     return seen;
   };
-  // `skip`: a branch whose meshes are edited in place, left as it is.
+  // `skip`: branches left as they are, their meshes edited in place or their points wanted exact (packed ones are
+  // single precision).
   const steps = function* (root, slice, skip = null) {
     const C = BL.compactGeometry;
     if (!C || !C.enabled || BL.keepSnapshot?.busy) return;
