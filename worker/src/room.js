@@ -2220,7 +2220,7 @@ export class Room extends DurableObject {
     if (this.hq && msg.t === "hub") {
       p.inHub = msg.on;
       this.electBedReporter();
-      if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
+      if (!msg.on) { interiors.presence(this, p); outlook.leave(this, p); }
       return;
     }
     if (this.venue && !(this.hq && HQ_MESSAGES.has(msg.t)) && !VENUE_MESSAGES.has(msg.t) && !(this.venue === "timechain-sphere" && msg.t === "door") &&
@@ -2372,7 +2372,7 @@ export class Room extends DurableObject {
       p.crew = crew;
       if (msg.on === p.inHub && sameCrew) return;
       p.inHub = msg.on;
-      if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
+      if (!msg.on) { interiors.presence(this, p); outlook.leave(this, p); }
       tessQueue.presence(this, p);
       this.electHost();
       // A page arriving on the island catches up with the NPCs at once rather than at the next frame.
@@ -2383,7 +2383,8 @@ export class Room extends DurableObject {
       p.visible = msg.on;
       if (this.hq) this.electBedReporter();
       if (this.petHomes) equipmentRoom.pose(this, p);
-      if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
+      interiors.presence(this, p);
+      if (!msg.on) outlook.leave(this, p);
       tessQueue.presence(this, p);
       this.inspect.event("visible", p, { visible: msg.on });
       block.visibility(this, p);
@@ -4681,7 +4682,7 @@ export class Room extends DurableObject {
     this.expireDoors(now);
     outlook.settle(this, now);
     for (const p of this.players.values()) {
-      if (p.interior?.until <= now) interiors.leave(this, p);
+      if (interiors.expired(p.interior, now)) interiors.leave(this, p);
       // The mainland motion publisher doesn't visit idle players off the rim.
       if (p.zone === "between") this.authority?.settle(p, now);
     }

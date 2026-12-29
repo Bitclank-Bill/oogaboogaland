@@ -1809,15 +1809,16 @@
     // The wardrobe may share this account with an island tab; it owns no room or voice connection.
     if (new URLSearchParams(location.search).get("scene") === "studio") return;
     traceConnection("visibility");
+    // Tell the room the tab is hidden before withdrawing from hub duties.
+    // On return restore the hub first, so it can distinguish a scene exit.
+    if (document.hidden) sendVisible();
     sendHub();
-    sendVisible();
     if (document.hidden) {
       keepPlace();
-      // The director stops frames here. Drop the same holds as the island
-      // before another player can take the seat, book or bunk.
-      if (state.interiors) BL.bedroomUse.reset();
+      if (state.interiors) BL.bedroomUse.reset(true);
       return;
     }
+    sendVisible();
     touched();
     setIdle(false);
     if (state.room === "paused") rejoin();

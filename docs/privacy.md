@@ -107,7 +107,8 @@ No history or identity of the person operating a furnishing is stored there.
 The room holds a player's current seat, book or bed on their socket, including
 its attachment across hibernation. Nearby players receive occupied positions
 and the corresponding island player IDs. Only the requesting player gets their
-own permission result. Leaving or disconnecting releases the position.
+own permission result. A study beanbag stays occupied while the connected
+player switches tabs. Leaving or disconnecting releases the position.
 Offline interaction changes last only for the local visit.
 
 Only when all claimable bedrooms are claimed does the room service compare
