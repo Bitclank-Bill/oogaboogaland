@@ -5603,8 +5603,8 @@ const characterSourceFor = async (handle) => {
 // Every file in src/characters/ must register once and build a whole Ooga, so a
 // new contributor is covered without editing this suite.
 const characterChecks = async () => {
-  const context = { window: {}, URLSearchParams, location: { search: "" } };
-  for (const name of CONTRIBUTOR_SOURCES) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  const context = { window: { location: { search: "" } }, URLSearchParams, location: { search: "" } };
+  for (const name of ["compact-geometry", ...CONTRIBUTOR_SOURCES]) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const BL = context.window.BL, all = BL.characters.all(), hooks = ["torso", "club", "gear", "skull", "crown", "hat", "hatNodes", "eyes", "mark", "hatY", "headgear", "extras", "tint", "refine", "model"], mirrorGeometries = new Set();
   // `hatY` placed the loot crates' swag hats; nothing calls it now, and a file that still defines it builds the same.
   const collect = node => {
@@ -5630,12 +5630,20 @@ const characterChecks = async () => {
     for (const geo of geometries) mirrorGeometries.add(geo);
     for (const weapon of Object.values(rebuilt.skins)) for (const skin of Object.values(weapon)) mirrorGeometries.add(skin);
     const palette = [...geometries].every(geo => geo.faces.every(face => face.color && face.color.length === 3 && face.color.every(Number.isFinite)));
+    // Every fixed mesh of a finished Ooga, built here or restored, is held packed: its loose faces cost a phone about
+    // 15 MB across the island's crew. A jointed body's arms stay plain, since each clone welds its own elbows from them.
+    const bends = BL.oogaRig?.jointed(rebuilt.parts) ? ["armR", "armL", "forearmR", "forearmL"].map((key) => rebuilt.parts[key].geometry) : [];
+    for (const weapon of Object.values(rebuilt.skins)) for (const skin of Object.values(weapon)) geometries.add(skin);
+    (function skins(node) { if (node.skins) for (const skin of Object.values(node.skins)) geometries.add(skin); node.children.forEach(skins); })(rebuilt.root);
+    const loose = [...geometries].filter((geo) => geo.faces.length && !geo.dynamic && !bends.includes(geo) && !BL.compactGeometry.storageOf(geo)).length;
     BL.models.release("character-rebuild", []); BL.models.setScope(null);
-    return { palette, handle: c.handle, joined: c.joined > 1.7e9 && c.joined < 4e9, built: m.headOpen.faces.length > 0 && m.headClosed.faces.length > 0 && m.headOpen !== m.headClosed,
+    return { loose, bends: bends.length > 0, baked: !!rebuilt.template?.baked, palette, handle: c.handle, joined: c.joined > 1.7e9 && c.joined < 4e9, built: m.headOpen.faces.length > 0 && m.headClosed.faces.length > 0 && m.headOpen !== m.headClosed,
       parts: ["legR", "legL", "torso", "armR", "armL", "head", "club", "gun"].every((key) => m.parts[key]), hooks: Object.keys(c.dress || {}).every((key) => hooks.includes(key) && (c.baked && !c.source ? c.dress[key] === true : typeof c.dress[key] === "function")),
       tint, voice: !c.voice || typeof c.voice.poke === "string" && Array.isArray(c.voice.idle),
       display: c.display === undefined || typeof c.display === "string" && !!c.display.trim() && c.display.length <= 39 };
   });
+  record("characters: a finished Ooga's fixed meshes are all packed, built or restored, but for arms its clones weld", rows.every((row) => !row.loose) && rows.some((row) => row.baked) && rows.some((row) => !row.baked),
+    JSON.stringify(rows.filter((row) => row.loose).map((row) => [row.handle, row.loose])) + ` jointed ${rows.filter((row) => row.bends).length}, restored ${rows.filter((row) => row.baked).length} of ${rows.length}`);
   const unique = new Set(all.map((c) => c.handle.toLowerCase())).size === all.length;
   const ordered = all.every((c, i) => !i || all[i - 1].joined <= c.joined);
   record("characters: every src/characters file registers one handle, builds a whole Ooga and uses only known hooks", rows.length === CHARACTER_FILES.length && CAST === BL.contributors.roster.length && unique && ordered && rows.every((r) => r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette), JSON.stringify(rows.filter((r) => !(r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette))));
