@@ -66,9 +66,17 @@ export function movementAuthority(room, surface) {
     const a = anchor(p);
     if (from) a.turnTarget = null;
     if (from && from !== "outside") {
-      const islet = p.zone === "between" ? isletOf(from) : null;
-      if (islet) ashore(p, islet);
-      else a.islet = null;
+      const islet = isletOf(from), now = Date.now();
+      // The coast left at the door runs on from here.
+      if (a.coast !== undefined) a.airUntil = now + a.coast;
+      if (islet && p.zone === "between") ashore(p, islet);
+      else {
+        // Map travel off an islet leaves no crossing to settle the burn it was entered on.
+        if (a.left !== undefined) stopBurn(a, a.left);
+        a.islet = null;
+        a.at = Math.max(a.at, a.left ?? 0);
+      }
+      a.coast = a.left = undefined;
     }
     p.x = a.x; p.y = a.y; p.z = a.z; p.yaw = a.yaw;
   }
@@ -81,27 +89,34 @@ export function movementAuthority(room, surface) {
     a.islet = islet;
     if (nearIslet(a, site) || p.sharedFight || p.duelRec || p.cabinet || p.travel || p.held || p.ko) return;
     const { x, y, z } = site.stop;
-    Object.assign(a, { x, y, z, ceiling: y + 3, airUntil: 0, airTop: y, burn: 0, hover: false, dynamic: false, armed: Date.now() + 500 });
+    Object.assign(a, { x, y, z, ceiling: y + 3, airUntil: 0, airTop: y, burn: 0, hover: false, dynamic: false, ashore: islet });
   }
-  // Nothing burns the pack while its pilot is elsewhere. Charge it to the
-  // moment they leave. A crossing onto an islet settles this on return.
-  function leave(p, zone) {
-    const a = anchor(p), islet = isletOf(zone), now = Date.now();
-    if (islet && nearIslet(a, islets[islet])) return;
-    a.fuel = Math.max(0, (a.fuel ?? 1) - (a.burn || 0) * Math.max(0, now - a.at) / (16000 * (a.tank ?? 1)));
+  function stopBurn(a, until) {
+    a.fuel = Math.max(0, (a.fuel ?? 1) - (a.burn || 0) * Math.max(0, until - a.at) / (16000 * (a.tank ?? 1)));
     a.burn = 0;
     a.hover = false;
+  }
+  // Nothing burns the pack while its pilot is elsewhere, and nothing
+  // falls. Charge the pack to the moment they leave and hold the rest of
+  // the coast for the return. A crossing onto an islet settles there.
+  function leave(p, zone) {
+    const a = anchor(p), islet = isletOf(zone), now = Date.now();
+    if (islet && nearIslet(a, islets[islet])) { a.left = now; return; }
+    stopBurn(a, now);
+    if (a.airUntil) a.coast = a.airUntil - now;
     a.at = Math.max(a.at, now);
   }
   function matches(p) {
     const a = p.outsideAnchor;
     return !!a && !inHQ(a) && p.x === a.x && p.y === a.y && p.z === a.z && p.yaw === a.yaw;
   }
+  // Someone put on an islet's landing (`ashore`) is nowhere to fight or be
+  // remembered until their own accepted steps have taken them off it.
   function current(p) {
-    return p.zone === "outside" && matches(p);
+    return p.zone === "outside" && matches(p) && !p.outsideAnchor.ashore;
   }
   function onDeck(p) {
-    return p.zone === "between" && matches(p) && supported(p.x, p.y, p.z) === 1;
+    return p.zone === "between" && matches(p) && !p.outsideAnchor.ashore && supported(p.x, p.y, p.z) === 1;
   }
   // Older pages ignore turn retries off the mainland. Spend the same
   // turn budget on the Room's snapshots until the last heading is reached.
@@ -129,6 +144,7 @@ export function movementAuthority(room, surface) {
     const point = surface.arrival?.(name, a);
     if (!point || inHQ(point)) return false;
     a.x = point.x; a.y = point.y; a.z = point.z; a.yaw = point.yaw;
+    a.ashore = null;
     a.at = a.turned = now;
     a.nextTravel = now + 1500;
     a.armed = now + 500;
@@ -264,6 +280,7 @@ export function movementAuthority(room, surface) {
     if (abyss) {
       const spawn = spawnPoint(p.id % 8);
       a.x = spawn.x; a.y = 0; a.z = spawn.z; a.yaw = spawn.yaw;
+      a.ashore = null;
       a.airUntil = a.burn = 0;
       a.hover = false;
       a.turnTarget = null;
@@ -381,6 +398,8 @@ export function movementAuthority(room, surface) {
         a.ceiling += lift * THRUST;
       }
       a.x = p.x; a.y = p.y; a.z = p.z;
+      const landing = a.ashore && islets[a.ashore];
+      if (landing && Math.hypot(a.x - landing.x, a.z - landing.z) > landing.radius) a.ashore = null;
     }
     if (crossing) capTravel(a);
     a.burn = !a.recovering && a.fuel > 0 ? power : 0;
