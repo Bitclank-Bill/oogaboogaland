@@ -113,18 +113,24 @@
     // The owner frames the picture sent to both room displays and guests.
     // Fullscreen fit below is a local choice and never changes that picture.
     const framing = element(body, "section");
+    const caption = element(framing, "strong", "Shared picture");
+    caption.className = "sound-mixer-here";
+    caption.id = "bedroom-framing";
+    const modes = element(framing, "div");
+    modes.className = "bedroom-framing";
+    modes.setAttribute("role", "group");
+    modes.setAttribute("aria-labelledby", caption.id);
     let fill = true;
-    const sizing = button(framing, "", () => {
-      fill = !fill;
-      sizePicture();
-    });
+    const fitMode = button(modes, "Fit", () => { fill = false; sizePicture(); });
+    const fillMode = button(modes, "Fill", () => { fill = true; sizePicture(); });
     const sizePicture = () => {
-      sizing.textContent = fill ? "Fit picture for everyone" : "Fill screen for everyone";
+      fitMode.setAttribute("aria-pressed", String(!fill));
+      fillMode.setAttribute("aria-pressed", String(fill));
       zoom.row.hidden = !fill;
       tab.crop.set(fill, fill ? zoom.input.valueAsNumber / 100 : 1);
     };
     const zoom = slider(framing, "Zoom", 100, 200, 100, sizePicture);
-    zoom.label.textContent = "Zoom for everyone";
+    zoom.input.setAttribute("aria-label", "Shared picture zoom");
     // The host can show the source directly, without baking the desk's
     // 16:9 padding into fullscreen. The video stays muted in both views.
     const viewer = element(stage, "div");
@@ -329,7 +335,8 @@
           }
           tab.volume(volume.input.valueAsNumber / 100);
           if (media.audio) tab.startAudio();
-          else note(owner ? "Sharing video only. To include sound, share again and enable audio if offered." : "The host is sharing video only.");
+          else if (owner) note("Sharing video only. To include sound, share again and enable audio if offered.");
+          else BL.hud.toast("The host is sharing video only.");
         } else if (media?.op === "youtube") {
           youtube = BL.bedroomYoutube.create(stage, media, at);
           if (projector) projector.nativePlayer = true;

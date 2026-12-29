@@ -51,7 +51,7 @@ When the island tab is hidden, a background clock keeps sending frames, checking
 
 **Brief dropouts.** Your Ooga stays seated while the room rechecks your beanbag. Sharing pauses and the bar shows **Reconnecting…**. If the same session returns, the room confirms your seat if seated and checks your desk again before sharing resumes. The browser keeps the existing capture open for at most 12 seconds from the last room reply. **Stop sharing** still works during the pause. If the source stops, your session changes, permission is lost or recovery times out, choose **Share screen** again.
 
-**Fit picture for everyone** keeps the edges of a window or display visible, including when the browser leaves the source type unspecified. Recognized tabs start in **Fill screen for everyone** mode. For movies, fullscreen the source video and let its controls fade. Fill trims stable black bars without stretching. The owner can adjust **Zoom for everyone** or switch back to fit. Everyone sees the same framing on the laptop and projector. The whole source remains captured even when cropped.
+**Shared picture** changes what everyone sees on the laptop and projector. **Fit** shows the whole picture and is the default for a window, display or unknown source. Recognized tabs start in **Fill**, which trims stable black bars without stretching and reveals **Zoom**. For movies, fullscreen the source video and let its controls fade. The browser still captures the whole source when cropped.
 
 **Fullscreen for me** uses the host’s original capture or the visitor’s received picture. Move the pointer to the bottom to switch between **Fit picture** and **Fill screen** locally. Press Escape to return.
 
