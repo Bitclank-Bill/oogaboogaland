@@ -24829,7 +24829,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         return { ok: true, json: async () => data };
       };
       await access.show("tester", true);
-      const [lock, pane, dnd, suspend, away, knocks] = access.panel.querySelectorAll(".ui-switch");
+      const [lock, pane, dnd, away, suspend, knocks] = access.panel.querySelectorAll(".ui-switch");
       const settings = lock.closest("details"), guests = access.panel.querySelector(".bedroom-guests");
       const folded = !settings.open && settings.contains(knocks) && !guests.open;
       settings.querySelector("summary").click();
@@ -26315,13 +26315,30 @@ const blockPoses = { name: "block modelled poses", why: "regression: old straigh
       const pet = owner.pet.jet, fill = pet.jetFuel;
       const matched = pet.visible && fill.visible && fill.scale.y === owner.jet.jetFuel.scale.y && fill.scale.y === .5;
       sim.fuel = 0; update(0, 0);
-      return { rows, pet: { matched, empty: !fill.visible && !owner.jet.jetFuel.visible } };
+      const empty = !fill.visible && !owner.jet.jetFuel.visible;
+      // The field has its own companion rig. Give this seat a live player's equipment stream.
+      const E = BL.equipment, supported = E.state.supported, id = 930006;
+      try {
+        E.state.supported = true;
+        owner.playerId = id;
+        E.receive({t:"equipment", id, revision:1, trip:1, selection:null});
+        update(0, 0);
+        const hidden = !owner.pet.node.visible;
+        E.receive({t:"equipment", id, revision:2, trip:-2, selection:null});
+        update(0, 0);
+        return { rows, pet: { matched, empty, hidden, recalled: owner.pet.node.visible } };
+      } finally {
+        E.receive({t:"equipment", kind:"remove", ids:[id]});
+        E.state.supported = supported;
+        delete owner.playerId;
+      }
     } finally { S.update = update; D.showBoard(); }
   })()`);
   record("block modelled poses: regular, slim and wide Oogas grip every weapon and both Golden AKs, and their trophy rests on their raised fists", rows.filter(r => !r.zip && !r.jet).length === 27 && rows.filter(r => !r.zip && !r.jet).every(r => r.trophy ? r.gap < .03 : r.visible && r.modelled && r.own && r.gap < .001), JSON.stringify(rows));
   record("block modelled poses: both fists meet the zipline bar even while crouch is held, weapons are stowed, and letting go restores each Ooga's hip", rows.filter(r => r.zip).length === 3 && rows.filter(r => r.zip).every(r => r.gap < .001 && r.restored && r.hiddenGuns), JSON.stringify(rows.filter(r => r.zip)));
   record("block modelled jetpacks: regular, slim and wide Oogas carry a pack seated on their back and a flying pet matches its owner's tank",
     pet.matched && pet.empty && rows.filter(r => r.jet).length === 3 && rows.filter(r => r.jet).every(r => r.attached && r.gap < .001 && r.fuel && r.fit), JSON.stringify({ pet, packs: rows.filter(r => r.jet) }));
+  record("regression: a live Block Frenzy seat hides and recalls its flying pet", pet.hidden && pet.recalled, JSON.stringify(pet));
 } };
 // The live tally in the page: a staged pickup and capture through the real sim, read back off the panel, the held
 // board and the middle of the screen.
@@ -75235,13 +75252,13 @@ const equipmentAppChecks = async () => {
         E.applyRemote(peer,72,track);E.applyRoster(track);
         const remote=BL.characterEquipment.size(track)===115 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(item.id)};
         E.receive({t:"equipment",kind:"roster",away:["w-s-bitcoin","getfoxy"]});
-        E.receive({t:"equipment",kind:"remove",ids:[72]});E.applyRoster(track);
+        E.receive({t:"equipment",kind:"remove",ids:[72]});E.applyRemote(peer,72,track);E.applyRoster(track);
         const away=BL.characterEquipment.size(track)===110 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(helmet.item)};
         const native=BL.models.caveman(BL.contributors.traitsFor("getfoxy"));
         E.applyRoster(native);
-        const absent=track.petAway && native.petAway;
-        E.receive({t:"equipment",kind:"roster",away:[]});E.applyRoster(track);E.applyRoster(native);
-        const recalled=!track.petAway && !native.petAway;
+        const absent=track.petAway && native.petAway && peer.petAway;
+        E.receive({t:"equipment",kind:"roster",away:[]});E.applyRemote(peer,72,track);E.applyRoster(track);E.applyRoster(native);
+        const recalled=!track.petAway && !native.petAway && !peer.petAway;
         E.clear(peer);E.clear(native);
         return {offline,local,remote,away,absent,recalled};
       } finally {stop();E.clear(track);}
@@ -75249,6 +75266,36 @@ const equipmentAppChecks = async () => {
     record("contract: a named outfit saves separately and the roster follows public, local and remote equipment",
       writes.length === beforeOutfits && personal.outfits[1].name === "Second" && isDeepStrictEqual(personal.outfits[1].selection, straw)
       && isDeepStrictEqual(personal.outfits[1].wardrobe?.pet, pet) && Object.values(tracks).every(Boolean), JSON.stringify({tracks,personal}));
+    const follower = await b.evaluate(`(() => {
+      const E=BL.equipment, pool=BL.remotePlayers.create({root:BL.scene.createNode(),visible:()=>true});
+      const id=73, rec={id,login:"timechainb",body:"timechainb",zone:"outside",x:0,y:0,z:0,yaw:0,jet:0,weapon:0};
+      const visible=()=>{pool.update(1/60);return pool.body(id).pet.node.visible;};
+      const row={t:"equipment",id,revision:1,trip:1,selection:null};
+      try {
+        BL.net.remotes.set(id,rec);
+        const following=visible();
+        const rows=Array.from({length:62},(_,i)=>({id:100+i,revision:0,selection:null}));
+        E.receive({t:"equipment",kind:"snapshot",rows:[...rows,row]});
+        const hidden=!visible();
+        E.receive({...row,revision:2,trip:-2});
+        const recalled=visible();
+        E.receive(row);
+        const ordered=visible();
+        E.receive({...row,revision:3,trip:3});
+        const live=!visible();
+        E.receive({t:"equipment",kind:"remove",ids:[id]});
+        rec.outsidePeer=true;
+        E.receive({...row,t:"outside-equipment",revision:4,trip:4});
+        E.receive({t:"equipment",kind:"snapshot",rows:[]});
+        const outside=!visible();
+        E.receive({...row,t:"outside-equipment",revision:5,trip:-5});
+        return {following,hidden,recalled,ordered,live,outside,back:visible()};
+      } finally {
+        BL.net.remotes.delete(id);pool.dispose();E.receive({t:"equipment",kind:"snapshot",rows:[]});
+      }
+    })()`);
+    record("regression: a stationary remote Ooga's pet follows Hide and Show in a full home and across homes",
+      Object.values(follower).every(Boolean), JSON.stringify(follower));
     // Studio has no room connection. Even on the same repo head, a new
     // publication must load into the clean view after discarding a preview.
     personal.characters[0].digest = await b.evaluate(`(async () => {
