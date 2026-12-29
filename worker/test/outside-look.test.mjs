@@ -129,6 +129,7 @@ test("contract: health, a raised hand and a hat's revision round-trip beside any
   }
   // In bed the drawing stays private, and the rest is what they would show anywhere.
   assert.deepEqual(readLook(outsideLook(player(1, { ...most, r: [1, 1, 0, 0, 0, 0] }))), { status: said });
+  assert.deepEqual(readLook(outsideLook(player(1, { ...most, body: "gorilla:b" }))), { status: said }, "a gorilla with no pose yet");
   // With no room for both, the drawing goes and the hand is a plain one.
   const full = outsideLook(player(1, { ...most, handEmoji: "a".repeat(32) }), "byzantine-keep.hbeneath");
   assert.ok(full.length <= 255);

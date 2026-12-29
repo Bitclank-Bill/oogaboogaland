@@ -199,6 +199,16 @@ test("regression: a page learns how far a player on another home is across a cro
   assert.deepEqual(steps().at(-1), [null, 0]);
 });
 
+test("regression: a gorilla standing still since it arrived still says how far it is across a crossing (#2015)", async t => {
+  const w = world(t), a = await w.join(1), b = await w.join(2);
+  b.p.body = "gorilla:b"; b.room.motion.changed(b.p);
+  a.zone("disc"); a.pose(1, 0, 40);
+  b.pose(2, 0, 40); b.zone("disc"); b.say({ t: "blend", to: "disc", k: 20 });
+  assert.equal(b.p.g, null);
+  await w.until(() => a.ws.sent.some(m => m.outside?.add.some(p => p.id === 2 && p.blendK === 20) || m.t === "blend" && m.id === 2 && m.k === 20), "its crossing");
+  assert.ok(a.others().has(2));
+});
+
 test("rule: a player who leaves a land is gone from it at once, and arrives only where they next stand", async t => {
   const w = world(t), a = await w.join(1), b = await w.join(2);
   for (const p of [a, b]) { p.zone("outside"); p.pose(p.id, 0, 30); p.zone("byzantine-keep"); p.pose(p.id, 0, 40); }

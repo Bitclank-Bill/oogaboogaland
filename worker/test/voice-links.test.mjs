@@ -905,6 +905,48 @@ test("regression: players on different homes hear each other in every land as in
   assert.deepEqual([...one.room.voicePlan().get(1)], []);
 });
 
+test("regression: a speaker refused at a doorway leaves the page's list and is named in the pull's answer, costing no other voice (#2015)", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const one = await harness(), two = await harness(), routes = new Map();
+  const ws = await one.join(1, "a");
+  await two.join(2, "b"); await two.join(3, "c");
+  const rooms = new Map([["island:1", one.room], ["island:2", two.room]]);
+  const env = { ENVIRONMENT: "staging", SITE_VOICE: "1", ROOM: { getByName: key => rooms.get(key) || { linkViewOf: async () => ({ linked: [] }), linkRevision: async () => 1 } } };
+  for (const [name, room] of rooms) {
+    room.env = env;
+    room.ctx.id = { name };
+    room.roster = { voices: () => routes, changed() {} };
+  }
+  const share = () => {
+    for (const [name, room] of rooms) for (const x of room.players.values())
+      routes.set(x.id, { ...room.siteVoiceSummary(x), id: x.id, source: name, zone: x.zone });
+  };
+  const p = one.room.players.get(1), q = two.room.players.get(2), r = two.room.players.get(3);
+  p.voice = { sub: "rx", mids: {} };
+  q.voice.pub = "tx2"; r.voice.pub = "tx3";
+  one.room.sfu.newTracks = async (_, { tracks }) => ({ tracks: tracks.map((x, i) => ({ ...x, mid: String(i) })), requiresImmediateRenegotiation: false });
+  const pull = async ids => {
+    const reply = await one.room.voiceRequest("pull", { headers: new Headers({ "x-player-id": "1", "x-room-token": p.connectionToken }), json: async () => ({ ids }) });
+    return JSON.parse(reply.body);
+  };
+  p.zone = "lab.hall"; q.zone = r.zone = "byzantine-keep";
+  share();
+  // Into Valhodl as one of its two speakers walks out, before the directory has heard of either.
+  p.zone = "byzantine-keep"; q.zone = "lab.hall";
+  one.room.updateVoice();
+  assert.deepEqual(hears(ws), [2, 3]);
+  const reply = await pull([2, 3]);
+  assert.deepEqual([reply.tracks.map(x => x.id), reply.refused], [[3], [2]]);
+  assert.deepEqual(hears(ws), [3], "told before the answer");
+  assert.deepEqual((await pull([2])).refused, [2], "a page that has not read its list yet");
+  // The refused speaker walks back in, and nobody's row has changed.
+  q.zone = "byzantine-keep";
+  t.mock.timers.tick(2000);
+  assert.deepEqual(hears(ws), [2, 3], "asked for again");
+  const again = await pull([2]);
+  assert.deepEqual([again.tracks.map(x => x.id), again.refused], [[2], undefined]);
+});
+
 test("regression: with proofs required, a linked partner at either end of a crossing outdoors does not fail the whole pull (#2015)", async () => {
   const one = await harness(), two = await harness(), routes = new Map();
   await one.join(1, "a");

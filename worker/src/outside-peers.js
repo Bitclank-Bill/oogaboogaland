@@ -6,6 +6,9 @@ import { lookZone, readLook, sameStatus, WELL } from "./outside-look.js";
 import { outsideGear } from "./outside-gear.js";
 import { seenTogether } from "./protocol.js";
 
+// A sample that draws nothing fits any body.
+const fits = (pose, gorilla) => pose.g ? gorilla : !gorilla || !(pose.j || pose.w || pose.sg || pose.r || pose.pet || pose.v);
+
 export function outsidePeers(room) {
   const profiles = new Map(), seen = new Map();
   const delivered = new WeakMap(), looks = new WeakMap();
@@ -73,7 +76,7 @@ export function outsidePeers(room) {
           let sample = looks.get(actor);
           if (sample?.look !== row.look) {
             const pose = readLook(row.look);
-            if (!pose || !bare && !!pose.g !== body.startsWith("gorilla:")) continue;
+            if (!pose || !fits(pose, body.startsWith("gorilla:"))) continue;
             pose.id = id;
             sample = { look: row.look, pose };
             looks.set(actor, sample);

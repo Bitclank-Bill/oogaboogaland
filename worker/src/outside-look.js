@@ -56,8 +56,9 @@ function cross(a, p) {
 
 function drawing(p, zone, status) {
   if (p.body.startsWith("gorilla:")) {
-    if (!p.g) return "";
-    const a = say(cross([GORILLA], p), status);
+    // A gorilla standing still since it arrived has no pose to draw, only the rest.
+    const a = say(cross([p.g ? GORILLA : 0], p), status);
+    if (!p.g) return a[0] ? a.join(",") : "";
     a.push(p.g[0], ...p.g.slice(1).map(milli));
     if (p.gx) { a[0] |= EXTRA; a.push(...p.gx); }
     return a.join(",");

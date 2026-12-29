@@ -31,7 +31,9 @@ of both late at every doorway. The source verifies the listener's Room, checks r
 checks the current publisher before answering. A paused account's links carry nothing either way (see
 [bedroom admission](auth-and-presence.md#bedroom-admission)): the private route says that they rest, and the
 source asks its own copy first. The sound of a place itself stays public. After allocation the receiver repeats the checks and
-retires rejected MIDs. A five-second check of active remote subscriptions groups liveness by source
+retires rejected MIDs. A speaker whose source refuses the listener leaves the listener's list for two seconds and
+is named in the pull's reply (`refused`), so the page keeps every other voice. The pause is short because the refusal
+may itself come from a late directory row. A five-second check of active remote subscriptions groups liveness by source
 Room, including recovery from a lost revocation signal. The browser still owns one receive session.
 
 The receiver records the current source Room and generation in memory for each remote MID.

@@ -184,6 +184,25 @@ export function siteVoice(room) {
     for (const [p, finish] of arrivals) if (local(p)) finish(true);
   }
 
+  // Speakers whose own Room has just refused a listener that this Room still pairs them with, because the directory is
+  // late with one of the two. Off the listener's list, the refusal costs only that voice, never the page's whole
+  // receiver. For a moment alone: the refusal may itself have come of a late row that is about to be put right.
+  const REFUSED_MS = 2000, refused = new WeakMap();
+  function turnAway(p, turned) {
+    const held = refused.get(p) || new Map();
+    refused.set(p, held);
+    for (const [id, route] of turned) held.set(id, route);
+    setTimeout(() => {
+      for (const [id, route] of turned) if (held.get(id) === route) held.delete(id);
+      if (room.players.get(p.id) === p) room.updateVoice();
+    }, REFUSED_MS);
+    room.updateVoice();
+  }
+  const turnedAway = (p, id) => {
+    const route = refused.get(p)?.get(id);
+    return !!route && route === routes().get(id);
+  };
+
   // MID -> account alone cannot distinguish two consecutive publications from
   // that account. Keep only the current allocations' owner and generation in RAM.
   function allocated(p, kept, remote) {
@@ -298,7 +317,7 @@ export function siteVoice(room) {
       const peers = desired.get(p.id), seen = new Set(peers);
       for (const id of ids) {
         const q = sources.get(id);
-        if (!q?.gen || q.source === name || room.players.has(id) || seen.has(id)) continue;
+        if (!q?.gen || q.source === name || room.players.has(id) || seen.has(id) || turnedAway(p, id)) continue;
         if (hears(p, q, ready ? room.links : null, here)) peers.push(q.id);
       }
       if (peers.length !== seen.size) peers.sort((a, b) => a - b);
@@ -325,6 +344,7 @@ export function siteVoice(room) {
   async function resolve(p, ids) {
     const results = new Map(), groups = new Map();
     if (!local(p) || !p.voice.sub) return results;
+    const turned = new Map();
     const here = at(p);
     for (const id of ids) {
       const route = routes().get(id);
@@ -341,7 +361,9 @@ export function siteVoice(room) {
         if (ids.has(row.id) && route?.source === source && route.gen === row.gen &&
             hears(p, row, ready ? room.links : null)) results.set(row.id, row);
       }
+      for (const { id } of list) if (!results.has(id) && routes().get(id)) turned.set(id, routes().get(id));
     }));
+    if (turned.size) turnAway(p, turned);
     if (results.size) arm();
     return results;
   }
@@ -471,5 +493,5 @@ export function siteVoice(room) {
     if (reply && room.players.get(p.id) === p) room.sendLinks(p, reply.refused, reply.all, reply.n);
   }
   return { summary, observe, plan, listeners, resolve, publications, versions, changed, refresh, link, invalidate, allocated, prepareTransfer,
-    holdSpeaker, liftNotice, beforeDeparture, beginMove, finishMove, forgetMove, keepPlaying, movingGen, continuing };
+    turnedAway, holdSpeaker, liftNotice, beforeDeparture, beginMove, finishMove, forgetMove, keepPlaying, movingGen, continuing };
 }
