@@ -72688,9 +72688,25 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const sprayCount=side=>S.spray.visible?S.spray.children.filter(n=>n.visible&&n.position.x*side>0&&n.position.y>0&&n.scale.y>0).length:0;
       const skipButton=panel.querySelector('[data-action="dsb-skip-lift"]'),ticket=document.getElementById("dsb-ticket");
       const dock=S.lift;
-      // The visitor stands where the Portara leaves them. Nothing of the ride may fall inside the widest usual window.
+      // The visitor stands where the Portara leaves them. Inside the widest usual window the hill must hide all of the ride.
       const look=Math.atan2(B.camera.target.x-eye.x,B.camera.target.z-eye.z);
-      const beside=S.rideRoot.visible&&S.track.rows.concat(dock).every(q=>Math.abs(Math.atan2(Math.sin(Math.atan2(q.x-eye.x,q.z-eye.z)-look),Math.cos(Math.atan2(q.x-eye.x,q.z-eye.z)-look)))>.87);
+      const unseen=q=>{
+        const dx=q.x-eye.x,dy=q.y+1.3-eye.y,dz=q.z-eye.z,turn=Math.atan2(dx,dz)-look;
+        if(Math.abs(Math.atan2(Math.sin(turn),Math.cos(turn)))>.87)return true;
+        for(let k=1;k<100;k++)if(D.land.heightAt(eye.x+dx*k/100,eye.z+dz*k/100)>eye.y+dy*k/100)return true;
+        return false;
+      };
+      const beside=S.rideRoot.visible&&S.track.rows.concat(dock).every(unseen);
+      // The last dive drops between the two harbour houses, below their eaves and off their walls, before the lip.
+      const houses=["Harbor store","Harbor workshop"].map(n=>D.land.buildings.find(q=>q.name===n));
+      const within=(q,h,side)=>{
+        const x=q.x+side*2.52*q.width*Math.cos(q.yaw)-h.x,z=q.z-side*2.52*q.width*Math.sin(q.yaw)-h.z;
+        return Math.abs(x*h.cosYaw-z*h.sinYaw)<h.w/2+.15&&Math.abs(x*h.sinYaw+z*h.cosYaw)<h.d/2+.15;
+      };
+      const between=S.track.rows.filter(q=>q.x>houses[0].x&&q.x<houses[1].x&&q.z>24&&q.z<27.5);
+      const threads=between.length>3&&between.every(q=>houses.every(h=>q.y+1.2<h.floor+h.h))&&S.track.end.z>32&&
+        S.track.rows.every(q=>D.land.buildings.every(h=>q.y-.4>h.floor+h.h||![-1,0,1].some(side=>within(q,h,side))));
+      const fishing=D.islandLife.port.boat.position;
       const strides=run=>{
         let moved=0,panned=0,hidden=true,q={...p},v={...eye};
         run(()=>{
@@ -72730,13 +72746,14 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       P.advance(1,()=>{clear&&=S.active&&posts.clearAt(p.x,p.y-.1,p.z,.1,.3);});P.advance(3.1);
       const arrival=S.state.phase==="slide"&&skipButton.hidden&&!dock.jet.visible&&Math.abs(p.y-S.track.start.y)<3;
       const coast=P.until(()=>S.state.phase==="splash",30);
-      let obstruction=null;
+      let obstruction=null,berth=99;
       const checkHull=()=>{
         if(!S.boat.visible||obstruction)return;
         const {x,z}=S.boat.position,c=Math.cos(S.boat.rotation.y),s=Math.sin(S.boat.rotation.y);
         for(const a of [-1.56,0,1.56])for(const b of [-4,0,4]){
           const hx=x+a*c+b*s,hz=z-a*s+b*c;
           if(D.land.groundAt(hx,hz)>=BL.dsbCoast.LEVEL)obstruction={hx,hz,range:S.state.range};
+          berth=Math.min(berth,Math.hypot(hx-fishing.x,hz-fishing.z));
         }
       };
       const idle={...S.state};P.advance(9.5,checkHull);key("Escape",true);key("Escape",false);
@@ -72815,12 +72832,13 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const normal=!guest.quaternion&&S.rideRoot.visible;
       peer(81,"portlandhodl",chutePose);P.advance(.1);BL.net.remotes.delete(81);P.advance(.1);
       const gone=S.rideRoot.visible&&!guest.quaternion&&!D.remotes.body(81)&&!S.active&&B.pilot.player===A;
-      return {beside,stepOn,strays,clear,crossing,together,atLip,launch,rescue,normal,gone,pad,boarding,rising,arrival,results,again,canceled,approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
+      return {beside,threads,berth,stepOn,strays,clear,crossing,together,atLip,launch,rescue,normal,gone,pad,boarding,rising,arrival,results,again,canceled,approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
     })()`);
     const {idle,stopped,launched,flying,impact,aboard,returned,obstruction}=ride;
     record("DSB slide: spectators see simultaneous riders, launch and rescue, then keep the course on exit or disconnect",
       ride.together&&ride.atLip&&ride.launch&&ride.rescue&&ride.normal&&ride.gone,JSON.stringify(ride));
-    record("DSB slide: the pad, tower and course stand outside the view the Portara arrives on",ride.beside,JSON.stringify(ride));
+    record("DSB slide: the pad, tower and course stay out of the view the Portara arrives on",ride.beside,JSON.stringify(ride));
+    record("DSB slide: the last dive threads the gap between the harbour houses without touching a building",ride.threads,JSON.stringify(ride));
     record("DSB slide: the player walks onto the lift under a camera that eases round, and only the pad boards",
       ride.stepOn.moved>.02&&ride.stepOn.moved<.3&&ride.stepOn.panned<.5&&ride.clear&&ride.strays.every(Boolean),JSON.stringify(ride));
     record("DSB slide: a replay from the booth crosses the island only while the view is dark",ride.crossing.moved>50&&ride.crossing.hidden,JSON.stringify(ride));
@@ -72833,7 +72851,7 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
     record("DSB slide: varied tricks score in the air, lock at ten seconds and trigger a deep water rescue",flying.phase==="air"&&flying.moves>=8&&impact.phase==="splash"&&impact.airTicks===1200&&impact.score===10&&impact.shown.includes("10/10")&&impact.boat&&impact.depth>4,JSON.stringify(ride));
     record("DSB slide: camera pulls back on a thirty-metre splash that clears before the ambulance leaves",!flying.plume&&impact.crest>=30&&impact.wide>35&&impact.settled,JSON.stringify(impact));
     record("DSB slide: the boat jumps its wake, scoops the swimmer and catapults them onto sand",ride.approach>55&&ride.skip>1&&ride.lifted&&ride.peak>10&&ride.sand,JSON.stringify(ride));
-    record("DSB slide: the ambulance carries the rider back and releases them on dry ground at Noderunner",!obstruction&&aboard&&returned,JSON.stringify(ride));
+    record("DSB slide: the ambulance carries the rider back and releases them on dry ground at Noderunner, clear of the fishing boat",!obstruction&&ride.berth>4&&aboard&&returned,JSON.stringify(ride));
   }
 }]});
 

@@ -297,7 +297,7 @@ On the beach in the Chora's lower row, **Free Hardware Wallets** (VAC 2) gives a
 
 ### Olympus Bellyflop Classic
 
-Walk out of the Portara and turn right. The turquoise **Olympus Slide** sign stands over the boarding pad beside the gate, with the tower behind it. The slide is also on the map. Step onto the pad and press **Space** or tap **Ride Slide**. Your Ooga walks onto the lift, which rises straight to the top. Tapping the sign from further away points you to the pad.
+Walk out of the Portara and turn right. The turquoise **Olympus Slide** sign stands over the boarding pad beside the gate, with the tower behind it. The slide is also on the map. Step onto the pad and press **Space** or tap **Ride Slide**. Your Ooga walks onto the lift, which rises straight to the top. The last dive drops between two harbour houses and launches you over the quay. Tapping the sign from further away points you to the pad.
 
 Tap **Skip lift** or press **Enter** to go straight to the plunge. Reduced motion skips the lift automatically. Leaving the lift puts you back at the pad. Watch friends race down the chute, launch over the western sea and splash down. The ambulance brings them round to the DJ booth.
 

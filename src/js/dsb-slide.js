@@ -444,16 +444,15 @@
     const rescue=(t,pickup,shore,rider,ambulance,landX,landZ)=>{
       const {boat,pad}=ambulance,belly=rider.bodyHeight*.21;
       const u=pickup?0:shore?1:1-(1-t/RETURN)**1.45;
-      // Come in from the open sea to the west, south of the raft under sail, and round the
-      // outer beacons before entering the channel. Match the cubic's
-      // final tangent and speed to the straight run between the two piers.
-      const bend=90/(90+mouth-dock),v=Math.min(1,u/bend),a=1-v,along=1.86;
-      const yaw0=Math.atan2(70,8),reach=3.35;
+      // Head north for home past the fishing boat working off the pier heads, then swing into the
+      // channel. Match the cubic's final tangent and speed to the straight run between the two piers.
+      const bend=72/(72+mouth-dock),v=Math.min(1,u/bend),a=1-v,along=1.86;
+      const yaw0=Math.atan2(10,-65),reach=3.35;
       const x0=landX+along*Math.sin(yaw0)-reach*Math.cos(yaw0),z0=landZ+along*Math.cos(yaw0)+reach*Math.sin(yaw0);
-      const x=lerp(x0,lane,v*v*(3-2*v))+210*v*a*a;
-      const z=a*a*a*z0+3*v*a*a*(z0+8)+3*v*v*a*(mouth+55)+v*v*v*mouth
+      const x=lerp(x0,lane,v*v*(3-2*v))+30*v*a*a;
+      const z=a*a*a*z0+3*v*a*a*(z0-65)+3*v*v*a*(mouth+24)+v*v*v*mouth
         -(mouth-dock)*Math.max(0,(u-bend)/(1-bend));
-      const yaw=v===1?-Math.PI:Math.atan2(70*a*a+2*v*a*(lane-x0-70),8*a*a+2*v*a*(mouth+47-z0)-55*v*v);
+      const yaw=v===1?-Math.PI:Math.atan2(10*a*a+2*v*a*(lane-x0-10),-65*a*a+2*v*a*(mouth+89-z0)-24*v*v);
       // Arrive bow first, skip off the wake and brake alongside the swimmer.
       const dx=Math.sin(yaw),dz=Math.cos(yaw),left=pickup?Math.max(0,2.45-t):0;
       const approach=left>.9?39.6*(left-.45):22*left*left;
