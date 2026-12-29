@@ -5690,6 +5690,22 @@ const characterChecks = async () => {
   for (const name of ["terrain", "sign-glyphs", "hub-models"]) runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   const worn = [BL.hubModels.jetpack(), BL.hubModels.jetFlame()];
   for (const geo of worn) mirrorGeometries.add(geo);
+  // What a builder keeps for good is held packed, and what cuts or copies it again leaves no loose faces behind on it:
+  // loose, the island's fitted clothes, signs and walking shapes cost a phone about 14 MB.
+  {
+    const C = BL.compactGeometry, D = BL.clankerDress, H = BL.hubModels, kept = [];
+    for (const outfit of ["suit0", "suit1", "poker", "jazz", "quartet", "waiter"]) {
+      const walk = (node, rig) => { if (node.geometry?.outline?.faces.length === 0 && node.geometry.characterPart && node !== rig.sleeveNode) kept.push(["worn " + outfit, node.geometry]); for (const child of node.children) walk(child, rig); };
+      const rig = D.look("ape:" + outfit, () => {});
+      walk(rig.root, rig);
+    }
+    const clothes = kept.length, sign = H.caveSign("Ooga Drop"), board = H.postSign("Ooga Drop", 0.42, 0.5);
+    kept.push(["sign", sign], ["tree", H.tree(0).collisionGeometry]);
+    const loose = kept.filter(([, geo]) => !C.storageOf(geo) || C.storageOf(geo).legacy.size).map(([name]) => name);
+    const scaled = board.verts[0] === sign.verts[0] * 0.42 && !C.storageOf(board) && board.faces.length > sign.faces.length;
+    record("kept pieces: fitted clothes, signs and walking shapes stay packed, and a copy of a sign is its own loose mesh", clothes > 20 && !loose.length && scaled,
+      JSON.stringify({ clothes, loose, scaled }));
+  }
   // A record run uploads its ghost only when the Ooga's look passes the shared replay codec, which the Worker also
   // reads; the modelled hands' eleven-corner faces failed it for every Ooga, so no level had a record ghost (#897).
   Object.assign(context, { BL, TextEncoder, TextDecoder });
