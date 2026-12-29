@@ -30809,6 +30809,14 @@ const oogatronThumbs = { name: "oogatron thumbs", why: "regression: on a phone e
     left[name] = await count();
     await b.evaluate("BL.scenes.hub.debug.hud.closeBoard()");
   }
+  // A browser whose scripted click carries what a finger's own does.
+  await open();
+  await b.evaluate("(() => { const E = HTMLElement.prototype; window.__click = E.click; E.click = function () { this.dispatchEvent(new PointerEvent('click', { bubbles: true, cancelable: true, composed: true, detail: 1, pointerType: 'touch' })); }; window.__clicks = 0; document.querySelector('.board-floating[open] [data-action=\"board-next\"]').addEventListener('click', () => { window.__clicks++; }); })()");
+  await tap(await at(next));
+  const clicks = await b.evaluate("window.__clicks");
+  await tap(await at(close));
+  left.labelled = await count();
+  await b.evaluate("(() => { HTMLElement.prototype.click = window.__click; delete window.__click; delete window.__clicks; BL.scenes.hub.debug.hud.closeBoard(); })()");
   await open();
   const thumb = { ...await at("#joy-move"), id: 7 }, page = () => b.evaluate("document.querySelector('.board-floating[open] .board-caption').textContent");
   await touch("touchStart", thumb);
@@ -30818,8 +30826,8 @@ const oogatronThumbs = { name: "oogatron thumbs", why: "regression: on a phone e
   await tap(await at(close), 0, thumb);
   left.walking = await count();
   await touch("touchEnd", thumb);
-  record("Oogatron phone: the board opens one window however often it is tapped, and X closes it when the thumb slides, lands on its top edge or the other thumb is on the stick",
-    stacked === 1 && Object.values(left).every(n => n === 0) && before !== after, JSON.stringify({ stacked, left, before, after }));
+  record("Oogatron phone: the board opens one window however often it is tapped, and X closes it when the thumb slides, lands on its top edge or the other thumb is on the stick, whatever the browser says of a scripted click, each tap acting once",
+    stacked === 1 && Object.values(left).every(n => n === 0) && clicks === 1 && before !== after, JSON.stringify({ stacked, left, clicks, before, after }));
   // A stack an earlier build saved comes back as its front window alone.
   await b.evaluate("BL.scenes.hub.debug.hud.closeBoard()");
   await open();

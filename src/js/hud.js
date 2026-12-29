@@ -1389,8 +1389,10 @@
         const control = tapped;
         tapped = null;
         if (e.cancelable) e.preventDefault();
-        suppressBoardClick = true;
+        // Only the board's own click passes; one the browser still sends after it does not.
+        suppressBoardClick = false;
         control.click();
+        suppressBoardClick = true;
       });
       // A refreshed filter can remove the pressed row. Capture loss then targets the document.
       on(document, "lostpointercapture", endBoardPointer);
