@@ -145,6 +145,8 @@ beside their pose (`outside-look.js`).
 
 - **Who is sent whom** is `seenTogether` in `protocol.js`, the same rule as inside one Room. Lands reuse each other's
   coordinates, so both the motion node (`motion-interest.js`) and the receiving home (`outside-peers.js`) apply it.
+- **A crossing between levels** (Disc, HQ's ramps, the rainforest's tunnel) goes in the appearance too, sent again when
+  its step changes on a player who stands still. Pages need it for the volume of that player's voice.
 - **A changed land** clears the walker's own view. Homes that showed them are told once that they are elsewhere. They
   appear in the new land with their first pose there, never at the coordinates they left.
 - **Distances** in a land reported in areas (Valhodl) are measured after `zone-map.js` puts the areas side by side.
@@ -154,7 +156,8 @@ beside their pose (`outside-look.js`).
 - `UNLINKED_LANDS`, from the release profile's `unlinkedLands`, leaves named lands out. Their players then see only
   those on their own home.
 
-Voice, reactions, chat bubbles, shots and swings between homes still reach only players outdoors.
+Voice follows [the same lands](voice-coordinator.md#voice-across-island-partitions-and-public-floors). Reactions, chat
+bubbles, shots and swings between homes still reach only players outdoors.
 
 ## Island socket lifecycle
 

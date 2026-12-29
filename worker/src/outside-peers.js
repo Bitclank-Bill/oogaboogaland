@@ -5,6 +5,9 @@ import { fenced } from "./linked-zones.js";
 import { lookZone, readLook } from "./outside-look.js";
 import { seenTogether } from "./protocol.js";
 
+// A sample that draws nothing fits any body.
+const fits = (pose, gorilla) => pose.g ? gorilla : !gorilla || !(pose.j || pose.w || pose.sg || pose.r || pose.pet || pose.v);
+
 export function outsidePeers(room) {
   const profiles = new Map(), seen = new Map();
   const delivered = new WeakMap(), looks = new WeakMap();
@@ -35,7 +38,7 @@ export function outsidePeers(room) {
       let known = seen.get(p);
       const reset = !known;
       if (reset) seen.set(p, known = new Map());
-      const add = [], remove = [], ps = [];
+      const add = [], remove = [], ps = [], after = [];
       let poses;
       for (const id of known.keys()) {
         if (profiles.has(id) && !room.players.has(id)) continue;
@@ -52,26 +55,33 @@ export function outsidePeers(room) {
           if (known.delete(id)) remove.push(id);
           continue;
         }
+        // A look of only the zone says nothing of a crossing.
+        const bare = !!row.look && row.look.endsWith(";");
+        let blendTo = null, blendK = 0;
         if (row.look) {
           // Up to one decoded sample per approved profile, shared by all
           // listeners here. Never pass the control row to stateOf.
           let sample = looks.get(actor);
           if (sample?.look !== row.look) {
             const pose = readLook(row.look);
-            const bare = row.look.endsWith(";");
-            if (!pose || !bare && !!pose.g !== body.startsWith("gorilla:")) continue;
+            if (!pose || !fits(pose, body.startsWith("gorilla:"))) continue;
             pose.id = id;
             sample = { look: row.look, pose };
             looks.set(actor, sample);
           }
           (poses ||= []).push(sample.pose);
+          if (sample.pose.blendTo) ({ blendTo, blendK } = sample.pose);
         }
         const prior = known.get(id);
+        if (bare && prior) ({ blendTo, blendK } = prior);
         if (!prior || prior.generation !== actor.generation || prior.body !== body || prior.zone !== zone ||
             prior.display !== display || prior.login !== login) {
           add.push({ id, login, display, body, generation: actor.generation, zone,
-            x: row.x, y: row.y, z: row.z, yaw: row.yaw });
-          known.set(id, { generation: actor.generation, login, display, body, zone });
+            x: row.x, y: row.y, z: row.z, yaw: row.yaw, ...(blendTo ? { blendTo, blendK } : {}) });
+          known.set(id, { generation: actor.generation, login, display, body, zone, blendTo, blendK });
+        } else if (prior.blendTo !== blendTo || prior.blendK !== blendK) {
+          after.push({ t: "blend", id, to: blendTo, k: blendK });
+          prior.blendTo = blendTo; prior.blendK = blendK;
         }
         ps.push(id, row.x, row.y, row.z, row.yaw);
       }
@@ -82,6 +92,7 @@ export function outsidePeers(room) {
         seen.delete(p);
         return 0;
       }
+      for (const message of after) room.send(p.ws, message);
       delivered.set(p, cursor);
       return ps.length / 5;
     }

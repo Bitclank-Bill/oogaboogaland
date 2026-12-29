@@ -17,6 +17,8 @@ const stale = p => p.zoneSeq === (p.poseSeq || 0);
 const key = e => ({ id: e.id, session: e.session, generation: e.lease.generation, owner: e.lease.owner });
 const position = p => ({ x: p.x, y: p.y, z: p.z, yaw: p.yaw });
 const place = p => p.zone === OUTSIDE ? position(p) : { ...position(p), zone: p.zone };
+// A crossing's step can follow the last pose, on a player who has stopped.
+const stepped = (e, p) => e.blendTo !== (p.blendTo || null) || e.blendK !== (p.blendK || 0);
 const RENEW = 3000, BATCH = 4;
 // An owner saves within SAVE_MS and a restart before then loses the pose. Send a
 // resting player's last pose once more after that, so it cannot stay behind.
@@ -332,7 +334,7 @@ export function islandMotion(room) {
     // A connection that replaces another is entered once the old one is released.
     const joining = [];
     for (const p of room.players.values()) if (!entries.has(p.id) && eligible(p) && !p.held && p.motionSession) {
-      const e = { player: p, id: p.id, session: p.motionSession, body: p.body, zone: p.zone, told: null, sent: -1, again: Infinity, sequence: 0, rows: new Map() };
+      const e = { player: p, id: p.id, session: p.motionSession, body: p.body, zone: p.zone, told: null, blendTo: null, blendK: 0, sent: -1, again: Infinity, sequence: 0, rows: new Map() };
       entries.set(p.id, e);
       joining.push(e);
     }
@@ -422,7 +424,7 @@ export function islandMotion(room) {
         // Those who still see a player where they were hear that they left. Nobody is shown the position they brought.
         const away = stale(p);
         if (away ? e.told === null || e.told === NOWHERE || seenTogether(e.told, p.zone) :
-          seq === e.sent && e.told === p.zone && now < e.again) continue;
+          seq === e.sent && e.told === p.zone && now < e.again && !stepped(e, p)) continue;
         const zone = away ? NOWHERE : p.zone;
         e.sequence = Math.max(Date.now(), e.sequence + 1);
         const update = { ...key(e), zone: "outside", sequence: e.sequence, ...position(p) };
@@ -431,7 +433,7 @@ export function islandMotion(room) {
           if (look) update.look = look;
         }
         updates.push(update);
-        sent.push([e, seq, zone]);
+        sent.push([e, seq, zone, p.blendTo || null, p.blendK || 0]);
       }
       if (updates.length) drafts.set(owner, { updates, sent });
     }
@@ -453,9 +455,10 @@ export function islandMotion(room) {
         for (const e of byOwner.get(owner)) e.uncertain = true;
         throw new Error("Lost pose");
       }
-      for (const [e, seq, zone] of sent) {
+      for (const [e, seq, zone, blendTo, blendK] of sent) {
         e.told = zone;
-        e.again = seq === e.sent ? Infinity : now + REPEAT;
+        e.again = seq === e.sent && blendTo === e.blendTo && blendK === e.blendK ? Infinity : now + REPEAT;
+        e.blendTo = blendTo; e.blendK = blendK;
         e.sent = seq;
       }
       stats.moves += updates.length;

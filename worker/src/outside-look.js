@@ -3,10 +3,14 @@
 // Numeric ASCII survives the JSON links unchanged. Omit zero visual channels
 // (most are timers), keeping their original sample time across a repair.
 // A player off the main island has their zone in front, and a semicolon.
-import { BOUND_XZ, BOUND_Y_MIN, BOUND_Y_MAX, GORILLA_EXTRA, OUTSIDE, VISUAL_BODY, VISUAL_LIMITS, ZONE_NAME, validRest, validVisual } from "./protocol.js";
+// A crossing between two of the world's levels goes with it, so pages on other
+// homes can set the voice's volume.
+import { BLEND, BOUND_XZ, BOUND_Y_MIN, BOUND_Y_MAX, GORILLA_EXTRA, OUTSIDE, VISUAL_BODY, VISUAL_LIMITS, ZONE_NAME, validRest, validVisual } from "./protocol.js";
 import { fenced } from "./linked-zones.js";
 
-const JET = 1, WEAPON = 2, SIGNATURE = 4, PET = 8, REST = 16, VISUAL = 32, BODY = 64, GORILLA = 128, EXTRA = 256;
+const JET = 1, WEAPON = 2, SIGNATURE = 4, PET = 8, REST = 16, VISUAL = 32, BODY = 64, GORILLA = 128, EXTRA = 256, CROSS = 512;
+// Sent as places in this list: add a level at its end.
+const LEVELS = ["hq", "hq-basement", "disc", "rainforest-under"];
 const publicPet = (zone, a) => !fenced(zone, a[0], a[1], a[2]);
 const MOST = 255;
 const milli = n => Math.round(n * 1000);
@@ -25,15 +29,22 @@ export function outsideLook(p, zone = OUTSIDE) {
   return zone.length + 1 + look.length > MOST ? zone + ";" : zone + ";" + look;
 }
 
+function cross(a, p) {
+  if (p.blendTo) { a[0] |= CROSS; a.push(LEVELS.indexOf(p.blendTo), p.blendK); }
+  return a;
+}
+
 function drawing(p, zone) {
   if (p.body.startsWith("gorilla:")) {
-    if (!p.g) return "";
-    const a = [GORILLA, p.g[0], ...p.g.slice(1).map(milli)];
+    // A gorilla standing still since it arrived has no pose to draw, only its crossing.
+    if (!p.g) return p.blendTo ? cross([0], p).join(",") : "";
+    const a = cross([GORILLA], p);
+    a.push(p.g[0], ...p.g.slice(1).map(milli));
     if (p.gx) { a[0] |= EXTRA; a.push(...p.gx); }
     return a.join(",");
   }
-  if (p.r && p.r[0] !== 0 || p.v?.[17] === 1004) return "";
-  const a = [0];
+  const a = cross([0], p);
+  if (p.r && p.r[0] !== 0 || p.v?.[17] === 1004) return a[0] ? a.join(",") : "";
   if (p.j) { a[0] |= JET; a.push(p.j, p.f ?? 100); }
   if (p.w) { a[0] |= WEAPON; a.push(p.w); }
   if (p.sg) { a[0] |= SIGNATURE; a.push(p.sg); }
@@ -61,11 +72,16 @@ export function readLook(text) {
   }
   if (!/^[0-9,-]+$/.test(text)) return null;
   const a = text.split(",").map(Number), mask = a[0];
-  if (!a.every(Number.isSafeInteger) || a.join(",") !== text || mask <= 0 || mask >= 512) return null;
+  if (!a.every(Number.isSafeInteger) || a.join(",") !== text || mask <= 0 || mask >= 1024) return null;
   const p = zone === OUTSIDE ? {} : { zone };
   let i = 1;
+  if (mask & CROSS) {
+    p.blendTo = LEVELS[a[i++]];
+    p.blendK = a[i++];
+    if (!BLEND.crossable(zone, p.blendTo) || !(p.blendK > 0 && p.blendK <= BLEND.STEPS)) return null;
+  }
   if (mask & GORILLA) {
-    if (mask & ~(GORILLA | EXTRA)) return null;
+    if (mask & ~(GORILLA | EXTRA | CROSS)) return null;
     const g = p.g = [a[i++], ...a.slice(i, i + 5).map(units)];
     i += 5;
     if (g[0] < 0 || g[0] > 127 || Math.abs(g[1]) > 20 || Math.abs(g[2]) > 1e6 ||
