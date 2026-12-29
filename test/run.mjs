@@ -42669,6 +42669,22 @@ const hallsMemory = { name: "keephalls memory", why: "regression: a phone arrivi
     return { packer: BL.keepSnapshot.busy, faces, plain, ships: [...BL.keepLongship.kit.base().looks.lists.keys()] }; })()`);
   record("keephalls memory: the halls arrive packed, with no ship built but the visitor's own", !r.packer && r.faces > 5e5 && r.plain <= 500 && r.ships.length > 0 && r.ships.every((key) => key.split(" ")[1] === "own"), JSON.stringify(r));
 } };
+const hallsPeer = { name: "keephalls another player", why: "regression: the keep's white mages read a player's character name as their body, so every frame threw and the page froze for anyone sharing the keep with another player", run: async (b) => {
+  const r = await b.evaluate(`(() => { const B = __ooga, N = BL.net, L = BL.keepHallsLayout, id = 990139, name = "${KEEP_OOGA}" === "timechainb" ? "mhodl" : "timechainb", out = [];
+    try {
+      for (const floor of new Set(L.SEATS.map((q) => q.floor || 0))) {
+        const q = L.SEATS.find((seat) => (seat.floor || 0) === floor);
+        B.pilot.navigate({ position: { x: q.x + 1.5, y: floor, z: q.z + 1.5 }, yaw: 0, pitch: 0.3, dist: 6 }); B.advance(0.2, 1 / 60);
+        N.remotes.set(id, { id, login: "keep-peer", display: "Keep peer", body: name, bodyKind: "ooga", bodyName: name, zone: N.state.zone, poseZone: N.state.zone, x: q.x, y: floor, z: q.z, yaw: 0 });
+        let error = null; try { B.advance(0.2, 1 / 60); } catch (e) { error = e.message; }
+        const body = BL.remotePlayers.body(id);
+        out.push({ floor, shown: !!body && body.root.visible, error }); if (error) break;
+        N.remotes.delete(id); B.advance(0.1, 1 / 60);
+      }
+    } finally { N.remotes.delete(id); }
+    return out; })()`);
+  record("keephalls another player: the keep runs on with another player on each of its seated levels, their Ooga shown", r.length > 1 && r.every((v) => v.shown && !v.error), JSON.stringify(r));
+} };
 // What Valhodl's builders made, by name: read in its halls, and again once the visitor is elsewhere.
 const KEEP_MADE = `(() => { const lite = false, G = BL.keepGalleon; return {
   mountain: BL.keepStorjMountain.tiles(lite), hologram: BL.keepStall.holo("mallet"), guns: BL.keepCannon.gunsFar(G.gunsAt(), "galleon"), lids: G.lids(),
@@ -42680,7 +42696,7 @@ const keepLetsGo = { name: "keep lets go", why: "regression: Valhodl's caves, mo
   await keepGo(b, "keephalls");
   record("keep lets go: what Valhodl's builders made is made once a visit and let go when its visitor leaves", r.steady && !r.kept.length, JSON.stringify(r));
 } };
-scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [hallsMemory, keepLetsGo, trip("keephalls", null, "keep")] });
+scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [hallsMemory, hallsPeer, keepLetsGo, trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {
   const result = await b.evaluate(`(() => {
     const S = BL.scene, M = BL.models, C = BL.crew, stage = S.createNode(), rows = [], shots = [];
