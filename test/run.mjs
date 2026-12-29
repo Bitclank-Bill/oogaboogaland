@@ -5690,6 +5690,22 @@ const characterChecks = async () => {
   for (const name of ["terrain", "sign-glyphs", "hub-models"]) runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   const worn = [BL.hubModels.jetpack(), BL.hubModels.jetFlame()];
   for (const geo of worn) mirrorGeometries.add(geo);
+  // What a builder keeps for good is held packed, and what cuts or copies it again leaves no loose faces behind on it:
+  // loose, the island's fitted clothes, signs and walking shapes cost a phone about 14 MB.
+  {
+    const C = BL.compactGeometry, D = BL.clankerDress, H = BL.hubModels, kept = [];
+    for (const outfit of ["suit0", "suit1", "poker", "jazz", "quartet", "waiter"]) {
+      const walk = (node, rig) => { if (node.geometry?.outline?.faces.length === 0 && node.geometry.characterPart && node !== rig.sleeveNode) kept.push(["worn " + outfit, node.geometry]); for (const child of node.children) walk(child, rig); };
+      const rig = D.look("ape:" + outfit, () => {});
+      walk(rig.root, rig);
+    }
+    const clothes = kept.length, sign = H.caveSign("Ooga Drop"), board = H.postSign("Ooga Drop", 0.42, 0.5);
+    kept.push(["sign", sign], ["tree", H.tree(0).collisionGeometry]);
+    const loose = kept.filter(([, geo]) => !C.storageOf(geo) || C.storageOf(geo).legacy.size).map(([name]) => name);
+    const scaled = board.verts[0] === sign.verts[0] * 0.42 && !C.storageOf(board) && board.faces.length > sign.faces.length;
+    record("kept pieces: fitted clothes, signs and walking shapes stay packed, and a copy of a sign is its own loose mesh", clothes > 20 && !loose.length && scaled,
+      JSON.stringify({ clothes, loose, scaled }));
+  }
   // A record run uploads its ghost only when the Ooga's look passes the shared replay codec, which the Worker also
   // reads; the modelled hands' eleven-corner faces failed it for every Ooga, so no level had a record ghost (#897).
   Object.assign(context, { BL, TextEncoder, TextDecoder });
@@ -37939,9 +37955,12 @@ const sphereInnerSurface = { name: "timechain inner surface", why: "regression: 
       let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
       return h >>> 0;
     };
+    // A packed shape hashed as the plain lists it holds, so the baselines below stay those of the loose one.
+    const plain = g => { const u = BL.compactGeometry.storageOf(g) ? BL.compactGeometry.unpack(g) : g; return { ...u, verts: Array.from(u.verts) }; };
     let inward = 0, outward = 0, paired = true, winding = true, logoInner = 0, paintInner = Infinity;
     for (const node of site.outer.children) {
-      const g = node.geometry; if (!g) continue;
+      if (!node.geometry) continue;
+      const g = plain(node.geometry);
       const front = [], back = [];
       for (const f of g.faces) {
         const points = f.i.map(i => g.verts.slice(i * 3, i * 3 + 3)), normals = f.i.map(i => g.normals.slice(i * 3, i * 3 + 3));
@@ -37983,11 +38002,11 @@ const sphereInnerSurface = { name: "timechain inner surface", why: "regression: 
       site.view({ x: T.worldX(x, z), y: T.place.y + y, z: T.worldZ(x, z) });
       views.push({ place, hidden: entrance.every(n => BL.scene.hiddenFromCamera(n) === hidden),
         visible: entrance.every((n, i) => n.visible === visible[i]), paintVisible: !BL.scene.hiddenFromCamera(site.outer) });
-      if (place === "hollow") hiddenCollisionHash = hash(site.shell.geometry.collisionGeometry);
+      if (place === "hollow") hiddenCollisionHash = hash(plain(site.shell.geometry.collisionGeometry));
     }
     site.view(__ooga.camera.position);
     return { inward, outward, paired, winding, logoInFront: logoInner > 0 && logoInner < paintInner,
-      exteriorHash: hash(exterior), collisionHash: hash(site.shell.geometry.collisionGeometry), masks, views, hiddenCollisionHash };
+      exteriorHash: hash(exterior), collisionHash: hash(plain(site.shell.geometry.collisionGeometry)), masks, views, hiddenCollisionHash };
   })()`);
   // Baselines from the previous one-sided shell, rounded only to avoid engine-specific last-bit trig differences.
   record("timechain inner surface: inward paint and logos face the eye with correct layer order, while exterior geometry and collision remain unchanged", result.inward === result.outward && result.inward > 0 && result.paired && result.winding && result.logoInFront && result.exteriorHash === 804869805 && result.collisionHash === 2719609463, JSON.stringify(result));
