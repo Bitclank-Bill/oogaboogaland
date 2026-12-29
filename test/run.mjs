@@ -66761,6 +66761,20 @@ const terrainParityChecks = (BL, island) => {
   });
   record("terrain: a finished island answers for every cell of its rock from a grid of at most 3 MB, built or restored",
     grids.every(({ wrong, bytes }) => !wrong && bytes <= 3 * 1024 * 1024), JSON.stringify({ cells: carved.length, grids }));
+  // Each piece the windows cut stands inside its own voxel with its triangles on its own points, and all of them together
+  // are a few columns: a record apiece, with a view of its points, took 27 MB.
+  const { UNIT, SX, SZ, ORIGIN } = clone.constants, columnsOf = clone.windowPieces || {};
+  const pieceBytes = Object.values(columnsOf).reduce((sum, of) => sum + (ArrayBuffer.isView(of) ? of.byteLength : 0), 0);
+  const cut = [island, restored].map(({ cutawaySource: { windows }, headquarters }) => {
+    let astray = 0;
+    if (windows.first) for (let at = 0; at < SX * SZ; at++) for (let n = windows.first[at]; n < windows.first[at + 1]; n++) {
+      const v = windows.vertices(n), low = [ORIGIN.x + Math.floor(at / SZ) * UNIT, windows.minY[n], ORIGIN.z + at % SZ * UNIT];
+      if (v.length < 12 || !v.every((value, k) => value >= low[k % 3] - 1e-9 && value <= low[k % 3] + UNIT + 1e-9) || !windows.triangles(n).i.every((k) => k * 3 < v.length)) astray++;
+    }
+    return { pieces: windows.first ? windows.first[SX * SZ] : 0, of: headquarters.windowFragments, astray };
+  });
+  record("terrain: the pieces the windows cut keep their own points in at most 4 MB, built or restored",
+    pieceBytes > 0 && pieceBytes <= 4 * 1024 * 1024 && cut.every(({ pieces, of, astray }) => pieces === of && pieces > 0 && !astray), JSON.stringify({ pieceBytes, cut }));
   const color = packed.faces.columns.findIndex(([key]) => key === "color"), values = packed.faces.columns[color][1].values;
   const refused = [
     [() => ({ ...packed, rest: { ...packed.rest, extra: { deep: [() => {}] } } }), "Executable terrain snapshot"],
