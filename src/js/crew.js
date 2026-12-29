@@ -1169,8 +1169,12 @@
       profile[k + 4] = Infinity; profile[k + 5] = -Infinity;
     }
     const cursor = geometry.compactGeometry ? BL.compactGeometry.createCursor(geometry) : null;
-    for (let f = 0; f < geometry.faces.length; f++) {
-      const ids = (cursor ? BL.compactGeometry.readFace(geometry, f, cursor) : geometry.faces[f]).i;
+    const ids = [];
+    for (let f = 0, count = geometry.faces.length; f < count; f++) {
+      // Copied out of the cursor once a face: every slice below reads them again.
+      const from = (cursor ? BL.compactGeometry.readFace(geometry, f, cursor) : geometry.faces[f]).i;
+      ids.length = from.length;
+      for (let i = 0; i < ids.length; i++) ids[i] = from[i];
       for (let k = 0; k < profile.length; k += 6) {
         const low = profile[k + 2], high = profile[k + 3];
         for (let i = 0; i < ids.length; i++) {
