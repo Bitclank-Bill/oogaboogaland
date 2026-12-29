@@ -2475,6 +2475,7 @@ export class Room extends DurableObject {
       p.hp = msg.v;
       p.ko = msg.ko;
       this.broadcast({ t: "hp", id: p.id, v: p.hp, ko: p.ko }, p.ws);
+      this.motion?.tick();
     } else if (msg.t === "mute") {
       if (msg.on === p.muted) return;
       p.muted = msg.on;
@@ -2513,6 +2514,7 @@ export class Room extends DurableObject {
       p.handTone = msg.tone;
       p.handEmoji = msg.e;
       this.broadcast({ t: "hand", id: p.id, on: p.hand, tone: p.handTone, e: p.handEmoji }, p.ws);
+      this.motion?.tick();
       // An outdoor speaker's hand is in Ooga Chat's roster too (#668).
       audienceRoom.world(this);
     } else if (msg.t === "outdoor") {
