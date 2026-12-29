@@ -21,10 +21,8 @@
     let index = COLUMNS.get(source);
     if (index) return index;
     const windowColumns = [], rampColumns = [];
-    if (source.windows) for (let column = 0; column < source.windows.length; column++) {
-      const pieces = source.windows[column];
-      if (pieces && pieces.length) windowColumns.push({ column, pieces });
-    }
+    const first = source.windows?.first;
+    if (first) for (let column = 0; column + 1 < first.length; column++) if (first[column + 1] > first[column]) windowColumns.push(column);
     if (source.rampLayers) for (let layer = 0; layer < source.rampLayers.length; layer++) {
       const info = source.rampLayers[layer], columns = [];
       for (let column = 0; column < info.ranges.length; column++) if (info.ranges[column]) columns.push(column);
@@ -39,7 +37,7 @@
     const pathNodes = source.cutawayPaths ? Array.from({ length: 4 }, () => createNode()) : [];
     const detailPathNodes = source.cutawayPaths ? Array.from({ length: 4 }, () => createNode()) : [];
     addChild(node, solid, detail, ...pathNodes, ...detailPathNodes);
-    const { data, sx, sy, sz, unit, origin, palette } = source;
+    const { grid: { at: cellAt }, sx, sy, sz, unit, origin, palette } = source;
     const detailStride = Math.ceil(sy * unit / DETAIL_STEP) + 1;
     const mask = new Uint8Array(sx * sz), polygon = new Float64Array(512), clipped = new Float64Array(512), hull = new Float64Array(1024);
     const { windowColumns, rampColumns } = columnsOf(source);
@@ -116,7 +114,7 @@
         z0 = Math.max(0, Math.floor((region.z - rz - origin.z) / unit)); z1 = Math.min(sz, Math.ceil((region.z + rz - origin.z) / unit));
       }
       mask.fill(0);
-      for (let x = x0; x < x1; x++) for (let z = z0; z < z1; z++) mask[x * sz + z] = data[(x * sy + layer) * sz + z];
+      for (let x = x0; x < x1; x++) for (let z = z0; z < z1; z++) mask[x * sz + z] = cellAt((x * sy + layer) * sz + z);
       for (let x = x0; x < x1; x++) for (let z = z0; z < z1;) {
         const at = x * sz + z, material = mask[at];
         if (!material) { z++; continue; }
@@ -144,17 +142,16 @@
       // Window cuts retain convex fragments in otherwise empty voxels. Their
       // triangle edges yield a convex cross-section, including slanted reveals.
       for (let entry = 0; entry < windowColumns.length; entry++) {
-        const { column, pieces } = windowColumns[entry];
+        const column = windowColumns[entry], { first, minY } = source.windows;
         const bottom = source.cutawayPaths?.bottoms[column];
         // Only a section through removable rock above the authored tunnel
         // ceiling follows the path fade. Sills and side reveals at or below
         // that ceiling remain physical base geometry.
         const channel = !region && Number.isFinite(bottom) && y > bottom + EPS
           ? pathChannel(source.cutawayPaths?.keys[column] || 0, pathState) : -1;
-        for (let p = 0; p < pieces.length; p++) {
-          const piece = pieces[p];
-          if (y < piece.minY || y >= piece.maxY) continue;
-          const verts = piece.vertices, indices = piece.triangles.i;
+        for (let piece = first[column], end = first[column + 1]; piece < end; piece++) {
+          if (y < minY[piece] || y >= minY[piece] + unit) continue;
+          const verts = source.windows.vertices(piece), indices = source.windows.triangles(piece).i;
           let count = 0;
           for (let t = 0; t < indices.length; t += 3) for (let edge = 0; edge < 3; edge++) {
             const a = indices[t + edge] * 3, b = indices[t + (edge + 1) % 3] * 3, ay = verts[a + 1], by = verts[b + 1];
@@ -180,7 +177,7 @@
             }
             length--;
           }
-          emit(channel < 0 ? geometry : paths[channel], hull, length, piece.color, region);
+          emit(channel < 0 ? geometry : paths[channel], hull, length, source.windows.color(piece), region);
         }
       }
       // Smooth stair/ramp tops bridge carved voxel steps. Cap the exact part of
@@ -454,7 +451,7 @@
           const part = pathOwners[i], channel = part >>> 8;
           if (selected(channel, part & 255)) activeCells[pathCells[i]] = channel + 1;
         }
-        const { data, sx, sy, sz, unit, origin, palette } = source;
+        const { grid: { at: cellAt }, sx, sy, sz, unit, origin, palette } = source;
         // Removed rock is the solid part of an active authored column at or
         // above its recorded cave ceiling. Add a wall only where that removal
         // exposes an actual solid voxel in the adjacent, retained column.
@@ -473,8 +470,8 @@
             let runStart = -1, runMaterial = 0;
             for (let y = firstLayer; y <= sy; y++) {
               let material = 0;
-              if (y < sy && data[(x * sy + y) * sz + z]) {
-                const adjacent = data[(nx * sy + y) * sz + nz];
+              if (y < sy && cellAt((x * sy + y) * sz + z)) {
+                const adjacent = cellAt((nx * sy + y) * sz + nz);
                 const adjacentRemoved = activeCells[neighbor] && Number.isFinite(neighborBottom)
                   && origin.y + y * unit >= neighborBottom - EPS;
                 if (adjacent && !adjacentRemoved) material = adjacent;

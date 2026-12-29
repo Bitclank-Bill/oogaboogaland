@@ -38,7 +38,7 @@ import { roomVoiceReceiver, receiverOffer, answerReceiver, cancelReceiverOffer }
 import { wideAttachment, retireReceiver, restoreReceivers, saveVoiceJobs, loadVoiceJobs } from "./receiver-state.js";
 import {
   LOCKABLE_ROOMS,
-  bedroomHost, bedroomsEnabled, bedroomPrivacy, closedBedroomGates, hqPrivate, interiors, outlook, rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
+  bedroomHost, bedroomsEnabled, bedroomPrivacy, closedBedroomGates, interiors, outlook, rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
   NPC_FRAME_MAX, NPC_HZ, PROP_MAGIC, PROP_FEATURE, PROP_FRAME_MAX, PROP_HZ, POSE_SAVE_MS, OUTSIDE, HP_HZ, VOICE_TRACK, CHAT_HZ, CHAT_BURST, CHAT_BUCKET_KEEP, CHAT_RETRY_KEEP, CHAT_FEATURE,
   DOOR_ZONE, DOOR_ROOM, DOOR_GRANT_MS, DOOR_TRANSIT_MS, DOOR_PASS_MS, DOOR_HZ, DOOR_BURST, ROOM_LOCK_FEATURE, PIN_PASS_MS, PIN_TRIES, PIN_WAIT_MS, CONTROL_FRAMES, CONTROL_HZ, CONTROL_BURST, SHOT_HZ, SHOT_BURST, SWING_HZ, SWING_BURST, REACT_FEATURE, HAND_EMOJI_FEATURE, REACT_HZ, REACT_BURST,
   GHOST_MAGIC, inGhostArena, watchesGhost, DANCE_FEATURE, lighting,
@@ -63,6 +63,7 @@ import { deliverHighscores } from "./highscore-store.js";
 import { sitePrivate } from "./site-private.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { islandMotion } from "./island-motion.js";
+import { fenced } from "./linked-zones.js";
 import { movementAuthority } from "./movement-authority.js";
 import { placeNotes } from "./place-note.js";
 import { socketHome, splitIsland, venueName } from "./socket-home.js";
@@ -449,8 +450,8 @@ export class Room extends DurableObject {
     // Retire its presence and media before rebuilding locks or replaying passes.
     if (this.partitionedIsland) for (const p of this.players.values()) {
       const privatePose = this.islandName && this.partitionedIsland &&
-        (hqPrivate(p.x, p.y, p.z) || p.pet && hqPrivate(p.pet[0], p.pet[1], p.pet[2]) ||
-          p.camera && hqPrivate(p.camera[0] / 100, p.camera[1] / 100, p.camera[2] / 100));
+        (fenced(p.zone, p.x, p.y, p.z) || p.pet && fenced(p.zone, p.pet[0], p.pet[1], p.pet[2]) ||
+          p.camera && fenced(p.zone, p.camera[0] / 100, p.camera[1] / 100, p.camera[2] / 100));
       if (privatePose || this.privateDoorClosed(this.roomOf(p.zone)) || this.wrongVenue(p.zone)) this.evict(p, "venue-unavailable");
       else if (p.door && p.door.dir === "in" && this.privateDoorClosed(p.door.room)) {
         p.door = null;
@@ -1783,6 +1784,10 @@ export class Room extends DurableObject {
           return upgrade;
         }
       }
+      if (this.siteBridge()) {
+        await this.siteBridge().arrive(older);
+        if (this.players.get(who.id) !== older) { server.close(CLOSE_KICK, "replaced"); return upgrade; }
+      }
       // A held body keeps its accepted position or its pending pose.
       // A drop before body selection has no such position to resume.
       if (flags) this.restoreLinkPause(older, older.body ? flags & 3 : flags);
@@ -1845,6 +1850,13 @@ export class Room extends DurableObject {
         server.close(CLOSE_KICK, "replaced");
         return upgrade;
       }
+    }
+    if (this.siteBridge()) {
+      const waiting = p.awaitingWelcome;
+      p.awaitingWelcome = true;
+      await this.siteBridge().arrive(p);
+      p.awaitingWelcome = waiting;
+      if (this.players.get(p.id) !== p || p.ws !== server) { server.close(CLOSE_KICK, "replaced"); return upgrade; }
     }
     if (arrival && source && source !== this.ctx.id.name && this.acceptVoiceTransfer) {
       await this.acceptVoiceTransfer(p, arrival, source);
@@ -2028,6 +2040,8 @@ export class Room extends DurableObject {
     clearTimeout(p.held.timer);
     const away = Date.now() - p.held.at;
     p.held = null;
+    // Its page may have changed place meanwhile. It sends its pose and its zone again, as a new connection does.
+    p.zoneTold = false;
     p.ws = server;
     if (this.socketHome) {
       p.seat = who.seat;
@@ -2217,7 +2231,7 @@ export class Room extends DurableObject {
     if (this.hq && msg.t === "hub") {
       p.inHub = msg.on;
       this.electBedReporter();
-      if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
+      if (!msg.on) { interiors.presence(this, p); outlook.leave(this, p); }
       return;
     }
     if (this.venue && !(this.hq && HQ_MESSAGES.has(msg.t)) && !VENUE_MESSAGES.has(msg.t) && !(this.venue === "timechain-sphere" && msg.t === "door") &&
@@ -2288,11 +2302,13 @@ export class Room extends DurableObject {
     } else if (msg.t === "pose") {
       if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)
           || this.bedrooms && !this.bedrooms.admit(p, msg)) { meter?.refusedPose(); return; }
+      // A new connection's pose comes before its zone, which may not be the mainland the checks below take it for.
+      if (this.motion && !p.zoneTold) p.firstPose = { x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw };
       // No home can decide if the body, its pet or its broadcast eye may enter HQ.
       if (this.islandName && this.partitionedIsland) {
-        if (hqPrivate(msg.x, msg.y, msg.z)) { meter?.refusedPose(); return; }
-        if (msg.pet && hqPrivate(msg.pet[0], msg.pet[1], msg.pet[2])) msg.pet = undefined;
-        if (msg.bc && hqPrivate(msg.bc[0] / 100, msg.bc[1] / 100, msg.bc[2] / 100)) msg.bc = undefined;
+        if (fenced(p.zone, msg.x, msg.y, msg.z)) { meter?.refusedPose(); return; }
+        if (msg.pet && fenced(p.zone, msg.pet[0], msg.pet[1], msg.pet[2])) msg.pet = undefined;
+        if (msg.bc && fenced(p.zone, msg.bc[0] / 100, msg.bc[1] / 100, msg.bc[2] / 100)) msg.bc = undefined;
       }
       this.pressure?.pose(p, p.seenAt);
       meter?.pose(p, p.seenAt);
@@ -2367,7 +2383,7 @@ export class Room extends DurableObject {
       p.crew = crew;
       if (msg.on === p.inHub && sameCrew) return;
       p.inHub = msg.on;
-      if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
+      if (!msg.on) { interiors.presence(this, p); outlook.leave(this, p); }
       tessQueue.presence(this, p);
       this.electHost();
       // A page arriving on the island catches up with the NPCs at once rather than at the next frame.
@@ -2378,11 +2394,15 @@ export class Room extends DurableObject {
       p.visible = msg.on;
       if (this.hq) this.electBedReporter();
       if (this.petHomes) equipmentRoom.pose(this, p);
-      if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
+      interiors.presence(this, p);
+      if (!msg.on) outlook.leave(this, p);
       tessQueue.presence(this, p);
       this.inspect.event("visible", p, { visible: msg.on });
       block.visibility(this, p);
     } else if (msg.t === "zone") {
+      const first = !p.zoneTold, spot = p.firstPose;
+      p.zoneTold = true;
+      p.firstPose = null;
       if (msg.name === p.zone) return;
       const room = this.roomOf(msg.name);
       if (room >= 0 && !this.mayEnter(p, room, Date.now())) { this.send(p.ws, { t: "door", op: "denied", reason: "locked" }); return; }
@@ -2404,7 +2424,15 @@ export class Room extends DurableObject {
         p.v = null;
       }
       p.zone = msg.name;
+      // Until its next pose, a player who changed coordinates still has the ones they left (island-motion.js). A fresh
+      // connection sends its pose first, then its first zone.
+      if (!first && !BLEND.sameFrame(from, p.zone)) p.zoneSeq = p.poseSeq || 0;
       if (p.zone === "outside" || p.zone === "between") this.authority?.restore(p, from);
+      else {
+        if (from === "outside" || from === "between") this.authority?.leave(p, p.zone);
+        // Another land's coordinates were never the mainland's to correct: they stand where their page has them.
+        if (first && spot && !fenced(p.zone, spot.x, spot.y, spot.z)) Object.assign(p, spot);
+      }
       if (this.bedrooms) p.outsidePose = false;
       // A fresh connection sends its cached pose before its zone.
       if (p.bedroom) {
@@ -2454,6 +2482,7 @@ export class Room extends DurableObject {
       const replan = to !== p.blendTo || places(to, k) !== places(p.blendTo, p.blendK);
       p.blendTo = to; p.blendK = k;
       this.broadcast({ t: "blend", id: p.id, to, k }, p.ws);
+      this.motion?.tick();
       if (replan) this.updateVoice();
     } else if (msg.t === "poker-voice") {
       const near = msg.near ?? null;
@@ -2469,6 +2498,7 @@ export class Room extends DurableObject {
       p.hp = msg.v;
       p.ko = msg.ko;
       this.broadcast({ t: "hp", id: p.id, v: p.hp, ko: p.ko }, p.ws);
+      this.motion?.tick();
     } else if (msg.t === "mute") {
       if (msg.on === p.muted) return;
       p.muted = msg.on;
@@ -2507,6 +2537,7 @@ export class Room extends DurableObject {
       p.handTone = msg.tone;
       p.handEmoji = msg.e;
       this.broadcast({ t: "hand", id: p.id, on: p.hand, tone: p.handTone, e: p.handEmoji }, p.ws);
+      this.motion?.tick();
       // An outdoor speaker's hand is in Ooga Chat's roster too (#668).
       audienceRoom.world(this);
     } else if (msg.t === "outdoor") {
@@ -3287,7 +3318,8 @@ export class Room extends DurableObject {
     for (const [from, asks] of this.links) for (const to of asks) {
       if (incoming.has(to) && !this.links.get(to)?.has(from)) incoming.get(to).push(from);
     }
-    for (const player of this.players.values()) this.sendLinks(player, null, null, 0, incoming.get(player.id));
+    // Someone still being admitted hears them with their welcome.
+    for (const player of this.players.values()) if (!player.awaitingWelcome) this.sendLinks(player, null, null, 0, incoming.get(player.id));
   }
 
   saveLinks(p) {
@@ -3436,7 +3468,7 @@ export class Room extends DurableObject {
 
   actionMovement(p, assignment) {
     if (multiplayerRuntime(this.env) && this.env.INTERACTION_PILOT === "1")
-      recoverInteractions(this, p, assignment);
+      recoverInteractions(this, p, p.zone === "outside" ? assignment : null);
   }
 
   outsideEvents(events) { return receiveOutside(this, events); }
@@ -3493,7 +3525,7 @@ export class Room extends DurableObject {
   }
   siteLinkRefresh() { return this.siteBridge()?.refresh(); }
   siteVersions(listenerRoom) { return this.siteBridge()?.versions(listenerRoom) || []; }
-  sitePublications(id, owner, requests) { return this.siteBridge()?.publications(id, owner, requests) || []; }
+  sitePublications(id, owner, requests, at) { return this.siteBridge()?.publications(id, owner, requests, at) || []; }
 
   transferVoiceWelcome(p) {
     if (this.env?.VOICE_TRANSFER !== "1" || !transferVoice.enabled(this)) return;
@@ -3925,7 +3957,13 @@ export class Room extends DurableObject {
           tracks.push({ location: "remote", sessionId: pub, trackName: track });
           requested.set(pub, { id, track, gen: src.gen, remote: remote?.has(id), proof: src.proof });
         }
-        if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false });
+        // Named, so the page does not take a refused voice for a failure of the whole receiver.
+        // Noted as they happen, since the provider's answer can outlast the short hold on them.
+        const gone = new Set();
+        const note = () => { if (bridge) for (const id of ids) if (bridge.turnedAway(p, id)) gone.add(id); };
+        const refused = () => { note(); return gone.size ? { refused: [...gone] } : {}; };
+        note();
+        if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false, ...refused() });
         if (Object.keys(p.voice.mids || {}).length + tracks.length > capacity) return json({ error: "close old subscriptions first" }, 409);
         const receivingSession = p.voice.sub;
         const check = verify && roomVoiceReceiver(this, p, requested);
@@ -3948,6 +3986,7 @@ export class Room extends DurableObject {
           p.ws.serializeAttachment(this.attachment(p));
         }
         const confirmed = remote?.size ? await bridge.resolve(p, new Set(remote.keys())) : null;
+        note();
         // A zone, body, socket, permission or publication can change while the SFU request is in flight. Keep
         // only the tracks still eligible (same publisher session and track) and close every other one, through
         // the retried cleanup queue, before its descriptor reaches the page.
@@ -3980,6 +4019,7 @@ export class Room extends DurableObject {
         return json({
           ...(offer ? { offer } : {}),
           tracks: kept,
+          ...refused(),
           sessionDescription: res.sessionDescription,
           requiresImmediateRenegotiation: !!res.requiresImmediateRenegotiation,
         });
@@ -4544,6 +4584,7 @@ export class Room extends DurableObject {
   attachmentSession(p, data) {
     if (this.authority) data.outsideAnchor = this.authority.anchor(p);
     if (this.motion && p.motionSession) data.motionSession = p.motionSession;
+    if (this.motion && p.zoneTold) data.zoneTold = true;
     if (this.socketHome && p.seat) data.seat = p.seat;
   }
 
@@ -4664,7 +4705,7 @@ export class Room extends DurableObject {
     this.expireDoors(now);
     outlook.settle(this, now);
     for (const p of this.players.values()) {
-      if (p.interior?.until <= now) interiors.leave(this, p);
+      if (interiors.expired(p.interior, now)) interiors.leave(this, p);
       // The mainland motion publisher doesn't visit idle players off the rim.
       if (p.zone === "between") this.authority?.settle(p, now);
     }
@@ -4673,6 +4714,10 @@ export class Room extends DurableObject {
     // expires door state and reschedules; it must not turn account reads and stale checks into a high-frequency poll.
     if (sweepDue) {
       this.inspect.meter?.sweep();
+      this.roster?.check();
+      // A block or room quarantine need not publish a character change.
+      // The hidden page has stopped sending its own renewal reads.
+      try { await interiors.refreshBags(this, true); } catch { /* Retry with the next account sweep. */ }
       try { await this.refreshHighscores(); } catch { /* Pending D1 revisions survive until the next sweep. */ }
       if (this.env.EQUIPMENT_ENABLED === "1") {
         try { await equipmentRoom.refreshAll(this); } catch { /* Durable choices survive a failed read; retry at the next sweep. */ }

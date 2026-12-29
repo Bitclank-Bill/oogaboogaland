@@ -3304,25 +3304,35 @@ const { terrainSightProbe } = (() => {
     }
     // Randomized voxel occupancy in a remote patch exercises mutations independently of authored
     // windows/ramps. Restore construction data even when a comparison throws.
-    const source = island.cutawaySource, edits = [], unit = source.unit, origin = source.origin;
+    // The packed grid keeps one copy of each run of 32 cells, so an edited run first moves to a borrowed copy of its own.
+    const source = island.cutawaySource, unit = source.unit, origin = source.origin, { runs, cells } = source.grid;
+    const kept = { cells: cells.slice(), runs: new Map() };
+    const setCell = (at, value) => {
+      const n = at >> 5;
+      if (!kept.runs.has(n)) {
+        const own = cells.length / 32 - 1 - kept.runs.size;
+        kept.runs.set(n, runs[n]); cells.set(kept.cells.subarray(runs[n] * 32, runs[n] * 32 + 32), own * 32); runs[n] = own;
+      }
+      cells[runs[n] * 32 + (at & 31)] = value;
+    };
     const cell = [8, source.sy - 8, 8], point = (x, y, z) => [origin.x + x * unit, origin.y + y * unit, origin.z + z * unit];
     const witnessHitsBefore = island.sightCacheStats.hits, retainedHitsBefore = retainedHits;
     try {
       for (let x = cell[0] - 2; x <= cell[0] + 2; x++) for (let y = cell[1] - 2; y <= cell[1] + 2; y++) for (let z = cell[2] - 2; z <= cell[2] + 2; z++) {
         const at = (x * source.sy + y) * source.sz + z;
-        edits.push([at, source.data[at]]); source.data[at] = random() < 0.35 ? 1 : 0;
+        setCell(at, random() < 0.35 ? 1 : 0);
       }
       const occupied = (cell[0] * source.sy + cell[1]) * source.sz + cell[2];
-      source.data[occupied] = 1;
+      setCell(occupied, 1);
       const a = point(cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5), b = point(cell[0] + 0.8, cell[1] + 0.5, cell[2] + 0.5);
       compareWitness(a, b, 0); compareWitness(a, b, 0);
-      const clear = compareRetained([80, 2, 80], [80, 5, 80]), kept = retained[0], hits = retainedHits;
+      const clear = compareRetained([80, 2, 80], [80, 5, 80]), held = retained[0], hits = retainedHits;
       const blocked = !compareRetained(a, b);
-      retainedReused = clear && kept === occupied && blocked && retainedHits > hits;
-      source.data[occupied] = 0;
+      retainedReused = clear && held === occupied && blocked && retainedHits > hits;
+      setCell(occupied, 0);
       const removed = compareWitness(a, b, 0);
       retainedRemoved = removed && retained[0] === occupied;
-      source.data[occupied] = 1;
+      setCell(occupied, 1);
       for (let n = 0; n < 400; n++) {
         const a = point(...cell.map(v => v + (random() - 0.5) * 7)), b = point(...cell.map(v => v + (random() - 0.5) * 7));
         compareWitness(a, b, 0); compareWitness(a, b, 0);
@@ -3332,7 +3342,7 @@ const { terrainSightProbe } = (() => {
         compareWitness(a, b, 0); compareWitness(a, b, 0);
         compareWitness(a, a, 0);
       }
-    } finally { for (const [at, value] of edits) source.data[at] = value; }
+    } finally { cells.set(kept.cells); for (const [n, run] of kept.runs) runs[n] = run; }
     // Preserve the original witness-hit requirement independently of the extra
     // shared-slot queries, so their hits cannot make the existing check pass.
     const witnessHits = island.sightCacheStats.hits - witnessHitsBefore - (retainedHits - retainedHitsBefore);
@@ -4822,7 +4832,12 @@ const contributorActivityChecks = async () => {
   const byLogin = new Map(live.jumbotronData.contributors.map((entry) => [entry.login.toLowerCase(), entry]));
   const matched = live.contributors.roster.map((entry) => ({ entry, source: byLogin.get((aliases[entry.name] || entry.name).toLowerCase()) })).filter((row) => row.source);
   const accepted = live.contributors.applySnapshot(live.jumbotronData, generatedAt);
-  const forkTimes = new Map((live.jumbotronData.obl_fork_activity || []).map(row => [row.login.toLowerCase(), Date.parse(row.last_seen_at)]));
+  const forkTimes = new Map(), projectTimes = new Map();
+  for (const row of [...(live.jumbotronData.obl_fork_activity || []), ...(live.jumbotronData.repo_fork_activity || [])]) {
+    const login = row.login.toLowerCase(), stamp = Date.parse(row.last_seen_at);
+    forkTimes.set(login, Math.max(forkTimes.get(login) || 0, stamp));
+    projectTimes.set(`${row.repo || "oogaboogaland"}/${login}`, stamp);
+  }
   const current = matched.every(({ entry, source }) =>
     entry.lastContributionAt === Math.max(Date.parse(source.last_seen_at), forkTimes.get(source.login.toLowerCase()) || 0));
   // Schema 3 fans activity onto each repository key: the island uses these to
@@ -4830,7 +4845,7 @@ const contributorActivityChecks = async () => {
   const loginOf = (entry) => (aliases[entry.name] || entry.name).toLowerCase();
   const perRepo = matched.every(({ entry }) => live.jumbotronData.repos.every((repo) => {
     const row = repo.contributors.find((c) => c.login.toLowerCase() === loginOf(entry));
-    const fork = repo.name === "oogaboogaland" && forkTimes.get(loginOf(entry));
+    const fork = projectTimes.get(`${repo.name}/${loginOf(entry)}`);
     return !row && !fork || entry.activity.get(live.activityRepos.keyOf(`oogaboogax/${repo.name}`)) === Math.max(row ? Date.parse(row.last_seen_at) : 0, fork || 0);
   }));
   // Data integrity of the committed bake itself: each repo's contributor rows
@@ -24764,7 +24779,10 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       };
       await access.show("tester", true);
       const [lock, pane, dnd, suspend, away, knocks] = access.panel.querySelectorAll(".ui-switch");
-      const visible = !access.panel.hidden && !lock.closest("[hidden]") && !pane.hidden && !away.hidden && !knocks.hidden;
+      const settings = lock.closest("details"), guests = access.panel.querySelector(".bedroom-guests");
+      const folded = !settings.open && settings.contains(knocks) && !guests.open;
+      settings.querySelector("summary").click();
+      const visible = folded && settings.open && !guests.open && !access.panel.hidden && !lock.closest("[hidden]") && !pane.hidden && !away.hidden && !knocks.hidden;
       const settle = () => new Promise(resolve => setTimeout(resolve, 0));
       hold = true;
       window.dispatchEvent(new Event("bedroom-update"));
@@ -24783,7 +24801,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       retry.click();
       await settle();
       const repaired = sync === 1 && retry.hidden && warn.textContent.includes("refreshed");
-      const quiet = visible && sent.length === 1 && sent[0].account === 1 && sent[0].key === key &&
+      const quiet = visible && settings.open && sent.length === 1 && sent[0].account === 1 && sent[0].key === key &&
         sent[0].op === "dnd" && sent[0].on && dnd.getAttribute("aria-pressed") === "true" &&
         lock.disabled && pane.disabled && !suspend.hidden && knocks.hidden;
       away.click();
@@ -38164,6 +38182,35 @@ const heldViewHead = { name: "held view head", why: "regression: a view moved af
   record("held view head: a first-person Ooga's head hides, shows the frame a held view moves off it, hides again back in first person and shows out of it",
     seen.first && !seen.held && seen.back && !seen.out, JSON.stringify(seen));
 } };
+const hallPaving = { name: "HQ hall paving", why: "regression: a phone that drew the long rock floor's depth a little out showed bars of bare rock through the paving a few millimetres above it", run: async (b) => {
+  // Sinking the paving stands in for the phone's error: 19 mm below its place is 13 mm under the rock.
+  const seen = await b.evaluate(`(() => {
+    const B = __ooga, root = BL.scenes.hub.root, floor = B.island.headquarters.floor, P = WebGL2RenderingContext.prototype, clear = P.clear;
+    const now = performance.now, date = Date.now, at = performance.now(), day = Date.now(), paving = root.children.filter(n => n.canvasCells && n.sightHidden);
+    let gl = null;
+    P.clear = function (...a) { gl = this; return clear.apply(this, a); };
+    performance.now = () => at; Date.now = () => day;
+    const camera = { ...B.camera, near: 0.1, position: { x: -16, y: floor + 5.8, z: -12.3 }, target: { x: -8.4, y: floor + 2.9, z: -6.5 } };
+    const shot = () => {
+      for (let i = 0; i < 2; i++) B.renderer.render(root, camera, B.renderOpts);
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); return a;
+    };
+    const apart = (p, q, i) => Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]);
+    try {
+      const whole = shot();
+      for (const n of paving) n.visible = false;
+      const rock = shot();
+      for (const n of paving) { n.visible = true; n.position.y -= 0.019; }
+      const sunk = shot();
+      let paved = 0, bare = 0;
+      for (let i = 0; i < whole.length; i += 4) if (apart(whole, rock, i) > 12) { paved++; if (apart(sunk, rock, i) <= 3) bare++; }
+      return { paving: paving.length, pixels: whole.length / 4, paved, bare };
+    } finally { for (const n of paving) { n.visible = true; n.position.y = 0; } P.clear = clear; performance.now = now; Date.now = date; }
+  })()`);
+  record("HQ hall paving: across the hall it still covers the rock floor with their depths 19 mm out",
+    seen.paved > seen.pixels / 5 && seen.bare < seen.paved / 20, JSON.stringify(seen));
+} };
 const sphereAccount = { name: "timechain account", why: "regression: account Retry must keep the owned Ooga at the keypad; an unanswered account still offers a solo visit without guessing", run: async (b) => {
   await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}; BL.net.state.resolved = false; ${sphereStand("0.7", "13.8")} })()`);
   await b.key(" ");
@@ -38233,7 +38280,7 @@ const sphereAccount = { name: "timechain account", why: "regression: account Ret
       && released.state === "idle" && released.selected === "portlandhodl" && released.refusal === null && released.keypad && released.near < 2, JSON.stringify({ retry, released }));
 } };
 scene("hub", { label: "timechain observatory", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereObservatory] });
-scene("hub", { label: "timechain doorway", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereApproach, sphereThreshold, sphereKeypad, sphereCrossing, sphereCombatHead, sphereBridgeKeypad, sphereAccount, heldViewHead, trip("hub")] });
+scene("hub", { label: "timechain doorway", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereApproach, sphereThreshold, sphereKeypad, sphereCrossing, sphereCombatHead, sphereBridgeKeypad, sphereAccount, heldViewHead, hallPaving, trip("hub")] });
 // The released hub (phones under 8 GB): the walk-out rebuilds the hub behind the room's held frame.
 scene("hub", { label: "timechain doorway release", query: "solo=1&character=portlandhodl&view=timechain&pos=0&hubcache=release", opts: { motion: true }, steps: [sphereApproach, sphereCrossing] });
 // The full Canvas crossing hit the 120 s watchdog in the lanes and passed alone.
@@ -38262,9 +38309,11 @@ const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out 
       };
       const before = strip();
       C.applySnapshot({ meta: { org: "OogaBoogaX", schema_version: 3 },
-        obl_fork_activity: [{ login, last_seen_at: new Date(now - 60000).toISOString() }] }, now);
+        obl_fork_activity: [{ login, last_seen_at: new Date(now - 60000).toISOString() }],
+        repo_fork_activity: [{ repo: "entropylab", login, last_seen_at: new Date(now - 120000).toISOString() }] }, now);
       const fork = !row.hidden && state.dataset.state === "working" && age.textContent === "1m ago" &&
-        C.hasRecentActivity(entry, "oogaboogax/oogaboogaland", now) && before.includes("Contributions") && strip() === before;
+        C.hasRecentActivity(entry, "oogaboogax/oogaboogaland", now) && C.hasRecentActivity(entry, "oogaboogax/entropylab", now) &&
+        before.includes("Contributions") && strip() === before;
       entry.lastCommitAt = entry.lastContributionAt = now - 40 * 86400000;
       B.hud.setRosterRow(entry.name);
       C.applySnapshot({ meta: { org: "OogaBoogaX", schema_version: 3 }, contributors: [{ login, last_seen_at: new Date(now).toISOString() }] }, now);
@@ -50108,7 +50157,7 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
         && Math.abs(r.eye[0]) < .01 && r.eye[1] > .187 && r.eye[1] < .225 && Math.abs(r.eye[2] - .325) < .005), JSON.stringify(rows));
   }
 }, {
-  name: "apple beanbag", why: "regression: extended legs put a reclining sitter in the basement and sent a fire bench sitter to the island, dropping HQ voice", run: async b => {
+  name: "apple beanbag", why: "regression: beanbags locked the view in first person and extended legs moved seated players off the HQ voice floor", run: async b => {
     const r = await b.evaluate(`(async () => {
       const B = __ooga, H = B.headquarters, crew = B.crew, player = crew.player, net = BL.net.state;
       const feed = BL.bedroomInteriors.fixture(), row = feed.rooms[0], saved = window.fetch;
@@ -50118,16 +50167,38 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
         ? Promise.resolve(Response.json(feed)) : saved(path, options);
       try { await H.mainRooms.refresh(); } finally { window.fetch = saved; }
       const room = H.rooms.find(r => r.roomKey === row.key), seat = H.mainRooms.sites.get(room).group.interiors.sleepSeat;
-      B.pilot.navigate({ position: { ...seat.walkAt, y: room.floor }, yaw: seat.ry, pitch: .2, dist: 4 });
+      const P = B.pilot;
+      if (P.aiming) P.modeAction("mode-toggle");
+      P.exitClose();
+      P.navigate({ position: { ...seat.walkAt, y: room.floor }, yaw: seat.ry, pitch: .2, dist: 4 });
       if (!player.legForm) crew.signature();
       B.advance(1, 1 / 30);
       const before = net.zone, sat = crew.sitPlayer(seat);
       B.advance(.6, 1 / 30);
       const result = { before, sat, long: !!player.legForm, seated: player.camp.seat === seat, zone: net.zone, voice: net.blendTo, t: net.blendT };
+      result.views = [P.view];
+      for (const combat of [false, true]) {
+        if (combat) { P.modeAction("mode-toggle"); B.advance(.6, 1 / 30); }
+        for (const factor of [.001, 2]) {
+          P.hooks.onZoom(factor, {});
+          B.advance(1, 1 / 30);
+          result.views.push(player.camp.seat === seat && P.view);
+        }
+      }
       result.stood = crew.standPlayer();
+      B.advance(.5, 1 / 30);
+      result.views.push(P.view);
       // A low personal bench must keep the same room on the wire, too.
       B.pilot.navigate({ position: { x: room.x, y: room.floor, z: room.z }, yaw: 0, pitch: .2, dist: 4 });
       B.advance(.5, 1 / 30);
+      // From inside a room the Canvas 2D renderer asks the island's rock what it hides.
+      const still = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], y = room.floor + 1.6;
+      const box = (x, z) => ({ min: [x - .3, y - .3, z - .3], max: [x + .3, y + .3, z + .3] });
+      try {
+        const cull = H.mainRooms.sites.get(room).group.interiors.canvasCullAt({ x: room.x, y, z: room.z }, B.island.cutawaySource);
+        result.cull = { here: cull(still, box(room.x, room.z)), hidden: 0 };
+        for (let n = 0; n < 24; n++) if (cull(still, box(room.x + 12 * Math.cos(n * Math.PI / 12), room.z + 12 * Math.sin(n * Math.PI / 12)))) result.cull.hidden++;
+      } catch (error) { result.cull = { error: error.message }; }
       const data = { interactions: [{ id: "low", kind: "seat", at: [-1, .35, 0], yaw: 0 }] };
       const visit = BL.roomArt.visitor(room, Math.PI - room.angle, data, BL.roomArt.actionsFor(data, new Map(), true), [], () => true, true);
       const send = BL.net.sendPose;
@@ -50176,9 +50247,14 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
       result.failed = failed;
       return result;
     })()`);
+    // Regression: this reader held the rock under another name and kept asking for the flat cells it no longer has.
+    record("HQ room on Canvas 2D: from inside a room the island's rock hides what stands behind it, never the room itself",
+      r.cull.here === false && r.cull.hidden > 0 && r.cull.hidden < 24, JSON.stringify(r.cull));
     record("apple beanbag: reclining with extended legs keeps the seat and voice in HQ",
       r.before === "hq" && r.sat && r.long && r.seated && r.zone === "hq" && r.voice === "hq" && r.t === 1 && r.stood &&
       r.bench && r.kept && r.feet >= r.floor && r.released, JSON.stringify(r));
+    record("apple beanbag: sit in orbit, zoom in and out in both modes and stand in the chosen view",
+      r.views.join() === "orbit,first-person,orbit,first-person,shoulder,shoulder", JSON.stringify(r.views));
     record("HQ fire and outlooks: long legs keep the right floor, voice and seated height on both pages",
       r.seats === 22 && !r.failed.length, JSON.stringify(r));
   }
@@ -50617,6 +50693,74 @@ const hubPlayerPreferences = { name: "player preferences", why: "regression: hea
     await shut();
     await b.evaluate(`__playerPrefs.welcome([__playerPrefs.peer(2,"outside"),__playerPrefs.peer(3,"factory.hall")])`);
     const back = await b.evaluate(`(() => { const W = __playerPrefs, r = document.querySelector('#players-list li[data-id="2"]'), panel = document.getElementById('players-panel'); return { first: BL.voice.volumeOf(2), second: BL.voice.volumeOf(3), mute: r.querySelector('.roster-voice').getAttribute('aria-pressed'), radius: BL.voice.stats.radius, captures: W.captures, calls: W.voiceCalls, turns: W.turns, joined: BL.voice.stats.enabled || BL.voice.stats.joining, fits: panel.scrollWidth <= panel.clientWidth + 1, saved: localStorage.getItem('oogaboogaland.voice-players.71'), mobile: W.mobile, activations: W.activations }; })()`);
+    const care = await b.evaluate(`(async () => {
+      const dialog = BL.profileIsland.dialog, state = BL.net.state, calls = [], saved = window.fetch;
+      const button = label => [...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === label);
+      const click = async selector => { document.querySelector(selector).click(); await new Promise(resolve => setTimeout(resolve, 0)); };
+      const target = { id: 2, login: "peer2" }, bannedAt = 123456;
+      const { canBan, characterRepos } = state;
+      window.fetch = async (url, init) => {
+        if (url !== "/api/characters/moderation") return saved(url, init);
+        const body = JSON.parse(init.body);
+        calls.push(body);
+        const answer = body.action === "account" ? target
+          : body.action === "bans" ? { bans: [{ ...target, bannedAt, bannedBy: { id: 71, login: "listener" } },
+              { id: 21, login: "peer21", bannedAt: bannedAt + 1 }] }
+          : body.action === "banPreview" ? { repo: "peer2/ooga", model: BL.characterBaked.bake(BL.models.templateFor(BL.characters.traitsFor("peer2")),
+              null, { handle: "peer2", joined: 1, lastCommit: 1 }, {}) } : { ok: true };
+        return { ok: true, json: async () => answer };
+      };
+      try {
+        state.characterRepos = true;
+        await BL.profileOpen("peer2", { player: 2 });
+        const local = !/Report this player|Report room décor|Ban account/.test(dialog.node.textContent);
+        button("Hide custom look & actions").click();
+        const hidden = BL.characters.visibility.hidden("peer2");
+        button("Restore custom look & actions").click();
+        const restored = !BL.characters.visibility.hidden("peer2") && !calls.length;
+        state.canBan = true;
+        await BL.profileOpen("peer2", { player: 2 });
+        await click(".profile-look .profile-care .menu-button");
+        await click(".profile-decision .panel-primary");
+        await click(".profile-look .profile-care .menu-button");
+        await click(".profile-decision .profile-cancel");
+        await BL.profileOpen("listener");
+        const privateList = !!button("Banned players") && !button("Ban account") && calls.length === 3;
+        await click('.profile-look .profile-care [aria-haspopup="dialog"]');
+        const panel = dialog.node.querySelector(".profile-bans[open]");
+        panel.querySelector("input").value = "@peer2";
+        await click(".profile-ban-search button");
+        const attributed = panel.textContent.includes("Banned by @listener") && Date.parse(panel.querySelector("time").dateTime) === bannedAt * 1000;
+        const live = BL.characters.get("peer2");
+        await BL.deferred.load("character-preview");
+        await click(".profile-ban-name");
+        const view = panel.querySelector(".profile-ban-preview[open]");
+        const preview = !!view.querySelector('[data-state="ready"] canvas') && view.textContent.includes("peer2/ooga") && BL.characters.get("peer2") === live;
+        await click(".profile-ban-preview .profile-close");
+        const returned = !view.open && panel.open && panel.querySelector("input").value === "peer2";
+        await click(".profile-ban-name");
+        const previewAction = '.profile-ban-preview[open] [aria-label="Reinstate @peer2"]';
+        await click(previewAction);
+        await click(".profile-decision .menu-button");
+        const cancelled = !!panel.querySelector(previewAction) && !calls.some(c => c.action === "unban");
+        await click(previewAction);
+        await click(".profile-decision .panel-primary");
+        const updated = !panel.querySelector(".profile-ban-preview[open]") && panel.open && panel.querySelector("input").value === "peer2" &&
+          panel.querySelectorAll(".profile-ban").length === 1 && panel.textContent.includes("@peer2 can sign in again.");
+        await click('.profile-bans .profile-ban [aria-label="Reinstate @peer21"]');
+        await click(".profile-decision .panel-primary");
+        const empty = !panel.querySelector(".profile-ban") && panel.textContent.includes("@peer21 can sign in again.");
+        await click(".profile-bans .profile-close");
+        return { local, hidden, restored, privateList, attributed, preview, returned, cancelled, updated, empty, back: !panel.open && dialog.node.open, calls };
+      } finally {
+        dialog.close(); window.fetch = saved; Object.assign(state, { canBan, characterRepos });
+      }
+    })()`);
+    record("player preferences: local hiding is separate from confirmed account bans and reinstatement on the moderator's own profile",
+      care.local && care.hidden && care.restored && care.privateList && care.attributed && care.preview && care.returned && care.cancelled && care.updated && care.empty && care.back &&
+      care.calls.map(c => c.action).join() === "account,account,ban,bans,bans,banPreview,banPreview,unban,unban" && care.calls[2].id === 2 &&
+      care.calls[4].search === "peer2" && care.calls.slice(5, 8).every(c => c.id === 2 && c.bannedAt === 123456) &&
+      care.calls[8].id === 21 && care.calls[8].bannedAt === 123457, JSON.stringify(care));
     record("player preferences: a name opens that player's profile from keyboard or touch, independently of mute and targeting; its volume and mute, one setting with the row's mark, stay adjustable across environments and reconnects before joining and grey out once the player leaves", open.open && open.shown && open.enabled && open.player === "@peer2" && !open.viewer && /Peer 2/.test(open.label) && open.min === "0" && open.max === "200" && open.pressed === "false" && open.mute === "false" && stepped === 1.05 && second.first === 1.5 && second.second === .5 && second.muted && second.unmuted && second.pressed === "false" && away.open && away.enabled && away.value === 1.75 && away.valuetext === "175%" && away.pressed === "true" && !unmuted.muted && unmuted.row === "false" && kept.open && kept.enabled && kept.pressed === "true" && left.open && !left.enabled && back.first === 1.75 && back.second === .5 && back.mute === "true" && back.radius === 2 && !back.captures && !back.calls && !back.turns && !back.joined && back.fits && !!back.saved && (!back.mobile || back.activations.every(a => a.hit)), JSON.stringify({ open, stepped, second, away, unmuted, kept, left, back }));
   } finally {
     await b.focus(false);
@@ -51015,7 +51159,27 @@ const hubTourTouch = { name: "hub tour touch", why: "regression: the touch stick
 } };
 scene("hub", { label: "live nameplates phone", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", opts: PHONE_SIZE, steps: [hubNameplates] });
 // Debug skips the local character assignment. Drive an Ooga so Jump is present for the drawer checks.
-scene("hub", { query: "pos=0&character=w-s-bitcoin&tesspopup=1", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#rail-menu"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
+// The still scenery's faces, each a small object of its own, were the largest thing a phone held on the island.
+const hubPackedScenery = { name: "hub packed scenery", why: "regression: some 390,000 faces of the island's still scenery stood as objects for the whole visit, about 80 MB of a phone's memory", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const C = BL.compactGeometry, ground = __ooga.island.geometry.verts, seen = new Set(), out = { packed: 0, plain: 0, rebuilt: 0, left: [] };
+    (function walk(node) {
+      const g = node.geometry;
+      if (g && g.faces && !seen.has(g)) {
+        seen.add(g);
+        const packed = C.storageOf(g);
+        if (packed) { out.packed += packed.count; out.rebuilt += packed.legacy.size; }
+        // The roof over the ground is cut again as the view moves, and shares the ground's own points.
+        else if (g.faces.length > 500 && !g.dynamic && !g.characterPart && g.verts !== ground) { out.plain += g.faces.length; out.left.push(g.faces.length); }
+      }
+      for (const child of node.children) walk(child);
+    })(BL.scenes.hub.root);
+    out.left = out.left.sort((a, z) => z - a).slice(0, 8);
+    return out;
+  })()`);
+  record("hub packed scenery: the island's large still meshes stand packed from the first frame, but for a few made in idle time, and entering reads none back out as objects", r.packed > 600000 && r.plain < 20000 && r.rebuilt === 0, JSON.stringify(r));
+} };
+scene("hub", { query: "pos=0&character=w-s-bitcoin&tesspopup=1", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#rail-menu"], sheet: true }), hubTourTouch, hubPackedScenery, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
   const meta = await b.evaluate(`(() => {
     const title = document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content;
     const capable = document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content;
@@ -51379,6 +51543,11 @@ scene("raid", { query: "pos=0", opts: PHONE_SIZE, steps: [raidPhoneSecrets, phon
 // Focused component fixtures enter DSB directly with the selected Ooga.
 // The Bifrost entrance playthrough separately exercises the real travel windows.
 // A DSB re-entry can now span multiple construction tasks, including on an instant crossing.
+// The same holds for the way back: `go` refuses a trip while the last one is still finishing, so a check that turns
+// straight round waits here first, giving the page real tasks to build in.
+const bifrostArrived = async b => {
+  if (!await untilPage(b, 'B.scene === "bifrost" && !B.transitioning', 20000)) throw new Error("Bifrost arrival timed out");
+};
 const dsbArrived = async b => {
   if (!await untilPage(b, 'B.scene === "dsb" && !B.transitioning', 20000)) throw new Error("DSB arrival timed out");
 };
@@ -59157,7 +59326,7 @@ const pokerPresenceChecks = () => {
 // (lowpass tone filters left out), so the lounge's tunes can be heard as data; every param keeps the times scheduled on
 // it, so a cancel that deletes a note already scheduled is counted (`lost`), and every oscillator type set is counted.
 // Listeners are kept by target, type, function and capture flag, as the browser keeps them.
-const pokerAudioChecks = (BL) => {
+const pokerAudioChecks = async (BL) => {
   const RETIRED = ["roar", "murmur", "laugh", "heel", "clink", "glass", "ratchet", "breath", "dial", "tube", "ice", "bolt"];
   const ctxs = [], entries = [], held = [], timers = new Map();
   let nodes = 0, closed = 0, released = 0, toDestination = 0, soundFn = null, log = null, watch = null, timerId = 0, lost = 0, typeSets = 0;
@@ -59497,6 +59666,30 @@ const pokerAudioChecks = (BL) => {
     JSON.stringify({ bedAtBar, bedAtMirror, clubBed }));
   record("poker room sound: a minute of play with the room's own chips steals no voice from the music, cuts no scheduled note, builds no node and retypes no oscillator",
     minute.steals === 0 && minute.lost === 0 && minute.nodes === 0 && minute.retyped === 0 && minute.cues > minute.dropped && minute.busy === 0 && minute.scheduled > 0, JSON.stringify(minute));
+  // An old hosted tab can hold a score URL that no longer exists after a deployment. A missing immutable file must
+  // not generate requests for the rest of the visit; a transient failure must still be retried and recover.
+  let clock = 0, requests = 0, status = 404;
+  context.performance = { now: () => clock };
+  context.AbortController = AbortController;
+  context.fetch = async () => { requests++; return { ok: status === 200, status, json: async () => ({ fixture: true }) }; };
+  window.BL.pokerMusicSpace = { recordings: {}, quartet: [], score: "/audio/quartet-fixture/score-fixture.json",
+    spatial(_ear, mix) { mix.strings = 1; mix.jazz = 0; } };
+  window.BL.pokerMusicStream = { create: () => ({ start() {}, update() {}, dispose() {} }) };
+  const deck = { ...ear, place: "club" }, settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  const missing = fresh();
+  missing.I.update(0, deck); await settle();
+  for (const at of [6000, 12000, 18000]) { clock = at; missing.I.update(0, deck); await settle(); }
+  const absentRequests = requests; missing.I.dispose();
+  requests = 0; clock = 0; status = 503;
+  const temporary = fresh();
+  temporary.I.update(0, deck); await settle();
+  clock = 4999; temporary.I.update(0, deck); await settle();
+  const beforeRetry = requests; clock = 5000; status = 200;
+  temporary.I.update(0, deck); await settle();
+  clock = 11000; temporary.I.update(0, deck); await settle();
+  const recovered = requests; temporary.I.dispose();
+  record("regression: the hosted quartet stops asking for an absent immutable score but retries a temporary failure",
+    absentRequests === 1 && beforeRetry === 1 && recovered === 2, JSON.stringify({ absentRequests, beforeRetry, recovered }));
 };
 // The recorded poker player: bounded voices, priority alerts, lazy decoding and release during a pending decode.
 const pokerFoleyChecks = async () => {
@@ -61971,6 +62164,38 @@ const roomSocketChecks = async BL => {
   const kept = h.voice.resumes === 1 && h.voice.restarts === restartsBefore && h.net.state.connectionToken === "t2";
   record("room socket: a socket closed to come straight back asks for its held record, and a resumed welcome keeps voice",
     closedToReturn && asked && kept, JSON.stringify({ code: firstSocket.closeCode, url: again && again.url, resumes: h.voice.resumes, restarts: h.voice.restarts - restartsBefore }));
+  // A tab switch used to send an explicit release and stand the sitter up.
+  const study = netFixture(BL, reply);
+  runInNewContext(readFileSync(join(root, "src/js/bedroom-use.js"), "utf8"), { window: { BL: study.BL }, document: study.document });
+  await study.net.start();
+  const page = study.sockets[0], receive = msg => page.onmessage({ data: JSON.stringify(msg) });
+  page.onopen();
+  study.net.setHub(true);
+  receive({ t: "welcome", you: { id: 71 }, players: [], now: Date.now(), features: [], interiors: true });
+  let stood = 0;
+  const chair = study.BL.bedroomUse.create({ key: "HQ-12", revision: "study" }, () => {}, () => stood++, () => {}, true);
+  const snapshot = taken => receive({ ...study.sent.at(-1), ok: true, taken });
+  chair.step(0, true, true);
+  snapshot([]);
+  chair.request(18, true, () => true);
+  snapshot([[18, 71]]);
+  chair.step(5, true, true); // Hide with a read still in flight.
+  study.sent.length = 0;
+  const switchTab = hidden => { study.document.hidden = hidden; study.events.get("visibilitychange")(); };
+  switchTab(true);
+  chair.step(30, true, true);
+  switchTab(false);
+  chair.step(0, true, true);
+  const messages = study.sent.filter(m => m.t === "visible" || m.t === "hub" || m.t === "interior");
+  snapshot([[18, 71]]);
+  const seated = chair.ready && chair.held === 18 && !stood;
+  switchTab(true);
+  switchTab(false);
+  chair.step(0, true, true);
+  snapshot([]);
+  record("room socket: a tab switch keeps the beanbag until a fresh snapshot says it is gone",
+    messages.map(m => m.t).join() === "visible,hub,hub,visible,interior" && messages.at(-1).i === -1 &&
+    seated && chair.held === -1 && stood === 1, JSON.stringify({ messages, seated, stood }));
   // Regression #624: the old path discarded close/leave reasons, so a brief removal could not be classified.
   const capture = netFixture(BL, reply, 0);
   const D = capture.net, observed = [];
@@ -64778,7 +65003,66 @@ const raceRigChecks = async () => {
   // 44c7dcdd); removing just its block must recover every previous byte.
   // Pin the whole shared fragment including DSB water. Removing exactly the
   // shared curtain function and the reflected ray must recover the old fragment.
-  const [vertex, wholeFragment] = context.window.__ordinaryRigProof;
+  // Both mesh programs changed on purpose: fewer values go down for each vertex (gl-renderer.js, above vParams).
+  // Putting just those back must recover every previous byte.
+  const restored = (text, swaps) => swaps.reduce((from, [now, was]) => from.split(now).length === 2 ? from.replace(now, () => was) : "", text);
+  const vertex = restored(context.window.__ordinaryRigProof[0], [
+    [`// A phone's GPU keeps every value passed to the fragments for each vertex it draws, so none goes down that a fragment
+// can work out, and a portal, which has no colour of its own, sends its view in vColor.
+flat out vec4 vParams;
+out vec4 vWorldH;
+out vec3 vInstanceFacing;
+`, `out vec4 vParams;
+out vec4 vShadow;
+out vec4 vWorldH;
+out vec3 vInstanceFacing;
+out vec2 vPortalUV;
+out vec4 vPortalView;
+`],
+    [`// The cave times four, plus two for the permanent fallback and one for a local surface.
+flat out float vMatrixMarks;
+`, `out float vMatrixSurface;
+flat out float vMatrixCave;
+flat out float vMatrixPermanentFallback;
+flat out float vSmokeOpacity;
+`],
+    ["  vec4 portalView = vec4(0.0);\n", "  vPortalUV = aPos.xz;\n  vPortalView = vec4(0.0);\n"],
+    ["    portalView = vec4(dot(", "    vPortalView = vec4(dot("],
+    ["  float permanentFallback = step(64.0, encoded);\n  encoded -= permanentFallback * 64.0;", "  vMatrixPermanentFallback = step(64.0, encoded);\n  encoded -= vMatrixPermanentFallback * 64.0;"],
+    [`  float localSurface = aColor.a < 0.0 ? (1.0 - worldSurface) * (1.0 - permanentFallback) : 0.0;
+  float cave = floor(encoded * 0.5);
+  vMatrixMarks = cave * 4.0 + permanentFallback * 2.0 + localSurface;
+  vColor.a = aColor.a < 0.0 ? encoded - cave * 2.0 : aColor.a;
+`, `  vMatrixSurface = aColor.a < 0.0 ? (1.0 - worldSurface) * (1.0 - vMatrixPermanentFallback) : 0.0;
+  vMatrixCave = floor(encoded * 0.5);
+  vColor.a = aColor.a < 0.0 ? encoded - vMatrixCave * 2.0 : aColor.a;
+`],
+    ["  if (aParams.z > 5.5) vColor = portalView;\n", `  vSmokeOpacity = aParams.z < 0.0 ? -aParams.z - 1.0 : 1.0;
+  vParams.z = max(0.0, aParams.z);
+  vShadow = uLightViewProj * w;
+`],
+    ["uniform float uCanvasSurface;\n", "uniform mat4 uLightViewProj;\nuniform float uCanvasSurface;\n"]]);
+  const wholeFragment = restored(context.window.__ordinaryRigProof[1], [
+    [`// Its z below zero is a smoke puff's opacity; every other use reads that as zero.
+flat in vec4 vParams;
+uniform mat4 uLightViewProj;
+`, "in vec4 vParams;\nin vec4 vShadow;\n"],
+    ["in vec3 vInstanceFacing;\n", "in vec3 vInstanceFacing;\nin vec2 vPortalUV;\nin vec4 vPortalView;\n"],
+    ["flat in float vMatrixMarks;\n", "in float vMatrixSurface;\nflat in float vMatrixCave;\nflat in float vMatrixPermanentFallback;\nflat in float vSmokeOpacity;\n"],
+    ["vParams.z < 0.0 ? -vParams.z - 1.0 : 1.0", "vSmokeOpacity"],
+    ["portalDistance(vLocal.xz, step", "portalDistance(vPortalUV, step"],
+    ["    vec2 p = vLocal.xz;\n", "    vec2 p = vPortalUV;\n"],
+    ["(0.003 * vColor.w)", "(0.003 * vPortalView.w)"],
+    ["normalize(vColor.xyz)", "normalize(vPortalView.xyz)"],
+    ["max(floor(vMatrixMarks * 0.25), uMatrixCave)", "max(vMatrixCave, uMatrixCave)"],
+    ["mod(vMatrixMarks, 4.0) > 1.5 &&", "vMatrixPermanentFallback > 0.0 &&"],
+    ["max(mod(vMatrixMarks, 2.0), step", "max(vMatrixSurface, step"],
+    ["  vec4 lightPoint = uLightViewProj * vWorldH;\n", ""],
+    ["lightPoint.xyz / lightPoint.w : lightPoint.xyz", "vShadow.xyz / vShadow.w : vShadow.xyz"]]);
+  // Regression: a phone's GPU holds every value a mesh passes to its fragments, for each vertex in view. 38 of them,
+  // some sent twice or for a portal alone, held about 25 MB more than these 25 do, and drew slower.
+  const passed = [...context.window.__ordinaryRigProof[0].matchAll(/^(?:flat )?out (float|vec[234]) \w+;$/gm)].reduce((sum, [, type]) => sum + (Number(type.slice(3)) || 1), 0);
+  record("mesh shader: at most 25 values go down to the fragments for each vertex", passed > 0 && passed <= 25, String(passed));
   // Valhodl's brew (uWaterWarm) and the Citadel Dice's amber ice are opt-in: the whole fragment is pinned with them, and
   // taking just them out must recover every previous byte.
   const seaFragment = wholeFragment
@@ -64795,7 +65079,7 @@ const raceRigChecks = async () => {
   const glassFragment = seaFragment.replace(curtains + "\n", "")
     .replace(/  \/\/ Continue the sky pass across the FFT tile\.[^\n]*\n  \/\/ the same folds[^\n]*\n  if\(uBlockSky\.x>0\.0 && r\.y>0\.0 && r\.y<\.94\)reflection\+=blockCurtains\(r\)\*\.64;\n/, "");
   record("DSB sea reflects the same curtain shader as the sky", seaFragment.includes(curtains)
-    && ordinaryHashes[1] === "e1536a12e3f57d456118c6d5d086f14e301484ea091a766411582fc8303eb868"
+    && createHash("sha256").update(wholeFragment).digest("hex") === "e1536a12e3f57d456118c6d5d086f14e301484ea091a766411582fc8303eb868"
     && createHash("sha256").update(seaFragment).digest("hex") === "bebcc031db930c8dd9e1e1e443a540884483a785c32dd22f20f55094a6307b21");
   const fragment = glassFragment.replace(/  \/\/ Glass, packed normal length 1\.25\.[^\n]*\n  \/\/ Even a glowing lens[^\n]*\n  if \(nl > 1\.15 && nl < 1\.65 && uDirectStrength > 0\.26\) \{\n[\s\S]*?\n  \}\n/, "");
   // Pin the projective correction and recover the previous affine shader byte for byte.
@@ -66672,6 +66956,28 @@ const terrainParityChecks = (BL, island) => {
   try { Object.getOwnPropertyDescriptor = (...args) => { walked++; return describe(...args); }; restored = BL.terrainSnapshot.create(packed); }
   finally { Object.getOwnPropertyDescriptor = describe; }
   const snapshotDigest = islandDigest(restored);
+  // Every cell the builder carved, asked of the finished islands, and what the grid that answers holds: 22 MB laid out flat.
+  const carved = clone.gridData, grids = [island, restored].map(({ cutawaySource: { grid } }) => {
+    let wrong = 0;
+    if (grid) for (let i = 0; i < carved.length; i++) if (grid.at(i) !== carved[i]) wrong++;
+    return { wrong, bytes: grid ? grid.bytes : carved.byteLength };
+  });
+  record("terrain: a finished island answers for every cell of its rock from a grid of at most 3 MB, built or restored",
+    grids.every(({ wrong, bytes }) => !wrong && bytes <= 3 * 1024 * 1024), JSON.stringify({ cells: carved.length, grids }));
+  // Each piece the windows cut stands inside its own voxel with its triangles on its own points, and all of them together
+  // are a few columns: a record apiece, with a view of its points, took 27 MB.
+  const { UNIT, SX, SZ, ORIGIN } = clone.constants, columnsOf = clone.windowPieces || {};
+  const pieceBytes = Object.values(columnsOf).reduce((sum, of) => sum + (ArrayBuffer.isView(of) ? of.byteLength : 0), 0);
+  const cut = [island, restored].map(({ cutawaySource: { windows }, headquarters }) => {
+    let astray = 0;
+    if (windows.first) for (let at = 0; at < SX * SZ; at++) for (let n = windows.first[at]; n < windows.first[at + 1]; n++) {
+      const v = windows.vertices(n), low = [ORIGIN.x + Math.floor(at / SZ) * UNIT, windows.minY[n], ORIGIN.z + at % SZ * UNIT];
+      if (v.length < 12 || !v.every((value, k) => value >= low[k % 3] - 1e-9 && value <= low[k % 3] + UNIT + 1e-9) || !windows.triangles(n).i.every((k) => k * 3 < v.length)) astray++;
+    }
+    return { pieces: windows.first ? windows.first[SX * SZ] : 0, of: headquarters.windowFragments, astray };
+  });
+  record("terrain: the pieces the windows cut keep their own points in at most 4 MB, built or restored",
+    pieceBytes > 0 && pieceBytes <= 4 * 1024 * 1024 && cut.every(({ pieces, of, astray }) => pieces === of && pieces > 0 && !astray), JSON.stringify({ pieceBytes, cut }));
   const color = packed.faces.columns.findIndex(([key]) => key === "color"), values = packed.faces.columns[color][1].values;
   const refused = [
     [() => ({ ...packed, rest: { ...packed.rest, extra: { deep: [() => {}] } } }), "Executable terrain snapshot"],
@@ -70196,7 +70502,7 @@ const pokerPlayChecks = async (BL) => {
   pokerDealChecks(BL);
   pokerTellChecks();
   pokerSeatedChecks();
-  pokerAudioChecks(BL);
+  await pokerAudioChecks(BL);
   await pokerFoleyChecks();
   await pokerPortableChecks();
 };
@@ -72486,18 +72792,17 @@ scene("dsb",{label:"shoreline beach service",query:"&weather=clear&time=1200",op
       const stood=!!A.jet&&!A.camp.seat,second=sit(free[free.length-1]);step(.3);B.pilot.action();step(.3);
       const canceled=!C.order&&!A.camp.seat&&!C.hand.visible&&!!A.jet;
       const seated=sit(free[0]);
-      D.slide.invite("lift");
-      document.querySelector('[data-action="dsb-board"]').click();step(.3);
-      const boarded=seated&&D.slide.active&&!A.camp.seat&&!C.order&&!A.jet;
-      document.querySelector('[data-action="dsb-stop-slide"]').click();step(.2);
+      D.slide.invite(true);step(.3);
+      const pointed=D.slide.offered&&document.querySelector('[data-action="dsb-board"]').hidden&&!D.slide.active&&A.camp.seat===free[0].seat;
+      D.slide.dismiss();
       return {samples,early,cue,best:C.ball.best,chairs:free.length,guests:C.beds.length-free.length,ordered,carrying,served,stood,second,
-        canceled,restored:boarded&&!D.slide.active&&!A.camp.seat&&!!A.jet};
+        canceled,pointed:seated&&pointed};
     })()`);
     record("DSB beach: both carts and both bars put their order in the player's hand",visit.samples.length===4&&visit.samples.every(Boolean),JSON.stringify(visit));
     record("DSB beach: a timed return counts and the sand ends the rally",visit.early===1&&visit.cue==="Hit now!"&&visit.best===2,JSON.stringify(visit));
     record("DSB beach: a server brings the seated player a drink, standing cancels a pending order and restores flight",
       visit.chairs===4&&visit.guests===4&&visit.ordered&&visit.carrying&&visit.served&&visit.stood&&visit.second&&visit.canceled,JSON.stringify(visit));
-    record("DSB beach: riding from a lounger releases the order and restores flight on exit",visit.restored,JSON.stringify(visit));
+    record("DSB beach: from a lounger the slide only points to its pad and the player keeps their seat",visit.pointed,JSON.stringify(visit));
     await shorelineFinish(b,"beach-service",visit);
   }
 }]});
@@ -72544,9 +72849,9 @@ scene("dsb",{label:"shoreline checkpoint reentry",query:"&view=water-dry&weather
   const before=await b.evaluate('({nodes:__ooga.dsb.waterInteraction.group.children.length,records:__ooga.renderer.stats.records})');
   const visits=[];
   for(let i=0;i<2;i++){
-    const bifrost=await b.evaluate(`(()=>{window.__oldWater=__ooga.dsb.waterInteraction;window.__oldEntrance=__ooga.dsb.entrance;
-      __ooga.go("bifrost",null,true);__shoreline.until(()=>__ooga.scene==="bifrost"&&!__ooga.transitioning,2);
-      const from=__ooga.scene;__ooga.go("dsb",null,true);return from;})()`);
+    await b.evaluate('window.__oldWater=__ooga.dsb.waterInteraction;window.__oldEntrance=__ooga.dsb.entrance;__ooga.go("bifrost",null,true)');
+    await bifrostArrived(b);
+    const bifrost=await b.evaluate('(()=>{const from=__ooga.scene;__ooga.go("dsb",null,true);return from;})()');
     await dsbArrived(b);
     const tunnel=await b.evaluate(`(()=>{const D=__ooga.dsb;return {phase:D.entrance?.phase,progress:D.entrance?.progress,exterior:D.exterior.visible,textures:__ooga.renderer.stats.waterTextures};})()`);
     tunnel.bifrost=bifrost;
@@ -72567,27 +72872,32 @@ scene("dsb",{label:"shoreline checkpoint reentry",query:"&view=water-dry&weather
 }}]});
 
 scene("dsb",{label:"shoreline slide phone",query:"&weather=clear&time=1200",opts:{w:390,h:844,mobile:true},steps:[{
-  name:"dsb shoreline slide phone",why:"playthrough: tap the sign, confirm boarding and bypass the lift with reduced motion",run:async b=>{
+  name:"dsb shoreline slide phone",why:"playthrough: the sign points to its pad from across the summit, then takes a tap there, and reduced motion bypasses the lift",run:async b=>{
     const tap=async p=>{
       await b.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:p.x,y:p.y}]});
       await b.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     };
-    const spring=await b.evaluate(`(()=>{
-      const B=__ooga,D=B.dsb,p=D.olympus.stream[0];
-      B.pilot.look({target:p,yaw:.4,pitch:1.15,dist:8});__shoreline.advance(.6);
-      return B.project(p.x,p.ground+.1,p.z,{});
+    const far=await b.evaluate(`(()=>{
+      const B=__ooga,D=B.dsb,L=D.slide.lift;
+      B.pilot.navigate({position:{x:-45,y:D.land.heightAt(-45,-43),z:-43},yaw:.8,pitch:.14,dist:5});
+      __shoreline.advance(.6);
+      return B.project(L.x-1.16*Math.sin(L.yaw),L.y+3.31,L.z-1.16*Math.cos(L.yaw),{});
     })()`);
-    await tap(spring);
-    record("DSB slide: tapping the spring offers the plunge while the course stays visible",await b.evaluate(
-      '__ooga.dsb.slide.offered&&!__ooga.dsb.slide.active&&__ooga.dsb.slide.rideRoot.visible&&document.querySelector("#dsb-ticket p").textContent.includes("spring")'),JSON.stringify(spring));
-    const sign=await b.evaluate(`(()=>{
-      const B=__ooga,D=B.dsb,L=D.slide.lift,s=Math.sin(L.yaw),c=Math.cos(L.yaw),x=L.x+6*s,z=L.z+6*c;
+    await tap(far);
+    record("DSB slide: tapping the sign from the gate points to the pad without boarding",await b.evaluate(
+      '__ooga.dsb.slide.offered&&!__ooga.dsb.slide.active&&document.querySelector("#dsb-ticket p").textContent.includes("pad")&&!document.querySelector(\'[data-action="dsb-board"]\').offsetWidth'),JSON.stringify(far));
+    await b.evaluate(`(()=>{
+      const B=__ooga,D=B.dsb,L=D.slide.lift,x=L.x+6*Math.sin(L.yaw),z=L.z+6*Math.cos(L.yaw);
       B.pilot.navigate({position:{x,y:D.land.heightAt(x,z),z},yaw:L.yaw,pitch:.14,dist:5});
       __shoreline.advance(.6);
-      return B.project(L.x-1.16*s,L.y+3.31,L.z-1.16*c,{});
     })()`);
     record("DSB slide: leaving an entrance clears the offer and the outdoor shortcut",await b.evaluate(
       '!__ooga.dsb.slide.offered&&!document.querySelector("#dsb-slide:not([hidden]),#dsb-context.slide-board:not([hidden])")'));
+    const sign=await b.evaluate(`(()=>{
+      const B=__ooga,S=B.dsb.slide,L=S.lift;
+      B.pilot.navigate(S.padView);__shoreline.advance(.6);
+      return B.project(L.x-1.16*Math.sin(L.yaw),L.y+3.31,L.z-1.16*Math.cos(L.yaw),{});
+    })()`);
     await tap(sign);
     const offer=await b.evaluate(`(()=>{
       const S=__ooga.dsb.slide,b=document.querySelector('[data-action="dsb-board"]'),r=b.getBoundingClientRect();
@@ -72612,12 +72922,41 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const distance=()=>Math.hypot(eye.x-p.x,eye.y-p.y,eye.z-p.z);
       const sprayCount=side=>S.spray.visible?S.spray.children.filter(n=>n.visible&&n.position.x*side>0&&n.position.y>0&&n.scale.y>0).length:0;
       const skipButton=panel.querySelector('[data-action="dsb-skip-lift"]'),ticket=document.getElementById("dsb-ticket");
-      const dock=S.lift,offset=3.4,x=dock.x+offset*Math.sin(dock.yaw),z=dock.z+offset*Math.cos(dock.yaw);
-      B.pilot.navigate({position:{x,y:D.land.heightAt(x,z),z},yaw:dock.yaw,pitch:.18,dist:5});
+      const dock=S.lift;
+      // The visitor stands where the Portara leaves them. Inside the widest usual window the hill must hide all of the ride.
+      const look=Math.atan2(B.camera.target.x-eye.x,B.camera.target.z-eye.z);
+      const unseen=q=>{
+        const dx=q.x-eye.x,dy=q.y+1.3-eye.y,dz=q.z-eye.z,turn=Math.atan2(dx,dz)-look;
+        if(Math.abs(Math.atan2(Math.sin(turn),Math.cos(turn)))>.87)return true;
+        for(let k=1;k<100;k++)if(D.land.heightAt(eye.x+dx*k/100,eye.z+dz*k/100)>eye.y+dy*k/100)return true;
+        return false;
+      };
+      const beside=S.rideRoot.visible&&S.track.rows.concat(dock).every(unseen);
+      // The last dive drops between the two harbour houses, below their eaves and off their walls, before the lip.
+      const houses=["Harbor store","Harbor workshop"].map(n=>D.land.buildings.find(q=>q.name===n));
+      const within=(q,h,side)=>{
+        const x=q.x+side*2.52*q.width*Math.cos(q.yaw)-h.x,z=q.z-side*2.52*q.width*Math.sin(q.yaw)-h.z;
+        return Math.abs(x*h.cosYaw-z*h.sinYaw)<h.w/2+.15&&Math.abs(x*h.sinYaw+z*h.cosYaw)<h.d/2+.15;
+      };
+      const between=S.track.rows.filter(q=>q.x>houses[0].x&&q.x<houses[1].x&&q.z>24&&q.z<27.5);
+      const threads=between.length>3&&between.every(q=>houses.every(h=>q.y+1.2<h.floor+h.h))&&S.track.end.z>32&&
+        S.track.rows.every(q=>D.land.buildings.every(h=>q.y-.4>h.floor+h.h||![-1,0,1].some(side=>within(q,h,side))));
+      const fishing=D.islandLife.port.boat.position;
+      const strides=run=>{
+        let moved=0,panned=0,hidden=true,q={...p},v={...eye};
+        run(()=>{
+          const d=Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z);
+          if(d>1&&S.fade<.9)hidden=false;
+          moved=Math.max(moved,d);panned=Math.max(panned,Math.hypot(eye.x-v.x,eye.y-v.y,eye.z-v.z));
+          Object.assign(q,p);Object.assign(v,eye);
+        });
+        return {moved,panned,hidden};
+      };
+      B.pilot.navigate(S.padView);
       P.advance(.3);
       const context=document.getElementById("dsb-context"),boarding=!context.hidden&&context.textContent.includes("Ride Slide");
       BL.crew.poseGait(A,BL.crew.GAIT.walk,1.2);
-      context.click();P.advance(1.2);
+      const stepOn=strides(f=>{context.click();f();P.advance(.7,f);});P.advance(1.25);
       const liftPose=sample();
       const rising=S.rideRoot.visible&&S.state.phase==="lift"&&!skipButton.hidden&&p.y>dock.y+20&&dock.jet.visible&&!head.cameraHidden;
       skipButton.click();P.advance(1.5);
@@ -72627,25 +72966,36 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const dryExit=!S.spray.visible;
       P.advance(.1);
       const restored=!S.active&&S.rideRoot.visible&&!head.cameraHidden&&B.pilot.player===A&&!context.classList.contains("slide-board");
-      const fall=D.olympus.sheets[1];
-      B.pilot.navigate({position:{x:fall.x,y:fall.top-1.8,z:fall.z},yaw:Math.PI,pitch:.3,dist:5});
-      key(" ",true);key(" ",false);P.advance(2.7);
+      // The falls and the spring once carried the visitor off to a lift they were nowhere near.
+      const strays=[D.olympus.sheets[1],D.olympus.stream[0]].map(q=>{
+        B.pilot.navigate({position:{x:q.x,y:q.top===undefined?q.ground:q.top-1.8,z:q.z},yaw:Math.PI,pitch:.3,dist:5});P.advance(.2);
+        const at={...p};key(" ",true);key(" ",false);P.advance(.1);
+        return !S.active&&!context.textContent.includes("Ride Slide")&&Math.hypot(p.x-at.x,p.z-at.z)<3;
+      });
+      // Boarding from beside the pad goes round the sign's posts.
+      const sx=dock.x+3.2*Math.cos(dock.yaw),sz=dock.z-3.2*Math.sin(dock.yaw);
+      P.advance(1);B.pilot.navigate({position:{x:sx,y:D.land.heightAt(sx,sz),z:sz},yaw:dock.yaw,pitch:.18,dist:5});P.advance(.3);
+      const posts=BL.solidProps.create();posts.add(dock.shell);posts.sync();
+      let clear=true;
+      key(" ",true);key(" ",false);
+      P.advance(1,()=>{clear&&=S.active&&posts.clearAt(p.x,p.y-.1,p.z,.1,.3);});P.advance(3.1);
       const arrival=S.state.phase==="slide"&&skipButton.hidden&&!dock.jet.visible&&Math.abs(p.y-S.track.start.y)<3;
       const coast=P.until(()=>S.state.phase==="splash",30);
-      let obstruction=null;
+      let obstruction=null,berth=99;
       const checkHull=()=>{
         if(!S.boat.visible||obstruction)return;
         const {x,z}=S.boat.position,c=Math.cos(S.boat.rotation.y),s=Math.sin(S.boat.rotation.y);
         for(const a of [-1.56,0,1.56])for(const b of [-4,0,4]){
           const hx=x+a*c+b*s,hz=z-a*s+b*c;
           if(D.land.groundAt(hx,hz)>=BL.dsbCoast.LEVEL)obstruction={hx,hz,range:S.state.range};
+          berth=Math.min(berth,Math.hypot(hx-fishing.x,hz-fishing.z));
         }
       };
       const idle={...S.state};P.advance(9.5,checkHull);key("Escape",true);key("Escape",false);
       const stopped=!S.active&&panel.hidden&&!S.boat.visible&&B.pilot.player===A;
-      B.pilot.navigate(S.topView);P.advance(.3);
-      const spring=!context.hidden&&context.textContent.includes("Ride Slide")&&S.rideRoot.visible;
-      key(" ",true);key(" ",false);key("w",true);
+      B.pilot.navigate(S.padView);P.advance(.3);
+      const pad=!context.hidden&&context.textContent.includes("Ride Slide")&&S.rideRoot.visible;
+      key(" ",true);key(" ",false);skipButton.click();key("w",true);
       let lastSlide=false,firstAir=null,takeoff=null,rideFrames=0,steepFrames=0;
       const watch=()=>{
         if(S.state.phase==="slide"){
@@ -72696,10 +73046,10 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const returned=!S.active&&S.rideRoot.visible&&panel.hidden&&!S.boat.visible&&!A.root.quaternion&&B.pilot.player===A&&jet===!!A.jet&&D.noderunner.near(p)&&Math.abs(p.y-A.baseY-D.land.groundAt(p.x,p.z))<.05;
       const replay=ticket.querySelector("button");
       const results=!ticket.hidden&&ticket.textContent.includes(flying.score+"/10")&&ticket.textContent.includes(impact.range+" m")&&replay.textContent==="Ride Again";
-      replay.click();P.advance(.4);
+      const crossing=strides(f=>{replay.click();f();P.advance(.6,f);});
       const again=S.rideRoot.visible&&S.state.phase==="lift"&&ticket.hidden&&!S.state.moves&&S.state.score===1;
       key("Escape",true);key("Escape",false);P.advance(.1);
-      const canceled=!S.active&&S.rideRoot.visible&&panel.hidden&&ticket.hidden&&!dock.jet.visible&&jet===!!A.jet&&B.pilot.player===A;
+      const canceled=!S.active&&S.rideRoot.visible&&panel.hidden&&ticket.hidden&&!dock.jet.visible&&jet===!!A.jet&&B.pilot.player===A&&!S.fade&&Math.hypot(p.x-dock.x,p.z-dock.z)<4;
       const peer=(id,body,pose)=>BL.net.remotes.set(id,{id,body,bodyKind:"ooga",login:body,display:body,poseZone:"dsb-outside",visualBody:true,visualAt:BL.net.serverNow(),...pose});
       peer(81,"portlandhodl",chutePose);peer(82,"w-s-bitcoin",liftPose);P.advance(.2);
       const guest=D.remotes.body(81).root;
@@ -72717,21 +73067,26 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const normal=!guest.quaternion&&S.rideRoot.visible;
       peer(81,"portlandhodl",chutePose);P.advance(.1);BL.net.remotes.delete(81);P.advance(.1);
       const gone=S.rideRoot.visible&&!guest.quaternion&&!D.remotes.body(81)&&!S.active&&B.pilot.player===A;
-      return {together,atLip,launch,rescue,normal,gone,spring,boarding,rising,arrival,results,again,canceled,approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
+      return {beside,threads,berth,stepOn,strays,clear,crossing,together,atLip,launch,rescue,normal,gone,pad,boarding,rising,arrival,results,again,canceled,approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
     })()`);
     const {idle,stopped,launched,flying,impact,aboard,returned,obstruction}=ride;
     record("DSB slide: spectators see simultaneous riders, launch and rescue, then keep the course on exit or disconnect",
       ride.together&&ride.atLip&&ride.launch&&ride.rescue&&ride.normal&&ride.gone,JSON.stringify(ride));
-    record("DSB slide: waterfront prompt, skippable ascent and full lift from the waterfall",ride.boarding&&ride.rising&&ride.arrival,JSON.stringify(ride));
-    record("DSB slide: results match, replay resets tricks and canceling the lift restores control",ride.results&&ride.again&&ride.canceled,JSON.stringify(ride));
+    record("DSB slide: the pad, tower and course stay out of the view the Portara arrives on",ride.beside,JSON.stringify(ride));
+    record("DSB slide: the last dive threads the gap between the harbour houses without touching a building",ride.threads,JSON.stringify(ride));
+    record("DSB slide: the player walks onto the lift under a camera that eases round, and only the pad boards",
+      ride.stepOn.moved>.02&&ride.stepOn.moved<.3&&ride.stepOn.panned<.5&&ride.clear&&ride.strays.every(Boolean),JSON.stringify(ride));
+    record("DSB slide: a replay from the booth crosses the island only while the view is dark",ride.crossing.moved>50&&ride.crossing.hidden,JSON.stringify(ride));
+    record("DSB slide: summit prompt, skippable ascent and a full lift to the plunge",ride.boarding&&ride.rising&&ride.arrival,JSON.stringify(ride));
+    record("DSB slide: results match, replay resets tricks and canceling the lift restores control at the pad",ride.results&&ride.again&&ride.canceled,JSON.stringify(ride));
     record("DSB slide: ride at eye level through the ramp and reveal the rider on launch or early exit",ride.riding&&ride.restored&&ride.lastSlide&&ride.firstAir,JSON.stringify(ride));
     record("DSB slide: turbo still gives a sustained first-person plunge and ten seconds on the chute",ride.rideFrames>=600&&ride.steepFrames>=90&&ride.coast>ride.rideFrames/60+10,JSON.stringify(ride));
     record("DSB slide: both sides throw more spray at speed and clear on launch or exit",ride.slow.every((n,i)=>n>0&&ride.fast[i]>n)&&ride.dryExit&&ride.dryLaunch,JSON.stringify(ride));
-    record("DSB slide: a hands-off dive scores one, cancellation restores control and the spring relaunches faster with turbo",ride.spring&&idle.score===1&&!idle.moves&&stopped&&launched&&impact.range>idle.range&&impact.range>=200,JSON.stringify(ride));
+    record("DSB slide: a hands-off dive scores one, cancellation restores control and the pad relaunches faster with turbo",ride.pad&&idle.score===1&&!idle.moves&&stopped&&launched&&impact.range>idle.range&&impact.range>=200,JSON.stringify(ride));
     record("DSB slide: varied tricks score in the air, lock at ten seconds and trigger a deep water rescue",flying.phase==="air"&&flying.moves>=8&&impact.phase==="splash"&&impact.airTicks===1200&&impact.score===10&&impact.shown.includes("10/10")&&impact.boat&&impact.depth>4,JSON.stringify(ride));
     record("DSB slide: camera pulls back on a thirty-metre splash that clears before the ambulance leaves",!flying.plume&&impact.crest>=30&&impact.wide>35&&impact.settled,JSON.stringify(impact));
     record("DSB slide: the boat jumps its wake, scoops the swimmer and catapults them onto sand",ride.approach>55&&ride.skip>1&&ride.lifted&&ride.peak>10&&ride.sand,JSON.stringify(ride));
-    record("DSB slide: the ambulance carries the rider back and releases them on dry ground at Noderunner",!obstruction&&aboard&&returned,JSON.stringify(ride));
+    record("DSB slide: the ambulance carries the rider back and releases them on dry ground at Noderunner, clear of the fishing boat",!obstruction&&ride.berth>4&&aboard&&returned,JSON.stringify(ride));
   }
 }]});
 
@@ -72777,9 +73132,9 @@ for(const fallback of [false,true])scene("dsb",{label:"Portara aperture "+(fallb
   let returned;
   await b.send("Input.dispatchKeyEvent",{type:"keyDown",key:"w",code:"KeyW"});
   try{
-    returned=await b.evaluate(`(()=>{const B=__ooga,G=__portaraGate,rows=[],entered=__gateDormancy.enter;let ticks=0,last="",seconds=0;
+    returned=await b.evaluate(`(async()=>{const B=__ooga,G=__portaraGate,rows=[],entered=__gateDormancy.enter,t0=performance.now();let ticks=0,last="",seconds=0;
       const sample=()=>{const A=B.crew?.player,p=A?.root.position,key=B.scene+":"+B.transitioning; if(key!==last||ticks%60===0){rows.push({tick:ticks,scene:B.scene,transition:B.transitioning,gate:G.state,open:G.isOpen,input:B.pilot?.controls.read().y,player:A?.traits.name,x:p?.x,y:p?.y,z:p?.z});last=key;}ticks++;};
-      sample();while(!(B.scene==="bifrost"&&!B.transitioning)&&seconds<8){__shoreline.advance(1,sample);seconds++;}
+      sample();while(!(B.scene==="bifrost"&&!B.transitioning)&&(seconds<8||B.transitioning&&performance.now()-t0<20000)){__shoreline.advance(1,sample);seconds++;await new Promise(r=>setTimeout(r,0));}
       return {ready:B.scene==="bifrost"&&!B.transitioning,disposed:G.disposed&&!G.root.parent&&!G.horizon.visible,noDsbReentry:__gateDormancy.enter===entered,seconds,rows};})()`);
   }finally{await b.send("Input.dispatchKeyEvent",{type:"keyUp",key:"w",code:"KeyW"});}
   record("Portara "+kind+": keyboard crosses the aperture to Bifrost and disposes the old gate",returned.ready&&returned.disposed&&returned.noDsbReentry,JSON.stringify(returned));
@@ -73037,6 +73392,7 @@ const dsbRadioTvCorrection = { name:"dsb radio TV correction", why:"regression: 
   await b.evaluate('__ooga.go("bifrost",null,true);__ooga.advance(.05)');
   await b.evaluate('__dsbTvFixture.requested=true');
   record("DSB radio correction: scene disposal stops stream, fallback and TV timers",await b.evaluate('__correction.audio.stats.disposed&&__correction.audio.stats.sources===0&&__correction.audio.stats.timers===0&&__correction.audio.stats.fallbackSources===0&&__correction.tv.stats.disposed&&__correction.tv.stats.timers===0&&__correction.tv.stats.requests===0'));
+  await bifrostArrived(b);
   await b.evaluate('__ooga.go("dsb",null,true);__ooga.advance(.05)');
   await dsbArrived(b);await step();
   record("DSB radio correction: re-entry creates one fresh station",await b.evaluate('__ooga.dsb.noderunner.audio.stats.starts===1&&__ooga.dsb.noderunner.audio.stats.sources===1'));
@@ -73099,6 +73455,7 @@ const dsbHarborCheckpoint = { name:"dsb harbor checkpoint", why:"rule: normal wa
   for(let visit=0;visit<3;visit++){
     await b.evaluate('__harborTest.old=__ooga.dsb.noderunner;__ooga.go("bifrost",null,true);__ooga.advance(.05)');
     const released=await b.evaluate('({disposed:__harborTest.old.audio.stats.disposed,sources:__harborTest.old.audio.stats.sources,attached:!!__harborTest.old.group.parent,solids:__harborTest.old.solids.stats.nodes})');
+    await bifrostArrived(b);
     await b.evaluate('__ooga.go("dsb",null,true);__ooga.advance(.05)');
     await dsbArrived(b);
     await step();
@@ -73580,7 +73937,9 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
   }
   record("Studio: repeated cycles retain one listener set",await listeners()===startListeners);
   const seats=await b.evaluate(`(()=>{const B=__ooga,R=B.dsb.interiors.rooms.get("dsb-studio");return R.seats.every(s=>!s.sitter);})()`);record("Studio: every seat releases occupancy",seats);
-  await b.evaluate('__ooga.go("bifrost",null,true);__ooga.advance(.05);__ooga.go("dsb",null,true);__ooga.advance(.05)');
+  await b.evaluate('__ooga.go("bifrost",null,true);__ooga.advance(.05)');
+  await bifrostArrived(b);
+  await b.evaluate('__ooga.go("dsb",null,true);__ooga.advance(.05)');
   await dsbArrived(b);
   const fresh=await b.evaluate('({rooms:__ooga.dsb.interiors.rooms.size,seat:!!__ooga.dsb.avatar.camp.seat})');
   record("Studio: leaving DSB and reentering starts with no room built and no seat held",fresh.rooms===0&&!fresh.seat,JSON.stringify(fresh));
@@ -73729,6 +74088,7 @@ const dsbIntegrationCheckpoint={name:"dsb integration checkpoint",why:"contract:
   await b.evaluate('document.querySelector("#roster-panel .people-close").focus()');
   const returned=await resumeCanvas();
   record("DSB integration: the same canvas focus handoff restores WASD after returning to Bifrost",returned.focused&&returned.keys==='[[0,1],[-1,0],[0,-1],[1,0]]',JSON.stringify(returned));
+  await bifrostArrived(b);
   await b.evaluate('__ooga.go("dsb");__ooga.advance(.6,.3)');
   await dsbArrived(b);
   record("DSB integration: outbound Bifrost journey uses special tunnel without island voice",await b.evaluate('__ooga.dsb.entrance.phase==="tunnel"&&BL.net.state.zone==="dsb-transit"&&document.getElementById("sheet").dataset.open==="true"&&BL.outdoorScope.state.scope===null&&BL.outdoorScope.state.reason==="transit"'));
