@@ -109,8 +109,8 @@
     return null;
   };
   // `from`: how many marks stood before the writer began, where the room says so with a board they are part way through.
-  // Backspace reaches no further back.
-  const session = (b, from) => ({ open: -1, from: Number.isSafeInteger(from) && from >= 0 ? Math.min(from, b.marks.length) : b.marks.length });
+  // Backspace reaches no further back. `open`: that writer's line is still being drawn, as the last mark.
+  const session = (b, from, open) => ({ open: open === true && b.marks.length && b.marks[b.marks.length - 1].t !== "t" ? b.marks.length - 1 : -1, from: Number.isSafeInteger(from) && from >= 0 ? Math.min(from, b.marks.length) : b.marks.length });
   // Applies a parsed edit to the board in place; null when it applied, else why not. Text frames that would pass
   // either capacity limit are refused before changing the board or session; drawing stops at its point limits.
   const apply = (b, op, s) => {

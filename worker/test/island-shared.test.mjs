@@ -17,7 +17,17 @@ const SEAT = CABINETS.outdoorSeat(CABINETS.entries[0].id);
 
 function world(t) {
   t.mock.timers.enable({ apis: ["Date"], now: 1766430000000 });
-  const rooms = new Map(), stores = new Map(), work = [], calls = [], down = new Set(), occupied = new Set(), mute = new Set();
+  const rooms = new Map(), stores = new Map(), work = [], calls = [], down = new Set(), occupied = new Set(), mute = new Set(), timers = new Map();
+  // The chalkboard's own timers run, for the Rooms still open. No other does.
+  const tick = ms => {
+    t.mock.timers.tick(ms);
+    for (const room of rooms.values()) for (const id of [room.chalkLate, room.chalkTimer]) if (timers.get(id)?.at <= Date.now()) {
+      const { fn } = timers.get(id);
+      timers.delete(id);
+      fn();
+    }
+  };
+  let timer = 0;
   const socket = () => ({ sent: [], closed: null, store: null,
     send(text) { if (this.closed) throw new Error("closed"); this.sent.push(JSON.parse(text)); },
     close(code, reason) { this.closed = { code, reason }; },
@@ -34,7 +44,8 @@ function world(t) {
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair: class { constructor() { this[0] = socket(); this[1] = socket(); } },
     Response: class { constructor(body, init = {}) { this.status = init.status; this.webSocket = init.webSocket; } },
-    WebSocketRequestResponsePair: class {}, URL, crypto, Date, Map, Set, console, structuredClone, setTimeout: () => 1, clearTimeout() {} };
+    WebSocketRequestResponsePair: class {}, URL, crypto, Date, Map, Set, console, structuredClone,
+    setTimeout: (fn, ms) => { timers.set(++timer, { fn, at: Date.now() + ms }); return timer; }, clearTimeout: id => timers.delete(id) };
   runInNewContext(source, context);
   const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_CONTROL: {}, MOTION_CONTROL: {}, OOGA_CHAT_FEATURES: "chats",
     DESTINATION_ADMISSION: "1", DESTINATION_ARCADE: "1",
@@ -77,7 +88,7 @@ function world(t) {
     // The Room and record as they are now: a home that woke is a new object.
     const here = () => rooms.get(home);
     const a = { id, ws, room: here, get p() { return here().players.get(id); },
-      say: async m => { t.mock.timers.tick(1100); here().handleMessage(ws, JSON.stringify(m)); await settle(); },
+      say: async m => { tick(1100); here().handleMessage(ws, JSON.stringify(m)); await settle(); },
       now: m => here().handleMessage(ws, JSON.stringify(m)),
       heard: type => ws.sent.filter(m => m.t === type),
       board: async () => { Object.assign(a.p, { body: "fixture-" + id, x: CHALK.AT.x + CHALK.AT.frontX, y: CHALK.AT.y, z: CHALK.AT.z + CHALK.AT.frontZ }); },
@@ -87,13 +98,13 @@ function world(t) {
   }
   return { rooms, stores, env, calls, down, mute, occupied, open, join, settle,
     // Slept and woken: a new object, with the sockets still open.
-    wake: async name => { const r = await open(name, rooms.get(name).accepted); await settle(); return r; }, tick: ms => t.mock.timers.tick(ms) };
+    wake: async name => { const r = await open(name, rooms.get(name).accepted); await settle(); return r; }, tick };
 }
 // The board as a page has it from what it was sent, as net.js keeps it.
 const drawn = x => {
   let board, session;
   for (const m of x.ws.sent) {
-    if (m.t === "chalk-board") { board = CHALK.board(CHALK.restore(m.marks)); session = CHALK.session(board, m.from); }
+    if (m.t === "chalk-board") { board = CHALK.board(CHALK.restore(m.marks)); session = CHALK.session(board, m.from, m.open); }
     else if (m.t === "chalk-lock") session = CHALK.session(board, m.from);
     else if (m.t === "chalk") CHALK.apply(board, CHALK.parse({ v: CHALK.VERSION, ...m }), session);
   }
@@ -348,7 +359,7 @@ const page = x => {
   const hear = (count = Infinity) => {
     for (; read < x.ws.sent.length && count-- > 0; read++) {
       const m = x.ws.sent[read];
-      if (m.t === "chalk-board") { board = CHALK.board(CHALK.restore(m.marks)); session = CHALK.session(board, m.from); editor = m.editor; n = m.n; }
+      if (m.t === "chalk-board") { board = CHALK.board(CHALK.restore(m.marks)); session = CHALK.session(board, m.from, m.open); editor = m.editor; n = m.n; }
       else if (m.t === "chalk-lock") { editor = m.id; session = CHALK.session(board, m.from); }
       else if (m.t === "chalk" && m.id === editor && m.id !== x.id) CHALK.apply(board, CHALK.parse(m), session);
     }
@@ -357,6 +368,57 @@ const page = x => {
     edit(op) { if (!CHALK.apply(board, op, session)) x.now({ t: "chalk", v: CHALK.VERSION, b: n, ...op }); },
     drop() { if (editor === x.id) { editor = 0; session = CHALK.session(board); } x.now(chalk("drop")); } };
 };
+
+test("rule: a page never wipes a drawing it was not shown, and one given the board part way through another's line gets the rest", async t => {
+  const w = world(t), a = await w.join(1, "island:1"), b = await w.join(2, "island:2"), pa = page(a), pb = page(b);
+  await a.board();
+  await b.board();
+  await a.say(chalk("take"));
+  pa.hear();
+  // `island` restarts, and the writer's home misses all of another's turn before the wipe reaches it.
+  w.rooms.get("island").chalkSave();
+  await w.settle();
+  w.tick(1000);
+  await w.open("island");
+  w.down.add("island:1");
+  await b.say(chalk("take"));
+  pb.hear();
+  pb.edit({ k: "type", c: [["b", 500, 500]] });
+  await w.settle();
+  pb.drop();
+  await w.settle();
+  w.down.clear();
+  const before = structuredClone(w.rooms.get("island").chalk.marks);
+  assert.equal(before.at(-1).ch, "b");
+  pa.edit({ k: "wipe", to: "clean" });
+  await w.settle();
+  assert.deepEqual(structuredClone(w.rooms.get("island").chalk.marks), before, "the wipe was made on an older board");
+  assert.deepEqual(pa.marks(), before);
+  // Their dropped edits are made good while the next writer draws a line.
+  pa.drop();
+  await w.settle();
+  await a.say(chalk("take"));
+  pa.hear();
+  a.p.chalkToldAt = Date.now();
+  a.p.chalkBehind = true;
+  pa.drop();
+  await w.settle();
+  await b.say(chalk("take"));
+  pb.hear();
+  pb.edit({ k: "line", m: "c", p: [100, 100, 200, 200] });
+  await w.settle();
+  const boards = a.heard("chalk-board").length;
+  w.tick(2500);
+  await w.settle();
+  pb.edit({ k: "more", p: [300, 300] });
+  await w.settle();
+  assert.equal(a.heard("chalk-board").length, boards + 1);
+  assert.deepEqual(pa.marks(), structuredClone(w.rooms.get("island").chalk.marks), "the whole line");
+  const late = await w.join(3, "island:1");
+  pb.edit({ k: "more", p: [350, 300] });
+  await w.settle();
+  assert.deepEqual(page(late).marks(), structuredClone(w.rooms.get("island").chalk.marks), "and to one who joins during it");
+});
 
 test("rule: whatever calls are lost, every page's board ends as `island`'s, the writer's too", async t => {
   const first = Number(process.env.CHALK_FIRST) || 1, runs = Number(process.env.CHALK_SEEDS) || 6;
@@ -389,7 +451,7 @@ test("rule: whatever calls are lost, every page's board ends as `island`'s, the 
       if (!p.holds()) { if (!roll(3)) p.x.now(chalk("take")); }
       else if (!roll(12)) p.drop();
       else for (let n = roll(4) + 1; n; n--) p.edit([() => ({ k: "type", c: [["abc"[roll(3)], at(), at()]] }), () => ({ k: "back" }),
-        () => ({ k: "line", m: "c", p: [at(), at(), at(), at()] }), () => ({ k: "more", p: [at(), at()] })][[0, 0, 1, 1, 2, 3][roll(6)]]());
+        () => ({ k: "line", m: "c", p: [at(), at(), at(), at()] }), () => ({ k: "more", p: [at(), at()] }), () => ({ k: "wipe", to: "clean" })][[0, 0, 1, 1, 2, 3, roll(9) ? 0 : 4][roll(7)]]());
       if (roll(2)) await w.settle(); else await null;
     }
     // Calls work again, and the minute's check comes round.

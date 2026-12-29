@@ -1336,7 +1336,7 @@
       if (!marks) return;
       const board = BL.chalkBoard.board(marks);
       chalkOut.length = 0;
-      state.chalk = { board, editor: Number.isSafeInteger(msg.editor) ? msg.editor : 0, session: BL.chalkBoard.session(board, msg.from), n: msg.n };
+      state.chalk = { board, editor: Number.isSafeInteger(msg.editor) ? msg.editor : 0, session: BL.chalkBoard.session(board, msg.from, msg.open), n: msg.n };
       chalkEmit("board");
     } else if (msg.t === "chalk-lock") {
       const c = state.chalk;

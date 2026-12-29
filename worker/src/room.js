@@ -4236,9 +4236,11 @@ export class Room extends DurableObject {
     }
   }
 
-  // The whole board to one page, or to all of them, and its number (`chalkMessage`).
+  // The whole board to one page, or to all of them, and its number (`chalkMessage`). `open`: someone else is part way
+  // through its last line, and the page draws the rest as it comes.
   chalkShow(p = null, editor = this.chalkEditor ? this.chalkEditor.id : 0) {
-    const board = { t: "chalk-board", marks: this.chalk.marks, editor, n: ++this.chalkBoards, from: this.chalkEditor?.session.from };
+    const e = this.chalkEditor, open = !!p && !!e && e.id !== p.id && e.session.open >= 0 && e.session.open === this.chalk.marks.length - 1;
+    const board = { t: "chalk-board", marks: this.chalk.marks, editor, n: ++this.chalkBoards, from: e?.session.from, ...(open ? { open } : {}) };
     for (const q of p ? [p] : this.players.values()) { q.chalkBoard = board.n; q.chalkBehind = false; }
     if (p) this.send(p.ws, board); else this.broadcast(board);
   }

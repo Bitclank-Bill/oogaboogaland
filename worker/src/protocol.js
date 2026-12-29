@@ -166,7 +166,7 @@ import "../../src/js/reaction-policy.js";
 //                                            declined { from, reason? }, withdrawn { from, reason? } (reason "left"
 //                                            when the other page left), closed { from, reason },
 //                                            data { from, d }, and to its sender ok { n, to } or refused { to, n?, reason }
-//                 chalk-board { marks, editor, n, from? }  after welcome: the chalkboard as the room holds it, and who holds it
+//                 chalk-board { marks, editor, n, from?, open? }  after welcome: the chalkboard as the room holds it, and who holds it
 //                 chalk-lock { id, from? }   who holds the chalkboard now (0 for nobody), to everyone
 //                 chalk { id, k, ... }       the holder's edit, to everyone else; chalk-refused { why, name? } to a
 //                                            page whose take was refused (`away`, `busy` with the holder's name)

@@ -271,7 +271,16 @@
       cursorX = previous.x;
       cursorY = previous.y;
       placeCaret();
-      if (!previous.mark || edit({ k: "back" })) return;
+      if (!previous.mark) return;
+      if (edit({ k: "back" })) {
+        // Still on the board, so the caret stays after it.
+        const kept = undone.pop();
+        typeHistory.push(previous);
+        cursorX = kept.afterX;
+        cursorY = kept.afterY;
+        placeCaret();
+        return;
+      }
       paint();
       changed = true;
       markWorld();
@@ -298,6 +307,8 @@
       cursorY = n && all[n] ? all[n].y : end.afterY;
       forgetTyping();
       typeHistory.push(...all.slice(0, n));
+      // One it lacks may still be on its way, and be on the next board.
+      for (let i = all.length - 1; i >= n; i--) undone.push({ ...all[i], afterX: all[i + 1] ? all[i + 1].x : end.afterX, afterY: all[i + 1] ? all[i + 1].y : end.afterY });
       placeCaret();
     };
     const finishAnimation = () => {

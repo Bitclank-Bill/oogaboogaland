@@ -209,7 +209,8 @@ function home(room, tools) {
   // `last`: the owner and the frame this copy is up to, or null for a copy not to be trusted.
   // `known`: the owner last heard from. `count`: which of its two counts this Room follows.
   const count = whole ? "seq" : "chat";
-  let last = null, known = 0, woken = true, missing = null, wroteAt = 0, syncing = null, held = [], asks = [], asking = false, seatTurn = Promise.resolve(), pushing = false;
+  // `given`: how many times it was given another drawing than it had.
+  let last = null, known = 0, woken = true, missing = null, wroteAt = 0, given = 0, syncing = null, held = [], asks = [], asking = false, seatTurn = Promise.resolve(), pushing = false;
   const mine = () => [...room.players.values()].filter(p => p.cabinet && tools.CABINETS.get(p.cabinet.id)?.outdoor)
     .map(p => ({ id: p.cabinet.id, player: p.id, name: p.display || p.login }));
 
@@ -270,10 +271,11 @@ function home(room, tools) {
   }
 
   function begin(reply) {
+    known = reply.epoch;
     // Everyone left meanwhile. The next arrival reads it afresh.
-    if (!room.players.size) { last = null; return; }
+    if (!room.players.size) { last = null; given++; return; }
     const skipped = !last || last.epoch !== reply.epoch || last.seq !== reply.seq;
-    last = { epoch: known = reply.epoch, seq: whole ? reply.seq : reply.chatSeq };
+    last = { epoch: known, seq: whole ? reply.seq : reply.chatSeq };
     const chats = new Map(reply.chats);
     room.chatsReading = true;
     try {
@@ -289,7 +291,10 @@ function home(room, tools) {
     tools.chats.players(room);
     if (!whole) return;
     const was = room.chalkEditor?.id || 0, e = reply.editor, id = e?.id || 0;
-    if (reply.marks) room.chalk = tools.CHALK.board(structuredClone(reply.marks));
+    if (reply.marks) {
+      if (print(reply.marks) !== print(room.chalk.marks)) given++;
+      room.chalk = tools.CHALK.board(structuredClone(reply.marks));
+    }
     const p = room.players.get(id), waiting = !!p?.chalkAsked;
     editorIs(id, e?.home, e ? { ...e.session } : undefined);
     const from = e?.session.from;
@@ -352,6 +357,11 @@ function home(room, tools) {
     return true;
   }
 
+  // An edit waits here while a call is out. If this home was given another drawing meanwhile, the edit was made on one
+  // its writer no longer has, and could wipe what they never saw.
+  const send = batch => bounded(island().sharedAsk(name, batch.filter(a => a.at === undefined || a.at === given).map(a =>
+    a.at === undefined ? a : { ...a, behind: a.behind || !!room.players.get(a.id)?.chalkBehind }), known));
+
   async function sendAsks() {
     asking = true;
     try {
@@ -360,10 +370,10 @@ function home(room, tools) {
         asks = [];
         let replies;
         try {
-          replies = await bounded(island().sharedAsk(name, batch, known));
+          replies = await send(batch);
           if (!replies) {
             await sync();
-            replies = await bounded(island().sharedAsk(name, batch, known));
+            replies = await send(batch);
           }
           if (!replies) throw new Error("Shared island unavailable");
         } catch {
@@ -425,7 +435,10 @@ function home(room, tools) {
     sweep() { if (room.players.size && !(last && Date.now() - wroteAt < WRITING_MS)) room.background(sync()); },
     chalk(p, m) {
       // Behind until the board has gone to their page (`chalkShow`): the word that it should can be lost as well.
-      const asked = ask({ kind: "chalk", id: p.id, name: p.display || p.login, m, behind: !!p.chalkBehind });
+      // A page from before boards had numbers is taken to have the last one it was sent.
+      const edit = m.k !== "take" && m.k !== "drop";
+      const asked = ask({ kind: "chalk", id: p.id, name: p.display || p.login, m: edit && m.b === undefined ? { ...m, b: p.chalkBoard } : m,
+        behind: !!p.chalkBehind, ...(edit ? { at: given } : {}) });
       if (!asked) p.chalkBehind = true;
       return asked;
     },
