@@ -38179,6 +38179,35 @@ const heldViewHead = { name: "held view head", why: "regression: a view moved af
   record("held view head: a first-person Ooga's head hides, shows the frame a held view moves off it, hides again back in first person and shows out of it",
     seen.first && !seen.held && seen.back && !seen.out, JSON.stringify(seen));
 } };
+const hallPaving = { name: "HQ hall paving", why: "regression: a phone that drew the long rock floor's depth a little out showed bars of bare rock through the paving a few millimetres above it", run: async (b) => {
+  // Sinking the paving stands in for the phone's error: 19 mm below its place is 13 mm under the rock.
+  const seen = await b.evaluate(`(() => {
+    const B = __ooga, root = BL.scenes.hub.root, floor = B.island.headquarters.floor, P = WebGL2RenderingContext.prototype, clear = P.clear;
+    const now = performance.now, date = Date.now, at = performance.now(), day = Date.now(), paving = root.children.filter(n => n.canvasCells && n.sightHidden);
+    let gl = null;
+    P.clear = function (...a) { gl = this; return clear.apply(this, a); };
+    performance.now = () => at; Date.now = () => day;
+    const camera = { ...B.camera, near: 0.1, position: { x: -16, y: floor + 5.8, z: -12.3 }, target: { x: -8.4, y: floor + 2.9, z: -6.5 } };
+    const shot = () => {
+      for (let i = 0; i < 2; i++) B.renderer.render(root, camera, B.renderOpts);
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); return a;
+    };
+    const apart = (p, q, i) => Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]);
+    try {
+      const whole = shot();
+      for (const n of paving) n.visible = false;
+      const rock = shot();
+      for (const n of paving) { n.visible = true; n.position.y -= 0.019; }
+      const sunk = shot();
+      let paved = 0, bare = 0;
+      for (let i = 0; i < whole.length; i += 4) if (apart(whole, rock, i) > 12) { paved++; if (apart(sunk, rock, i) <= 3) bare++; }
+      return { paving: paving.length, pixels: whole.length / 4, paved, bare };
+    } finally { for (const n of paving) { n.visible = true; n.position.y = 0; } P.clear = clear; performance.now = now; Date.now = date; }
+  })()`);
+  record("HQ hall paving: across the hall it still covers the rock floor with their depths 19 mm out",
+    seen.paved > seen.pixels / 5 && seen.bare < seen.paved / 20, JSON.stringify(seen));
+} };
 const sphereAccount = { name: "timechain account", why: "regression: account Retry must keep the owned Ooga at the keypad; an unanswered account still offers a solo visit without guessing", run: async (b) => {
   await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}; BL.net.state.resolved = false; ${sphereStand("0.7", "13.8")} })()`);
   await b.key(" ");
@@ -38248,7 +38277,7 @@ const sphereAccount = { name: "timechain account", why: "regression: account Ret
       && released.state === "idle" && released.selected === "portlandhodl" && released.refusal === null && released.keypad && released.near < 2, JSON.stringify({ retry, released }));
 } };
 scene("hub", { label: "timechain observatory", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereObservatory] });
-scene("hub", { label: "timechain doorway", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereApproach, sphereThreshold, sphereKeypad, sphereCrossing, sphereCombatHead, sphereBridgeKeypad, sphereAccount, heldViewHead, trip("hub")] });
+scene("hub", { label: "timechain doorway", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereApproach, sphereThreshold, sphereKeypad, sphereCrossing, sphereCombatHead, sphereBridgeKeypad, sphereAccount, heldViewHead, hallPaving, trip("hub")] });
 // The released hub (phones under 8 GB): the walk-out rebuilds the hub behind the room's held frame.
 scene("hub", { label: "timechain doorway release", query: "solo=1&character=portlandhodl&view=timechain&pos=0&hubcache=release", opts: { motion: true }, steps: [sphereApproach, sphereCrossing] });
 // The full Canvas crossing hit the 120 s watchdog in the lanes and passed alone.
