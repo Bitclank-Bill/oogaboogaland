@@ -106,7 +106,8 @@ await withRoomPage(async page => {
     if (!pilot) process.exitCode = 1;
     return;
   }
-  const data = JSON.parse(text), frames = [];
+  const data = globalThis.BL.roomData.expand(JSON.parse(text)), frames = [];
+  const expanded = JSON.stringify(data);
   const add = (name, ids = [], time = 0) => frames.push({ name, ids, time, reduced });
   add("day");
   add("night");
@@ -123,7 +124,7 @@ await withRoomPage(async page => {
   for (const frame of frames) {
     const video = frame.name === "actions";
     const light = frame.name === "night" ? "night" : "day";
-    const hook = `root => (${install})(root, JSON.parse(${JSON.stringify(text)}), "${light}", ${JSON.stringify(frame)}, ${roomActions})`;
+    const hook = `root => (${install})(root, JSON.parse(${JSON.stringify(expanded)}), "${light}", ${JSON.stringify(frame)}, ${roomActions})`;
     const installFrame = cutaway === undefined ? hook : `Object.assign((${hook}), {viewHeight: ${cutaway}})`;
     const image = await page.evaluate(`(${draw})("preview", ${JSON.stringify(layout)}, ${installFrame}, ${video ? record : "null"})`);
     if (!image?.startsWith(video ? "data:video/webm;base64," : "data:image/png;base64,") || page.logs.length) throw new Error("Interior preview failed");
