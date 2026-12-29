@@ -174,9 +174,9 @@ if (process.argv.includes("--check")) {
       checks[type]++;
       if (!clear) blocked[type]++;
     }
-    for (const piece of grid.windows[col] || []) {
-      compare(piece.minY, 0);
-      compare(piece.maxY - .05, 0);
+    for (let piece = grid.windows.first[col]; piece < grid.windows.first[col + 1]; piece++) {
+      compare(grid.windows.minY[piece], 0);
+      compare(grid.windows.minY[piece] + unit - .05, 0);
     }
     for (const layer of grid.rampLayers) if (layer.ranges[col]) {
       // An upward ray starting on the stepped base can begin inside
