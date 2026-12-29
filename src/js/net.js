@@ -1150,7 +1150,8 @@
         send(`{"t":"pose","x":${px.toFixed(3)},"y":${py.toFixed(3)},"z":${pz.toFixed(3)},"yaw":${pyaw.toFixed(3)}${extra}}`);
       }
       sendZone();
-      blendSent = ""; blendAt = -Infinity; sendBlend();
+      // A held record still has the crossing it was in, so none is sent too.
+      blendSent = null; blendAt = -Infinity; sendBlend();
       sendPokerVoice();
       if (muted) sendMute();
       if (call) sendCall();
@@ -1162,8 +1163,8 @@
       sendHub();
       sendVisible();
       // A record the room held for this page still has its voice sessions: voice still up stays as it is.
-      if (crossing && msg.voiceTransferred === true) BL.voice.resumed(msg.voiceMids, msg.voicePublishing);
-      else if (!crossing && resumed) BL.voice.resumed();
+      if (crossing && msg.voiceTransferred === true) BL.voice.resumed(msg.voiceMids, msg.voicePublishing, true);
+      else if (!crossing && resumed) BL.voice.resumed(null, null, msg.you.voice === true);
       else BL.voice.restart(true);
       if (restoredPose) poseAt = performance.now();
       else { poseAt = 0; px = NaN; gKnown = poseHasG = gxHas = false; }
