@@ -93,7 +93,7 @@ const fileWork = async (db, digest, token, removing) => {
 };
 const releaseFile = (db, digest, token) => db.prepare("DELETE FROM character_file_work WHERE digest = ? AND token = ?")
   .bind(digest, token);
-const dropUnnamed = async (env, digest) => {
+export const dropUnnamed = async (env, digest) => {
   const token = crypto.randomUUID();
   if (!await fileWork(env.DB, digest, token, true)) return;
   try { await dropFiles(env, [digest]); }
@@ -210,10 +210,11 @@ const tellRoom = (env, changes) => {
 };
 
 // Every published character of an account back to the island's own copy (a repository gone, private or no longer theirs).
-export const withdrawAll = async (env, playerId, guard = "1", args = []) => {
+// Account bans include these statements in the same transaction as the ban.
+export const withdrawalStatements = (env, playerId, guard = "1", args = []) => {
   const where = " WHERE player_id = ?1 AND " + guard;
   const statement = sql => env.DB.prepare(sql + where).bind(playerId, ...args);
-  const [gone] = await env.DB.batch([
+  return [
     statement("SELECT handle, digest FROM character_published"),
     statement("DELETE FROM main_room_backups"),
     statement(`UPDATE main_room_claims SET layout = CASE
@@ -224,7 +225,10 @@ export const withdrawAll = async (env, playerId, guard = "1", args = []) => {
     env.DB.prepare("DELETE FROM appearance_previous" + where + " AND kind = 'room'").bind(playerId, ...args),
     statement("UPDATE character_repos SET outfits = NULL, head = NULL"),
     statement("DELETE FROM character_published"),
-  ]);
+  ];
+};
+export const withdrawAll = async (env, playerId, guard, args) => {
+  const [gone] = await env.DB.batch(withdrawalStatements(env, playerId, guard, args));
   await Promise.all(gone.results.map(r => dropUnnamed(env, r.digest)));
   return gone.results.map(({ handle }) => ({ handle, digest: null }));
 };
@@ -322,7 +326,12 @@ const discover = async (env, player) => {
 export const previewRepositoryCharacter = async (env, player) => {
   if (!characterReposEnabled(env)) return null;
   let found = player.repo_id && await github(env, `repositories/${player.repo_id}`);
-  if (!publicRepoOf(found?.body, player.id)) found = await discover(env, player);
+  if (!publicRepoOf(found?.body, player.id)) {
+    // A banned player can rename on GitHub without signing in again.
+    const { body: owner } = await github(env, "user/" + player.id);
+    if (owner?.id !== player.id || owner.type !== "User" || typeof owner.login !== "string" || !NAME.test(owner.login)) return null;
+    found = await discover(env, owner);
+  }
   const info = found.body;
   if (!publicRepoOf(info, player.id)) return null;
   const { sha } = found.sha ? found : await headOf(env, info.id, null);

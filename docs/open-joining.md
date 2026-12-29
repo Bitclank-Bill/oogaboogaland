@@ -68,7 +68,8 @@ A host's recording or stream includes their local view.
 Only [synced OBL admins and maintainers](#revision-moderator-sync) can manage account bans.
 Find **Moderation** at the bottom of the Ooga preview column, below any room and collection details.
 
-1. In **Online Oogas**, open the player's profile and choose **Ban account**.
+1. Open the player's profile and choose **Ban account**. You can also ban a
+   verified GitHub App publisher before their first island sign-in.
    Check the GitHub login and account ID before confirming. OBL signs them
    out, withdraws their publications and refuses sign-in indefinitely.
    The account stays on file, even if the login changes. Team members and

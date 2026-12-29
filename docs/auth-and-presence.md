@@ -871,8 +871,9 @@ A ban refuses the next sign-in and the next room connection. The existing once-a
 Only synced OBL admins and maintainers get `canBan` from `/api/me`. The
 Worker checks the current grant again when reading or changing bans.
 The profile resolves the player before confirmation. A ban matches the
-confirmed GitHub ID and login, deletes sessions and asks the rooms and
-hosted chats to disconnect the player. The ban follows the ID through
+confirmed GitHub ID and login. The Worker records the ban, deletes sessions
+and withdraws published characters and room décor in one transaction. It then
+asks the rooms and hosted chats to disconnect the player. The ban follows the ID through
 renames. **Banned players** on the moderator's own profile reads active
 bans in ID order, with the time and moderator when known. Selecting a login
 opens a private [current repository preview](open-joining.md#moderation).

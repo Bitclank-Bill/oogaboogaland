@@ -73,6 +73,8 @@ const repository = (t, { bucket = false } = {}) => {
   globalThis.fetch = async (url, init = {}) => {
     state.calls++;
     const path = new URL(url).pathname;
+    if (path === "/user/501") return Response.json({ id: 501, login: "Newcomer", type: "User" });
+    if (path.startsWith("/repos/")) state.discovery = path;
     if (path.endsWith("/commits/HEAD")) return init.headers["if-none-match"] === `"${sha()}"` ? new Response(null, { status: 304 }) : new Response(sha());
     if (path.endsWith("/ooga.json")) { state.onManifest?.(); return new Response(JSON.stringify({ standard: 1, characters: state.names || ["newcomer"] })); }
     if (path.endsWith("/character.json")) return new Response(state.text);
@@ -409,7 +411,25 @@ test("contract: only OBL admins and maintainers can ban, page through every ban 
   assert.equal((await act(admin, "account", { handle: me.login, id: 900 })).status, 409);
   const account = (await act(admin, "account", { handle: me.login, id: me.id })).body;
   assert.deepEqual(account, me);
-  assert.deepEqual((await act(admin, "ban", account)).body, { ok: true });
+  // A failed withdrawal must leave the account, session and publication intact.
+  DB.raw.exec(`CREATE TRIGGER fail_withdrawal BEFORE DELETE ON character_published
+    BEGIN SELECT RAISE(ABORT, 'withdrawal failed'); END`);
+  await assert.rejects(act(admin, "ban", account), /withdrawal failed/);
+  DB.raw.exec("DROP TRIGGER fail_withdrawal");
+  assert.equal(DB.raw.prepare("SELECT banned_at FROM players WHERE id = 501").get().banned_at, null);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_blocks").get().n, 0);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_published WHERE player_id = 501").get().n, 1);
+  // Retry while account erasure waits for Rescue. The ban wins without
+  // leaving the account locked out of Rescue after reinstatement.
+  let request;
+  const GAMES = { idFromName: name => name, get: () => ({ forgetAccount: async () => {
+    request ??= act(admin, "ban", account);
+    await request;
+    return true;
+  } }) };
+  assert.equal((await call(player, { ...env, GAMES }, "/api/me", "DELETE")).status, 403);
+  assert.deepEqual((await request).body, { ok: true });
+  assert.equal(DB.raw.prepare("SELECT rescue_deleting FROM players WHERE id = 501").get().rescue_deleting, 0);
   assert.deepEqual(evicted, [["island", me.id], ["emberden-aquarium", me.id]]);
   assert.deepEqual(told.at(-1), { handle: "newcomer", digest: null });
   assert.equal((await call(player, env, "/api/me")).body.player, null);
@@ -456,6 +476,10 @@ test("contract: only OBL admins and maintainers can ban, page through every ban 
   state.private = false; state.text = "{}";
   assert.equal((await inspect()).status, 422);
   state.text = character("newcomer");
+  DB.raw.prepare("UPDATE character_repos SET repo_id = NULL WHERE player_id = 501").run();
+  state.discovery = null;
+  assert.equal((await inspect()).body.repo, "Newcomer/ooga-characters");
+  assert.equal(state.discovery, "/repos/Newcomer/ooga", "resolve the current owner by id before discovery");
   state.onManifest = () => DB.raw.prepare("UPDATE revision_moderators SET github_ids = '[901]'").run();
   assert.equal((await inspect()).status, 409);
   state.onManifest = null;
@@ -467,6 +491,15 @@ test("contract: only OBL admins and maintainers can ban, page through every ban 
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_blocks").get().n, 0);
   assert.equal((await call(player, env, "/api/me")).body.player, null);
   assert.ok((await signIn(env, "renamed", me.id)).token);
+  // A verified App publisher can be banned before signing in. A chat record alone cannot.
+  DB.raw.prepare("INSERT INTO players(id, login, created_at, last_login_at) VALUES(508, 'app-only', 0, 0)").run();
+  const publisher = { id: 508, login: "app-only" };
+  assert.equal((await act(admin, "account", { handle: publisher.login })).status, 409);
+  assert.equal((await act(admin, "ban", publisher)).status, 409);
+  DB.raw.prepare("INSERT INTO character_installations(installation_id, player_id, checked_at) VALUES(12, 508, 1)").run();
+  assert.deepEqual((await act(admin, "account", { handle: publisher.login })).body, publisher);
+  assert.deepEqual((await act(maintainer, "ban", publisher)).body, { ok: true });
+  assert.equal((await signIn(env, publisher.login, publisher.id)).status, 403);
 });
 
 test("rule: what the page poses every frame is checked before a character is published", () => {

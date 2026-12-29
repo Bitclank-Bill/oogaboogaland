@@ -79,7 +79,10 @@ const me = async (request, env, ctx) => {
     }
     catch { return json({ error: "account cleanup unavailable" }, 503, { "retry-after": "5" }); }
     // What a read under way published since is named by the rows still, which are read as they go.
-    const repos = characterReposEnabled(env), changes = await deletePlayer(env.DB, found.player.id, repos ? [publishedDigests(env, found.player.id)] : []);
+    const repos = characterReposEnabled(env), first = repos ? [publishedDigests(env, found.player.id)] : [];
+    // If a ban preserves this account, leave Rescue usable after reinstatement.
+    if (env.GAMES) first.push(env.DB.prepare("UPDATE players SET rescue_deleting = 0 WHERE id = ?1 AND banned_at IS NOT NULL").bind(found.player.id));
+    const changes = await deletePlayer(env.DB, found.player.id, first);
     if (changes.at(-1)?.meta.changes === 0) return json({ error: "Account unavailable" }, 403);
     // The account is already gone. An unavailable island must not stop the remaining cleanup.
     await refreshBedroomAccess(env).catch(() => {});

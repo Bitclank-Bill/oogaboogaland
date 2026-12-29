@@ -230,6 +230,8 @@ The list adds the ban time and, for in-game bans, the acting moderator’s
 account ID and latest known login when available. Free-text reasons stay
 private. Selecting a login asks the Worker to check the player’s current
 public repository and return a validated model only to that reviewer.
+If the link is missing or no longer valid, the Worker looks up the player's
+current public login on GitHub by numeric account ID.
 OBL saves no character snapshot for a ban. The viewer releases the model
 when closed and the page clears the list when it closes.
 A submitted login or ID filter goes to the island

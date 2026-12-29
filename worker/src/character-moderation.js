@@ -6,7 +6,7 @@
 
 import { appearances, visibleRevisions } from "./appearance-revisions.js";
 import { roomKeys } from "./main-room.js";
-import { announce, invalidateFiles, previewRepositoryCharacter, withdrawAll } from "./character-repos.js";
+import { announce, dropUnnamed, invalidateFiles, previewRepositoryCharacter, withdrawAll, withdrawalStatements } from "./character-repos.js";
 import { revokeChats } from "./chat-revoke.js";
 import { revokeHome } from "./socket-home.js";
 import { allowed, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
@@ -125,6 +125,10 @@ const moderateAppearance = async (env, body, now, reviewer) => {
   return reviewer === null ? overview(env) : revisionOverview(db, reviewer);
 };
 
+// A verified App installation can publish before the first island sign-in.
+// A chat-only record with neither is not an island account.
+const islandAccount = "(last_login_at > 0 OR EXISTS (SELECT 1 FROM character_installations WHERE player_id = players.id))";
+
 // Logins can be reused. Confirm the account before banning, pin its id and
 // login on the write, and lift only the ban actually shown in the list.
 const moderateAccount = async (env, me, body, now) => {
@@ -158,7 +162,7 @@ const moderateAccount = async (env, me, body, now) => {
     const [access, matches] = await db.batch([
       eligible(db).bind(me.id),
       db.prepare(`SELECT id, login, banned_at FROM players WHERE lower(login) = lower(?1)
-        AND (?2 IS NULL OR id = ?2) AND last_login_at > 0 LIMIT 2`)
+        AND (?2 IS NULL OR id = ?2) AND ${islandAccount} LIMIT 2`)
         .bind(CAST.get(body.handle.toLowerCase()) || body.handle, id ?? null),
     ]);
     if (!access.results.length) return denied();
@@ -177,7 +181,7 @@ const moderateAccount = async (env, me, body, now) => {
     const match = target + " AND banned_at = ?3";
     const args = [id, me.id, body.bannedAt];
     if (action === "banPreview") {
-      const account = db.prepare(`SELECT id, login, (SELECT repo_id FROM character_repos WHERE player_id = ?1) AS repo_id
+      const account = db.prepare(`SELECT id, (SELECT repo_id FROM character_repos WHERE player_id = ?1) AS repo_id
         FROM players WHERE ${match}`).bind(...args);
       const player = await account.first();
       if (!player) return changed();
@@ -202,21 +206,24 @@ const moderateAccount = async (env, me, body, now) => {
   }
   if (id === me.id || teamMember(env, id)) return json({ error: "This account is protected." }, 403);
   if (typeof body.login !== "string" || !HANDLE.test(body.login)) return json({ error: "Check the login." }, 400);
-  const match = target + ` AND login = ?3 AND last_login_at > 0 AND banned_at IS NULL
+  const match = target + ` AND login = ?3 AND ${islandAccount} AND banned_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM active_revision_moderators WHERE github_id = ?1)`;
   const args = [id, me.id, body.login];
-  const [, , result] = await db.batch([
+  const confirmed = `EXISTS (SELECT 1 FROM players WHERE ${match})`;
+  const results = await db.batch([
     db.prepare(`INSERT INTO character_blocks (player_id, reason, blocked_by, blocked_at)
       SELECT id, 'Account ban', ?2, ?4 FROM players WHERE ${match} ON CONFLICT(player_id) DO NOTHING`).bind(...args, now),
-    db.prepare(`DELETE FROM sessions WHERE player_id = ?1 AND EXISTS (SELECT 1 FROM players WHERE ${match})`).bind(...args),
+    db.prepare(`DELETE FROM sessions WHERE player_id = ?1 AND ${confirmed}`).bind(...args),
+    ...withdrawalStatements(env, id, confirmed, [me.id, body.login]),
     db.prepare(`UPDATE players SET banned_at = ?4, ban_reason = ?5 WHERE ${match}`).bind(...args, now, `Account ban (by ${me.id})`),
   ]);
-  if (!result.meta.changes) return changed();
+  if (!results.at(-1).meta.changes) return changed();
+  const gone = results[2].results;
   // Evict immediately. A room that cannot be reached retries on its sweep.
   await Promise.allSettled([revokeHome(env, id), revokeChats(env, { id: `ob_${id}` }, "logout-all"),
+    announce(env, gone.map(({ handle }) => ({ handle, digest: null }))),
+    ...gone.map(r => dropUnnamed(env, r.digest)),
     ...["island", "emberden-aquarium"].map(async name => env.ROOM?.getByName(name).forgetEquipment(id))]);
-  const gone = await withdrawAll(env, id, "EXISTS (SELECT 1 FROM players WHERE id = ?1 AND banned_at = ?2)", [now]);
-  await announce(env, gone);
   return json({ ok: true });
 };
 
