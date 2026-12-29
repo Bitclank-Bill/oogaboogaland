@@ -101,9 +101,9 @@
     const lip={},run={};
     track.sample(2.4,lip);track.sample(39,run);
     const heading=Math.atan2(run.x-lip.x,run.z-lip.z),hx=Math.sin(heading),hz=Math.cos(heading);
-    // On the summit in front of the pad, looking at its sign.
+    // On the summit in front of the pad, looking at its sign past the Portara's pillar.
     const padX=lift.x+3.4*Math.sin(lift.yaw),padZ=lift.z+3.4*Math.cos(lift.yaw);
-    const padView={position:{x:padX,y:land.heightAt(padX,padZ),z:padZ},yaw:lift.yaw,pitch:.18,dist:5};
+    const padView={position:{x:padX,y:land.heightAt(padX,padZ),z:padZ},yaw:lift.yaw-.3,pitch:.18,dist:4.6};
     const topX=lip.x-2.6*hx,topY=lip.y+13,topZ=lip.z-2.6*hz;
     const topCamera=mix=>{
       const tall=renderer.size.height>renderer.size.width;
