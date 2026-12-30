@@ -207,6 +207,16 @@ test("normal and slim recipients share immutable hats, while live roots, poses a
   }
   assert.equal(render.apply(a, null), true); assert.equal(a.equipmentHatNode, null); assert.equal(head.children.length, 1);
   assert.equal(a.headOpen, open); assert.equal(render.selection(a), null);
+  // The shared archive can fit its whole calibration range. An island fitting must also
+  // keep the assembled character within bounds and leave the last good fit intact.
+  const straw = catalog.items.find(item => item.id === "bitcoin-bill-straw");
+  const wear = { item: straw.id, version: straw.current };
+  assert.ok(render.apply(b, wear, 100, true));
+  const node = b.equipmentHatNode, before = headGolden(b.parts.head);
+  assert.equal(render.apply(b, wear, 120, true), false);
+  assert.equal(render.size(b), 100);
+  assert.equal(b.equipmentHatNode, node);
+  assert.equal(headGolden(b.parts.head), before);
   // A replacement rig reuses the crew member. Removing its next hat must
   // restore that rig's head, including the portrait and blink geometry.
   const fresh = f.cave("Slim"), row = catalog.items[0];

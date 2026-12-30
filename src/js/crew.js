@@ -1112,7 +1112,7 @@
   // crew's, and other players' copies (remote-players.js). The burst names the body it came from, so the room's NPC
   // stream (npc-sync.js) passes on an NPC's sparks alone.
   const soleSparks = (fx, cave, power) => {
-    const p = cave.root.position, side = cave.traits.height * 2.5 / 16, yaw = cave.root.rotation.y;
+    const p = cave.root.position, side = Math.min(0.20, cave.traits.height * 2.5 / 16), yaw = cave.root.rotation.y;
     const dx = Math.cos(yaw) * side, dz = -Math.sin(yaw) * side;
     fx.burst(p.x - dx, p.y - cave.baseY + 0.04, p.z - dz, power, JET_SPARKS, 1.1, cave);
     fx.burst(p.x + dx, p.y - cave.baseY + 0.04, p.z + dz, power, JET_SPARKS, 1.1, cave);
@@ -3113,7 +3113,7 @@
       setVec(parts.club.rotation, Math.PI / 2, spin, 0);
       for (let i = 0; i < parts.chukTrail.length; i++) {
         const ghost = parts.chukTrail[i];
-        ghost.visible = !cave.ownClub;
+        ghost.visible = !cave.ownClub && (BL.characterPower.detail === 2 || BL.characterPower.detail === 1 && !i);
         setVec(ghost.position, out, -0.62 * h, 0.08 * h);
         setVec(ghost.rotation, Math.PI / 2, spin + side * (i + 1) * CHUK_TRAIL, 0);
       }
@@ -8877,7 +8877,7 @@
         startWander(cave);
       }
     };
-    const footSparks = (cave, power) => soleSparks(ctx.fx, cave, power);
+    const footSparks = (cave, power) => { if (BL.characterPower.detail) soleSparks(ctx.fx, cave, power); };
     const runRocketJump = (cave, dt) => {
       const burning = jetpackRefills(cave) && cave.rocketJumpTime > 0 && cave.rocketJumpHeld && cave.hopV > 0 && !cave.health.stunned;
       if (!burning) cave.rocketJumpTime = 0;
@@ -8888,7 +8888,7 @@
         cave.hopV += WALK.gravity * burn * 0.5;
         cave.rocketJumpTime -= burn;
         cave.rocketPuff -= dt;
-        if (cave.rocketPuff <= 0) { cave.rocketPuff = JET_PUFF; footSparks(cave, 1); }
+        if (cave.rocketPuff <= 0) { cave.rocketPuff = BL.characterPower.detail === 2 ? JET_PUFF : JET_PUFF * 4; footSparks(cave, 1); }
       }
       cave.parts.jetpack.visible = burning;
       cave.parts.jetFlame.visible = burning;
@@ -8917,8 +8917,8 @@
       if (jet.power) {
         jet.puff -= dt;
         if (jet.puff <= 0) {
-          jet.puff = JET_PUFF;
-          jetSparks(ctx.fx, cave, jet.power);
+          jet.puff = BL.characterPower.detail === 2 ? JET_PUFF : JET_PUFF * 4;
+          if (BL.characterPower.detail) jetSparks(ctx.fx, cave, jet.power);
         }
       }
       jet.flame.visible = jet.power > 0;

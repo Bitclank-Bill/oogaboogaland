@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import "../../src/js/math.js";
 import "../../src/js/character-baked.js";
 import "../../src/js/character-fits.js";
 
@@ -80,6 +81,57 @@ test("look.power: a number in range, its head counted at the size it grows to", 
   assert.equal(withPower(2), null);
   for (const bad of [0, -1, 0.1, 51, "20", true]) assert.equal(withPower(bad), "character: look.power", String(bad));
   assert.match(withPower(50), /reaches too far/);
+  assert.match(withPower(3), /power width/);
+  const tiny = sample(), wide = sample(), offset = sample(), closed = sample(), carried = sample();
+  tiny.nodes[0].scale = [0.45, 0.45, 0.45];
+  wide.nodes[wide.parts.head].scale[0] *= 1.55;
+  offset.nodes[offset.parts.head].position[2] += 1.1;
+  closed.build.headClosed = closed.build.headOpen;
+  closed.nodes[closed.parts.head].position[1] += 1.5;
+  carried.build.back = 1.1;
+  assert.match(baked.validate(tiny), /body height/);
+  assert.match(baked.validate(wide), /body width/);
+  assert.match(baked.validate(offset), /depth|radius/);
+  assert.match(baked.validate(closed), /height/);
+  assert.match(baked.validate(carried), /carried gear footprint/);
+});
+
+test("rule: an oversized second form expires even on a held remote flag, then needs a fresh press after cooldown", () => {
+  const { P, cave, head, run } = load(), data = sample();
+  BL.characterBaked = baked;
+  cave.traits.baked = data;
+  data.character.look.power = cave.traits.power = 2;
+  assert.equal(baked.validate(data), null);
+  assert.equal(baked.powerProfile(data).temporary, true);
+  run(false, .05);
+  run(true, P.END + 1 / 60);
+  assert.equal(head.scale.y, 2);
+  run(true, 5 - P.END);
+  assert.equal(cave.power.on, false);
+  assert.equal(head.scale.y, 1);
+  assert.ok(P.busy(cave));
+  run(true, 31);
+  assert.equal(head.scale.y, 1);
+  run(false, .05);
+  run(true, P.END + 1 / 60);
+  assert.equal(head.scale.y, 2);
+  run(false, 2);
+  assert.ok(P.busy(cave));
+});
+
+test("rule: reducing a burst keeps the form and reuses one batch, minimal suppresses the burst", () => {
+  const { P, cave, head, run } = load();
+  run(false, .05);
+  P.update(cave, true, .1, Infinity, 2);
+  const node = cave.power.node;
+  assert.equal(node.instanceCount, 120);
+  P.update(cave, true, .1, Infinity, 1);
+  assert.equal(node.instanceCount, 12);
+  P.update(cave, true, .1, Infinity, 0);
+  assert.equal(node.visible, false);
+  run(true, 3);
+  assert.equal(head.scale.y, 20);
+  assert.equal(cave.root.children.length, 1);
 });
 
 test("the head grows, comes back, and never passes its checked size", () => {

@@ -1,5 +1,9 @@
 # Character equipment: hats and the wardrobe
 
+The [size checks](character-repos.md#size-and-powers) also apply when trying
+on a different body, mask or hat. The fit uses the upright template even if
+the Ooga is sitting or moving when the choice arrives.
+
 Implementation issues: [#839](https://github.com/OogaBoogaX/oogaboogaland/issues/839) (hats) and
 [#868](https://github.com/OogaBoogaX/oogaboogaland/pull/868) (the wardrobe beside them).
 

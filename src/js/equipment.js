@@ -248,7 +248,7 @@
       ensure(s); return;
     }
     BL.characterWardrobe?.apply(cave, wardrobe);
-    BL.characterEquipment.apply(cave, s, value ? value.size : 100);
+    BL.characterEquipment.apply(cave, s, value ? value.size : 100, true);
     if (cave.petAway && cave.pet) cave.pet.node.visible = false;
     applied.set(cave, { value, pet, absent, geometryEpoch, pending: false });
   };
