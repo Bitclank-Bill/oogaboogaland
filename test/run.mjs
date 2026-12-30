@@ -32481,8 +32481,8 @@ const phoneArrival = (id) => ({ name: `${id} phone arrival`, why: "regression: t
     record("arcade phone arrival: the view stands at least three metres behind the Ooga, not pressed to its back by the doors", r.behind > 3, JSON.stringify(r));
     return;
   }
-  const r = await b.evaluate(`(() => { const area = document.getElementById("keep-area"); BL.keepArea.show("Citadel Island"); const a = area.getBoundingClientRect(); return { width: a.width, right: a.right, W: innerWidth, over: [...document.querySelectorAll("#stage .keep-side > *, .keep-side > *, .site-header button, #keep-now")].filter((el) => { const q = el.getBoundingClientRect(); return q.width && q.left < a.right && q.right > a.left && q.top < a.bottom && q.bottom > a.top; }).map((el) => el.id || el.className) }; })()`);
-  record(`${id} phone arrival: a place's name stands clear of the badges and the header, wholly on screen`, r.width > 50 && r.right <= r.W && !r.over.length, JSON.stringify(r));
+  const r = await b.evaluate(`(() => { const area = document.getElementById("keep-area"); BL.keepArea.show("Cold Storj - Beneath"); const a = area.getBoundingClientRect(); return { width: a.width, right: a.right, W: innerWidth, fits: area.scrollWidth <= area.clientWidth + 1, over: [...document.querySelectorAll("#stage .keep-side > *, .keep-side > *, .site-header button, #keep-now")].filter((el) => { const q = el.getBoundingClientRect(); return q.width && q.left < a.right && q.right > a.left && q.top < a.bottom && q.bottom > a.top; }).map((el) => el.id || el.className) }; })()`);
+  record(`${id} phone arrival: a place's name stands clear of the badges and the header, wholly on screen`, r.width > 50 && r.fits && r.right <= r.W && !r.over.length, JSON.stringify(r));
 } });
 const phone = (id, { card = null, play = null, required, sheet = false }) => ({ name: `${id} phone`, why: "rule: every scene is readable and playable on a phone, nothing clipped and every control under a thumb", run: async (b) => {
   const seen = {};
