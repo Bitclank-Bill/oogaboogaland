@@ -64400,8 +64400,11 @@ const integrationChecks = async BL => {
         for (let i = 0; i < frames; i++) local.update(1 / 60, time += 1 / 60);
         if (rows.length === 2) { gm({ t: "leave", id: 76 }); observer.update(0); }
         const other = observe(sample(), !observer.body(76)), q = a.root.quaternion, r = other.root.quaternion;
-        rows.push({ pose: travel.pose, roll: travel.roll, matches: !!r && Math.abs(q.reduce((sum, x, i) => sum + x * r[i], 0)) > .999
+        const attached = [a, other].every(({ parts: { head }, sleepParts: neck }) =>
+          head.position.x === neck.headX && head.position.y === neck.headY && head.position.z === neck.headZ);
+        rows.push({ pose: travel.pose, roll: travel.roll, attached, matches: !!r && Math.abs(q.reduce((sum, x, i) => sum + x * r[i], 0)) > .999
           && Math.abs(a.root.position.y - other.root.position.y) < .025
+          && Math.abs(a.parts.head.rotation.y - other.parts.head.rotation.y) < .02
           && other.parts.head.geometry === (travel.mode === "rest" ? other.headClosed : other.headOpen)
           && Math.abs(a.parts.armR.rotation.z - other.parts.armR.rotation.z) < .02,
           elbows: [a, other].map(({ parts }) => [parts.forearmR, parts.forearmL].map(n => -n.rotation.x)) });
@@ -64417,7 +64420,7 @@ const integrationChecks = async BL => {
         a.weapon.carry !== "hands" && flat.length === 2 && flat.every(row => row.elbows.flat().every(bend => bend < .2))
           && rows.every(({ elbows: [own, seen] }) => own.every((bend, i) => Math.abs(bend - seen[i]) < .02)), JSON.stringify(rows));
       record("regression: live beds match a late join during descent and a roll, all four sides, quiet rest, reconnect and wake",
-        entered && rows.every(row => row.matches) && rows.some(row => row.roll > 0 && row.roll < 1)
+        entered && rows.every(row => row.attached && row.matches) && rows.some(row => row.roll > 0 && row.roll < 1)
           && new Set(rows.map(row => row.pose)).size === 4 && quiet && resumed && woke
           && !awake.root.quaternion && awake.parts.head.geometry === awake.headOpen && !remoteBed.sleeper,
         JSON.stringify({ entered, rows, quiet, resumed, woke }));
