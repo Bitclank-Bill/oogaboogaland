@@ -296,12 +296,14 @@ addresses are absent from this activity list.
 
 ## Outside interaction pilot
 
+An active duel keeps each fighter’s current cut and last accepted cut time with the health bars on both socket attachments. They expire with the duel. Other players see the current swing and its progress through the existing pose updates.
+
 The separately gated staging duel service checks a pair of outside players'
 current positions and movement leases through private Room calls. Nearby
 outside observers can see visible pairs, flags, health and results. Invitations
 and result acknowledgements stay private. Its staging SQLite records contain account
 and session IDs, an outgoing challenge (30 seconds) or the accepted flag,
-health, timing, rate counters and result revision (at most 183 seconds).
+health, timing, current cut, rate counters and result revision (at most 183 seconds).
 The result, participant IDs and pending acknowledgement session IDs expire
 after 30 seconds. Each acknowledgement clears its session ID. The page keeps
 up to 64 result IDs during a hub visit to prevent repeated effects. Individual position
