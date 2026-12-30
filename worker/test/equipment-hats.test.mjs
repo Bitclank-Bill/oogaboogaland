@@ -217,6 +217,20 @@ test("normal and slim recipients share immutable hats, while live roots, poses a
   assert.equal(render.size(b), 100);
   assert.equal(b.equipmentHatNode, node);
   assert.equal(headGolden(b.parts.head), before);
+  // The same refusal on a saved revision must look alike to old and new viewers.
+  f.context.document = { getElementById() {}, addEventListener() {} };
+  f.BL.net = { subscribe(fn) { fn({ equipment: true }); } };
+  f.run(read("src/js/equipment.js"));
+  const saved = { t: "equipment", id: 3, selection: wear, size: 120, revision: 1 }, arrived = f.cave("Slim");
+  f.BL.equipment.receive(saved);
+  f.BL.equipment.applyRemote(b, 3);
+  f.BL.equipment.applyRemote(arrived, 3);
+  assert.equal(render.selection(b), null);
+  assert.equal(headGolden(b.parts.head), headGolden(arrived.parts.head));
+  assert.ok(render.apply(b, { item: "none", version: null }));
+  f.BL.equipment.receive({ ...saved, revision: 2 });
+  f.BL.equipment.applyRemote(b, 3);
+  assert.equal(render.selection(b), null);
   // A replacement rig reuses the crew member. Removing its next hat must
   // restore that rig's head, including the portrait and blink geometry.
   const fresh = f.cave("Slim"), row = catalog.items[0];

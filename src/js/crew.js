@@ -3116,7 +3116,8 @@
       const detail = effectDetail();
       for (let i = 0; i < parts.chukTrail.length; i++) {
         const ghost = parts.chukTrail[i];
-        ghost.visible = !cave.ownClub && (detail === 2 || detail === 1 && !i);
+        ghost.visible = !cave.ownClub;
+        BL.scene.hideFromCamera(ghost, cave, detail === 0 || detail === 1 && i > 0);
         setVec(ghost.position, out, -0.62 * h, 0.08 * h);
         setVec(ghost.rotation, Math.PI / 2, spin + side * (i + 1) * CHUK_TRAIL, 0);
       }

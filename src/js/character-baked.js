@@ -540,6 +540,10 @@
   });
   const DIMENSIONS = ["height", "width", "depth", "radius", "footprint"];
   const envelope = () => [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity, 0];
+  const extend = (bounds, extra) => {
+    for (let i = 0; i < 3; i++) bounds[i] = Math.min(bounds[i], extra[i]);
+    for (let i = 3; i < 7; i++) bounds[i] = Math.max(bounds[i], extra[i]);
+  };
   const dimensions = a => {
     const w = a[3] - a[0], d = a[5] - a[2];
     return [a[4] - a[1], w, d, Math.sqrt(a[6]), w * d];
@@ -553,9 +557,9 @@
       a[6] = Math.max(a[6], u*u + w*w);
     }
   };
-  const outside = (label, values, caps, minima) => {
+  const outside = (label, values, caps, minima, base = values) => {
     for (let i = 0; i < caps.length; i++) {
-      const v = values[i], min = minima?.[i] ?? 0;
+      const min = minima?.[i] ?? 0, v = base[i] < min - 1e-5 ? base[i] : values[i];
       if (!(v >= min - 1e-5 && v <= caps[i] + 1e-5))
         return "character: " + label + " " + DIMENSIONS[i] + " " + v.toFixed(3) + " outside " + min + "–" + caps[i] + (i === 4 ? " m²" : " m");
     }
@@ -565,7 +569,8 @@
   const standing = (data, vertices, power = 1, tint = false, closed = false) => {
     const { nodes, parts: p, build: b } = data, M = BL.math.mat4;
     const body = envelope(), full = envelope(), sigil = envelope(), weapon = envelope(), carried = envelope();
-    const transforms = [], carry = [], group = [], twins = tint && new Map(b.tint);
+    const bodySkins = envelope(), fullSkins = envelope();
+    const transforms = [], carry = [], group = [], twins = tint ? new Map(b.tint) : null;
     const gear = new Set([p.club, p.gun, p.snack, p.shield, p.jetpack, p.chuk, ...p.chukTrail || []]);
     const head = closed ? "headClosed" : "headOpen";
     for (let i = 0; i < nodes.length; i++) {
@@ -574,6 +579,13 @@
       if (kind === "skip" || i === p.dog) { group[i] = "skip"; continue; }
       if (i === p.torso || i === p.legL || i === p.legR) kind = "body";
       if (gear.has(i)) kind = "weapon";
+      // The rig undoes arm scale in the hand and restores unit scale on the back.
+      if (b.modelled && (i === p.club || p.chukTrail?.includes(i))) {
+        const least = Math.max(1, 1 / b.armScale);
+        scale.x = Math.max(least, Math.abs(scale.x));
+        scale.y = Math.max(least, Math.abs(scale.y));
+        scale.z = Math.max(least, Math.abs(scale.z));
+      }
       if (i === p.sigil) { kind = "sigil"; scale.x = scale.z = 1; }
       if (i === p.head) { scale.x *= power; scale.y *= power; scale.z *= power; }
       if (n.visible === false && (kind === "full" || kind === "body") && i !== p.board) { group[i] = "skip"; continue; }
@@ -623,31 +635,58 @@
       }
       if (i) M.multiply(m, transforms[parent], m);
       transforms[i] = m;
-      let g = i === p.head ? b[head] : n.skins?.stand ?? n.skins?.rest ?? n.geometry;
-      if (g === undefined) continue;
-      if (twins) g = twins.get(g) ?? g;
-      const v = vertices[g];
-      if (kind === "sigil") { include(sigil, v, m); continue; }
-      if (kind === "weapon") {
-        include(weapon, v, m);
-        if (carry[i]) include(carried, v, carry[i]);
-        continue;
+      // A skin never replaces the drawn mesh for measurement. Count alternatives towards
+      // the maximum only, so an unused skin cannot make a tiny body meet the minimum.
+      const base = i === p.head ? b[head] : n.geometry;
+      const skins = i === p.club ? b.skins.club : i === p.gunBody ? b.skins.gun : null;
+      const variants = [base];
+      if (n.skins && i !== p.head) variants.push(...Object.values(n.skins));
+      if (skins) variants.push(...Object.values(skins));
+      if (i === p.head && data.geometries) variants.push(n.geometry);
+      // Seated legs point forward (body-frame-v2.js). Their toes count towards the
+      // whole silhouette, without adding a seated stride to the upright body's height.
+      let seated;
+      if ((i === p.legR || i === p.legL) && n.skins) {
+        seated = M.create();
+        rot.x = -Math.PI / 2;
+        M.fromTRS(seated, pos, rot, scale);
+        M.multiply(seated, transforms[parent], seated);
       }
-      include(full, v, m);
-      if (kind === "body" || i === p.head) {
-        const bare = i === p.head && data.bare ? data.bare[head] : g;
-        include(body, vertices[twins ? twins.get(bare) ?? bare : bare], m);
+      const count = variants.length;
+      for (let j = 0; j < variants.length; j++) {
+        const id = variants[j];
+        if (id === undefined || variants.indexOf(id) !== j) continue;
+        const g = twins?.get(id) ?? id, v = vertices[g];
+        const pointing = data.geometries?.[g].pointing;
+        if (j < count && pointing !== undefined) variants.push(pointing);
+        if (seated && (id === n.skins.ground || id === n.skins.seated)) {
+          include(fullSkins, v, seated);
+          if (j && id !== n.skins.stand && id !== n.skins.thigh) continue;
+        }
+        if (kind === "sigil") { include(sigil, v, m); continue; }
+        if (kind === "weapon") {
+          include(weapon, v, m);
+          if (carry[i]) include(carried, v, carry[i]);
+          continue;
+        }
+        include(j ? fullSkins : full, v, m);
+        if (kind === "body" || i === p.head) {
+          const bare = i === p.head && data.bare ? data.bare[head] : id;
+          include(j ? bodySkins : body, vertices[twins?.get(bare) ?? bare], m);
+        }
       }
     }
+    const baseBody = dimensions(body), baseFull = dimensions(full);
+    extend(body, bodySkins);
+    extend(full, fullSkins);
     // Both gear checks include the wearer, so a narrow attachment sticking out on one side
     // still counts against the width of the complete silhouette.
-    for (const bounds of [carried, weapon]) {
-      for (let i = 0; i < 3; i++) bounds[i] = Math.min(bounds[i], full[i]);
-      for (let i = 3; i < 7; i++) bounds[i] = Math.max(bounds[i], full[i]);
-    }
-    return { body: dimensions(body), full: dimensions(full), sigil, weapon: dimensions(weapon), carried: dimensions(carried) };
+    extend(carried, full);
+    extend(weapon, full);
+    return { baseBody, baseFull, body: dimensions(body), full: dimensions(full), sigil, weapon: dimensions(weapon), carried: dimensions(carried) };
   };
-  const fits = s => outside("body", s.body, PHYSICAL.body, PHYSICAL.minimum) || outside("standing", s.full, PHYSICAL.standing, PHYSICAL.minimum);
+  const fits = s => outside("body", s.body, PHYSICAL.body, PHYSICAL.minimum, s.baseBody) ||
+    outside("standing", s.full, PHYSICAL.standing, PHYSICAL.minimum, s.baseFull);
   const profiles = new WeakMap();
   // The exception travels with this one published file. Ownership and the digest of the bytes
   // are checked independently by both the reader and publisher.
@@ -669,8 +708,8 @@
       if (s.sigil[6] > 1.00001 || s.sigil[4] > 0.50001 || s.sigil[1] < -0.01) return "character: ground aura must fit a 1 m radius and 0.5 m height";
       if (power === 1) continue;
       const form = standing(data, vertices, power, t, closed);
-      const problem = outside("power", form.full, giant ? [9.80, 12.88, 10.02, 7.63] : PHYSICAL.temporary, PHYSICAL.minimum) ||
-        outside("powered body", form.body, giant ? [9.80, 12.88, 10.02] : PHYSICAL.temporary, PHYSICAL.minimum);
+      const problem = outside("power", form.full, giant ? [9.80, 12.88, 10.02, 7.63] : PHYSICAL.temporary, PHYSICAL.minimum, form.baseFull) ||
+        outside("powered body", form.body, giant ? [9.80, 12.88, 10.02] : PHYSICAL.temporary, PHYSICAL.minimum, form.baseBody);
       if (problem) return problem;
       if (!giant && fits(form)) temporary = true;
     }

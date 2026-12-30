@@ -6,7 +6,9 @@ import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 
 function scene(options = {}) {
-  const BL = { contributorIdentities: { formerOf() {} }, weaponTargets: { create() {} } };
+  const BL = { contributorIdentities: { formerOf() {} }, weaponTargets: {
+    create(targets) { return { ray() { BL.targets = targets; return false; } }; }
+  } };
   const page = createContext({ window: { BL, addEventListener() {}, matchMedia: () => ({ matches: false }) } });
   for (const name of ["math", "scene", "characters", "models", "remote-crowd", "remote-players"])
     runInContext(readFileSync(new URL("../../src/js/" + name + ".js", import.meta.url), "utf8"), page, { filename: name });
@@ -59,6 +61,29 @@ test("rule: in a crowd of 100 the nearest bursts get priority, and reducing effe
   assert.equal(pool.body(15).power.on, true);
   assert.equal(pool.stats().visiblePlayers, 99);
   assert.equal(pool.stats().missingPlayers, 0);
+  // A twirl falls below the detail budget and then regains its place. The
+  // ray picker must receive the same active geometry even at minimal detail.
+  const cave = pool.body(1), rec = remotes.get(1), parts = cave.parts;
+  cave.traits = { ...cave.traits, nunchaku: true };
+  parts.chukTrail = [BL.scene.createNode({ geometry: parts.club.geometry })];
+  const trail = parts.chukTrail[0];
+  BL.scene.addChild(parts.armR, trail);
+  rec.visual = new Int16Array(24);
+  rec.visualAt = 0; rec.visual[3] = 1; rec.visual[14] = 1000;
+  const twirl = hidden => {
+    step();
+    assert.equal(trail.cameraHidden, hidden);
+    pool.pick({}, 0, 0, 0, 0, 0, 1, 10);
+    assert.ok(BL.targets.some(({ node }) => (node.pickSource || node) === trail && node.visible && !node.cameraHidden));
+  };
+  twirl(true);
+  BL.characterPower.detail = 2;
+  twirl(true);
+  self.x = 0;
+  twirl(false);
+  rec.visual[14] = 0;
+  step();
+  assert.equal(trail.visible, false);
   pool.dispose();
 });
 

@@ -1618,7 +1618,10 @@ you whether a design fits. A rejected publication keeps the last accepted look.
 
 Single values are upper limits. Measure the horizontal radius from the
 centre between the feet. The standing check leaves out companions, weapons
-and the stride of a moving Ooga. Extended apple legs count the leaf in the
+and the stride of a moving Ooga. The check includes the drawn mesh and its
+alternate skins, with seated legs pointing forward. A modelled weapon counts
+at the scale it can reach in the hand or on the back.
+Extended apple legs count the leaf in the
 full silhouette. A ground sigil may reach one metre out and half a metre up.
 
 An alternate form within the standing limits can stay on. A larger one

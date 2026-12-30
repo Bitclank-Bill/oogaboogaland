@@ -94,6 +94,16 @@ test("look.power: a number in range, its head counted at the size it grows to", 
   assert.match(baked.validate(offset), /depth|radius/);
   assert.match(baked.validate(closed), /height/);
   assert.match(baked.validate(carried), /carried gear footprint/);
+  const accessory = sample(), club = sample(), alternate = sample();
+  accessory.nodes.push({ parent: 0, position: [0, 0, 0], rotation: [0, 0, 0], scale: [2, 1, 1],
+    geometry: accessory.build.headOpen, skins: { stand: accessory.nodes[accessory.parts.snack].geometry } });
+  assert.match(baked.validate(accessory), /standing width/);
+  alternate.nodes[alternate.parts.torso].skins.moving = alternate.build.headOpen;
+  alternate.nodes[alternate.parts.torso].scale[0] = 1.6;
+  assert.match(baked.validate(alternate), /body width/);
+  club.nodes[club.parts.club].scale = [0.1, 0.1, 0.1];
+  club.build.armScale = 0.25;
+  assert.match(baked.validate(club), /weapon motion height/);
 });
 
 test("rule: an oversized second form expires even on a held remote flag, then needs a fresh press after cooldown", () => {
@@ -117,6 +127,19 @@ test("rule: an oversized second form expires even on a held remote flag, then ne
   assert.equal(head.scale.y, 2);
   run(false, 2);
   assert.ok(P.busy(cave));
+  run(false, 27.8);
+  run(true, .05);
+  assert.equal(cave.power.on, false);
+  run(true, P.END + .3);
+  assert.equal(head.scale.y, 2, "a fresh remote press arriving just before cooldown is still seen");
+  const calm = load(true);
+  calm.cave.traits.baked = data;
+  calm.cave.traits.power = 2;
+  calm.run(false, .05);
+  calm.run(true, 4.8);
+  assert.equal(calm.head.scale.y, 2, "no eased return under reduced motion");
+  calm.run(true, .21);
+  assert.equal(calm.head.scale.y, 1);
 });
 
 test("rule: reducing a burst keeps the form and reuses one batch, minimal suppresses the burst", () => {

@@ -125,10 +125,9 @@
       const limits = BL.characterBaked.PHYSICAL;
       s.cooldown = Math.max(0, s.cooldown - dt);
       if (!on) s.blocked = false;
-      if (on && (s.cooldown > 0 || s.blocked)) {
-        s.blocked = true;
-        on = cave.powered = false;
-      }
+      // A peer can receive the new press just before its own cooldown ends. Only an
+      // unbroken hold through expiry needs a release before we accept another press.
+      if (on && (s.cooldown > 0 || s.blocked)) on = cave.powered = false;
       if (s.on && !on) s.cooldown = limits.cooldown;
       // A manual return is part of the same five seconds, even if released at the last moment.
       if (on || s.on || s.t < END) s.held += dt;
@@ -152,9 +151,9 @@
     if (s.t < END) s.t = Math.min(END, s.t + dt);
     const size = sizeOf(s), head = cave.parts.head;
     const relief = profile?.giant || profile?.temporary ? fade : 1;
-    s.relief += (relief - s.relief) * Math.min(1, dt * 12);
+    s.relief = CALM.matches ? relief : s.relief + (relief - s.relief) * Math.min(1, dt * 12);
     let shown = size > 1 ? 1 + (size - 1) * s.relief : size;
-    if (profile?.temporary) shown = 1 + (shown - 1) * ease(clamp((BL.characterBaked.PHYSICAL.seconds - s.held) / BURST));
+    if (profile?.temporary && !CALM.matches) shown = 1 + (shown - 1) * ease(clamp((BL.characterBaked.PHYSICAL.seconds - s.held) / BURST));
     fit(cave, shown, s.t < CHARGE && level === 2 ? 0.06 * (s.t / CHARGE) ** 2 : 0, s.t);
     if (s.t >= END || !level || fade <= 0 || cave.root.visible === false) { if (s.node) s.node.visible = false; return; }
     if (!s.node) s.node = energyOf(cave);

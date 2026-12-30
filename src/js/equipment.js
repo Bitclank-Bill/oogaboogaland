@@ -247,8 +247,10 @@
       applied.set(cave, { value, pet, absent, geometryEpoch, pending: true });
       ensure(s); return;
     }
-    BL.characterWardrobe?.apply(cave, wardrobe);
-    BL.characterEquipment.apply(cave, s, value ? value.size : 100, true);
+    // A saved look can come from an older page. Fall back to the original body or
+    // head on refusal, just as a viewer who first meets this player now would.
+    if (BL.characterWardrobe?.apply(cave, wardrobe) === false) BL.characterWardrobe.clear(cave);
+    if (BL.characterEquipment.apply(cave, s, value ? value.size : 100, true) === false) BL.characterEquipment.clear(cave);
     if (cave.petAway && cave.pet) cave.pet.node.visible = false;
     applied.set(cave, { value, pet, absent, geometryEpoch, pending: false });
   };
