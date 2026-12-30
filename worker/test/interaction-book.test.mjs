@@ -348,12 +348,16 @@ test("rule: fresh swings, honest motion and server elapsed time gate melee damag
   await invoke(a, swing);
   await invoke(a, hit);
   assert.deepEqual(b.ws.at(-1).hp, [100, 49]);
-  f.advance(500);
+  f.advance(430);
   await invoke(a, swing);
   await invoke(a, hit);
   assert.deepEqual(b.ws.at(-1).hp, [100, 32]);
   f.wake();
-  f.advance(500);
+  f.advance(420);
+  await invoke(a, swing);
+  await invoke(a, hit);
+  assert.deepEqual(b.ws.at(-1).hp, [100, 32], "a wake keeps the time already borrowed for the backhand");
+  f.advance(200);
   await invoke(a, swing);
   await invoke(a, { op: "hit", kind: "swing" });
   assert.equal(b.ws.at(-1).reason, "defeat");

@@ -16,13 +16,17 @@
   const STUN_MS = 4000;
   // Two players must stand within CHALLENGE_RANGE of each other to start one.
   const CHALLENGE_RANGE = 40;
-  // Five consecutive cuts take 2.05 s at point blank, close to 25 full-auto body shots.
+  // The page plays five consecutive cuts in 2.05 s at point blank, close to 25 full-auto body shots.
   // "charged" is the original wire name for the spin. Only the room awards it.
   const DAMAGE = Object.freeze({ shot: 4, head: 6, swing: 17, charged: 34, bash: 6 });
-  const CUT_GAP = 500, SPIN_GAP = 550, CUT_WINDOW = 1100;
+  const CUT_GAP = 500, SPIN_GAP = 550, CUT_WINDOW = 1100, CUT_SLACK = 100;
   const primaryHit = (state, now) => {
     const gap = state.cut ? now - state.cutAt : CUT_WINDOW;
-    if (gap < (state.cut === 3 ? SPIN_GAP : CUT_GAP)) return null;
+    // Uneven delivery can squeeze two releases together. Carry any early time
+    // into the next gap so repeated taps cannot gain the margin on every cut.
+    const lead = Math.max(0, (state.cut === 3 ? SPIN_GAP : CUT_GAP) + (state.cutLead || 0) - gap);
+    if (lead > CUT_SLACK) return null;
+    state.cutLead = lead;
     state.cut = gap < CUT_WINDOW ? state.cut % 3 + 1 : 1;
     state.cutAt = now;
     return state.cut === 3 ? "charged" : "swing";
@@ -44,5 +48,5 @@
   };
   // Whether a zone may hold a duel: the island's surface world (voice-blend.js WORLD), never a room under it.
   const zoneOk = (zone) => typeof zone === "string" && !!BL.voiceBlend && BL.voiceBlend.world(zone) && !zone.startsWith("hq");
-  BL.duelRules = Object.freeze({ FEATURE, HP, RADIUS, OUT_MS, INVITE_MS, COUNTDOWN_MS, MAX_MS, STUN_MS, CHALLENGE_RANGE, DAMAGE, primaryHit, RANGE, HIT_HZ, HIT_BURST, CONTROL_HZ, CONTROL_BURST, parse, zoneOk });
+  BL.duelRules = Object.freeze({ FEATURE, HP, RADIUS, OUT_MS, INVITE_MS, COUNTDOWN_MS, MAX_MS, STUN_MS, CHALLENGE_RANGE, DAMAGE, primaryHit, CUT_SLACK, RANGE, HIT_HZ, HIT_BURST, CONTROL_HZ, CONTROL_BURST, parse, zoneOk });
 })();

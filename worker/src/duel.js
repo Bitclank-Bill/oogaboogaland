@@ -31,7 +31,7 @@ export const duel = {
   saved(p) {
     const d = p.duelRec;
     return { duelInvite: p.duelInvite || null, duelRec: d ? { id: d.id, a: d.a, b: d.b, x: d.x, z: d.z, at: d.at, hp: d.hp.slice(), out: d.out.slice(),
-      cuts: d.hits ? d.hits.map(({ cut, cutAt }) => ({ cut, cutAt })) : d.cuts } : null };
+      cuts: d.hits ? d.hits.map(({ cut, cutAt, cutLead }) => ({ cut, cutAt, cutLead })) : d.cuts } : null };
   },
   save(room, ...players) { for (const p of players) if (p && room.players.get(p.id) === p) room.saveAttachment(p); },
 
@@ -54,8 +54,10 @@ export const duel = {
       if (d.cuts) {
         for (let i = 0; i < 2; i++) {
           const saved = d.cuts[i];
-          if (Number.isInteger(saved?.cut) && saved.cut >= 1 && saved.cut <= 3 && Number.isSafeInteger(saved.cutAt) && saved.cutAt <= now)
-            Object.assign(d.hits[i], { cut: saved.cut, cutAt: saved.cutAt });
+          if (Number.isInteger(saved?.cut) && saved.cut >= 1 && saved.cut <= 3 && Number.isSafeInteger(saved.cutAt) && saved.cutAt <= now) {
+            const cutLead = Number.isInteger(saved.cutLead) && saved.cutLead >= 0 && saved.cutLead <= R.CUT_SLACK ? saved.cutLead : 0;
+            Object.assign(d.hits[i], { cut: saved.cut, cutAt: saved.cutAt, cutLead });
+          }
         }
         delete d.cuts;
       }

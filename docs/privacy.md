@@ -296,7 +296,7 @@ addresses are absent from this activity list.
 
 ## Outside interaction pilot
 
-An active duel keeps each fighter’s current cut and last accepted cut time with the health bars on both socket attachments. They expire with the duel. Other players see the current swing and its progress through the existing pose updates.
+An active duel keeps each fighter’s current cut, last accepted cut time and timing allowance used with the health bars on both socket attachments. They expire with the duel. Other players see the current swing and its progress through the existing pose updates.
 
 The separately gated staging duel service checks a pair of outside players'
 current positions and movement leases through private Room calls. Nearby
