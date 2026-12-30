@@ -65,25 +65,31 @@ test("rule: in a crowd of 100 the nearest bursts get priority, and reducing effe
   // ray picker must receive the same active geometry even at minimal detail.
   const cave = pool.body(1), rec = remotes.get(1), parts = cave.parts;
   cave.traits = { ...cave.traits, nunchaku: true };
-  parts.chukTrail = [BL.scene.createNode({ geometry: parts.club.geometry })];
-  const trail = parts.chukTrail[0];
-  BL.scene.addChild(parts.armR, trail);
+  const trails = parts.chukTrail = [0, 1].map(() => BL.scene.createNode({ geometry: parts.club.geometry }));
+  for (const trail of trails) BL.scene.addChild(parts.armR, trail);
   rec.visual = new Int16Array(24);
   rec.visualAt = 0; rec.visual[3] = 1; rec.visual[14] = 1000;
-  const twirl = hidden => {
+  const twirl = (drawn, active = true) => {
     step();
-    assert.equal(trail.cameraHidden, hidden);
     pool.pick({}, 0, 0, 0, 0, 0, 1, 10);
-    assert.ok(BL.targets.some(({ node }) => (node.pickSource || node) === trail && node.visible && !node.cameraHidden));
+    for (const [i, trail] of trails.entries()) {
+      assert.equal(trail.visible, i < drawn, "all passes, including shadows and mirrors");
+      assert.equal(BL.targets.some(({ node }) => (node.pickSource || node) === trail && node.visible && !node.cameraHidden), active);
+    }
   };
-  twirl(true);
+  twirl(0);
   BL.characterPower.detail = 2;
-  twirl(true);
+  twirl(0);
+  self.x = .5;
+  twirl(1);
   self.x = 0;
-  twirl(false);
+  twirl(2);
+  BL.characterPower.detail = 1;
+  twirl(1);
+  BL.characterPower.detail = 0;
+  twirl(0);
   rec.visual[14] = 0;
-  step();
-  assert.equal(trail.visible, false);
+  twirl(0, false);
   pool.dispose();
 });
 

@@ -2911,6 +2911,7 @@
     }
   };
   const poseHeld = (cave, controlled, elapsed, hooks, sightCamera, sightMix) => {
+    if (cave.parts.chukTrail) cave.twirlActive = false;
     if (cave.health.stunned || cave.grabbedBy) return;
     const w = cave.weapon, parts = cave.parts, gun = parts.gun, h = cave.traits.height;
     clearGunBashThrust(cave);
@@ -3113,11 +3114,13 @@
       const out = side * CHUK_OUT * h;
       setVec(parts.club.position, out, -0.62 * h, 0.08 * h);
       setVec(parts.club.rotation, Math.PI / 2, spin, 0);
+      // Keep the pose for remote targeting even when the copies are omitted from
+      // every draw pass, including shadows and reflections.
+      cave.twirlActive = !cave.ownClub;
       const detail = effectDetail();
       for (let i = 0; i < parts.chukTrail.length; i++) {
         const ghost = parts.chukTrail[i];
-        ghost.visible = !cave.ownClub;
-        BL.scene.hideFromCamera(ghost, cave, detail === 0 || detail === 1 && i > 0);
+        ghost.visible = cave.twirlActive && (detail === 2 || detail === 1 && i === 0);
         setVec(ghost.position, out, -0.62 * h, 0.08 * h);
         setVec(ghost.rotation, Math.PI / 2, spin + side * (i + 1) * CHUK_TRAIL, 0);
       }

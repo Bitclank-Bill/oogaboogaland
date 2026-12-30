@@ -194,17 +194,16 @@
     // powered head or extended body, inheriting the live pose, visibility and newly attached gear.
     const formPicks = new WeakMap();
     const gatherPicks = (node, owner, parentPick = null) => {
-      if (!node.visible || node.broadcastProp) return;
       const cave = owner.cave, head = cave.power && node === cave.parts.head;
-      // Detail and distance hide trailing copies from the camera only. The ray
-      // picker checks cameraHidden too, so give it the full twirl at every rank.
-      const trail = cave.parts.chukTrail?.includes(node);
+      // The picker sees the whole active twirl regardless of which copies get drawn.
+      const trail = cave.twirlActive && cave.parts.chukTrail.includes(node);
+      if (!node.visible && !trail || node.broadcastProp) return;
       if (head || parentPick || cave.legForm || trail) {
         let pick = formPicks.get(node);
         if (!pick) {
           pick = Object.create(node);
           pick.pickSource = node;
-          if (trail) pick.cameraHidden = false;
+          if (trail) pick.visible = true;
           pick.local = BL.math.mat4.create();
           pick.world = BL.math.mat4.create();
           formPicks.set(node, pick);
@@ -732,8 +731,7 @@
         const level = !fade ? 0 : Math.min(preference, shown < 3 ? 2 : shown < 11 ? 1 : 0);
         if (fade) shown++;
         // The spin itself remains visible. Only its trailing copies compete with other effects.
-        if (parts.chukTrail) for (let i = 0; i < parts.chukTrail.length; i++)
-          BL.scene.hideFromCamera(parts.chukTrail[i], entry, level === 0 || level === 1 && i > 0);
+        if (cave.twirlActive && level < 2) for (let i = level; i < parts.chukTrail.length; i++) parts.chukTrail[i].visible = false;
         if (entry.jetFlame?.visible && fx && level && (entry.puff -= dt) <= 0) {
           entry.puff = BL.crew.JET_PUFF * (level === 2 ? 1 : 4);
           BL.crew.jetSparks(fx, cave, cave.presentationJet.power || 1);
@@ -853,7 +851,7 @@
           else unplayCabinet(entry);
           const cave = entry.cave, parts = cave.parts, power = cave.power;
           const mask = cave.traits.gasMask && !fx?.smokeFree && (!parts.nativeHeadgear?.length || parts.nativeHeadgear[0].visible);
-          const active = mask || parts.sigil || parts.torch || parts.chukTrail?.[0]?.visible || cave.traits.pixieDust || entry.jetFlame?.visible ||
+          const active = mask || parts.sigil || parts.torch || cave.twirlActive || cave.traits.pixieDust || entry.jetFlame?.visible ||
             (power && (power.t < BL.characterPower.END || !power.blocked && !power.cooldown && power.on !== !!cave.powered));
           if (active && cave.root.visible) {
             const at = eye || (Number.isFinite(net.state?.self?.x) ? net.state.self : fx?.camera?.position || origin);
