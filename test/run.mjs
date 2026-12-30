@@ -46543,7 +46543,27 @@ const pokerWatchStep = { name: "poker watch", why: "playthrough: Watch at a tabl
   record("poker watch: V at a table opens its players and board, which follow the game from across the room with nobody's cards shown before a showdown, fold, close, and lead to a seat there", r.offered && w.shown && !w.seated && w.active && w.moved && w.rows && w.backs && r.folded && r.closed && r.sat, JSON.stringify(r));
 } };
 scene("poker", { label: "watch", query: "character=portlandhodl", steps: [pokerWatchStep] });
+const pokerSuitsStep = { name: "poker suits after a return", why: "regression: a hand left standing had its cards packed with the Den's furnishings on the way back in, and four suit colours then threw on the first of them", run: async b => {
+  const ready = await b.evaluate(`(() => {
+    const B = __ooga, P = BL.scenes.poker.debug.poker, standing = () => P.session.tables.flatMap(t => t.playing ? t.snapshot().board : []);
+    let n = 0; while (n++ < 300 && standing().length < 3) B.advance(0.4, 0.2);
+    B.go("lab"); return standing();
+  })()`);
+  const arrived = async id => { for (let i = 0; i < 300; i++) { if (await b.evaluate(`__ooga.scene === "${id}" && !__ooga.transitioning`)) return true; await b.sleep(100); } return false; };
+  const away = await arrived("lab"); await b.evaluate(`__ooga.go("poker")`); const back = await arrived("poker");
+  const r = await b.evaluate(`(() => {
+    const C = BL.compactGeometry, S = BL.pokerCards, on = new Set();
+    (function walk(n) { if (n.geometry) on.add(n.geometry); n.children.forEach(walk); })(BL.scenes.poker.root);
+    const cards = [...Array(52).keys()].map(c => S.geometry(c)).filter(g => on.has(g)), ink = () => cards.map(g => { const f = g.faces.find(f => f.suit); return f ? f.color.join() : "none"; });
+    const packed = cards.filter(g => C.storageOf(g)).length, two = ink();
+    let threw = ""; const press = v => { try { S.setSuits(v, g => __ooga.renderer.releaseGeometry(g)); } catch (e) { threw = String(e); } };
+    press(true); const four = ink(); press(false); const again = ink();
+    return { drawn: cards.length, packed, threw, took: cards.every((g, i) => (four[i] !== two[i]) === ([...Array(26).keys()].some(c => S.geometry(c) === g))), restored: again.join() === two.join() };
+  })()`);
+  record("poker suits after a return: the cards of a hand left standing stay plain on the way back in, and take four suit colours and give them back", away && back && ready.length >= 3 && r.drawn >= 3 && r.packed === 0 && !r.threw && r.took && r.restored, JSON.stringify({ ready, ...r }));
+} };
 scene("poker", { label: "den tab", query: "character=portlandhodl", steps: [pokerDenStep] });
+scene("poker", { label: "suits after a return", query: "character=portlandhodl", steps: [pokerSuitsStep] });
 // A reload's saved spot handed to the first arrival in the Ember Den: out on the bridge's deck over space, in the fog
 // bank at its thickest, midway between the crossing's ENTER (the hall gone) and SWAP (the chapel's set).
 // Entry yields between builders. Observe the first draw of the room, when the renderer receives its visibility and fog.

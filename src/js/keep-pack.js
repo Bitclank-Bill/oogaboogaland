@@ -17,8 +17,9 @@
   const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 30));
   let run = 0;
   const stop = () => { run++; };
-  // A mesh that changes as it is drawn, or one of a character's (the crew's own systems read those), stays plain.
-  const heavy = (g, least = LEAST) => g.faces.length > least && !g.dynamic && !g.characterPart && !BL.compactGeometry.storageOf(g);
+  // A mesh that changes as it is drawn, one whose faces are coloured again in place (`repainted`, the playing cards), or
+  // one of a character's (the crew's own systems read those), stays plain.
+  const heavy = (g, least = LEAST) => g.faces.length > least && !g.dynamic && !g.repainted && !g.characterPart && !BL.compactGeometry.storageOf(g);
   const gather = (node, seen, skip, least) => {
     if (skip && skip.includes(node)) return seen;
     const g = node.geometry;
