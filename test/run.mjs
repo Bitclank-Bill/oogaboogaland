@@ -36833,6 +36833,24 @@ const ordinaryEntryFailure = { name: "ordinary entry failure", why: "regression:
   record("ordinary entry failure: a throw from enter reports once, leaves no frame throwing and offers Reload", r.calls === 1 && r.errors.length === 1 && r.threw === null && r.scene === null && r.visible && r.message.includes("could not be opened"), JSON.stringify(r));
 } };
 scene("hub", { label: "ordinary entry failure", steps: [ordinaryEntryFailure] });
+const crossingNote = { name: "crossing note", why: "regression: a phone sat on a plain black screen for five to eight seconds on the way into Valhodl, with nothing to say it was loading", run: async (b) => {
+  const r = await b.evaluate(`(async () => {
+    const hall = BL.scenes.factory, prepare = hall.prepare, note = document.getElementById("crossing-status"), wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = { shown: 0, quiet: 0, text: "", centred: false };
+    const box = () => { const q = note.firstElementChild.getBoundingClientRect(); return q.left >= 0 && q.right <= innerWidth && Math.abs((q.left + q.right) / 2 - innerWidth / 2) < 2; };
+    hall.prepare = (...args) => wait(1600).then(() => prepare ? prepare.apply(hall, args) : null);
+    __ooga.go("factory");
+    let black = 0;
+    for (const end = performance.now() + 30000; performance.now() < end && (__ooga.transitioning || !black); await wait(16)) {
+      if (!black && __ooga.fade === 1) black = performance.now();
+      if (note && !note.hidden && !out.shown) { out.shown = performance.now() - black; out.text = note.innerText; out.centred = box(); }
+    }
+    hall.prepare = prepare;
+    out.scene = __ooga.scene; out.after = !note || note.hidden;
+    return out;
+  })()`);
+  record("crossing note: a black wait names where the visitor is going after half a second, on screen, and goes with the arrival", r.shown > 450 && r.shown < 1500 && /Lightning Factory/.test(r.text) && /loading/i.test(r.text) && r.centred && r.scene === "factory" && r.after, JSON.stringify(r));
+} };
+scene("bifrost", { label: "crossing note", query: "pos=0", opts: { w: 390, h: 844, mobile: true }, steps: [crossingNote] });
 // The room's host sends each NPC's phase and site but no place along the route, so a page handed its Oogas back keeps its own.
 const hubHandBack = { name: "hub host hand-back", why: "regression: a work index left off the route by a hand-back from the room's host threw every frame, freezing the picture for good with voice still running", run: async (b) => {
   const r = await b.evaluate(`(() => {
