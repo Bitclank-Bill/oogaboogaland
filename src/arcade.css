@@ -1234,14 +1234,15 @@ body[data-active-scene="raid"] #act {
 
 /* Ptero Flap's flight fills its whole screen, so in play its callouts stay off the glass: above it on a wide view
    (the glass spans 19% to 81% of the height), below it on a tall one, where scene-carnival.js's `retroView` fits the
-   4:3 glass to 92% of the width and lifts it 7% (less on a short phone), so its foot sits near 43% of the height plus 34.5% of the width. */
+   4:3 glass to 92% of the width, or between the score's panels and the hint, and lifts it 7% where it can. */
 #carnival[data-kind="flap"][data-phase="play"] .carnival-pop {
   top: 10%;
 }
 
 @media (max-aspect-ratio: 1/1) {
   #carnival[data-kind="flap"][data-phase="play"] .carnival-pop {
-    top: calc(max(43%, 160px + 34.5vw) + 34.5vw + 14px);
+    --half: min(34.5vw, 31%, 50% - 147px);
+    top: calc(max(43%, 160px + var(--half)) + var(--half) + 14px);
   }
 }
 
@@ -1544,6 +1545,18 @@ body[data-active-scene="raid"] #act {
 
   #carnival .carnival-scoreline {
     gap: 6px;
+  }
+}
+
+/* The narrowest of them stacks the score over its best, so the panel ends beside the glass. */
+@media (orientation: landscape) and (max-height: 480px) and (max-width: 620px) {
+  #carnival .carnival-scores {
+    min-width: 0;
+  }
+
+  #carnival .carnival-scoreline {
+    flex-direction: column;
+    gap: 0;
   }
 }
 

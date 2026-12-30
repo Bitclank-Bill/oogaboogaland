@@ -35144,7 +35144,7 @@ const carnivalPhone = (kind) => ({ name: `${kind} phone layout`, why: "regressio
   const seen = [];
   await b.key("Enter");
   await b.evaluate("window.__ooga.advance(3.5, 1 / 60)");
-  for (const [width, height] of [[390, 664], [320, 568], [844, 340], [667, 375]]) {
+  for (const [width, height] of [[390, 664], [320, 568], [560, 600], [844, 340], [667, 375], [568, 320]]) {
     await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 3, mobile: true });
     await b.sleep(250);
     seen.push(await b.evaluate(`(() => { const B = __ooga, proto = CanvasRenderingContext2D.prototype, draw = proto.drawImage, layer = document.getElementById("overlay"), bad = []; let at = null;
