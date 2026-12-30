@@ -980,7 +980,7 @@
     el.notice.textContent = text;
     el.notice.hidden = false;
     window.clearTimeout(noticeTimer);
-    if (ms) noticeTimer = window.setTimeout(() => { el.notice.textContent = " "; }, ms);
+    if (ms) noticeTimer = window.setTimeout(() => { el.notice.textContent = " "; el.notice.hidden = true; }, ms);
   };
   const STATE_WORDS = { home: "home", carried: "taken", dropped: "dropped", flying: "in the air" };
   // What the strip last showed (`blockSim.stripChanged`): an unchanged frame returns before building or writing anything.
@@ -3084,6 +3084,8 @@
       hudBox.style.setProperty("--block-strip-bottom", `${Math.ceil(y - hudBox.getBoundingClientRect().top)}px`);
     });
     for (const p of panels) stripWatch.observe(p);
+    // Turning the phone moves the panels without always changing their size.
+    stripWatch.observe(el.strip);
     el.struggleWord.textContent = COARSE ? "Tap fast!" : "Mash SPACE!";
     el.tallyOwn = document.getElementById("block-tally"); el.tallyBoard = document.getElementById("block-tally-board"); el.tallyCounts = el.tallyOwn.querySelectorAll("b");
     el.tallyLists = { blue: BL.hud.faceScores(document.getElementById("block-tally-blue")), red: BL.hud.faceScores(document.getElementById("block-tally-red")) };
