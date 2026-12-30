@@ -32488,7 +32488,7 @@ const phoneArrival = (id) => ({ name: `${id} phone arrival`, why: "regression: t
   for (const [width, height] of [[390, 844], [390, 664], [320, 640], [844, 340], [667, 375]]) {
     await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
     await b.sleep(300);
-    clash.push(...await b.evaluate(`(() => {
+    clash.push(...await b.evaluate(`(async () => {
       const at = (id) => document.getElementById(id), ids = ["keep-health", "keep-arms", "keep-dice", "keep-ship"], was = ids.map((id) => at(id).hidden), out = [];
       const thumbs = ["joy-move", "act"].map(at).filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect());
       if (!thumbs.length) out.push("no stick");
@@ -32498,9 +32498,13 @@ const phoneArrival = (id) => ({ name: `${id} phone arrival`, why: "regression: t
         const helm = who === "helm", side = at(helm ? "keep-sail-side" : "keep-side");
         for (const id of ["keep-quests-open", "keep-bananas", "keep-level-card", "keep-map-open"]) side.append(at(id));
         at("keep-sail-side").hidden = !helm;
+        await new Promise((done) => setTimeout(done)); // shown.js marks what shows before the next paint
+        BL.keepArea.show("Cold Storj - Beneath");
+        for (const a of at("keep-area").getAnimations()) { a.pause(); a.currentTime = 2000; }
+        const name = at("keep-area").getBoundingClientRect();
         const badges = [...document.querySelectorAll(".keep-side > *, #keep-ship > *")].filter((el) => el.getClientRects().length);
         if (badges.length < 5) out.push(who + " badges " + badges.length);
-        for (const el of badges) { const q = el.getBoundingClientRect(); if (q.left < 0 || q.top < 0 || q.right > innerWidth || q.bottom > innerHeight || thumbs.some((t) => q.right > t.left && q.left < t.right && q.bottom > t.top && q.top < t.bottom)) out.push(innerWidth + "x" + innerHeight + " " + who + " " + (el.id || el.title)); }
+        for (const el of badges) { const q = el.getBoundingClientRect(); if (who === "armed" && el.parentElement.id === "keep-side" && q.right > name.left && q.left < name.right && q.bottom > name.top && q.top < name.bottom) out.push(innerWidth + "x" + innerHeight + " a place's name on " + el.id); if (q.left < 0 || q.top < 0 || q.right > innerWidth || q.bottom > innerHeight || thumbs.some((t) => q.right > t.left && q.left < t.right && q.bottom > t.top && q.top < t.bottom)) out.push(innerWidth + "x" + innerHeight + " " + who + " " + (el.id || el.title)); }
       }
       for (const id of ["keep-quests-open", "keep-bananas", "keep-level-card", "keep-map-open"]) at("keep-side").append(at(id));
       at("keep-sail-side").hidden = true;
@@ -32510,7 +32514,7 @@ const phoneArrival = (id) => ({ name: `${id} phone arrival`, why: "regression: t
   }
   await b.send("Emulation.setDeviceMetricsOverride", { width: PHONE_SIZE.w, height: PHONE_SIZE.h, deviceScaleFactor: 2, mobile: true });
   await b.sleep(300);
-  record(`${id} phone arrival: every badge stands on screen, clear of the move stick and the act button, whatever the visitor carries`, !clash.length, JSON.stringify(clash));
+  record(`${id} phone arrival: every badge stands on screen, clear of the move stick and the act button, whatever the visitor carries, with a place's name beside them`, !clash.length, JSON.stringify(clash));
   const music = await b.evaluate(`["volume", "mute", "next"].map((k) => { const el = document.getElementById("keep-now-" + k), q = el.getBoundingClientRect(), x = q.x + q.width / 2; return { k, w: q.width, h: q.height, own: [q.top + 2, q.bottom - 2].every((y) => { const hit = document.elementFromPoint(x, y); return hit === el || el.contains(hit); }) }; })`);
   record(`${id} phone arrival: each of the music bar's controls is 44 px under a thumb, all of it its own`, music.every((q) => q.w >= 44 && q.h >= 44 && q.own), JSON.stringify(music));
 } });
