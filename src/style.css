@@ -164,7 +164,7 @@ body {
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
 }
 
-#curtain-saying {
+#curtain-saying, #crossing-status small {
   padding: 5px 11px;
   border: 2px solid var(--stone-dk);
   border-radius: 9px 7px 10px 8px;
@@ -12761,6 +12761,7 @@ body[data-active-scene="deep"] .message-line { padding: 0 9px; border-radius: 8p
 @media (prefers-reduced-motion: reduce) { .deep-way svg { transition: none; } }
 
 /* The travel view stays visible without running the 3D scene during a rebuild. */
+#crossing-status:not([hidden]),
 #deep-crossing-status:not([hidden]) {
   position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; pointer-events: none;
 }
