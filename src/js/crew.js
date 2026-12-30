@@ -121,6 +121,8 @@
   // against the day's open), the first while it is down; without a reading it changes on the timer.
   // A poke's toggle holds for TINT_HOLD seconds before the price has its say again.
   const TINT_HOLD = 8;
+  // Standalone rig and equipment previews also pose these parts without a viewer's settings.
+  const effectDetail = () => BL.characterPower?.detail ?? 2;
   const tintWanted = () => {
     const c = BL.chain && BL.chain.snapshot;
     if (!c || !(c.priceOpenUsd > 0) || !(c.priceUsd > 0)) return -1;
@@ -3111,9 +3113,10 @@
       const out = side * CHUK_OUT * h;
       setVec(parts.club.position, out, -0.62 * h, 0.08 * h);
       setVec(parts.club.rotation, Math.PI / 2, spin, 0);
+      const detail = effectDetail();
       for (let i = 0; i < parts.chukTrail.length; i++) {
         const ghost = parts.chukTrail[i];
-        ghost.visible = !cave.ownClub && (BL.characterPower.detail === 2 || BL.characterPower.detail === 1 && !i);
+        ghost.visible = !cave.ownClub && (detail === 2 || detail === 1 && !i);
         setVec(ghost.position, out, -0.62 * h, 0.08 * h);
         setVec(ghost.rotation, Math.PI / 2, spin + side * (i + 1) * CHUK_TRAIL, 0);
       }
@@ -8877,7 +8880,7 @@
         startWander(cave);
       }
     };
-    const footSparks = (cave, power) => { if (BL.characterPower.detail) soleSparks(ctx.fx, cave, power); };
+    const footSparks = (cave, power) => { if (effectDetail()) soleSparks(ctx.fx, cave, power); };
     const runRocketJump = (cave, dt) => {
       const burning = jetpackRefills(cave) && cave.rocketJumpTime > 0 && cave.rocketJumpHeld && cave.hopV > 0 && !cave.health.stunned;
       if (!burning) cave.rocketJumpTime = 0;
@@ -8888,7 +8891,7 @@
         cave.hopV += WALK.gravity * burn * 0.5;
         cave.rocketJumpTime -= burn;
         cave.rocketPuff -= dt;
-        if (cave.rocketPuff <= 0) { cave.rocketPuff = BL.characterPower.detail === 2 ? JET_PUFF : JET_PUFF * 4; footSparks(cave, 1); }
+        if (cave.rocketPuff <= 0) { cave.rocketPuff = effectDetail() === 2 ? JET_PUFF : JET_PUFF * 4; footSparks(cave, 1); }
       }
       cave.parts.jetpack.visible = burning;
       cave.parts.jetFlame.visible = burning;
@@ -8917,8 +8920,9 @@
       if (jet.power) {
         jet.puff -= dt;
         if (jet.puff <= 0) {
-          jet.puff = BL.characterPower.detail === 2 ? JET_PUFF : JET_PUFF * 4;
-          if (BL.characterPower.detail) jetSparks(ctx.fx, cave, jet.power);
+          const detail = effectDetail();
+          jet.puff = detail === 2 ? JET_PUFF : JET_PUFF * 4;
+          if (detail) jetSparks(ctx.fx, cave, jet.power);
         }
       }
       jet.flame.visible = jet.power > 0;
