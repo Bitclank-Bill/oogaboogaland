@@ -18,7 +18,8 @@ ${THEME_BOOT}</script>
 <style nonce="__NONCE__">
 ${STYLE}button { font: inherit; }
 .look, .list { background-color: var(--card); background-image: var(--card-img); box-shadow: var(--shadow-card); border-radius: 16px; overflow: hidden; }
-#look { max-height: 270px; overflow: auto; }
+/* One height however many problems there are, so what is below never moves. */
+#look { height: 204px; overflow: auto; }
 .list + .list { margin-top: 14px; }
 .list h3 { margin: 0; padding: 9px 14px; font-size: 12px; color: var(--soft); border-bottom: 1px solid var(--line); }
 .row { width: 100%; padding: 9px 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); text-align: left; cursor: pointer; display: grid; align-items: center; gap: 4px 14px; }
@@ -32,15 +33,15 @@ ${STYLE}button { font: inherit; }
 .row.obj { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 84px; }
 .row.obj .pill { margin-left: 6px; }
 .row.obj .track { margin-top: 5px; }
-.row.issue { grid-template-columns: minmax(110px, 170px) minmax(0, 1fr) auto; }
-.row.issue .meta { color: var(--soft); font-size: 13px; }
+.row.issue { grid-template-columns: minmax(0, 1fr) auto; }
+.row.issue .meta { grid-column: 1 / -1; grid-row: 2; color: var(--soft); font-size: 13px; }
 .row.small { grid-template-columns: minmax(0, 1fr) auto; padding: 6px 14px; }
 .row.small .meta { color: var(--soft); font-size: 12px; }
 .track { height: 6px; background: var(--accent-soft); border-radius: 3px; overflow: hidden; }
 .row[aria-pressed="true"] .track { background: var(--card); }
 .fill { height: 100%; background: var(--accent); } .fill.warn { background: var(--warn); } .fill.bad { background: var(--bad); }
 .board { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px; align-items: start; margin-top: 30px; }
-.board h2 { margin-top: 0; }
+.board h2 { margin-top: 0; } .board h2.next { margin-top: 24px; }
 #lists { grid-column: 1; grid-row: 1; }
 #quiet:not(:empty) { margin-top: 10px; }
 .more { margin-top: 16px; padding: 8px 14px; border: 0; border-radius: 999px; background: var(--field); color: var(--ink); box-shadow: var(--shadow-pill); font-weight: 600; cursor: pointer; }
@@ -83,7 +84,6 @@ details .tiles { margin: 12px 0; }
   #lists .row[aria-pressed="true"] { background-color: var(--accent-soft); }
   .more { margin: 14px 0; align-self: flex-start; }
   #panel { position: static; max-height: none; margin: 6px 0 14px; }
-  .row.issue { grid-template-columns: 1fr auto; } .row.issue .meta { grid-column: 1 / -1; grid-row: 2; }
 }
 </style>
 </head>
@@ -92,11 +92,11 @@ details .tiles { margin: 12px 0; }
   <header><div class="head"><h1>Durable Objects · Ooga Booga Land</h1><span id="feed" class="pill mute">Connecting</span></div>
     <div class="head"><a href="/topology">Topology</a>${THEME}</div></header>
   <section class="tiles" id="tiles"></section>
-  <h2>Needs a look</h2>
-  <section class="look" id="look"></section>
   <div class="board" id="board">
     <div id="lists">
-      <h2 id="live-title">Active now</h2>
+      <h2 id="look-title">Needs a look</h2>
+      <section class="look" id="look" aria-labelledby="look-title"></section>
+      <h2 id="live-title" class="next">Active now</h2>
       <div id="live"></div>
       <button type="button" class="more" id="more" aria-expanded="false" aria-controls="quiet"></button>
       <div id="quiet"></div>
@@ -319,6 +319,7 @@ function renderLists(rows, t) {
     var first = issues.filter(function (x) { return x.found[0].cls !== "mute"; })[0] || live[0];
     S.open = first ? first.row.key : ""; S.auto = true;
   }
+  put("look-title", "Needs a look · " + issues.length);
   put("look", issues.map(function (x) {
     return opens(x.row, "look", "issue") + "<b>" + esc(titleOf(x.row)) + '</b><span class="meta">' + esc(x.found.map(function (p) { return p.title + ": " + p.text; }).join(" · ")) + "</span>" + pill(x.found[0].cls, x.found[0].word) + "</button>";
   }).join("") || '<div class="empty">' + (rows.length ? "Nothing needs a look." : "No object has reported yet.") + "</div>");
@@ -337,9 +338,9 @@ function renderLists(rows, t) {
   place();
 }
 // On a narrow page every row and heading is an item of one column (the media rule above): number them, and put the panel
-// after the row that opened it, or first when that row is not in the lists.
+// after the chosen row, or under Needs a look for an object the lists leave out (a silent one, or a folded quiet one).
 function place() {
-  var all = $("lists").querySelectorAll("h2, h3, .row, .more, .empty"), at = -1;
+  var all = $("lists").querySelectorAll("h2, #look, #live h3, #live .row, #live .empty, .more, #quiet .row"), at = 3;
   for (var i = 0; i < all.length; i++) {
     all[i].style.order = 2 * i;
     if (all[i].getAttribute("data-open") === S.open) at = 2 * i + 1;
@@ -528,12 +529,12 @@ function render() {
   renderTiles(t); renderLists(rows, t); renderPanel(t); renderLog(); readAge();
 }
 // The object is kept in the address, so a reload or a shared link opens it again.
-function openObject(key, from) {
+function openObject(key) {
   S.open = key; S.auto = false;
   history.replaceState(null, "", "#" + key);
   render();
   // Beside its row the panel is in view already.
-  if (from === "look" || matchMedia("(max-width: 860px)").matches) $("panel").scrollIntoView({ block: "nearest" });
+  if (matchMedia("(max-width: 860px)").matches) $("panel").scrollIntoView({ block: "nearest" });
 }
 function fromAddress() {
   var key = (location.hash || "").slice(1);
@@ -556,7 +557,7 @@ function apply(msg) {
 
 onLost = function () { $("authorities").hidden = true; };
 ["look", "live", "quiet"].forEach(function (id) {
-  $(id).addEventListener("click", function (ev) { var b = ev.target.closest("[data-open]"); if (b) openObject(b.getAttribute("data-open"), id); });
+  $(id).addEventListener("click", function (ev) { var b = ev.target.closest("[data-open]"); if (b) openObject(b.getAttribute("data-open")); });
 });
 $("more").addEventListener("click", function () { S.quiet = !S.quiet; render(); });
 $("tabs").addEventListener("click", function (ev) { var b = ev.target.closest("[data-tab]"); if (b) { S.tab = b.getAttribute("data-tab"); render(); $("panel").scrollTop = 0; } });
