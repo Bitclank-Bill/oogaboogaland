@@ -1558,7 +1558,7 @@ body:has(#keep-shipwars-map[data-shown="arena"]) .minimap { display: none; }
 /* With a finger the badges stand down the left edge from there (`.keep-side`), so the name starts beside them. */
 @media (max-width: 720px) and (pointer: coarse) {
   .keep-area { left: calc(92px + var(--safe-left, 0px)); right: calc(12px + var(--safe-right, 0px)); white-space: normal; }
-  body:has([data-shown="dice"]) .keep-area { left: calc(184px + var(--safe-left, 0px)); }
+  body:has(#keep-dice[data-shown="dice"]) .keep-area { left: calc(184px + var(--safe-left, 0px)); }
 }
 
 /* Where the music bar (keep-now.js) has no room in the header's row it stands under it, and these make way. */
@@ -2313,7 +2313,7 @@ body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .keep-shipw
   .keep-side { --side-top: 114px; row-gap: 4px; }
   .keep-side :is(.keep-level-card, .keep-map-open) { width: 64px; }
   /* With weapons owned there is a second column here, which a place's name stands clear of. */
-  body:has([data-shown="arms"], [data-shown="dice"]) .keep-area { left: calc(184px + var(--safe-left, 0px)); }
+  body:has(#keep-arms[data-shown="arms"], #keep-ship[data-shown="arms"], #keep-dice[data-shown="dice"]) .keep-area { left: calc(184px + var(--safe-left, 0px)); }
 }
 
 /* A phone on its side has no height for a column: the badges run along the foot of the view, as they do with a mouse,
