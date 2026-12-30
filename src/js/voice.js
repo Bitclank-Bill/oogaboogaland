@@ -44,6 +44,8 @@
 // into each other. Only this share eases by NEAR_STEP. The main world's zones, and Ooga Arcade's hall, its haunted
 // hallway and Ghost Hunter's Arena (#422), each share one scene's coordinates (`BL.voiceBlend.sameFrame`), so the range
 // is measured between them too.
+// The nearest voices (voice-nearest.js): in a crowd larger than the room's `voiceNearest`, only that many are pulled, the
+// nearest. The list, and so the microphone's gate, still counts everyone.
 // Where a voice's level goes: with Web Audio (`GAIN_PLAY`), each voice plays through a gain fed by its
 // speaking meter's own source, in the context the Join click made, while its element stays muted and only keeps the
 // stream flowing; the gain carries the receive level, the hearing range, local volume and mute alike. A limiter after
@@ -153,7 +155,10 @@
   let passive = false, passiveWanted = false, passiveOpening = false, passiveArmed = false, soundWatched = false;
   // A session is up: the visitor's own voice, or the overheard conversation.
   const up = () => stats.enabled || passive;
-  const byLink = id => BL.net.voiceLink(id) === "linked" && !BL.bedroomSession?.paused(id);
+  // The old socket clears its roster before the new one can send links.
+  // crossing() has already removed every nonlinked voice from wantedGen.
+  const byLink = id => (BL.net.voiceLink(id) === "linked" || !!crossingTimer && wantedGen.has(id)) &&
+    !BL.bedroomSession?.paused(id);
   const outdoorSource = (id) => !!outdoorSources && outdoorSources.has(id);
   let lifecycle = 0, micGeneration = 0, microphoneWanted = stats.micWanted = false;
   let cleanup = Promise.resolve(), receiverOpening = null;
@@ -384,6 +389,8 @@
   const falloff = (metres, radius) => !radius || Number.isFinite(metres) && metres < radius ? 1 : 0;
   // The smoothly changing share across a crossing (#392), independent of the hard hearing-range cutoff.
   const nearness = (id) => {
+    // One of too many voices at once fades out before it is dropped.
+    if (withheld.has(id)) return 0;
     const s = BL.net.state, zone = s.zone, rec = BL.net.remotes.get(id);
     let share = 1;
     if ((s.blendTo || rec && rec.blendTo) && !byLink(id) && !outdoorSource(id)) {
@@ -417,13 +424,17 @@
     return .78 * (dz * ear.fx - dx * ear.fz) / Math.max(3, Math.hypot(dx, dz));
   };
   const RAIL_M = 8, RAIL_KEY = "oogaboogaland.voice-rail";
-  const railRange = (id) => {
+  let railExplained = false;
+  const railDistance = id => {
     const me = BL.net.state.self, rec = BL.net.remotes.get(id);
-    if (!rec || rec.poseZone !== rec.zone || me.zone !== rec.zone) return 0;
+    if (!rec || rec.poseZone !== rec.zone || me.zone !== rec.zone) return NaN;
+    return Math.hypot(rec.x - me.x, rec.y - me.y, rec.z - me.z);
+  };
+  const railRange = (id) => {
     // Fade the last quarter of the rail range while keeping the player's
     // chosen hearing limit and the table's spectator switch authoritative.
     const radius = stats.radius ? Math.min(RAIL_M, stats.radius) : RAIL_M;
-    const d = Math.hypot(rec.x - me.x, rec.y - me.y, rec.z - me.z);
+    const d = railDistance(id);
     if (!(d < radius)) return 0;
     return d <= .75 * radius ? 1 : Math.cos((d / radius - .75) * 2 * Math.PI);
   };
@@ -432,6 +443,13 @@
   const setRail = (on) => {
     stats.rail = !!on;
     try { localStorage.setItem(RAIL_KEY, on ? "1" : "0"); } catch { /* the choice holds this page */ }
+  };
+  // What a wall between two players lets through, from 0 to 1.
+  const throughWalls = (id) => {
+    const transmission = BL.mainRoom?.transmission;
+    if (!transmission) return 1;
+    const s = BL.net.state, source = BL.net.remotes.get(id), world = BL.voiceBlend.world;
+    return world(s.zone) && source && world(source.zone) && source.poseZone === source.zone && s.self.zone === s.zone ? transmission(s.self, source) : 1;
   };
   // Two zones a crossing joins share coordinates, so a voice across it is measured too.
   const withinRange = (id) => {
@@ -454,12 +472,7 @@
     } else if (casino && s.pokerVoice == null) share = casinoShare(id);
     // Local acoustic preview only. Mutual links already took their own path
     // above. The room still attenuates sound at unlimited hearing range.
-    const transmission = BL.mainRoom?.transmission;
-    if (transmission && share && BL.voiceBlend.world(zone)) {
-      const source = BL.net.remotes.get(id);
-      if (source && BL.voiceBlend.world(source.zone) && source.poseZone === source.zone && s.self.zone === zone)
-        share *= transmission(s.self, source);
-    }
+    if (share) share *= throughWalls(id);
     if (!share || !stats.radius || outdoorSource(id)) return share;
     const me = s.self, rec = BL.net.remotes.get(id);
     if (me.zone !== zone) return 1;
@@ -473,7 +486,7 @@
   const inEarshot = (id) => {
     if (byLink(id) || outdoorSource(id)) return true;
     const s = BL.net.state, rec = BL.net.remotes.get(id), B = BL.voiceBlend;
-    if (!rec || !withinRange(id)) return false;
+    if (!rec || withheld.has(id) || !withinRange(id)) return false;
     const k = s.blendTo ? Math.max(1, Math.min(B.STEPS, Math.round(s.blendT * B.STEPS))) : 0;
     return s.blendTo || rec.blendTo || B.world(s.zone) || B.world(rec.zone) ? B.shares(s.zone, s.blendTo, k, rec.zone, rec.blendTo, rec.blendK) : B.group(s.zone) === B.group(rec.zone);
   };
@@ -507,6 +520,13 @@
     }
     // Heard or not changes at once; a level in between (a table's fade) glides there, as the crossing's share does.
     const want = nearness(id), near = s.near, inRange = withinRange(id), cutoff = (inRange > 0) !== (s.inRange > 0);
+    // Table sound carries farther than a spectator's reply. Explain the
+    // difference once when someone tries to talk back from the floor.
+    if (casinoEar && !railExplained && stats.speaking && s.on && inRange && BL.net.state.pokerVoice == null &&
+        BL.net.state.tableVoices.has(id) && !byLink(id) && railDistance(id) >= RAIL_M) {
+      railExplained = true;
+      BL.hud.toast(`Move within ${RAIL_M} m of players at the table. They can mute spectators.`);
+    }
     if (want === near && inRange === s.inRange) return;
     s.inRange = inRange;
     s.near = want > near ? Math.min(want, near + NEAR_STEP) : Math.max(want, near - NEAR_STEP);
@@ -522,6 +542,9 @@
     changed = false;
     levelsOn = false;
     readMeter(micMeter);
+    // A lost socket empties the places and the links but not the list, so the choice holds until the room lists voices again.
+    if (BL.net.state.room !== "live") nearestAt = Infinity;
+    else if (nearestWanted() && performance.now() >= nearestAt && chooseNearest()) schedule();
     subs.forEach(listenSub);
     subs.forEach(nearSub);
     const self = stats.publishing && !!(micMeter && micMeter.speaking) && !stats.muted && !outdoorHeld;
@@ -617,6 +640,8 @@
     current(token);
     const controller = new AbortController();
     requests.add(controller);
+    asked.push(performance.now());
+    while (asked.at(-1) - asked[0] > 60000) asked.shift();
     const timeout = window.setTimeout(() => controller.abort(), CONNECT_MS);
     try {
       const res = await fetch(`/api/voice/${op}`, {
@@ -626,7 +651,7 @@
       });
       const data = await res.json().catch(() => ({}));
       current(token);
-      if (!res.ok) throw new Error(data.error || `voice ${op} ${res.status}`);
+      if (!res.ok) throw Object.assign(new Error(data.error || `voice ${op} ${res.status}`), { status: res.status });
       return data;
     } finally { window.clearTimeout(timeout); requests.delete(controller); }
   };
@@ -724,7 +749,7 @@
       try {
         await api("session", { kind: "pub", ...(takeover ? { takeover: true } : {}) }, token); valid();
         const was = bare;
-        pc = new RTCPeerConnection(shaped(config));
+        pc = takePeer("pub", config);
         pubPc = pc;
         const tx = pc.addTransceiver(sendTrack(), { direction: "sendonly" });
         pubSender = tx.sender;
@@ -835,6 +860,12 @@
   const hangUp = () => playCue(CUE_HANG_UP);
 
   // Listening does not acquire or publish a microphone. Both entry points run inside a gesture.
+  const startListening = () => {
+    stats.enabled = true; stats.ready = true;
+    window.clearInterval(speakTimer);
+    speakTimer = window.setInterval(poll, SPEAK_MS);
+    schedule();
+  };
   const listen = async () => {
     // Listening asks for no microphone, but the receiving side still needs WebRTC on a secure page.
     const s = support(), missing = s.secure ? s.webrtc ? "" : "this browser has no WebRTC" : "voice needs a secure page (https)";
@@ -852,10 +883,7 @@
       if (ice.blocked) { stats.error = ICE_BLOCKED; teardown(); return; }
       await openReceiver(token);
       if (token !== lifecycle) return;
-      stats.enabled = true; stats.ready = true;
-      window.clearInterval(speakTimer);
-      speakTimer = window.setInterval(poll, SPEAK_MS);
-      schedule();
+      startListening();
     } catch {
       if (token === lifecycle) { stats.error = "voice unavailable"; teardown(); }
     } finally {
@@ -1086,18 +1114,26 @@
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) return;
       if (ice.blocked) { stats.error = ICE_BLOCKED; if (recovering) teardown(); else dropMic(); return; }
       openingPublisher = true;
-      await publish(token, generation, takeover);
+      if (recovering && recover?.travel && !subPc) {
+        // A fresh join at a privacy boundary. Start both requests with the
+        // destination token. Neither has to wait for microphone negotiation.
+        const receive = openReceiver(token).then(() => {
+          current(token);
+          if (generation !== micGeneration || !microphoneWanted) return;
+          startListening();
+        });
+        const results = await Promise.allSettled([receive, publish(token, generation, takeover)]);
+        for (const result of results) if (result.status === "rejected") throw result.reason;
+      } else await publish(token, generation, takeover);
       openingPublisher = false;
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) return;
       stats.publishing = true;
       if (!subPc) { openingReceiver = true; await openReceiver(token); }
       if (token !== lifecycle) return;
-      stats.enabled = true; stats.ready = true; stats.returning = false;
+      stats.returning = false;
       passive = stats.passive = false;
+      if (!stats.enabled) startListening();
       setMuted(stats.muted);
-      window.clearInterval(speakTimer);
-      speakTimer = window.setInterval(poll, SPEAK_MS);
-      schedule();
     } catch (err) {
       if (token === lifecycle && generation === micGeneration) {
         const connection = openingReceiver || openingPublisher;
@@ -1138,7 +1174,7 @@
     await api("session", overheard ? { kind: "sub", passive: true } :
       { kind: "sub", delta: true, ...(BL.net.state.voiceTransfer ? { carry: true } : {}) }, token);
     current(token);
-    const was = bare, pc = new RTCPeerConnection(shaped(config));
+    const was = bare, pc = takePeer("sub", config);
     subPc = pc; stats.receiveState = "idle";
     watch(pc, was);
     pc.addEventListener("track", (e) => {
@@ -1190,7 +1226,7 @@
   // The scene writes `ear` in place and clears it on exit, including when nobody is at a table.
   const overhearTable = (on, watched = false, gain = null, table = -1, ear = null) => {
     const moved = casinoEar !== ear;
-    if (moved) { casinoEar = ear; subs.forEach(routeVoice); }
+    if (moved) { casinoEar = ear; railExplained = false; subs.forEach(routeVoice); }
     if (moved || watched !== tableWatched || gain !== tableGain || table !== watchedTable) {
       tableWatched = watched; tableGain = gain; watchedTable = table;
       subs.forEach(nearSub);
@@ -1347,7 +1383,7 @@
   // The footer's button: join, then mute and unmute. An Unmute while a returning visitor connects waits for that.
   const toggle = () => {
     // While a speaker's voice is coming back the button is still their mute: it sets how they land.
-    if (recover && recover.wanted) { recover.muted = stats.muted = !recover.muted; recover.at = Date.now(); emit(); return; }
+    if (recover && recover.wanted) { recover.muted = stats.muted = !recover.muted; recover.at = Date.now(); gate(); emit(); return; }
     // The Studio room decides who may speak. Show its sound and seat
     // choices before asking for a device or trying to publish.
     if (!stats.publishing && BL.net.state.zone === STUDIO_ZONE) { BL.studioSession?.openAudio(); return; }
@@ -1411,7 +1447,38 @@
   // the microphone given up after MIC_HOLD_MS (or one the browser will not hand back), a returning listener, whose
   // Unmute opens it (`stats.returning`). `stats.reconnecting` says so meanwhile. Leave voice and `stop` end it.
   let recover = null, recoverTimer = 0, micHoldTimer = 0;
+  // A planned crossing that needs a fresh join can gather candidates during
+  // admission. No tracks, offers or Room requests until the new welcome.
+  const discardPeers = r => {
+    window.clearTimeout(r.timer);
+    r.pub?.close();
+    r.sub?.close();
+    r.pub = r.sub = null;
+  };
+  const preparePeers = r => {
+    r.travel = true;
+    desired = [];
+    wantedGen.clear();
+    listenerCount = null;
+    r.config = BL.net.state.voiceTurn ? relayKept?.config : ICE;
+    if (!r.config || r.config !== ICE && relayKept.until <= Date.now() + 120000) return;
+    r.bare = bare;
+    const options = { ...shaped(r.config), iceCandidatePoolSize: 1 };
+    try {
+      if (r.wanted) r.pub = new RTCPeerConnection(options);
+      r.sub = new RTCPeerConnection(options);
+      r.timer = window.setTimeout(() => discardPeers(r), 6000);
+    } catch { discardPeers(r); }
+  };
+  const takePeer = (kind, config) => {
+    const r = recover;
+    if (!r?.[kind] || r.config !== config || r.bare !== bare) return new RTCPeerConnection(shaped(config));
+    const pc = r[kind];
+    r[kind] = null;
+    return pc;
+  };
   const endRecovery = () => {
+    if (recover) discardPeers(recover);
     window.clearTimeout(recoverTimer); window.clearTimeout(micHoldTimer);
     recoverTimer = micHoldTimer = 0; recover = null; stats.reconnecting = false;
   };
@@ -1489,6 +1556,7 @@
     window.clearTimeout(recoverTimer); recoverTimer = 0;
     const token = ++lifecycle; micGeneration++; abortRequests();
     teardown(); stats.joining = false; stats.reconnecting = true;
+    if (!welcomed && BL.net.state.changingZone && !r.travel) preparePeers(r);
     if (!micHoldTimer && r.wanted) micHoldTimer = window.setTimeout(unhold, MIC_HOLD_MS);
     if (preparedRelay) {
       relayConfig = preparedRelay.config; relayRequest = Promise.resolve(relayConfig);
@@ -1516,28 +1584,54 @@
     if (!BL.net.state.voiceTransfer || BL.net.state.room !== "live" || !stats.enabled || stats.joining || passive || recover || !subPc ||
         requests.size || BL.net.state.voiceElsewhere || crossingTimer) return false;
     const keep = id => linked.has(id) && !BL.bedroomSession?.paused(id);
+    // A linked partner who only listens contributes to the Room's listener
+    // count but has no publication in desired. Drop unrelated floor ears.
+    let listening = false;
+    if (listenerCount > desired.length) for (const id of linked) {
+      if (!keep(id) || wantedGen.has(id)) continue;
+      const peer = BL.net.remotes.get(id), audio = BL.net.state.siteRoster?.rows?.get(id)?.audio;
+      if (peer ? peer.voice && !peer.call : (audio & 10) === 2) { listening = true; break; }
+    }
     desired = desired.filter(keep);
     for (const id of wantedGen.keys()) if (!keep(id)) wantedGen.delete(id);
     for (const [id, s] of subs) if (!keep(id)) hear(s, false);
-    listenerCount = null;
+    listenerCount = listening ? desired.length + 1 : null;
     gate();
     crossingTimer = window.setTimeout(() => restart(), 6000);
     return true;
   };
 
-  const resumed = () => {
+  // `held`: the room still has this account in voice. Turned off on the way here, the page's `leave` went to the room
+  // it left, so this one is told too, or everyone goes on seeing a speaker nobody can hear.
+  const resumed = (mids, publishing, held) => {
+    const crossing = !!crossingTimer;
     window.clearTimeout(crossingTimer);
     crossingTimer = 0;
     const still = (pc) => !pc || pc.connectionState === "connected";
-    if (up() && !recover && !stats.joining && !passiveOpening && !BL.net.state.voiceElsewhere && subPc && still(subPc) && still(pubPc)) return;
-    restart(true);
+    // A speaker with only listen-only partners has never negotiated a receiver.
+    const idle = subPc?.connectionState === "new" && !subPc.remoteDescription && !subs.size;
+    if (!up() || recover || stats.joining || passiveOpening || BL.net.state.voiceElsewhere ||
+        !subPc || (!idle && !still(subPc)) || !still(pubPc) || stats.publishing && publishing === false) {
+      if (held && !up() && !recover && !stats.joining && !passiveOpening) cleanup = api("leave").catch(() => {});
+      restart(true);
+      return;
+    }
+    if (!crossing) return;
+    // The source closed floor tracks, and can have dropped a link that
+    // looked live at departure. A speaker arriving alongside us can still
+    // have the same generation. Let the new list pull a fresh track.
+    const kept = Array.isArray(mids) ? new Set(mids) : null;
+    for (const [id, s] of subs) if (kept ? !kept.has(s.mid) : !wantedGen.has(id)) {
+      s.gen = null;
+      hear(s, false);
+    }
   };
 
   // Whom the room wants heard, and each one's publication count (`gens`; none from an older room).
   const setPeers = (ids, gens = null, listeners = null, allowSuppression = false, wide = false, resetReceiver = false) => {
     syncPreferences();
     suppress = allowSuppression === true && !!preferenceOwner && !suppressionFailed;
-    if (!suppress && demandTimer) clearDemandTimers();
+    if (!suppress && !nearestWanted() && demandTimer) clearDemandTimers();
     desired = ids.slice();
     // Only a Room advertising wide voice can exceed the ordinary audience
     // bound. An invalid count must never hold a lone microphone open.
@@ -1545,6 +1639,7 @@
     listenerCount = Number.isSafeInteger(listeners) && listeners >= 0 && listeners <= limit ? listeners : null;
     wantedGen.clear();
     for (let i = 0; i < ids.length; i++) wantedGen.set(ids[i], gens ? gens[i] : 0);
+    chooseNearest();
     for (const [id, s] of subs) hear(s, heard(id));
     const was = stats.alone;
     gate();
@@ -1557,7 +1652,18 @@
   // the Room must not cancel the rebuild when that offer expires.
   let retried = false, rebuilding = false, retryTimer = 0, pendingSync = null;
   const lostReceiver = new Error("voice receiver out of sync");
-  const receiverFull = new Error("voice receiver full");
+  const receiverFull = new Error("voice receiver full"), receiverBusy = new Error("voice service busy");
+  // The edge takes 120 voice requests a minute from an account, and each change around a listener costs up
+  // to three. Past PASS_FREE of them in a minute, passes keep a gap and the next one takes every change since.
+  // The gap grows with each further request, so a place that is only a little busy hardly waits.
+  // A receiver just rebuilt takes its voices at once, since nobody is heard until then.
+  const PASS_FREE = 30, PASS_STEP_MS = 50, PASS_GAP_MS = 2500, asked = [];
+  let openedAt = null;
+  const paced = run => {
+    const last = asked.at(-1), wait = asked.length < PASS_FREE || last === openedAt ? 0 :
+      last + Math.min(PASS_GAP_MS, (asked.length - PASS_FREE) * PASS_STEP_MS) - performance.now();
+    return wait > 0 ? new Promise(resolve => { window.setTimeout(resolve, wait); }).then(run) : run();
+  };
   const schedule = (reset = false) => {
     const token = lifecycle;
     // A queued pass reads the latest list. While negotiating, one successor
@@ -1567,13 +1673,13 @@
       return;
     }
     const pass = pendingSync = { token, reset };
-    queue = queue.then(() => {
+    queue = queue.then(() => paced(() => {
       if (pendingSync === pass) pendingSync = null;
       current(token);
       if (rebuilding) return;
       if (pass.reset && up()) throw lostReceiver;
       return apply(token);
-    }).then(receiving => {
+    })).then(receiving => {
       if (token !== lifecycle || rebuilding) return;
       // An empty update can predate the new receiver's first real plan.
       if (receiving) retried = false;
@@ -1581,22 +1687,23 @@
       stats.error = ""; emit();
     }, error => {
       if (token !== lifecycle || !up() || rebuilding) return;
-      if (error === receiverFull) {
-        // The Room refused this batch before allocation. The tracks already
+      const refused = error === receiverFull || error === receiverBusy;
+      if (refused) {
+        // Refused before the Room did anything. The tracks already
         // playing stay valid, even if this is the first failure.
         stats.peers = subs.size;
-        if (!passive) stats.error = receiverFull.message;
+        if (!passive) stats.error = error.message;
         emit();
       } else if (retried && !passive) { stats.error = "voice unavailable"; emit(); }
-      if (error !== receiverFull && (!retried || error === lostReceiver)) {
+      if (!refused && (!retried || error === lostReceiver)) {
         const delay = retried ? SLOW_RETRY_MS : RETRY_MS;
         retried = rebuilding = true;
         window.clearTimeout(retryTimer);
         retryTimer = window.setTimeout(() => {
           if (token !== lifecycle || !up()) return;
-          rebuilding = false;
           pendingSync = null;
-          queue = queue.then(() => openReceiver(token, passive)).catch(() => {});
+          // A pass may still wait for its gap ahead of this step, and has to leave the lost receiver alone.
+          queue = queue.then(() => { rebuilding = false; return openReceiver(token, passive); }).then(() => { openedAt = asked.at(-1); }, () => {});
           schedule();
         }, delay);
         return;
@@ -1613,9 +1720,50 @@
   // Keep eligibility and microphone gating independent of delivery. A remote mute, range,
   // silence, duel or small positive gain must never remove an otherwise eligible speaker.
   const requested = id => {
+    if (withheld.has(id)) return false;
     if (!suppress || passive) return true;
     const pref = preferences.get(id);
     return stats.playersLevel > 0 && !pref?.muted && pref?.volume !== 0;
+  };
+  // The nearest voices only (voice-nearest.js), once the room allows more than `net.state.voiceNearest`. Linked partners,
+  // the listener's own table, public speakers and a duel's opponent always play. In the Studio everyone does.
+  const NEAREST_MS = 2000, FADED_MS = 1500;
+  let withheld = new Set(), chosen = new Set(), nearestAt = 0;
+  const nearestWanted = () => BL.net.state.voiceNearest > 0 && BL.net.state.zone !== "dsb-studio" && desired.length > BL.net.state.voiceNearest;
+  const alwaysPlays = id => byLink(id) || outdoorSource(id) || duels.partner(id, preferenceOwner) ||
+    BL.net.state.pokerVoice != null && !BL.net.state.rail.has(id);
+  // Nobody silenced by a wall or a duel takes a place from someone who can be heard. What a visitor sets for themselves
+  // (a mute, a volume, the hearing range, the rail) never moves the choice, or the Room could read it from the pulls.
+  // Suppression already asks for no muted voice, so there one gives its place up.
+  const voiceDistance = id => {
+    const s = BL.net.state, rec = BL.net.remotes.get(id), pref = preferences.get(id);
+    if (!rec || rec.poseZone !== rec.zone || s.self.zone !== s.zone || suppress && (pref?.muted || pref?.volume === 0) || mutedByDuel(id) || !throughWalls(id)) return Infinity;
+    const frame = BL.voiceBlend.sameFrame(rec.zone, s.zone) || BL.zoneMap.sharedFrame(rec.zone, s.zone) || rec.zone === s.blendTo || rec.blendTo === s.zone;
+    const d = frame ? BL.zoneMap.distance(s.self, rec, s.localOffset) : Infinity;
+    return Number.isFinite(d) ? d : Infinity;
+  };
+  // Chooses again, and says whether anyone came or went. Whoever goes keeps their track while they fade.
+  const chooseNearest = () => {
+    if (BL.net.state.room !== "live") return false;
+    if (!nearestWanted()) {
+      const some = withheld.size > 0;
+      chosen = new Set(desired);
+      if (some) withheld = new Set();
+      return some;
+    }
+    nearestAt = performance.now() + NEAREST_MS;
+    const next = BL.voiceNearest.leaveOut(desired, BL.net.state.voiceNearest, alwaysPlays, voiceDistance, chosen), was = withheld;
+    let moved = false;
+    withheld = next;
+    chosen = new Set(desired.filter(id => !next.has(id)));
+    for (const id of desired) if (next.has(id) !== was.has(id)) {
+      moved = true;
+      const s = subs.get(id);
+      if (!s) continue;
+      s.warmUntil = next.has(id) && s.el.srcObject ? Math.max(s.warmUntil || 0, performance.now() + FADED_MS) : 0;
+      if (s.warmUntil) armDelivery(s.warmUntil);
+    }
+    return moved;
   };
   // A short mute is a local gain change only. Keep already flowing media
   // warm for five seconds, never across a withdrawal or a new publication.
@@ -1671,14 +1819,16 @@
       armDelivery(at);
     }
   };
+  // Too many requests, or the Room's cleanup backlog. Nothing was opened or closed.
+  const turnedAway = error => error?.status === 429 || error?.message === "media cleanup backlog; try later";
   const apply = async (token) => {
     current(token);
-    if (!up()) return;
+    // While the socket is down the Room takes no request, and its welcome brings the list again.
+    if (!up() || BL.net.state.room !== "live") return;
     // A retry that could not open a new receive session leaves none, and nothing else would notice: open one or fail the change.
     if (!subPc) { await openReceiver(token, passive); current(token); }
     const pc = subPc;
     const valid = () => { current(token); if (pc !== subPc) throw new Error("receiver replaced"); };
-    const mids = [];
     let transceivers;
     for (const [id, s] of subs) {
       if (wantedGen.has(id) && s.gen === wantedGen.get(id) &&
@@ -1691,15 +1841,18 @@
       } catch {
         // Already stopped.
       }
-      mids.push(s.mid);
-      subsByMid.delete(s.mid);
+      subsByMid.set(s.mid, null);
       subs.delete(id);
     }
+    // A dropped track keeps its MID until the Room has taken the close. If it was turned away, the next pass asks again.
+    const mids = [...subsByMid.keys()].filter(mid => !subsByMid.get(mid));
     if (mids.length) reflectBlocked();
     for (let i = 0; i < mids.length; i += 64) {
-      try { await api("close", { mids: mids.slice(i, i + 64) }, token); }
-      catch { valid(); throw lostReceiver; }
+      const batch = mids.slice(i, i + 64);
+      try { await api("close", { mids: batch }, token); }
+      catch (error) { valid(); throw turnedAway(error) ? receiverBusy : lostReceiver; }
       valid();
+      for (const mid of batch) subsByMid.delete(mid);
     }
     // One offer at a time. Membership changes during negotiation queue another pass, and
     // withdrawals before a later batch must never ask the provider to allocate that track.
@@ -1734,10 +1887,13 @@
       } catch (error) {
         valid();
         if (!res && (error?.message === "close old subscriptions first" || error?.message === "too many subscriptions")) throw receiverFull;
+        if (!res && turnedAway(error)) throw receiverBusy;
         throw lostReceiver;
       }
-      // Against the list as it stands now: someone who left while this pull was out is no failure, and must not cost the listener every other voice.
-      for (const id of add) if (!subs.has(id) && wantedGen.has(id) && requested(id)) throw new Error("voice pull incomplete");
+      // Against the list as it stands now: someone who left or published again while this pull was out is no failure, and must not cost
+      // the listener every other voice. The list that said so has queued the next pass. Nor is a speaker the room has just
+      // refused (`refused`): the room's next list leaves them out, and names them again once it may ask again.
+      for (const id of add) if (!subs.has(id) && !res.refused?.includes(id) && wantedGen.get(id) === generations.get(id) && requested(id)) throw new Error("voice pull incomplete");
     }
     if (!subs.size && pc.connectionState === "new") stats.receiveState = "idle";
     if (stats.peers !== subs.size || mids.length) {

@@ -22,14 +22,15 @@ import { visibleFile, visibleRevisions } from "./appearance-revisions.js";
 import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows, roomAccount, changeRoom, refreshBedroomAccess } from "./main-room.js";
 import "../../src/js/math.js";
 import "../../src/js/room-data.js";
-import { personalArt } from "./bedroom-features.js";
+import { bedroomHost, personalArt } from "./bedroom-features.js";
 import { mediaDesk, pilot } from "./bedroom-laptop.js";
-import { DEN_OWNER, editing, ownerLayouts, publication, parseDesigns, provision, detachArt } from "./bedroom-layouts.js";
+import { DEN_OWNER, originalBuild, editing, ownerLayouts, publication, parseDesigns, provision, detachArt } from "./bedroom-layouts.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
 import { characterNotice, pushNoticeToRoom, retainNoticeStatements } from "./review-notices.js";
 import { occupiedRooms } from "./world-homes.js";
+import "../../src/js/math.js";
 import "../../src/js/character-baked.js";
 import "../../src/js/character-movements.js";
 import fallbackPins from "../../src/character-fallbacks.json" with { type: "json" };
@@ -93,7 +94,7 @@ const fileWork = async (db, digest, token, removing) => {
 };
 const releaseFile = (db, digest, token) => db.prepare("DELETE FROM character_file_work WHERE digest = ? AND token = ?")
   .bind(digest, token);
-const dropUnnamed = async (env, digest) => {
+export const dropUnnamed = async (env, digest) => {
   const token = crypto.randomUUID();
   if (!await fileWork(env.DB, digest, token, true)) return;
   try { await dropFiles(env, [digest]); }
@@ -172,9 +173,9 @@ const moveToCast = async (env, player, guard, args) => {
   return changes;
 };
 
-// One character's file, checked: the validator, then whose it is. Returns the canonical JSON or throws a refusal.
+// One character's file, checked: the validator, then whose it is. Returns the parsed model or throws a refusal.
 // `open` (open joining) lets in an Ooga the cast does not have, under its owner's own login.
-export const checkCharacter = (text, handle, login, open = false) => {
+const validatedCharacter = (text, handle, login, open) => {
   if (new TextEncoder().encode(text).length > baked.LIMITS.bytes) throw refusal(`${handle}: larger than ${baked.LIMITS.bytes} bytes`);
   let data;
   try { data = JSON.parse(text); } catch { throw refusal(`${handle}: not JSON`); }
@@ -191,11 +192,22 @@ export const checkCharacter = (text, handle, login, open = false) => {
     if (new TextEncoder().encode(text).length > budget.bytes) throw refusal(`${handle}: larger than ${budget.bytes} bytes`);
     // Its name on the island is the account's, which the island's own rule checks, never the file's.
     if (c.display !== undefined && c.display.toLowerCase() !== handle) throw refusal(`${handle}: leave "display" out; set your display name on the island`);
-    return { text: JSON.stringify(data), body: data.body };
+    return data;
   }
   if (!row) throw refusal(`${handle}: not in the island's cast yet; a new Ooga joins with its joining pull request (docs/make-your-ooga.md, section 8)`);
   if (row.handle !== name || (row.github_login || row.handle).toLowerCase() !== login.toLowerCase()) throw refusal(`${handle}: the island's cast has it as someone else's`);
+  return data;
+};
+
+export const checkCharacter = (text, handle, login, open = false) => {
+  const data = validatedCharacter(text, handle, login, open);
   return { text: JSON.stringify(data), body: data.body };
+};
+const checkedPublication = async (raw, handle, login, open) => {
+  const data = validatedCharacter(raw, handle, login, open);
+  const text = JSON.stringify(data), digest = await digestOf(text);
+  if (!baked.allowedRevision(data, digest)) throw refusal("Only Portland’s original Gigabrain has a size exception");
+  return { text, body: data.body, digest };
 };
 
 const tellRoom = (env, changes) => {
@@ -205,16 +217,25 @@ const tellRoom = (env, changes) => {
 };
 
 // Every published character of an account back to the island's own copy (a repository gone, private or no longer theirs).
-export const withdrawAll = async (env, playerId, guard = "1", args = []) => {
+// Account bans include these statements in the same transaction as the ban.
+export const withdrawalStatements = (env, playerId, guard = "1", args = []) => {
   const where = " WHERE player_id = ?1 AND " + guard;
   const statement = sql => env.DB.prepare(sql + where).bind(playerId, ...args);
-  const [gone] = await env.DB.batch([
+  return [
     statement("SELECT handle, digest FROM character_published"),
     statement("DELETE FROM main_room_backups"),
-    statement("UPDATE main_room_claims SET layout = NULL"),
+    statement(`UPDATE main_room_claims SET layout = CASE
+      WHEN json_extract(layout,'$.builtIn') IS NOT NULL THEN layout
+      WHEN player_id IN (185141343,85768073,289396684) THEN json_object('format',1,'room',room_key,'builtIn',
+        CASE player_id WHEN 185141343 THEN 'den' WHEN 85768073 THEN 'office' ELSE 'bedroom' END)
+      ELSE NULL END`),
+    env.DB.prepare("DELETE FROM appearance_previous" + where + " AND kind = 'room'").bind(playerId, ...args),
     statement("UPDATE character_repos SET outfits = NULL, head = NULL"),
     statement("DELETE FROM character_published"),
-  ]);
+  ];
+};
+export const withdrawAll = async (env, playerId, guard, args) => {
+  const [gone] = await env.DB.batch(withdrawalStatements(env, playerId, guard, args));
   await Promise.all(gone.results.map(r => dropUnnamed(env, r.digest)));
   return gone.results.map(({ handle }) => ({ handle, digest: null }));
 };
@@ -284,12 +305,15 @@ const headOf = async (env, repoId, head) => {
   return { sha };
 };
 
+const publicRepoOf = (info, id) => info && !info.private && info.visibility === "public" &&
+  info.owner?.type === "User" && info.owner.id === id;
+
 // A repository called ooga might be unrelated. Require a valid manifest
 // before linking it. A linked repository is always followed by id instead.
 const discover = async (env, player) => {
   const found = await github(env, `repos/${player.login}/${REPO_NAME}`);
   const info = found.body;
-  if (info && !info.private && info.visibility === "public" && info.owner?.type === "User" && info.owner.id === player.id) {
+  if (publicRepoOf(info, player.id)) {
     try {
       const { sha } = await headOf(env, info.id, null);
       const manifest = parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
@@ -302,6 +326,30 @@ const discover = async (env, player) => {
     }
   }
   return github(env, `repos/${player.login}/ooga-characters`);
+};
+
+// A moderator's explicit preview reads the current public head without starting a
+// sync, changing the link, or putting the banned player's files back on the island.
+export const previewRepositoryCharacter = async (env, player) => {
+  if (!characterReposEnabled(env)) return null;
+  let found = player.repo_id && await github(env, `repositories/${player.repo_id}`);
+  if (!publicRepoOf(found?.body, player.id)) {
+    // A banned player can rename on GitHub without signing in again.
+    const { body: owner } = await github(env, "user/" + player.id);
+    if (owner?.id !== player.id || owner.type !== "User" || typeof owner.login !== "string" || !NAME.test(owner.login)) return null;
+    found = await discover(env, owner);
+  }
+  const info = found.body;
+  if (!publicRepoOf(info, player.id)) return null;
+  const { sha } = found.sha ? found : await headOf(env, info.id, null);
+  if (!sha) return null;
+  const { standard, characters } = found.manifest || parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
+  const login = info.owner.login, primary = castHandleOf(login) || login.toLowerCase();
+  const handle = characters.find(h => h === primary) || characters.find(h => castName(h, login) === primary)
+    || characters.find(h => (CAST.get(h.toLowerCase())?.github_login || h).toLowerCase() === login.toLowerCase());
+  if (!handle) return null;
+  const text = await file(info.full_name, sha, characterPath(standard, handle), baked.LIMITS.bytes);
+  return { repo: info.full_name, model: validatedCharacter(text, handle, login, openJoining(env)) };
 };
 
 // Reads an account's repository, finding it by name when none is known.
@@ -365,7 +413,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
       const found = selected || (repoId ? await github(env, `repositories/${repoId}`) : await discover(env, player));
       const info = found.body;
       if (found.missing) { await forget(); error = null; }
-      else if (info.private || info.visibility !== "public" || info.owner?.type !== "User" || info.owner.id !== playerId) {
+      else if (!publicRepoOf(info, playerId)) {
         await forget();
         error = `${info.full_name} must be public and belong to your own account`;
       } else {
@@ -426,8 +474,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
             if (handle !== named && handles.some((h) => h.toLowerCase() === handle.toLowerCase())) continue;
             if (held || pets && !collection || wardrobe && !presets || mainRoom && !layout) { skipped = true; kept.add(handle.toLowerCase()); continue; }
             try {
-              const { text, body } = checkCharacter(await file(info.full_name, sha, characterPath(standard, named), baked.LIMITS.bytes), named, info.owner.login, openJoining(env));
-              const digest = await digestOf(text);
+              const { text, body, digest } = await checkedPublication(await file(info.full_name, sha, characterPath(standard, named), baked.LIMITS.bytes), named, info.owner.login, openJoining(env));
               const old = await env.DB.prepare("SELECT player_id, digest, movements, pets FROM character_published WHERE handle = ?").bind(handle).first();
               if (old && old.player_id !== playerId) throw refusal(`${handle}: published by another account`);
               kept.add(handle.toLowerCase());
@@ -943,7 +990,7 @@ export const saveCharacter = async (request, env, player) => {
   let checked;
   try {
     checked = preset ? parseOutfits(JSON.stringify({ format: 1, outfits: [body.outfit] }))[0]
-      : body.character ? checkCharacter(JSON.stringify(body.character), body.handle, player.login, openJoining(env)) : null;
+      : body.character ? await checkedPublication(JSON.stringify(body.character), body.handle, player.login, openJoining(env)) : null;
   }
   catch (e) { if (e.refusal) return json({ error: e.message }, 422); throw e; }
   const handle = body.handle, held = await heldBack(env, player.id);
@@ -1083,7 +1130,7 @@ export const saveCharacter = async (request, env, player) => {
       const commit = await writeLook(token, full, branch, head, files, `Update ${handle}'s companion in Ooga Booga Land`);
       if (!commit) return json({ error: "GitHub declined the update. Refresh your look and check the branch before trying again." }, 409);
       const result = await syncRepository(env, player, { force: true });
-      const latest = await status(env, player.id), saved = checked ? await digestOf(checked.text) : current.digest;
+      const latest = await status(env, player.id), saved = checked ? checked.digest : current.digest;
       const shown = latest.characters.find(row => row.handle === handle);
       if (result.error || shown?.digest !== saved || !shown.pets || equipmentWardrobe.encode(shown.pets) !== equipmentWardrobe.encode(book))
         return json({ ...latest, error: "Saved on GitHub. Reload to check the latest published look." }, 409);
@@ -1155,11 +1202,11 @@ const handleRepo = async (request, env, url) => {
     if (!roomKeys.includes(key)) return json({ error: "Choose an open bedroom." }, 400);
     if (changing) {
       if (editing(env) && body.action === "layout") {
-        const library = await env.ROOM.getByName("island").commitBedroom(player.id, body);
+        const library = await env.ROOM.getByName(bedroomHost(env)).commitBedroom(player.id, body);
         return library ? json({ library }) : json({ error: "Room changed or placement unavailable." }, 409);
       }
       const transfer = editing(env) && (body.action === "move" || body.action === "accept");
-      if (!(transfer ? await env.ROOM.getByName("island").commitBedroom(player.id, body) : await changeRoom(env, player.id, body)))
+      if (!(transfer ? await env.ROOM.getByName(bedroomHost(env)).commitBedroom(player.id, body) : await changeRoom(env, player.id, body)))
         return json({ error: "Room or offer unavailable. Check both rooms and cooldowns, then try again." }, 409);
       return json({ changed: true });
     }
@@ -1205,7 +1252,7 @@ const roomArt = async (db, row, shown, digest) => {
     return json({ revision: shown.revision, art: result.art }, 200, { "cache-control": "no-store" });
   return json({}, 404, { "cache-control": "no-store" });
 };
-const roomList = async (env, ctx, revisions, requested) => {
+const roomList = async (env, ctx, revisions, requested, unified) => {
   if (requested !== null && (!personalArt(env) || !DIGEST.test(requested)))
     return json({}, 404, { "cache-control": "no-store" });
   const results = await roomRows(env.DB, env);
@@ -1222,7 +1269,8 @@ const roomList = async (env, ctx, revisions, requested) => {
   const byDoor = new Map(layouts.map(row => [row.subject, row]));
   const builds = editing(env) && new Map((await env.DB.prepare("SELECT player_id, kind FROM bedroom_builds").all())
     .results.map(row => [row.player_id, row.kind]));
-  const available = results.length >= roomKeys.length ? await inactiveRooms(env) : null;
+  const pending = new Set((await env.DB.prepare("SELECT room_key FROM bedroom_legacy").all()).results.map(row => row.room_key));
+  const available = results.length + pending.size >= roomKeys.length ? await inactiveRooms(env) : null;
   for (const row of results) if (row.login) {
     const shown = byDoor.get(row.room_key);
     const entry = { key: row.room_key, owner: row.login, layout: shown?.layout ? JSON.parse(shown.layout) : null };
@@ -1232,8 +1280,8 @@ const roomList = async (env, ctx, revisions, requested) => {
       else if (requested === shown.revision) return roomArt(env.DB, row, shown, interior);
       else if (!revisions) delete entry.layout.interior;
     }
-    const den = entry.layout?.builtIn === "den";
-    if (den) delete entry.layout.builtIn;
+    const original = entry.layout?.builtIn;
+    if (original) delete entry.layout.builtIn;
     if (entry.layout?.placements) {
       entry.placements = entry.layout.placements;
       delete entry.layout.placements;
@@ -1255,20 +1303,23 @@ const roomList = async (env, ctx, revisions, requested) => {
         else if (mediaDesk(env, row.id, entry.key, entry.layout)) entry.screenShare = true;
       }
       if (!interior && entry.layout && !entry.layout.palette && !shown.revoked && !entry.expiresAt && !entry.daysAway) {
-        if (den && row.id === DEN_OWNER) entry.builtIn = "den";
+        if (original && originalBuild(row.id)?.kind === original) entry.builtIn = original;
         else if (builds.has(row.id)) entry.builtIn = builds.get(row.id);
       }
     }
     rooms.push(entry);
   }
   if (requested !== null) return json({}, 404, { "cache-control": "no-store" });
-  const keys = roomKeys.filter(key => available?.has(key) || !results.some(row => row.room_key === key && !row.login));
+  const keys = roomKeys.filter(key => !pending.has(key) && (available?.has(key) || !results.some(row => row.room_key === key && !row.login)));
   // An unlisted incumbent may be eligible for replacement, but still owns the door.
   const vacant = keys.filter(key => !results.some(row => row.room_key === key));
   // Hide the original B1 set for the lifetime of the standard claim,
   // including a hold or detached repository. Never publish saved choices.
   const denReserved = builds && results.some(row => row.claimant === DEN_OWNER);
-  return json({ rooms, now, keys, vacant, ...(denReserved ? { denReserved: true } : {}) }, 200, { "cache-control": "no-store" });
+  // Older open tabs have only 39 door handles. Never send more rows to
+  // their original feed; newer pages request the full 42-door shape.
+  const compatible = !unified && rooms.length > 39 ? rooms.filter(row => !["0,-7,23.25", "10.065472,-12.5,14.922676", "-3.434562,-12.5,17.669289"].includes(row.key)) : rooms;
+  return json({ rooms: compatible, now, keys, vacant, unifiedBedrooms: true, ...(denReserved ? { denReserved: true } : {}) }, 200, { "cache-control": "no-store" });
 };
 
 // Bytes at a digest are immutable, permission to serve them is rechecked.
@@ -1304,7 +1355,7 @@ const handlePublished = async (request, env, url, ctx, spend = () => allowed(env
   }
   if (url.pathname === "/api/characters/published" && url.searchParams.get("rooms") === "1") {
     if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
-    return roomList(env, ctx, revisions || request.headers.get("x-ooga-revisions") === "1", url.searchParams.get("interior"));
+    return roomList(env, ctx, revisions || request.headers.get("x-ooga-revisions") === "1", url.searchParams.get("interior"), url.searchParams.get("unified") === "1");
   }
   // Repository wardrobe owners opt in to showing the currently worn look
   // on the roster track too. Never return account IDs, choices declined or presets.

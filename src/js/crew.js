@@ -121,6 +121,8 @@
   // against the day's open), the first while it is down; without a reading it changes on the timer.
   // A poke's toggle holds for TINT_HOLD seconds before the price has its say again.
   const TINT_HOLD = 8;
+  // Standalone rig and equipment previews also pose these parts without a viewer's settings.
+  const effectDetail = () => BL.characterPower?.detail ?? 2;
   const tintWanted = () => {
     const c = BL.chain && BL.chain.snapshot;
     if (!c || !(c.priceOpenUsd > 0) || !(c.priceUsd > 0)) return -1;
@@ -1112,7 +1114,7 @@
   // crew's, and other players' copies (remote-players.js). The burst names the body it came from, so the room's NPC
   // stream (npc-sync.js) passes on an NPC's sparks alone.
   const soleSparks = (fx, cave, power) => {
-    const p = cave.root.position, side = cave.traits.height * 2.5 / 16, yaw = cave.root.rotation.y;
+    const p = cave.root.position, side = Math.min(0.20, cave.traits.height * 2.5 / 16), yaw = cave.root.rotation.y;
     const dx = Math.cos(yaw) * side, dz = -Math.sin(yaw) * side;
     fx.burst(p.x - dx, p.y - cave.baseY + 0.04, p.z - dz, power, JET_SPARKS, 1.1, cave);
     fx.burst(p.x + dx, p.y - cave.baseY + 0.04, p.z + dz, power, JET_SPARKS, 1.1, cave);
@@ -1168,11 +1170,17 @@
       profile[k + 3] = lerp(bottom, top, (i + 1) / CLUB_SLICES);
       profile[k + 4] = Infinity; profile[k + 5] = -Infinity;
     }
-    for (const face of geometry.faces) {
+    const cursor = geometry.compactGeometry ? BL.compactGeometry.createCursor(geometry) : null;
+    const ids = [];
+    for (let f = 0, count = geometry.faces.length; f < count; f++) {
+      // Copied out of the cursor once a face: every slice below reads them again.
+      const from = (cursor ? BL.compactGeometry.readFace(geometry, f, cursor) : geometry.faces[f]).i;
+      ids.length = from.length;
+      for (let i = 0; i < ids.length; i++) ids[i] = from[i];
       for (let k = 0; k < profile.length; k += 6) {
         const low = profile[k + 2], high = profile[k + 3];
-        for (let i = 0; i < face.i.length; i++) {
-          const a = face.i[i] * 3, b = face.i[(i + 1) % face.i.length] * 3, ay = verts[a + 1], by = verts[b + 1];
+        for (let i = 0; i < ids.length; i++) {
+          const a = ids[i] * 3, b = ids[(i + 1) % ids.length] * 3, ay = verts[a + 1], by = verts[b + 1];
           if (ay >= low && ay <= high) {
             profile[k] = Math.min(profile[k], verts[a]); profile[k + 1] = Math.max(profile[k + 1], verts[a]);
             profile[k + 4] = Math.min(profile[k + 4], verts[a + 2]); profile[k + 5] = Math.max(profile[k + 5], verts[a + 2]);
@@ -1252,7 +1260,7 @@
     }
     return depth;
   };
-  const SLEEP_COMPRESSION = 0.025, SLEEP_SIDE_COMPRESSION = 0.16;
+  const SLEEP_COMPRESSION = 0.025, SLEEP_DEEP_COMPRESSION = 0.16;
   const SLEEP_BOUNDS = { min: Infinity, headMin: Infinity, coreMin: Infinity, feetMin: Infinity };
   const SLEEP_BASE = math.quat.create(), SLEEP_TILT = math.quat.create(), SLEEP_INVERSE = math.quat.create();
   const LOOK_ROTATION = math.quat.create();
@@ -1334,6 +1342,10 @@
     }
     for (const child of node.children) measureSleeper(child, head || child === headNode, headNode, feet || child === legR || child === legL, legR, legL);
   };
+  // On the back or stomach the pillow can give way completely. Only tilt the body
+  // for a large head if it would sink deeper into the mattress than a shoulder.
+  const flatSupport = () => Math.min(SLEEP_BOUNDS.coreMin, SLEEP_BOUNDS.headMin + SLEEP_DEEP_COMPRESSION - SLEEP_COMPRESSION);
+  const flatSleep = pose => pose === "back" || pose === "stomach";
   const measureSleepPitch = (cave, pitch) => {
     BL.characterPower.rest(cave);
     const scale = cave.parts.torso.scale.y;
@@ -2150,7 +2162,7 @@
       comboArm(COMBO_A, a); comboArm(COMBO_B, b);
       math.quat.slerpTo(COMBO_A, COMBO_B, stroke);
       // The body's twist and spin turn the arm with it (its `poseYaw`); only a shoulder's squeeze past a wall is undone.
-      const own = (w.aiming ? w.aimYaw : 0) - cave.shoulder.yaw;
+      const own = cave.shoulder ? (w.aiming ? w.aimYaw : 0) - cave.shoulder.yaw : yaw;
       math.quat.fromAxisAngle(SWING_TURN, 0, 1, 0, own);
       math.quat.multiply(COMBO_A, SWING_TURN, COMBO_A);
       math.quat.fromEuler(SWING_LIVE, arm.rotation.x, arm.rotation.y + own, arm.rotation.z);
@@ -2899,6 +2911,7 @@
     }
   };
   const poseHeld = (cave, controlled, elapsed, hooks, sightCamera, sightMix) => {
+    if (cave.parts.chukTrail) cave.twirlActive = false;
     if (cave.health.stunned || cave.grabbedBy) return;
     const w = cave.weapon, parts = cave.parts, gun = parts.gun, h = cave.traits.height;
     clearGunBashThrust(cave);
@@ -3101,9 +3114,13 @@
       const out = side * CHUK_OUT * h;
       setVec(parts.club.position, out, -0.62 * h, 0.08 * h);
       setVec(parts.club.rotation, Math.PI / 2, spin, 0);
+      // Keep the pose for remote targeting even when the copies are omitted from
+      // every draw pass, including shadows and reflections.
+      cave.twirlActive = !cave.ownClub;
+      const detail = effectDetail();
       for (let i = 0; i < parts.chukTrail.length; i++) {
         const ghost = parts.chukTrail[i];
-        ghost.visible = !cave.ownClub;
+        ghost.visible = cave.twirlActive && (detail === 2 || detail === 1 && i === 0);
         setVec(ghost.position, out, -0.62 * h, 0.08 * h);
         setVec(ghost.rotation, Math.PI / 2, spin + side * (i + 1) * CHUK_TRAIL, 0);
       }
@@ -3880,6 +3897,52 @@
     pad.scale.y = lift;
     pad.position.y = -padHip(cave) - lift * .5;
   };
+  const seatHeight = (cave, seat) => seat.y + cave.traits.height * (seat.hipLift ?? .08);
+  // Presence sends feet no lower than the floor. The observer has the same
+  // seat as sitPlayer, so it need not infer hip height from standing legs.
+  const posePersonalChair = (cave, seat) => {
+    const p = cave.root.position, parts = cave.parts;
+    p.y = seatHeight(cave, seat);
+    if (cave.legForm) {
+      parts.legR.seatHeight = p.y - seat.floor;
+      poseSeatedLegs(parts, parts.legR.geometry === parts.legR.skins.ground ? "ground" : "seated");
+    } else if (!parts.shinR) {
+      parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
+      parts.armL.rotation.x = parts.armR.rotation.x = models.deepBody(cave) ? -.45 : -.75;
+    }
+  };
+  // The visitor's own primary borrows the first three sword poses. A weapon supplied
+  // by a place always keeps its own setClub specification, including its hold rules.
+  const ownCombo = (cave) => cave.clubSwing === "combo" && !cave.placeClub;
+  const poseTurn = (cave, yaw) => {
+    for (let i = 0; i < cave.root.children.length; i++) {
+      const part = cave.root.children[i];
+      part.poseYaw = (part === cave.parts.head ? (cave.comboTwist || 0) * COMBO_HEAD : yaw + (cave.comboTwist || 0) + (cave.castTwist || 0)) + (cave.comboSpin || 0);
+    }
+  };
+  const resetCombo = (cave) => {
+    const w = cave.weapon;
+    cave.comboTwist = cave.comboSpin = cave.comboStroke = 0; cave.comboProgress = 1;
+    w.comboHop = w.comboCoiled = w.comboChained = w.comboBuffer = w.comboPressed = false;
+    w.comboStep = w.comboYaw = 0; w.comboAge = COMBO_WINDOW;
+  };
+  const clearPrimary = (cave) => {
+    if (!ownCombo(cave)) return;
+    resetCombo(cave);
+    cave.clubSwing = undefined; cave.comboSteps = 0;
+  };
+  // With a primary in hand the two poker flags are free to name the cut.
+  // Its age fits the existing 320-unit time field, even through the spin.
+  const readPrimary = (cave, cut, phase, age) => {
+    if (!cut) { clearPrimary(cave); return; }
+    const w = cave.weapon;
+    cave.clubSwing = "combo"; cave.comboSteps = 3;
+    w.comboStep = cut - 1; w.comboCoiled = cut === 3; w.comboChained = cut > 1;
+    w.meleeStrikeTime = w.comboCoiled ? COMBO[2].quick : COMBO[w.comboStep].strike;
+    w.comboAge = w.meleeHeld ? 0 : phase * COMBO_WINDOW / 320 + age;
+    w.meleeTime = Math.max(0, w.meleeStrikeTime + MELEE_RECOVER - w.comboAge);
+    if (!w.meleeHeld && !w.meleeHeldTime) w.meleeHeldTime = 1e-4;
+  };
   const visualState = (cave) => {
     if (!cave || !cave.weapon) return null;
     const w = cave.weapon, v = cave.visualData || (cave.visualData = new Int16Array(VISUAL_SIZE));
@@ -3889,14 +3952,15 @@
     v[1] = Math.round(clamp(w.aimPitch, -1.57, 1.57) * 100);
     v[2] = Math.round(clamp(lying ? cave.restLookYaw : bag ? cave.parts.head.rotation.y : w.aimYaw, -3.14, 3.14) * 100);
     const handoff = w.reloadHandoff < 0 ? 1 : w.reloadHandoff === 1 ? 2 : w.reloadHandoff === 2 ? 3 : 0;
+    const cut = w.primaryEquipped && ownCombo(cave) && (w.meleeHeld || w.comboAge < COMBO_WINDOW) ? w.comboStep + 1 : 0;
     v[3] = (w.primaryOwned ? 1 : 0) | (w.secondaryOwned && (bag || !seatStowsGun(cave)) ? 2 : 0) | (cave.jetpackOwned || cave.jet || cave.traits.footRockets ? 4 : 0)
       | (w.reloading ? 8 : 0) | (w.reloadSpare ? 16 : 0) | (w.meleeHeld ? 32 : 0) | (cave.skate > 0 && cave.skateRiding ? 8192 : 0)
-      | handoff << 8 | (cave.twirlHand ? 1024 : 0) | (w.reloadMagazine ? 2048 : 0) | (w.swapMagazine ? 4096 : 0);
+      | cut << 6 | handoff << 8 | (cave.twirlHand ? 1024 : 0) | (w.reloadMagazine ? 2048 : 0) | (w.swapMagazine ? 4096 : 0);
     v[4] = visualMillis(w.recoil, GUN_HOLD);
     v[5] = visualMillis(w.reloadTime + w.reloadStep * RELOAD_PERIOD / 2, RELOAD_PERIOD);
     v[6] = visualMillis(w.reloadHandoffTime, RELOAD_FULL_HOLD + RELOAD_HANDOFF_TIME);
     v[7] = visualMillis(w.swapTime, MAGAZINE_SWAP_TIME);
-    v[8] = visualMillis(w.meleeTime, MELEE_TIME);
+    v[8] = cut ? w.meleeHeld ? 0 : Math.round(w.comboAge * 320 / COMBO_WINDOW) : visualMillis(w.meleeTime, MELEE_TIME);
     v[9] = visualMillis(w.meleeHeldTime, MELEE_CHARGE_DELAY + MELEE_CHARGE_TIME);
     v[10] = Math.round(clamp(w.meleeCharge, 0, 1) * 100);
     v[11] = visualMillis(w.meleeReadyTime, MELEE_READY_HOLD + MELEE_CARRY_BLEND);
@@ -3909,7 +3973,8 @@
     const step = Math.min(628, Math.round((cave.gaitPhase % TAU + TAU) % TAU * 100));
     v[17] = gait === GAIT.walk ? 1 + step : gait === GAIT.ladder ? 2000 + step : gait === GAIT.fly ? 1000 : gait === GAIT.fall ? 1001 : 0;
     // Use two spare gait codes. Older pages see a stationary player, with the same position.
-    if (bag) v[17] = 1002;
+    // One-piece legs have no shin skin to report the seated gait below.
+    if (bag || cave.camp?.seat?.personalChair) v[17] = 1002;
     if (cave.parts.shinR && !lying) {
       const leg = cave.parts.legR;
       if (leg.geometry === leg.skins.seated) v[17] = cave.padLift > 0 ? 1100 + Math.min(99, Math.round(cave.padLift * 100)) : 1002;
@@ -4129,7 +4194,7 @@
       weapon.axeIdle = cave.traits.stoneAxe ? AXE_STICK_DELAY + AXE_STICK_BLEND : 0;
       weapon.stick = cave.traits.stoneAxe ? 1 : 0;
       Object.assign(cave, {
-        weapon,
+        weapon, primaryCombo: ctx.primaryCombo === true,
         tintTime: cave.tint ? tintWait() : 0, tintState: 0, tintHold: 0, signatureCount: 0, powered: false,
         chukAngle: CHUK_FOLD,
         meleeOut: false,
@@ -4167,7 +4232,7 @@
         bedroll: null,
         // Where the island's world puts it (island-world.js `follow`: x, z, heading, act, site) and the state it gives.
         follow: null, followAct: -1, followGait: 0, worldState: null,
-        bedTravel: { mode: "", route: null, plan: null, index: 0, surface: 0, toBed: false, bed: null, manual: false, pose: "left", roll: 1, phase: 0, blocked: 0, retry: 0, fromX: 0, fromY: 0, fromZ: 0, fromYaw: 0, fromHeadX: 0, fromHeadY: 0, fromHeadZ: 0, fromPose: "left", fromArmRX: 0, fromArmLX: 0, fromArmRZ: 0, fromArmLZ: 0, armRX: 0, armLX: 0, armRZ: 0, armLZ: 0, compression: SLEEP_COMPRESSION, fromCompression: SLEEP_COMPRESSION, restY: 0, restZ: 0, pitch: 0, headDrop: 0, headDropX: 0, headDropY: 0, headDropZ: 0 },
+        bedTravel: { mode: "", route: null, plan: null, index: 0, surface: 0, toBed: false, bed: null, manual: false, pose: "left", roll: 1, phase: 0, blocked: 0, retry: 0, fromX: 0, fromY: 0, fromZ: 0, fromYaw: 0, fromPose: "left", fromHeadYaw: 0, headYaw: 0, fromArmRX: 0, fromArmLX: 0, fromArmRZ: 0, fromArmLZ: 0, fromElbow: 0, armRX: 0, armLX: 0, armRZ: 0, armLZ: 0, elbow: 0, compression: SLEEP_COMPRESSION, fromCompression: SLEEP_COMPRESSION, restY: 0, restZ: 0, pitch: 0 },
         sleepHead: { x: 0, y: 0, z: 0 },
         sleepWeapons: createNode({ visible: false }),
         headLookRotation: math.quat.create(), headLookPosition: { x: 0, y: 0, z: 0 },
@@ -4404,7 +4469,7 @@
     const atPile = (cave) => cave.act.kind === "eat" || cave.act.kind === "rush";
     const sleepPriority = (a, b) => (b.contributor.lastContributionAt || b.contributor.lastCommitAt) -
       (a.contributor.lastContributionAt || a.contributor.lastCommitAt) || a.index - b.index;
-    // Rooms are reserved only for this nap; the lab keeps its existing bedrolls.
+    // Shared beds are reserved only for this nap. A home stays private while its owner is awake.
     const claimBedroll = (cave) => {
       // A returning owner has priority over the local visitor in the
       // designated lower bed. Wake through the ordinary gear/pose path.
@@ -4426,6 +4491,8 @@
         cave.bedroll.sleeper = cave;
         return true;
       }
+      // A puppet can come back with a bed that changed hands while the host posed it.
+      if (cave.bedroll?.privateRoom) releaseBedroll(cave);
       if (cave.bedroll && !cave.bedroll.outdoor) return true;
       if (ctx.bedRoute) {
         let available = 0;
@@ -4461,26 +4528,39 @@
       cave.bedroll = null;
     };
     // A visitor drives a separate body. Its roster Ooga keeps the assignment.
-    const mayUseBed = (bed, cave) => !bed.privateRoom || bed.personalBunk && cave === player && bed.interior.canSleep(bed) || bed.hearth && bed === (cave.npc || cave).homeBed;
+    const mayUseBed = (bed, cave) => !bed.privateRoom || bed.personalBunk && cave === player && bed.interior.canSleep(bed) ||
+      (bed.hearth || bed.originalOwner || bed.directOwner) && bed === (cave.npc || cave).homeBed;
     // Install every room change before assigning any vacated beds. This
     // also handles two owners asleep in one another's rooms. A puppet's
     // host moves it. The present player's separate body never owns a home.
-    const assignRooms = sites => {
+    const assignRooms = (sites, vacant) => {
       const homes = new Map(), displaced = [];
       for (const bed of bedrolls) {
         const site = sites.get(bed.room);
+        const privateRoom = !!site || !!bed.originalOwner || !!bed.oldFixed || Array.isArray(vacant) && !vacant.includes(bed.roomKey);
         // Keep the two stock anchors private even when the ladder is
         // unfolded. Only the lower one is ever in the NPC home map.
         bed.interior = site?.group?.interiors;
+        // Standalone art, the stock shell, and protected original designs
+        // all keep the same lower mattress. Only its assigned owner may
+        // manually use it; a guest cannot get a bed through decorative art.
+        const directOwner = site?.owner && !bed.interior && !bed.bunk && !site.expiresAt ? site.owner : null;
+        const directChanged = bed.directOwner !== directOwner;
+        bed.directOwner = directOwner;
         // A single still owns its lower rest ID and walk-up interaction.
         const personalBunk = !!bed.interior && (!bed.bunk || bed.interior.bunk);
-        if (!!bed.privateRoom !== !!site || !!bed.personalBunk !== personalBunk) {
+        if (!!bed.privateRoom !== privateRoom || !!bed.personalBunk !== personalBunk || directChanged) {
           bed.personalBunk = personalBunk;
-          bed.privateRoom = !!site;
-          if (bed.bunk) bed.node.visible = bed.bunk.visible = !site || personalBunk;
-          else bed.standAt = site && !personalBunk ? null : bed.walkAt;
+          bed.privateRoom = privateRoom;
+          if (bed.bunk) bed.node.visible = bed.bunk.visible = !privateRoom || personalBunk;
+          else bed.standAt = privateRoom && !personalBunk && !directOwner ? null : bed.walkAt;
         }
+        // A live claim wins over an original room in either floor order. The old bed stays private.
         if (site && !bed.bunk) homes.set(site.owner.toLowerCase(), bed);
+        else if (bed.originalOwner) {
+          const owner = BL.characters.ownerOf(bed.originalOwner);
+          if (!homes.has(owner)) homes.set(owner, bed);
+        }
       }
       for (const cave of crewList) {
         cave.homeBed = homes.get(BL.characters.ownerOf(cave.traits.name));
@@ -4644,7 +4724,6 @@
       p.torso.poseYaw = p.armL.poseYaw = p.armR.poseYaw = 0;
     };
     const BAG_GEAR = { beanbag: true, release: leaveBeanbag };
-    const seatHeight = (cave, seat) => seat.y + cave.traits.height * (seat.hipLift ?? .08);
     const poseBeanbag = (cave, seat) => {
       // The wire carries floor-clamped feet, so remote sitters need the
       // same hip height as sitPlayer, independent of standing leg length.
@@ -5678,6 +5757,7 @@
     const startReload = (cave = player) => {
       if (!canReload(cave) || cave.weapon.reloadHandoff) return false;
       stopBurst(cave);
+      if (ownCombo(cave)) selectWeapon(2, cave);
       cave.weapon.equipped = true;
       cave.weapon.primaryEquipped = false;
       cave.weapon.selectedSlot = 2;
@@ -5702,6 +5782,7 @@
       if (slot === 1 && !cave.weapon.primaryOwned || slot === 2 && !cave.weapon.secondaryOwned) return false;
       stopBurst(cave); stopReload(cave, true);
       clearGunBashThrust(cave);
+      clearPrimary(cave);
       cave.weapon.primaryEquipped = slot === 1;
       cave.weapon.equipped = slot === 2;
       if (slot) cave.weapon.selectedSlot = slot;
@@ -5793,7 +5874,7 @@
       const was = cave.weapon;
       if (was.chargeArmed && ctx.onSpell && cave === player) ctx.onSpell(cave, "cancel");
       was.spellStep = cave.chain.length - 1; was.spellAge = COMBO_WINDOW; was.spellBuffer = was.chargeArmed = false; was.spellTwist = 0;
-      cave.comboTwist = cave.comboSpin = cave.comboStroke = 0; cave.comboProgress = 1; cave.weapon.comboHop = cave.weapon.comboCoiled = cave.weapon.comboChained = false; cave.weapon.comboStep = 0; cave.weapon.comboAge = COMBO_WINDOW; cave.weapon.comboBuffer = false; cave.weapon.comboYaw = 0;
+      resetCombo(cave);
       cave.clubSlingProfile = clubSlingProfile(use.geometry); cave.slingRoll = undefined; cave.clubLeanPacked = undefined;
       if (!club) {
         cave.ownClub = null;
@@ -5822,6 +5903,21 @@
       if (!cave || cave.grabbedBy || cave.health.stunned || !cave.weapon.primaryOwned || !cave.weapon.primaryEquipped || cave !== player && (cave.camp.burning || cave.camp.rolling) || cave.camp.seat || cave.bedTravel.mode) return false;
       const w = cave.weapon, arm = cave.parts.armR, club = cave.parts.club;
       if (w.meleeHeld) return false;
+      if (cave.primaryCombo && cave === player && !cave.placeClub && !cave.clubSwing) {
+        resetCombo(cave);
+        cave.clubSwing = "combo"; cave.comboSteps = 3;
+      }
+      // Buffer one released tap. A press alone cannot land a hit, even when
+      // the preceding cut ends while the button is still down.
+      if (ownCombo(cave)) {
+        if (w.comboPressed || w.comboBuffer) return false;
+        if (w.meleeTime > MELEE_RECOVER || w.comboAge < COMBO_GAP) {
+          if (held) w.comboPressed = true;
+          else w.comboBuffer = true;
+          return held;
+        }
+        if (!held) return swingWeapon(cave, true, focused) && releaseSwing(cave, false, focused);
+      }
       w.loadSlammed = false;
       // The chain's last move done, it waits out its pause before another; a press meanwhile is dropped.
       if (w.chainWait > 0) return false;
@@ -5864,7 +5960,7 @@
       if (!held) findMeleeTarget(cave);
       w.meleeReadyTime = 0;
       w.meleeHeld = held;
-      if (held && cave === player) BL.duel?.active?.charge(cave, true);
+      if (held && cave === player && !ownCombo(cave)) BL.duel?.active?.charge(cave, true);
       w.meleeHeldTime = w.meleeCharge = 0;
       w.meleeStrikeTime = combo ? (w.comboCoiled ? COMBO[w.comboStep].quick : COMBO[w.comboStep].strike) : cast ? CAST.strike : MELEE_STRIKE;
       w.meleeTime = (cast ? 0 : MELEE_WIND) + w.meleeStrikeTime + MELEE_RECOVER;
@@ -5908,8 +6004,12 @@
         w.chargeArmed = false; w.spellTwist = 0; w.meleeTime = Math.min(w.meleeTime, MELEE_RECOVER);
         if (cave === player && ctx.onSpell) ctx.onSpell(cave, "cancel");
       }
+      if (ownCombo(cave)) {
+        if (cancel) w.comboBuffer = w.comboPressed = false;
+        else if (w.comboPressed) { w.comboPressed = false; w.comboBuffer = true; return true; }
+      }
       if (!w.meleeHeld) return false;
-      if (cancel && cave === player) BL.duel?.active?.charge(cave, false);
+      if (cancel && cave === player && !ownCombo(cave)) BL.duel?.active?.charge(cave, false);
       // With no `loadSlam` the cast is let go as one (the Keep's level 3 sword's loadup).
       if (w.loadCast && !cancel && cave.loadSlam) {
         w.loadCast = false; cave.clubSwing = "combo"; w.loadSlammed = !!cave.loadSlam && w.loadHeld >= cave.loadSlam;
@@ -5920,8 +6020,9 @@
       w.meleeHeld = false;
       if (cave.wandChain) w.spellAge = 0;
       const combo = cave.clubSwing === "combo";
-      // A charged combo cut is the overhead one.
-      if (combo && !cave.wandChain && !cancel && w.meleeCharge >= COMBO_HEAVY && !(cave.comboSteps > 0 && cave.comboSteps < 3)) { if (w.comboStep !== 2) w.comboCoiled = w.comboChained = false; w.comboStep = 2; }
+      // The Hub rewards the third release. Only a place weapon can charge straight to the spin.
+      if (ownCombo(cave)) w.meleeCharge = w.comboStep === 2 ? 1 : 0;
+      else if (combo && !cave.wandChain && !cancel && w.meleeCharge >= COMBO_HEAVY && !(cave.comboSteps > 0 && cave.comboSteps < 3)) { if (w.comboStep !== 2) w.comboCoiled = w.comboChained = false; w.comboStep = 2; }
       const cast = cave.clubSwing === "cast";
       w.meleeStrikeTime = combo ? (w.comboCoiled && w.comboStep === 2 ? COMBO[2].quick : COMBO[w.comboStep].strike) : cast ? CAST.strike : strikeTime();
       w.meleeTime = cancel ? 0 : w.meleeStrikeTime + MELEE_RECOVER;
@@ -5930,6 +6031,7 @@
       // A tap let go within its own frame still draws up before it strikes.
       if (combo && !cancel) { w.meleeHeldTime = Math.max(w.meleeHeldTime, 1e-4); comboStruck(cave); }
       if (cancel) {
+        clearPrimary(cave);
         w.comboBuffer = false;
         w.meleeReadyTime = 0;
         w.meleePower = 1;
@@ -6412,6 +6514,7 @@
       standPose(cave);
       stopBurst(cave); stopReload(cave, true); releaseSwing(cave, true);
       clearGunBashThrust(cave); clearMeleeThrust(cave);
+      clearPrimary(cave);
       const w = cave.weapon;
       w.meleeTime = w.meleeReadyTime = w.bashTime = 0;
       w.meleeTarget.node = w.meleeTarget.owner = null;
@@ -6978,15 +7081,15 @@
       parts.armR.rotation.x = parts.armL.rotation.x = lerp(-0.2, 0, k);
       parts.armR.rotation.z = lerp(-0.12, travel.armRZ, k);
       parts.armL.rotation.z = lerp(0.12, travel.armLZ, k);
+      if (cave.modelled) parts.forearmR.rotation.x = parts.forearmL.rotation.x = -travel.elbow;
       const bag = cave.bedroll.interior?.sleepSeat;
       if (!bag && shellRig(cave)) shellRest(cave, k, 0, 0);
       if (bag && cave.legForm) parts.legR.seatHeight = bag.y - bag.floor + cave.traits.height * .08;
       poseSeatedLegs(parts, bag && k > .5 ? (cave.legForm ? "seated" : "ground") : "stand");
       parts.legR.rotation.z = parts.legL.rotation.z = 0;
-      parts.head.position.x = cave.sleepParts.headX + travel.headDropX * k;
-      parts.head.position.y = cave.sleepParts.headY + travel.headDropY * k;
-      parts.head.position.z = cave.sleepParts.headZ + travel.headDropZ * k;
-      parts.head.rotation.x = parts.head.rotation.y = 0;
+      setVec(parts.head.position, cave.sleepParts.headX, cave.sleepParts.headY, cave.sleepParts.headZ);
+      parts.head.rotation.x = 0;
+      parts.head.rotation.y = travel.headYaw * k;
       if (bag) {
         if (!cave.legForm || k <= .5) parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2 * k;
         lounge(cave, bag, k);
@@ -7002,15 +7105,15 @@
       clearHeadLook(cave);
       BL.characterAura.restGills(cave);
       const travel = cave.bedTravel, bed = cave.bedroll, r = cave.root;
-      const px = r.position.x, py = r.position.y, pz = r.position.z, hx = cave.parts.head.position.x, hy = cave.parts.head.position.y, hz = cave.parts.head.position.z, ax = cave.parts.armR.position.x, bx = cave.parts.armL.position.x;
+      const px = r.position.x, py = r.position.y, pz = r.position.z, ax = cave.parts.armR.position.x, bx = cave.parts.armL.position.x;
       const az = cave.parts.armR.rotation.z, bz = cave.parts.armL.rotation.z, side = pose === "left" || pose === "right";
-      travel.headDrop = travel.headDropX = travel.headDropY = travel.headDropZ = 0;
+      travel.headYaw = 0;
       travel.armRX = cave.sleepParts.armRX; travel.armLX = cave.sleepParts.armLX;
       if (bed.interior?.sleepingBag) {
         // Keep the lower rest ID and a single existing wire pose. Each
         // viewer fits that pose to the beanbag instead of a mattress.
         travel.pose = "back";
-        travel.armRZ = -.12; travel.armLZ = .12;
+        travel.armRZ = -.12; travel.armLZ = .12; travel.elbow = LYING_ELBOW;
         travel.pitch = travel.compression = 0;
         travel.restY = bed.interior.sleepSeat.y - bed.y + cave.traits.height * .08;
         travel.restZ = bed.interior.bagZ;
@@ -7019,6 +7122,9 @@
         return;
       }
       travel.armRZ = side ? 0.35 : 0; travel.armLZ = -travel.armRZ;
+      // Set before the body is measured, so what held the weapons never props it off the bed. On its side, where the arms
+      // come across it, the elbows bend until the fists rest in front of it and not in it.
+      travel.elbow = side && cave.modelled ? cave.elbow.clear : LYING_ELBOW;
       sleepParts(cave, 1);
       r.quaternion = null;
       setVec(r.position, 0, 0, 0);
@@ -7049,12 +7155,23 @@
         math.quat.fromAxisAngle(SLEEP_TILT, 0, 1, 0, bed.node.rotation.y);
         math.quat.multiply(cave.sleepTargetRotation, SLEEP_TILT, cave.sleepTargetRotation);
         setVec(r.position, px, py, pz);
-        cave.parts.head.position.x = hx; cave.parts.head.position.y = hy; cave.parts.head.position.z = hz;
         cave.parts.armR.position.x = ax; cave.parts.armL.position.x = bx;
         cave.parts.armR.rotation.z = az; cave.parts.armL.rotation.z = bz;
         r.quaternion = cave.sleepRotation;
         travel.pose = pose;
         return;
+      }
+      // If a face or mask would pass through the mattress, try resting on a cheek
+      // before tilting the whole body. Turn at the neck without moving the joint.
+      if (pose === "stomach" && SLEEP_BOUNDS.min - SLEEP_BOUNDS.headMin > bed.sleep.surface - SLEEP_COMPRESSION) {
+        const straight = SLEEP_BOUNDS.headMin;
+        cave.parts.head.rotation.y = Math.PI * 5 / 12;
+        measureSleepPitch(cave, 0);
+        if (SLEEP_BOUNDS.headMin > straight) travel.headYaw = cave.parts.head.rotation.y;
+        else {
+          cave.parts.head.rotation.y = 0;
+          measureSleepPitch(cave, 0);
+        }
       }
       // Leave room for a deep body's crown in every roll, including the pillow contact solve.
       const pillowZ = bed.sleep.pillowZ + (models.deepBody(cave) ? 0.4 : 0);
@@ -7074,21 +7191,20 @@
           else hi = pitch;
         }
         pitch = hi;
-      } else if (SLEEP_BOUNDS.feetMin > SLEEP_BOUNDS.coreMin) {
+      } else if (SLEEP_BOUNDS.feetMin > flatSupport()) {
         let lo = 0, hi = Math.PI / 3;
         for (let i = 0; i < 20; i++) {
           pitch = (lo + hi) / 2;
           measureSleepPitch(cave, pitch);
-          if (SLEEP_BOUNDS.feetMin > SLEEP_BOUNDS.coreMin) lo = pitch;
+          if (SLEEP_BOUNDS.feetMin > flatSupport()) lo = pitch;
           else hi = pitch;
         }
         pitch = hi;
       }
       measureSleepPitch(cave, pitch);
       travel.pitch = pitch;
-      travel.restY = bed.sleep.surface - SLEEP_COMPRESSION - (side ? SLEEP_BOUNDS.feetMin : SLEEP_BOUNDS.min);
-      // Keep legs straight; tilt the body only as far as the actual feet require.
-      // Only head faces over the pillow give support; overhanging hair may rest lower on the sheet.
+      travel.restY = bed.sleep.surface - SLEEP_COMPRESSION - (side ? SLEEP_BOUNDS.feetMin : Math.min(SLEEP_BOUNDS.feetMin, flatSupport()));
+      // Centre the head over the pillow without shifting it relative to the shoulders.
       const q = cave.sleepTargetRotation;
       math.quat.rotateVec(MUZZLE, q, cave.sleepParts.headX, cave.sleepParts.headY + cave.traits.height * 3.5 / 16, cave.sleepParts.headZ);
       travel.restZ = pillowZ - MUZZLE[2];
@@ -7098,21 +7214,15 @@
         const arm = pose === "left" ? cave.parts.armL : cave.parts.armR;
         SLEEP_BOUNDS.min = Infinity;
         measureSleeper(arm, false, cave.parts.head);
-        const tuck = Math.max(0, bed.sleep.surface - SLEEP_SIDE_COMPRESSION - travel.restY - SLEEP_BOUNDS.min) / Math.cos(pitch);
+        const tuck = Math.max(0, bed.sleep.surface - SLEEP_DEEP_COMPRESSION - travel.restY - SLEEP_BOUNDS.min) / Math.cos(pitch);
         if (pose === "left") arm.position.x = travel.armLX -= tuck;
         else arm.position.x = travel.armRX += tuck;
         measureSleepPitch(cave, pitch);
         travel.compression = Math.max(SLEEP_COMPRESSION, bed.sleep.surface - travel.restY - Math.min(SLEEP_BOUNDS.min, SLEEP_BOUNDS.headMin));
-      } else {
-        travel.headDrop = pillowMinimum(cave, bed, true) - (bed.sleep.pillowTop - SLEEP_COMPRESSION * 0.6);
-        SLEEP_INVERSE[0] = -q[0]; SLEEP_INVERSE[1] = -q[1]; SLEEP_INVERSE[2] = -q[2]; SLEEP_INVERSE[3] = q[3];
-        math.quat.rotateVec(MUZZLE, SLEEP_INVERSE, 0, -travel.headDrop, 0);
-        travel.headDropX = MUZZLE[0]; travel.headDropY = MUZZLE[1]; travel.headDropZ = MUZZLE[2];
       }
       math.quat.fromAxisAngle(SLEEP_TILT, 0, 1, 0, bed.node.rotation.y);
       math.quat.multiply(q, SLEEP_TILT, q);
       setVec(r.position, px, py, pz);
-      cave.parts.head.position.x = hx; cave.parts.head.position.y = hy; cave.parts.head.position.z = hz;
       cave.parts.armR.position.x = ax; cave.parts.armL.position.x = bx;
       cave.parts.armR.rotation.z = az; cave.parts.armL.rotation.z = bz;
       r.quaternion = cave.sleepRotation;
@@ -7144,9 +7254,10 @@
       const travel = cave.bedTravel;
       if (travel.pose === pose) return;
       travel.fromX = cave.root.position.x; travel.fromY = cave.root.position.y; travel.fromZ = cave.root.position.z;
-      travel.fromHeadX = cave.parts.head.position.x; travel.fromHeadY = cave.parts.head.position.y; travel.fromHeadZ = cave.parts.head.position.z;
+      travel.fromHeadYaw = cave.parts.head.rotation.y;
       travel.fromArmRX = cave.parts.armR.position.x; travel.fromArmLX = cave.parts.armL.position.x; travel.fromCompression = travel.compression;
       travel.fromArmRZ = cave.parts.armR.rotation.z; travel.fromArmLZ = cave.parts.armL.rotation.z;
+      if (cave.modelled) travel.fromElbow = -cave.parts.forearmR.rotation.x;
       math.quat.copy(cave.sleepFromRotation, cave.sleepRotation);
       travel.fromPose = travel.pose;
       fitSleepPose(cave, pose);
@@ -7604,10 +7715,7 @@
       if (!s.attempted) { s.phase = 0; s.other = s.outside = s.outsideId = null; s.obstacle.node = null; }
       s.yaw = damp(s.yaw, s.attempted ? s.targetYaw : 0, 16, dt);
       if (Math.abs(s.yaw) < 1e-5) s.yaw = 0;
-      for (let i = 0; i < cave.root.children.length; i++) {
-        const part = cave.root.children[i];
-        part.poseYaw = (part === cave.parts.head ? (cave.comboTwist || 0) * COMBO_HEAD : s.yaw + (cave.comboTwist || 0) + (cave.castTwist || 0)) + (cave.comboSpin || 0);
-      }
+      poseTurn(cave, s.yaw);
     };
     // Walkers keep swept clearance from scenery and NPCs; players are passable.
     const walkerClear = (cave, x, z) => {
@@ -8166,14 +8274,14 @@
           math.quat.copy(cave.sleepRotation, cave.sleepFromRotation);
           math.quat.slerpTo(cave.sleepRotation, cave.sleepTargetRotation, k);
           setVec(p, lerp(travel.fromX, bed.x + Math.sin(bed.node.rotation.y) * travel.restZ, k), lerp(travel.fromY, bed.y + travel.restY, k) + Math.sin(k * Math.PI) * 0.09, lerp(travel.fromZ, bed.z + Math.cos(bed.node.rotation.y) * travel.restZ, k));
-          cave.parts.head.position.x = lerp(travel.fromHeadX, cave.sleepParts.headX + travel.headDropX, k);
-          cave.parts.head.position.y = lerp(travel.fromHeadY, cave.sleepParts.headY + travel.headDropY, k);
-          cave.parts.head.position.z = lerp(travel.fromHeadZ, cave.sleepParts.headZ + travel.headDropZ, k);
+          cave.parts.head.rotation.y = lerp(travel.fromHeadYaw, travel.headYaw, k);
           cave.parts.armR.position.x = lerp(travel.fromArmRX, travel.armRX, k);
           cave.parts.armL.position.x = lerp(travel.fromArmLX, travel.armLX, k);
           cave.parts.armR.rotation.z = lerp(travel.fromArmRZ, travel.armRZ, k);
           cave.parts.armL.rotation.z = lerp(travel.fromArmLZ, travel.armLZ, k);
-          if (shellRig(cave)) {
+          if (cave.modelled) cave.parts.forearmR.rotation.x = cave.parts.forearmL.rotation.x = -lerp(travel.fromElbow, travel.elbow, k);
+          const rigid = shellRig(cave);
+          if (rigid) {
             const a = travel.fromPose, b = travel.pose;
             shellRest(cave, lerp(+(a === "left"), +(b === "left"), k),
               lerp(+(a === "right"), +(b === "right"), k), lerp(+(a === "back"), +(b === "back"), k));
@@ -8183,8 +8291,11 @@
           SLEEP_BOUNDS.min = SLEEP_BOUNDS.headMin = Infinity;
           measureSleeper(cave.root, false, cave.parts.head);
           const compression = lerp(travel.fromCompression, travel.compression, k);
-          const lift = Math.max(0, bed.y + bed.sleep.surface - compression - Math.min(SLEEP_BOUNDS.min, SLEEP_BOUNDS.headMin), bed.sleep.pillowTop - SLEEP_COMPRESSION * 0.6 - pillowMinimum(cave, bed, false));
-          p.y += lift;
+          const surface = bed.y + bed.sleep.surface;
+          const headLift = !rigid && (flatSleep(travel.fromPose) || flatSleep(travel.pose))
+            ? surface - Math.max(compression, SLEEP_DEEP_COMPRESSION) - SLEEP_BOUNDS.headMin
+            : Math.max(surface - compression - SLEEP_BOUNDS.headMin, bed.sleep.pillowTop - SLEEP_COMPRESSION * 0.6 - pillowMinimum(cave, bed, false));
+          p.y += Math.max(0, surface - compression - SLEEP_BOUNDS.min, headLift);
         }
       }
       if (!cave.animation || cave.animation.due) {
@@ -8280,6 +8391,7 @@
       r.quaternion = null;
       r.rotation.x = r.rotation.z = 0;
       setVec(parts.head.position, rest.headX, rest.headY, rest.headZ);
+      parts.head.rotation.y = 0;
       parts.armR.position.x = rest.armRX; parts.armL.position.x = rest.armLX;
       parts.torso.scale.y = 1;
       parts.head.geometry = cave.headOpen;
@@ -8826,7 +8938,7 @@
         startWander(cave);
       }
     };
-    const footSparks = (cave, power) => soleSparks(ctx.fx, cave, power);
+    const footSparks = (cave, power) => { if (effectDetail()) soleSparks(ctx.fx, cave, power); };
     const runRocketJump = (cave, dt) => {
       const burning = jetpackRefills(cave) && cave.rocketJumpTime > 0 && cave.rocketJumpHeld && cave.hopV > 0 && !cave.health.stunned;
       if (!burning) cave.rocketJumpTime = 0;
@@ -8837,7 +8949,7 @@
         cave.hopV += WALK.gravity * burn * 0.5;
         cave.rocketJumpTime -= burn;
         cave.rocketPuff -= dt;
-        if (cave.rocketPuff <= 0) { cave.rocketPuff = JET_PUFF; footSparks(cave, 1); }
+        if (cave.rocketPuff <= 0) { cave.rocketPuff = effectDetail() === 2 ? JET_PUFF : JET_PUFF * 4; footSparks(cave, 1); }
       }
       cave.parts.jetpack.visible = burning;
       cave.parts.jetFlame.visible = burning;
@@ -8866,8 +8978,9 @@
       if (jet.power) {
         jet.puff -= dt;
         if (jet.puff <= 0) {
-          jet.puff = JET_PUFF;
-          jetSparks(ctx.fx, cave, jet.power);
+          const detail = effectDetail();
+          jet.puff = detail === 2 ? JET_PUFF : JET_PUFF * 4;
+          if (detail) jetSparks(ctx.fx, cave, jet.power);
         }
       }
       jet.flame.visible = jet.power > 0;
@@ -9640,6 +9753,7 @@
         const w = cave.weapon;
         clearGunBashThrust(cave);
         clearMeleeThrust(cave);
+        clearPrimary(cave);
         w.meleeTime = w.meleeReadyTime = 0;
         w.bashTime = 0;
         w.meleeTarget.node = w.meleeTarget.owner = null;
@@ -9660,6 +9774,7 @@
       cave.rocketJumpTime = 0;
       stopBurst(cave); stopReload(cave, true); releaseSwing(cave, true);
       clearGunBashThrust(cave); clearMeleeThrust(cave);
+      clearPrimary(cave);
       w.meleeTime = w.meleeReadyTime = w.bashTime = 0;
       w.meleeTarget.node = w.meleeTarget.owner = null;
       cave.stunGear.selectedSlot = w.selectedSlot;
@@ -9971,6 +10086,7 @@
       stopReload(cave);
       cave.work.phase = "";
       cave.work.plannedSite = -1; cave.work.targetReady = cave.work.aimReady = false;
+      clearPrimary(cave);
       cave.weapon.primaryEquipped = false;
       cave.weapon.meleeTime = 0;
       cave.weapon.bashTime = 0;
@@ -10221,7 +10337,7 @@
         LOOK_ROTATION[0] = -viewRotation[2]; LOOK_ROTATION[1] = viewRotation[3]; LOOK_ROTATION[2] = viewRotation[0]; LOOK_ROTATION[3] = -viewRotation[1];
         SLEEP_INVERSE[0] = -q[0]; SLEEP_INVERSE[1] = -q[1]; SLEEP_INVERSE[2] = -q[2]; SLEEP_INVERSE[3] = q[3];
         math.quat.multiply(LOOK_ROTATION, SLEEP_INVERSE, LOOK_ROTATION);
-        math.quat.fromEuler(look, 0, 0, 0);
+        math.quat.fromEuler(look, 0, head.rotation.y, 0);
         math.quat.slerpTo(look, LOOK_ROTATION, mix);
         setVec(player.headLookPosition, head.position.x, head.position.y, head.position.z);
         // Rotate about the face centre so the eye anchor and authored pillow contact survive close-view exit.
@@ -10424,7 +10540,7 @@
       const meleeRelease = w.meleeStrikeTime + MELEE_RECOVER;
       // Only the forward stroke can hit. Held wind-up and recovery never
       // repeatedly disturb a surface, and idle actors do no contact work.
-      const meleeStep = dt * (cave.traits.nunchaku ? NUNCHAKU_RATE : 1);
+      const meleeStep = dt * (cave.traits.nunchaku && !ownCombo(cave) ? NUNCHAKU_RATE : 1);
       const striking = weaponContactsEnabled() && dt > 0 && (ctx.onMeleeStrike || input.weaponTargets || ctx.fireReachable) && cave === player && w.primaryEquipped && !w.meleeHeld && !w.meleeHit
         && w.meleeTime > MELEE_RECOVER && w.meleeTime - meleeStep < meleeRelease
         && !cave.camp.seat && !cave.bedTravel.mode;
@@ -10451,7 +10567,7 @@
       }
       if (w.meleeHeld) {
         w.meleeHeldTime = Math.min(MELEE_CHARGE_DELAY + MELEE_CHARGE_TIME, w.meleeHeldTime + dt);
-        w.meleeCharge = ease.inOutQuad(clamp((w.meleeHeldTime - MELEE_CHARGE_DELAY) / MELEE_CHARGE_TIME, 0, 1));
+        w.meleeCharge = ownCombo(cave) ? 0 : ease.inOutQuad(clamp((w.meleeHeldTime - MELEE_CHARGE_DELAY) / MELEE_CHARGE_TIME, 0, 1));
         if (cave.loadCast && !w.loadCast && cave.clubSwing === "combo" && w.comboStep === 0 && w.meleeHeldTime >= LOAD_CAST) {
           w.loadCast = true; w.loadHeld = 0; cave.clubSwing = "cast"; cave.comboSpin = cave.comboStroke = cave.comboTwist = 0;
           w.meleeStrikeTime = CAST.strike; w.meleeTime = CAST.strike + MELEE_RECOVER;
@@ -10700,6 +10816,7 @@
         if (cave === player || !w.burstWork) { stopBurst(cave); cave.parts.gunFlash.visible = false; }
         if (cave === player) stopReload(cave, true);
         releaseSwing(cave, true); clearGunBashThrust(cave); clearMeleeThrust(cave);
+        clearPrimary(cave);
         w.meleeTime = w.meleeReadyTime = w.bashTime = 0;
         w.meleeTarget.node = w.meleeTarget.owner = null;
         for (const drop of cave.stunGear.drops) {
@@ -10796,5 +10913,5 @@
       }
     };
   };
-  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, reseatPet, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, flightLift, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, posePersonalChair, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, reseatPet, HAT_RIDE, createMagazineModel, poseMagazine, visualState, readPrimary, poseTurn, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, flightLift, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

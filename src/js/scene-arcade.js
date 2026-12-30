@@ -63,6 +63,9 @@
     lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 0, bloomStrength: 1.15,
     fog: [0.06, 0.045, 0.035], fogNear: 20, fogFar: 42
   };
+  // How far inside the doors a visitor who did not walk through them stands: far enough that the view has its whole
+  // distance behind the Ooga, where the shut doors would else press it to the Ooga's back.
+  const ARRIVE_IN = 4.8;
   // How near a play spot counts as standing at it, and where walking out leaves.
   const REACH = 1.1, EXIT_Z = HALL.front - 0.2;
   // How far past the doors the picture of the mainland hangs: where the cave's floor ends and the grass begins.
@@ -87,6 +90,11 @@
   const cabinetHidden = new Map();
   let cabinetFocus = null;
   let captureOnArrival = false;
+  // The still furnishings are packed at idle (keep-pack.js), `PACK_AFTER` seconds into the visit: a phone lets go of what
+  // the build left behind first, so its peak while loading is no higher. The machines' own scenes share these meshes.
+  const PACK_AFTER = 3;
+  const PACK = { least: 100, precision: 64 };
+  let packing = false;
   let leaving = false, openingGame = false, people = null, avatar = null, playerWorld = null, screens = null, shownFrame = -1, prompt = null, promptOccupied = null, promptRail = null;
   // HALLOWEEN: the ghost arena's hunt: its herald before the hunt loads, the hunt, its channel to the room, GAME MODE,
   // the iron fence across the hallway's mouth (how far up), the totems and their lit parts, whether the visitor's Ooga carries its rifle
@@ -182,10 +190,11 @@
     if (!go("hub", null, true)) { leaving = false; world.arcadeCrossing = null; pilot.setActive(true); return false; }
     return true;
   };
-  // What the island needs ready first: on a released hub, its pure builds.
+  // What the island needs ready first: where it was let go, its pure builds. A device that lets the old place go before
+  // it builds the next (director.js `depart`) has no room for both: there the director builds it, once the hall has gone.
   const readyIsland = (ctx) => () => {
     const scene = BL.scenes.hub;
-    if (!scene.buildSteps || scene.retained) return null;
+    if (!scene.buildSteps || scene.retained || ctx.hubPolicy === "release") return null;
     // Starting the island build synchronously adds its entire first slice to the
     // doorway frame. Keep cancellation and model ownership with this visit.
     const prepare = function* () {
@@ -2205,7 +2214,7 @@
       const stood = ctx.from === null && (!ctx.place || ctx.place === ARENA_PLACE) ? BL.visitSpot.take("arcade", spotPlace) : null;
       const back = stood && Math.abs(supportAt(stood.x, stood.z, stood.y) - stood.y) < 0.05 && BL.visitSpot.holds(stood, walkableFor, avatar) ? stood : null;
       const at = fromWatch ? AW.ARRIVAL : spawn ? spawn : fromBlockHall ? { x: BH.x, z: BH.z0 + 1, facing: 0 } : from >= 0 ? live.find((c) => c.game === from).play : retroFrom ? retroFrom.play : machineFrom ? (machineFrom.bot ? toHall({ x: machineFrom.play.x, z: machineFrom.play.z, turn: machineFrom.turn }, 0, 1.3, { facing: machineFrom.play.facing }) : machineFrom.play) : doorFrom ? doorFrom.play : back ? { x: back.x, z: back.z, facing: back.yaw }
-        : ctx.place === ARENA_PLACE ? { x: HAUNT.end + 4, z: (HAUNT.z0 + HAUNT.z1) / 2, facing: Math.PI / 2, deck: true } : { x: 0, z: HALL.front - 1.5, facing: Math.PI };
+        : ctx.place === ARENA_PLACE ? { x: HAUNT.end + 4, z: (HAUNT.z0 + HAUNT.z1) / 2, facing: Math.PI / 2, deck: true } : { x: 0, z: HALL.front - ARRIVE_IN, facing: Math.PI };
       Object.assign(avatar.root.position, { x: at.x, y: avatar.baseY + supportAt(at.x, at.z, back && !spawn ? back.y : fromBlockHall || at.deck || retroFrom || from >= 0 && live.find(c => c.game === from).y === MEZZ.y ? MEZZ.y : 1), z: at.z });
       avatar.root.rotation.y = at.facing;
       // Carry the view and record the outside loadout before parking its weapons for the visit.
@@ -2218,6 +2227,9 @@
       }
       people.parkWeapons(avatar);
       pilot.refreshCombat();
+      // Closing a social panel at a machine leaves Menu focused. Give Space back
+      // to the hall on return so the next station can take it.
+      if (machineFrom && document.activeElement === document.getElementById("rail-menu")) document.getElementById("scene").focus({ preventScroll: true });
     } else if (from >= 0) pilot.goPreset(GAMES[from].id);
     lastPlayer = playerName;
     // Past the doors, a true copy of the island's cave (arcade-entrance.js), its floor and rock, the same four cabinets.
@@ -2332,6 +2344,7 @@
   let prefetchAt = 0;
   const update = (dt, elapsed) => {
     if (hockeyPlayers) hockeyPlayers.restore();
+    if (!packing && elapsed > PACK_AFTER) { packing = true; BL.keepPack.start(root, PACK); }
     if (queuedCabinet) { const id = queuedCabinet; queuedCabinet = null; open(id); }
     // A scene handoff restores soft mouse-look only. Capture once when the hall
     // is playable again, after the cabinet's return zoom; Escape stays released.
@@ -2524,6 +2537,7 @@
   const leave = () => {
     if (zipline) { zipline.dispose(); zipline = null; }
     promptZip = null;
+    BL.keepPack.stop(); packing = false;
     captureOnArrival = false;
     doors = doorWalk = caveCopy = null;
     if (caveYard) { caveYard.dispose(); caveYard = null; }

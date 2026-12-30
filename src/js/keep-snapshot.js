@@ -132,23 +132,17 @@
       if (8 + length > buffer.byteLength) return null;
       const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 8, length)));
       if (header.v !== VERSION || key !== null && header.key !== key || !header.items || !Array.isArray(header.spans)) return null;
-      return { header, buffer, base: 8 + length + (8 - (8 + length) % 8) % 8 };
+      let most = 0;
+      for (const { parts } of Object.values(header.items)) for (const { count } of Object.values(parts)) most = Math.max(most, count);
+      return { header, buffer, base: 8 + length + (8 - (8 + length) % 8) % 8, most };
     } catch { return null; }
   };
-  const unpackGeometry = function* (snap, d, pause) {
-    const { buffer, base, header } = snap, count = d.count, unit = d.voxel[0];
-    const span = (n, Type, length) => {
-      const s = header.spans[n];
-      if (!s || s[1] !== length || base + s[0] + length * Type.BYTES_PER_ELEMENT > buffer.byteLength) throw new Error("keep snapshot: bad span");
-      return new Type(buffer, base + s[0], length);
-    };
-    const length = header.spans[d.grid][1];
-    if (length < count * 12 || length > count * 36) throw new Error("keep snapshot: bad grid length");
-    const grid = span(d.grid, Int8Array, length), kind = span(d.kind, Uint16Array, count), flip = span(d.flip, Uint8Array, count);
-    const verts = new Array(count * 12), faces = new Array(count);
+  // A geometry's points into `verts` from the steps between them, an axis after another.
+  const pointSteps = function* (verts, grid, voxel, pause) {
+    const unit = voxel[0];
     let at = 0;
     for (let axis = 0; axis < 3; axis++) {
-      const origin = d.voxel[axis + 1];
+      const origin = voxel[axis + 1];
       let cell = 0;
       for (let n = axis; n < verts.length; n += 3) {
         if (pause && (n - axis) % 180000 === 0) yield* pause();
@@ -158,7 +152,39 @@
         verts[n] = origin + cell * unit;
       }
     }
-    if (at !== length) throw new Error("keep snapshot: bad grid data");
+    if (at !== grid.length) throw new Error("keep snapshot: bad grid data");
+  };
+  // A face wound the other way round has its second and fourth corners change places, so its corners still count up.
+  const turnFaces = (verts, flip) => {
+    for (let n = 0; n < flip.length; n++) if (flip[n]) for (let k = n * 12 + 3; k < n * 12 + 6; k++) { const v = verts[k]; verts[k] = verts[k + 6]; verts[k + 6] = v; }
+    return verts;
+  };
+  // The points of a land's mesh are read as it is drawn first and hardly again, so a page keeps the snapshot's own
+  // steps, about a byte a coordinate, in place of four, and spreads them out for a reader that comes back.
+  const spreadOf = (grid, flip, voxel) => {
+    const steps = grid.slice(), turned = flip.slice();
+    const spread = () => { const verts = new Float32Array(turned.length * 12); pointSteps(verts, steps, voxel, null).next(); return turnFaces(verts, turned); };
+    spread.byteLength = steps.byteLength + turned.byteLength;
+    return spread;
+  };
+  const unpackGeometry = function* (snap, d, quads, pause) {
+    const { buffer, base, header } = snap, count = d.count;
+    const span = (n, Type, length) => {
+      const s = header.spans[n];
+      if (!s || s[1] !== length || base + s[0] + length * Type.BYTES_PER_ELEMENT > buffer.byteLength) throw new Error("keep snapshot: bad span");
+      return new Type(buffer, base + s[0], length);
+    };
+    const length = header.spans[d.grid][1];
+    if (length < count * 12 || length > count * 36) throw new Error("keep snapshot: bad grid length");
+    const grid = span(d.grid, Int8Array, length), kind = span(d.kind, Uint16Array, count), flip = span(d.flip, Uint8Array, count);
+    const verts = quads ? new Float32Array(count * 12) : new Array(count * 12);
+    yield* pointSteps(verts, grid, d.voxel, pause);
+    const geo = { lines: [], voxel: new Float32Array(d.voxel), ...d.extra };
+    if (quads) {
+      for (let n = 0; n < count; n++) if (kind[n] >= d.kinds.length) throw new Error("keep snapshot: bad kind");
+      return quads(geo, { positions: turnFaces(verts, flip), spread: spreadOf(grid, flip, d.voxel), most: snap.most, kinds: d.kinds.map((entries) => Object.fromEntries(entries.map(([key, value]) => [key, value]))), kind });
+    }
+    const faces = new Array(count);
     // A kind's fields, laid after `i` in their own order, the same object shape for every face of that kind.
     const makers = d.kinds.map((entries) => {
       const keys = entries.map((e) => e[0]), vals = entries.map((e) => e.length > 1 ? e[1] : undefined);
@@ -170,14 +196,15 @@
       if (!make) throw new Error("keep snapshot: bad kind");
       faces[n] = make(flip[n] ? [b, b + 3, b + 2, b + 1] : [b, b + 1, b + 2, b + 3]);
     }
-    return { verts, faces, lines: [], voxel: new Float32Array(d.voxel), ...d.extra };
+    return { verts, faces, ...geo };
   };
-  /** One named value out of an opened snapshot, as a generator (`pause`, a generator to yield through, or null). */
-  const unpack = function* (snap, name, pause = null) {
+  /** One named value out of an opened snapshot, as a generator: its faces packed as they are read by `quads`
+   *  (compact-geometry.js `packQuads`; plain without it), `pause` a generator to yield through, or null. */
+  const unpack = function* (snap, name, quads = null, pause = null) {
     const item = snap.header.items[name];
     if (!item) return null;
     const out = {};
-    for (const part of Object.keys(item.parts)) out[part] = yield* unpackGeometry(snap, item.parts[part], pause);
+    for (const part of Object.keys(item.parts)) out[part] = yield* unpackGeometry(snap, item.parts[part], quads, pause);
     return item.single ? out[""] : out;
   };
 
@@ -245,7 +272,7 @@
   const wrap = (name, build) => function* (slice = null) {
     if (snap && snap.header.items[name]) {
       try {
-        const value = yield* unpack(snap, name, slice ? function* () { yield* BL.buildTasks.pause(slice); } : null);
+        const value = yield* unpack(snap, name, BL.compactGeometry && BL.compactGeometry.enabled ? BL.compactGeometry.packQuads : null, slice ? function* () { yield* BL.buildTasks.pause(slice); } : null);
         if (value) { stats.restored++; return value; }
       } catch { stats.failures++; }
     }

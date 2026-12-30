@@ -82,19 +82,36 @@
   const SLEEVE = { piping: -0.12, cut: -0.145 };
   OUTFITS.staff = (part, x, y, z) => part === "arm" ? (y > SLEEVE.piping ? C("#b3322b") : y > SLEEVE.cut ? C("#f2b63e") : null)
     : part === "chest" || part === "belly" || part === "leg" || part === "shin" ? C("#b3322b") : null;
+  // What an outfit is made of goes with the scenes that wore it (BL.models.scopedMap).
+  const scopedMap = () => BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
+  // The same for what worn pieces are fitted, painted or welded from. A kept hub drops what none of its meshes use
+  // (models.js `release`), and a body wears the copies, never these, so each is stored behind a function, which that
+  // look does not open: they stay as long as their scene does.
+  const sources = () => { const map = scopedMap();
+    return { has: (k) => map.has(k), get: (k) => { const read = map.get(k); return read && read(); }, set: (k, v) => { map.set(k, () => v); return v; } }; };
   // A copy of a geometry with its faces recoloured by a rule; cached by geometry and outfit.
   const paints = new WeakMap();
+  // What a mesh already wears (region and outfit), so it is not painted the same again; and the lists of faces an outfit
+  // has made of one bare list: a form's torso steps share theirs (clanker-model.js), and a face or a whole list painted
+  // as before is the one made before.
+  const wears = new WeakMap(), coats = new WeakMap();
+  const alike = (face, color, emissive) => face.emissive === emissive && face.color.length === color.length && face.color.every((v, k) => v === color[k]);
   // (`through`: the code rain's frames under the cloth, the cloth tinted a little toward each drop and glowing faintly
   // with it, so the glyphs show through muted)
   const THROUGH = 0.4;
   const painted = (geo, region, outfit, through = false, form = null) => {
-    if (!geo || !geo.faces) return geo; let per = paints.get(geo); if (!per) paints.set(geo, per = new Map()); const key = region + "/" + outfit + (through ? "/through" : ""); if (per.has(key)) return per.get(key);
+    if (!geo || !geo.faces) return geo; let per = paints.get(geo); if (!per) paints.set(geo, per = sources()); const key = region + "/" + outfit + (through ? "/through" : ""); if (per.has(key)) return per.get(key);
+    if (wears.get(geo) === key) return geo;
     const V = geo.verts, rule = OUTFITS[outfit], scale = geo.faces.some((f) => f.color.some((v) => v > 1)) ? 1 : 1 / 255;
-    let changed = false;
-    const faces = geo.faces.map((f) => { let x = 0, y = 0, z = 0; for (const i of f.i) { x += V[i * 3]; y += V[i * 3 + 1]; z += V[i * 3 + 2]; } const n = f.i.length;
+    let changed = false, lists = null;
+    if (!through) { let made = coats.get(geo.faces); if (!made) coats.set(geo.faces, made = sources()); lists = made.get(key) || made.set(key, []); }
+    let faces = geo.faces.map((f, at) => { let x = 0, y = 0, z = 0; for (const i of f.i) { x += V[i * 3]; y += V[i * 3 + 1]; z += V[i * 3 + 2]; } const n = f.i.length;
       const r = rule(region, x / n, y / n, z / n); if (!r) return f; changed = true;
       if (through) return { ...f, color: r.c.map((v, i) => (v * (1 - THROUGH) + f.color[i] / scale * THROUGH) * scale), emissive: (r.e || 0) * (1 - THROUGH) + (f.emissive || 0) * THROUGH };
-      return { ...f, color: r.c.map((v) => v * scale), emissive: r.e }; });
+      const color = r.c.map((v) => v * scale);
+      for (const list of lists) if (list[at] !== f && alike(list[at], color, r.e)) return list[at];
+      return { ...f, color, emissive: r.e }; });
+    if (changed && lists) { const same = lists.find((list) => list.every((f, at) => f === faces[at])); if (same) faces = same; else lists.push(faces); }
     // (a mesh the outfit leaves as it is stays the same mesh; a painted one names the mesh it restyles, and paints each
     // frame of the glyph form's code rain over it the same way (clanker-model.js r.rain), so the rain still runs where
     // the cloth leaves the glyphs bare, and faintly through the cloth; a body mesh swapped in by the body's `swap` is
@@ -109,6 +126,7 @@
         if (!fit(x / n, y / n, z / n, D)) continue; for (const i of f.i) { W[i * 3] += D[0]; W[i * 3 + 1] += D[1]; W[i * 3 + 2] += D[2]; } }
       // (and all muted toward the jacket's own colour, as they show through it, not the belt's or shirt's under it)
       const J = rule("chest", 0, 0.3, -1); out = { ...out, verts: W, faces: geo.faces.map((f) => ({ ...f, color: J.c.map((v, i) => (v * (1 - THROUGH) + f.color[i] / scale * THROUGH) * scale), emissive: (J.e || 0) * (1 - THROUGH) + (f.emissive || 0) * THROUGH })) }; }
+    if (changed) wears.set(out, key);
     per.set(key, out); return out; };
   const jacketed = (outfit) => !!LEAN_PIECES[outfit] && outfit !== "waiter";
   const REGION = { chest: "chest", armR: "arm", armL: "arm", foreR: "fore", foreL: "fore", legR: "leg", legL: "leg", shinR: "shin", shinL: "shin", shinRFoot: "foot", shinLFoot: "foot", head: "head" };
@@ -117,7 +135,7 @@
   // of the old ones go with them.
   const clips = new WeakMap();
   const clipped = (geo, plane) => { if (!geo || !geo.faces) return geo; let per = clips.get(geo); if (!per) clips.set(geo, per = new WeakMap());
-    let out = per.get(plane); if (!out) per.set(plane, out = { ...geo, clipPlane: plane }); return out; };
+    let out = per.get(plane); if (!out) { per.set(plane, out = { ...geo, clipPlane: plane }); if (wears.has(geo)) wears.set(out, wears.get(geo)); } return out; };
   // Every mesh of a rig through `fn(geometry, region)`: its parts, the chest's two meshes, the belly's pieces and the
   // torso welds, those made already and those made later (the rig's onWeld, chained after the body's own).
   const regionOf = (r, n) => n === r.weldNode || n === r.abdomenMesh || n === r.abdomenFour ? "belly" : REGION[Object.keys(r).find((k) => r[k] === n)] || null;
@@ -153,7 +171,6 @@
   // outfit, region)` answers for a point in that region's frame (the chest's, the belly piece's, or the belly's own,
   // "abdomen") how far to move it, in that frame, to stand JACKET_OUT outside the jacket straight out from the middle,
   // writing it into `out`, or false where it already does or no jacket is there. Made once each.
-  const scopedMap = () => BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   const JACKET_OUT = 0.004, jacketFits = scopedMap();
   const jacketFit = (form, outfit, region) => { const key = form + "/" + outfit + "/" + region; if (jacketFits.has(key)) return jacketFits.get(key);
     const r = ref(form), A = r.abdomen.world, sc = [0, 1, 2].map((m) => A[m * 4] ** 2 + A[m * 4 + 1] ** 2 + A[m * 4 + 2] ** 2);
@@ -169,7 +186,7 @@
     const pieces = LEAN_PIECES[outfit](form).map((make) => make(1)), BY = 0.02, ANG = 72, reach = new Map();
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const g of pieces) for (let i = 0; i < g.verts.length; i += 3) { x0 = Math.min(x0, g.verts[i]); x1 = Math.max(x1, g.verts[i]); z0 = Math.min(z0, g.verts[i + 2]); z1 = Math.max(z1, g.verts[i + 2]); }
     const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, angOf = (x, z) => ((Math.floor((Math.atan2(z - mz, x - mx) / (Math.PI * 2)) * ANG) % ANG) + ANG) % ANG;
-    for (const g of pieces) { const V = g.verts; for (const f of g.faces) for (let k = 1; k + 1 < f.i.length; k++) { const a = f.i[0] * 3, b = f.i[k] * 3, c = f.i[k + 1] * 3;
+    for (const g of pieces) { const V = g.verts; for (const f of facesOf(g)) for (let k = 1; k + 1 < f.i.length; k++) { const a = f.i[0] * 3, b = f.i[k] * 3, c = f.i[k + 1] * 3;
       // (sampled a centimetre apart however big the triangle, so a broad panel is mapped as closely as a small one)
       const S = Math.max(1, Math.ceil(Math.max(Math.hypot(V[a] - V[b], V[a + 1] - V[b + 1], V[a + 2] - V[b + 2]), Math.hypot(V[b] - V[c], V[b + 1] - V[c + 1], V[b + 2] - V[c + 2]), Math.hypot(V[c] - V[a], V[c + 1] - V[a + 1], V[c + 2] - V[a + 2])) / 0.01));
       for (let u = 0; u <= S; u++) for (let v = 0; u + v <= S; v++) { const w = S - u - v, x = (V[a] * u + V[b] * v + V[c] * w) / S, y = (V[a + 1] * u + V[b + 1] * v + V[c + 1] * w) / S, z = (V[a + 2] * u + V[b + 2] * v + V[c + 2] * w) / S;
@@ -185,8 +202,8 @@
   // The new torso's surface, standing, in the belly's frame: its triangles (chest, the belly piece shown, the live
   // sleeve; the upper arms too, for what lies over the shoulders), binned by height for a horizontal ray and in a grid
   // across for a downward one.
-  const surfaces = {};
-  const surface = (form, t = 1) => { const key = t === 1 ? form : form + "@" + t; if (surfaces[key]) return surfaces[key]; const r = ref(form, t), A = r.abdomen.world, sc = [0, 1, 2].map((m) => A[m * 4] ** 2 + A[m * 4 + 1] ** 2 + A[m * 4 + 2] ** 2);
+  const surfaces = scopedMap();
+  const surface = (form, t = 1) => { const key = t === 1 ? form : form + "@" + t; if (surfaces.has(key)) return surfaces.get(key); const r = ref(form, t), A = r.abdomen.world, sc = [0, 1, 2].map((m) => A[m * 4] ** 2 + A[m * 4 + 1] ** 2 + A[m * 4 + 2] ** 2);
     // Each stance keeps a spatial index for future outfits. Bin offsets into
     // one double-precision buffer instead of retaining an array per point
     // and triangle. Keep the face order for equal-distance hits at seams.
@@ -267,7 +284,7 @@
     const slices = new Map();
     const slice = (y) => { const key = Math.round(y * 200); let s = slices.get(key); if (s) return s; const yy = key / 200, f = side(yy, 0.1, 0, 1), b = side(yy, 0.1, 0, -1), x = side(yy, 0.1, 1, 0);
       s = f && b && x ? { hx: x.p[0], hz: (f.p[2] - b.p[2]) / 2, cz: (f.p[2] + b.p[2]) / 2 } : { hx: 0.3, hz: 0.3, cz: 0.1 }; slices.set(key, s); return s; };
-    return surfaces[key] = { side, top, slice, y0, y1 }; };
+    const made = { side, top, slice, y0, y1 }; surfaces.set(key, made); return made; };
   // a ray (o, d) against a triangle: its distance, or -1
   const rayHit = (o, d, t) => {
     const a = t[0], b = t[1], c = t[2];
@@ -304,6 +321,9 @@
   // its arms hang from (its legs hang from y 0).
   const OLD = { hx: (y) => y < 0.15 ? 0.34 : y < 0.55 ? 0.43 : 0.6, hz: 0.3, top: 1.118, arm: 0.946 };
   const NO_OUTLINE = { verts: [], faces: [], lines: [] };
+  // Every fitted piece is kept packed (models.js `packed`). What cuts one again reads its faces as fresh records, which
+  // are not kept on the piece.
+  const facesOf = (geo) => BL.compactGeometry?.storageOf(geo) ? Array.from({ length: geo.faces.length }, (_, n) => BL.compactGeometry.copyFace(geo, n)) : geo.faces;
   // A piece modelled on the old box torso, shrink-wrapped onto the new one, in the belly's frame: each vertex keeps how
   // far it stood off the old surface (`hug` of it), over the matching point of the new surface: down onto the shoulders
   // for what lay over the old torso's top, in toward the middle for what lay round its sides; heights map hips to hips
@@ -320,7 +340,7 @@
   const pattern = (geometry, opts, mark) => {
     if (opts !== SUIT_WRAP && opts !== TIE_WRAP) return subdivide(geometry, opts.edge || 0.1, mark);
     let cut = patterns.get(geometry);
-    if (!cut) { cut = subdivide(geometry, opts.edge); patterns.set(geometry, cut); }
+    if (!cut) { cut = M().packed(subdivide(geometry, opts.edge)); patterns.set(geometry, cut); }
     return cut;
   };
   const wrap = (form, geometry, opts = {}, t = 1) => { const key = t === 1 ? form : form + "@" + t; let per = wraps.get(geometry); if (!per) wraps.set(geometry, per = new Map()); if (per.has(key)) return per.get(key);
@@ -349,10 +369,10 @@
     // what came down on the upper arm is left off (the sleeve is painted there, and the arm swings apart from the
     // belly), all but gold (the gamemaster's epaulettes)
     const gold = (c) => { const m = Math.max(...c) || 1; return c[0] / m > 0.9 && c[1] / m > 0.6 && c[1] / m < 0.85 && c[2] / m < 0.4; };
-    const faces = g.faces.filter((f) => !f.i.every((k) => onArm.has(k)) || gold(f.color));
+    const faces = facesOf(g).filter((f) => !f.i.every((k) => onArm.has(k)) || gold(f.color));
     // (worn over the body, so its outline is the body's: no stand-in of its own)
     // (`surfaceNormals`: a thin piece lit as the body under it is, its face's own normals torn between its caps and walls)
-    const base = { ...g, verts: out, faces, mark: undefined, outline: NO_OUTLINE, characterPart: true }, made = along ? { ...base, normals: along } : renormal(base); per.set(key, made); return made; };
+    const base = { ...g, verts: out, faces, mark: undefined, outline: NO_OUTLINE, characterPart: true }, made = M().packed(along ? { ...base, normals: along } : renormal(base)); per.set(key, made); return made; };
   // A belt of one height round the hips (in the belly's frame), from `y` under the belly in front to `back` over the top
   // of the seat behind, standing `off` out from the body and the tops of the thighs, `h` tall, with a buckle in front
   // unless `buckle` is false. Cached by form and options.
@@ -369,7 +389,7 @@
     let made = { verts, faces, lines: [] };
     if (opts.buckle !== false) { const front = R[0].out, bw = opts.buckle || 0.075, bh = h + 0.014, bd = 0.012, bz = front[1] + 0.004;
       made = M().merge(made, M().box({ w: bw, h: bh, d: bd, color: opts.brass || "#b8913a", offset: { x: 0, y: yf, z: bz + bd / 2 } }), M().box({ w: bw * 0.55, h: bh * 0.5, d: 0.004, color: opts.color || "#1f1a17", offset: { x: 0, y: yf, z: bz + bd + 0.002 } })); }
-    made.outline = NO_OUTLINE; made.characterPart = true; belts.set(key, made); return made; };
+    made.outline = NO_OUTLINE; made.characterPart = true; belts.set(key, M().packed(made)); return made; };
   // A suit jacket's skirt, in the belly's frame: the cloth below the button, hanging straight down off the widest of the
   // body above it (the belly, then the thighs' tops) to its hem under the seat, a little proud of the body and flaring
   // toward the hem. Two buttons (`buttons`), the top one where the lapels cross: its fronts lap over each other (the
@@ -391,8 +411,8 @@
     // pattern, including its hems and normals, across their palettes.
     if (typeof k === "number" && k > 0) {
       const pattern = skirt(form, 0, lean), cloth = hex(SUITS[k][0]), trim = hex(SUITS[k][1]);
-      const shell = pattern.faces[0].color;
-      const made = { ...pattern, faces: pattern.faces.map(f => ({ ...f, color: f.color === shell ? cloth : trim })) };
+      const faces = facesOf(pattern), shell = faces[0].color;
+      const made = M().packed({ ...pattern, faces: faces.map(f => ({ ...f, color: f.color.every((v, i) => v === shell[i]) ? cloth : trim })) });
       skirts.set(key, made);
       return made;
     }
@@ -447,7 +467,7 @@
     // the hem and the two front edges, closing the cloth's thickness
     for (let c = 0; c < S.cols; c++) { const A = grid[rows][c], B = grid[rows][c + 1]; faces.push({ i: [push(A.o), push(A.i), push(B.i), push(B.o)], color: edge }); }
     for (let j = 0; j < rows; j++) for (const c of [0, S.cols]) { const A = grid[j][c], D = grid[j + 1][c], q = [push(A.o), push(D.o), push(D.i), push(A.i)]; faces.push({ i: c === 0 ? q : q.reverse(), color: edge }); }
-    const made = renormal({ verts, faces, lines: [] }); made.outline = NO_OUTLINE; made.characterPart = true; skirts.set(key, made); return made; };
+    const made = renormal({ verts, faces, lines: [] }); made.outline = NO_OUTLINE; made.characterPart = true; skirts.set(key, M().packed(made)); return made; };
   // A suit's trouser legs, each in its bone's own frame: the thigh's from above the knee tapering to the shin's width, and
   // the shin's one straight tube from the knee to a hem just over the foot, so the cloth falls straight past the knee's
   // pinch and the calf rather than following them. Their sections are the leg's own, read from its mesh. Cached by
@@ -474,7 +494,7 @@
       tube(rows); }
     else tube([[0.085, 0.2], [0.07, 0.55], [0.04, 0.86]].map(([dy, f]) => ({ y: T.shin[0] + dy, s: { ...calf, rx: calf.rx * f, rz: calf.rz * f } }))
       .concat([{ y: T.shin[0], s: calf }, { y: T.shin[1] + 0.03, s: calf }, { y: T.shin[1], s: { ...calf, rx: calf.rx + 0.008, rz: calf.rz + 0.008 } }]));
-    const made = renormal({ verts, faces, lines: [] }); made.outline = NO_OUTLINE; made.characterPart = true; trousers.set(key, made); return made; };
+    const made = renormal({ verts, faces, lines: [] }); made.outline = NO_OUTLINE; made.characterPart = true; trousers.set(key, M().packed(made)); return made; };
   // A suit's sleeve end, in the forearm's frame: standing a little proud of the arm over the shirt's cuff, its edge a
   // shade darker. Cached by form, bone and suit.
   const SLEEVE_END = { top: -0.4, end: -0.452, out: 0.01 };
@@ -489,12 +509,12 @@
     const E = SLEEVE_END, r0 = reachOf(near(E.top), 0, 0, 0) + E.out, r1 = reachOf(near(E.end), 0, 0, 0) + E.out;
     band(E.top, E.end, (a, y) => { const r = y === E.top ? r0 : r1; return [Math.sin(a) * r, Math.cos(a) * r]; }, hex(P[0]), 24);
     band(E.end, E.end - 0.001, (a, y) => { const r = y === E.end ? r1 : r1 - E.out - 0.004; return [Math.sin(a) * r, Math.cos(a) * r]; }, hex(P[1]), 24);
-    const made = renormal({ verts, faces, lines: [] }); made.outline = NO_OUTLINE; made.characterPart = true; sleeves.set(key, made); return made; };
+    const made = renormal({ verts, faces, lines: [] }); made.outline = NO_OUTLINE; made.characterPart = true; sleeves.set(key, M().packed(made)); return made; };
   // A suit's tie, modelled on the old box torso's front (its knot at the collar, its blade ending in a point at the
   // bottom of the chest) and wrapped on like a vest. Cached by suit.
   // (`k` a B.C.A. suit's number, or the name of one of the Ember Den's JACKETS)
-  const ties = {}, palette = (k) => typeof k === "number" ? SUITS[k] : JACKETS[k];
-  const tie = (k) => ties[k] || (ties[k] = (() => { const P = palette(k), z = 0.312, d = 0.012, at = (g) => { const V = g.verts; for (let i = 2; i < V.length; i += 3) V[i] += z; return g; };
+  const ties = sources(), palette = (k) => typeof k === "number" ? SUITS[k] : JACKETS[k];
+  const tie = (k) => ties.get(k) || ties.set(k, (() => { const P = palette(k), z = 0.312, d = 0.012, at = (g) => { const V = g.verts; for (let i = 2; i < V.length; i += 3) V[i] += z; return g; };
     return M().merge(at(M().prism([[-0.04, 1.0], [0.04, 1.0], [0.06, 1.065], [-0.06, 1.065]], d * 1.4, P[8])), at(M().prism([[0, 0.37], [0.07, 0.43], [0.04, 1.0], [-0.04, 1.0], [-0.07, 0.43]], 0.004, P[3])),
       // (a lining a little behind the blade, its faces split another way, so a hairline crack where the wrap splits the
       // blade's faces unevenly shows the tie again, never the shirt)
@@ -526,8 +546,8 @@
     panel([[0.351, 0.759], [0.497, 0.776], [0.485, 0.805], [0.351, 0.786]], 0.316, shirt);
     return m.merge(...pieces);
   };
-  const fronts = {};
-  const front = (k) => fronts[k] || (fronts[k] = (() => {
+  const fronts = sources();
+  const front = (k) => fronts.get(k) || fronts.set(k, (() => {
     if (k === "quartet") return tuxedoFacings();
     const P = palette(k), at = (g, z) => { const V = g.verts; for (let i = 2; i < V.length; i += 3) V[i] += z; return g; };
     const side = (pts, s) => s > 0 ? pts : pts.map(([x, y]) => [-x, y]).reverse(), parts = [at(M().prism([[0, 0.37], [0.22, 1.1], [-0.22, 1.1]], 0.006, P[2]), 0.303)];
@@ -660,8 +680,8 @@
     if (k !== "jazz") return fit;
     if (jazzFronts.has(fit)) return jazzFronts.get(fit);
     const [r, g, b] = hex(JACKETS.poker[2]), shirt = hex(JACKETS.jazz[2]);
-    const faces = fit.faces.map(f => f.color[0] === r && f.color[1] === g && f.color[2] === b ? { ...f, color: shirt } : f);
-    const jazz = { ...fit, faces };
+    const faces = facesOf(fit).map(f => f.color[0] === r && f.color[1] === g && f.color[2] === b ? { ...f, color: shirt } : f);
+    const jazz = M().packed({ ...fit, faces });
     jazzFronts.set(fit, jazz);
     return jazz;
   };
@@ -686,7 +706,7 @@
   // a look's form, kept by key so the pose path reads it without making a string (the looks are a few fixed keys)
   const FORMS = new Map();
   const formOf = (key) => { let f = FORMS.get(key); if (f === undefined) FORMS.set(key, f = parse(key).form); return f; };
-  const outfitWelds = new Map();
+  const outfitWelds = sources();
   // A rig of a look, made off the scene: `outlines(r)` (the body's stand-ins) before it is painted, so its painted and
   // clipped copies keep them; `plane(side)` the clip plane a side names.
   const rig = (key, outlines, plane) => { const { form, outfit, side } = parse(key), r = CM().rig(CM().sets.B, form); outlines(r);
@@ -711,39 +731,41 @@
   const dressUp = (r, plane) => { const { form, outfit, side } = parse(r.look); if (!outfit || !PIECES[outfit]) return;
     const p = side ? plane(side) : null;
     PIECES[outfit](r, form, (bone, geometry, leans, below) => { const node = createNode({ geometry: p ? clipped(geometry, p) : geometry }); addChild(bone, node);
-      if (leans !== undefined) { if (!r.leanWear) { r.leanWear = []; r.leanT = 1; } r.leanWear.push({ node, leans, plane: p, below }); } }); };
-  // Which looks' lean fits are made (`form:outfit@t`; the standing ones are made as a rig is dressed). A scene that knows
-  // its gorilla's lean fits it while it builds (`prepareLean`, the dealers'); any other is fitted a piece a task
-  // (BL.buildTasks), never inside a frame, the fit shown meanwhile kept.
-  const leanReady = new Set(), leanAsked = new Set();
+      if (leans !== undefined) { if (!r.leanWear) { r.leanWear = []; r.leanT = 1; } r.leanWear.push({ node, leans, plane: p, below, piece: leans ? r.leanWear.filter((w) => w.leans).length : -1 }); } }); };
+  // The looks' lean fits (`form:outfit@t`; the standing ones are made as a rig is dressed): the pieces themselves, in
+  // LEAN_PIECES' order, so a fit is never called ready once they are gone, or null while they are being made. A scene that
+  // knows its gorilla's lean fits it while it builds (`prepareLean`, the dealers'); any other is fitted a piece a task
+  // (BL.buildTasks), never inside a frame, the fit shown meanwhile kept, and no further once its scene is left.
+  const leanFits = scopedMap();
   const leanKey = (form, outfit, t) => form + ":" + outfit + "@" + t;
-  const fitLean = function* (form, outfit, t, slice) { const pause = BL.buildTasks ? BL.buildTasks.pause : function* () {};
+  const fitLean = function* (form, outfit, t, slice, asked = false) { const key = leanKey(form, outfit, t), fit = [], pause = BL.buildTasks ? BL.buildTasks.pause : function* () {};
     // (sliced, it yields before its first piece: BL.buildTasks.run takes its first step at once, inside the frame asking)
     if (slice) yield* pause(slice);
-    for (const make of LEAN_PIECES[outfit](form)) { make(t); yield* pause(slice); } leanReady.add(leanKey(form, outfit, t)); };
+    for (const make of LEAN_PIECES[outfit](form)) { if (asked && !leanFits.has(key)) return; fit.push(make(t)); yield* pause(slice); }
+    if (!asked || leanFits.has(key)) leanFits.set(key, fit); };
   const prepareLean = (outfit, pitch, form = "ape") => { for (const _ of leanSteps(outfit, pitch, null, form)); };
   const leanSteps = function* (outfit, pitch, slice, form = "ape") { if (!LEAN_PIECES[outfit] || !BL.clankerBody) return; const t = leanOf(BL.clankerBody.stance(pitch));
-    if (t !== 1 && !leanReady.has(leanKey(form, outfit, t))) yield* fitLean(form, outfit, t, slice); };
+    if (t !== 1) yield* fitLean(form, outfit, t, slice); };
   // On a continuous move the dresser can ask for every fit from standing to the deepest lean.
   const leanRangeSteps = function* (outfit, pitch, slice, form = "ape") {
     if (!LEAN_PIECES[outfit] || !BL.clankerBody) return;
     const limit = leanOf(BL.clankerBody.stance(pitch));
     for (const t of LEANS) {
       if (t < limit) break;
-      if (t !== 1 && !leanReady.has(leanKey(form, outfit, t))) yield* fitLean(form, outfit, t, slice);
+      if (t !== 1) yield* fitLean(form, outfit, t, slice);
     }
   };
-  const ready = (r, t) => { if (t === 1) return true; const { form, outfit } = parse(r.look), key = leanKey(form, outfit, t); if (leanReady.has(key)) return true;
-    if (!BL.buildTasks || typeof setTimeout === "undefined") { for (const _ of fitLean(form, outfit, t, null)); return true; }
-    if (!leanAsked.has(key)) { leanAsked.add(key); BL.buildTasks.run(fitLean(form, outfit, t, { until: 0, budget: 8, work: 0 }), null).catch(() => leanAsked.delete(key)); }
-    return false; };
+  const fitted = (r, t) => { const { form, outfit } = parse(r.look), key = leanKey(form, outfit, t), fit = leanFits.get(key); if (fit !== undefined) return fit;
+    if (!BL.buildTasks || typeof setTimeout === "undefined") { for (const _ of fitLean(form, outfit, t, null)); return leanFits.get(key); }
+    leanFits.set(key, null); BL.buildTasks.run(fitLean(form, outfit, t, { until: 0, budget: 8, work: 0 }, true), BL.models.scope()).catch(() => leanFits.delete(key));
+    return null; };
   // The chest's cloth fitted to the stance a rig shows (its torso weld `weld`), changed only once the stance has moved
   // LEAN_SLACK past the fit shown, so a body swaying about a step between two never flickers between them; swapped
   // through the body's `swap`, which keeps a ghost's look over it.
   const lean = (r, weld, swap) => { if (!r || !r.leanWear || weld < 0 || !r.weldGeos) return; const t = weld / (r.weldGeos.length - 1);
-    if (Math.abs(t - r.leanT) < LEAN_SLACK) return; const to = leanOf(t); if (to === r.leanT || !ready(r, to)) return; r.leanT = to;
+    if (Math.abs(t - r.leanT) < LEAN_SLACK) return; const to = leanOf(t); if (to === r.leanT) return; const fit = to === 1 ? null : fitted(r, to); if (to !== 1 && !fit) return; r.leanT = to;
     for (const w of r.leanWear) { if (!w.leans) { w.node.visible = to === 1; continue; } if (w.below !== undefined) { w.node.visible = to > w.below; if (!w.node.visible) continue; }
-      const g = w.leans(to); swap(w.node, w.plane ? clipped(g, w.plane) : g); } };
+      const g = fit ? fit[w.piece] : w.leans(1); swap(w.node, w.plane ? clipped(g, w.plane) : g); } };
 
   // ---- A body's dresser ----
   const qmul = (o, a, b) => { const ax = a[0], ay = a[1], az = a[2], aw = a[3], bx = b[0], by = b[1], bz = b[2], bw = b[3];
@@ -777,9 +799,8 @@
   // An outfit worn for good (`outfit`) made ready a piece a slice (BL.buildTasks), ahead of the first body put in it: the
   // form's meshes painted in it, as the standing fitting rig shows them, and its pieces, so the step that dresses the
   // body (its rig painted, then `dressUp`) only finds them cached. The Ember Den's crowd readies its staff's so.
-  const outfitsReady = new Set();
-  const outfitSteps = function* (name, slice, form = "ape") { const pause = BL.buildTasks ? BL.buildTasks.pause : function* () {}, key = form + ":" + name;
-    if (outfitsReady.has(key)) return; if (!OUTFITS[name]) throw new Error(`clanker-dress: no outfit ${name}`);
+  const outfitSteps = function* (name, slice, form = "ape") { const pause = BL.buildTasks ? BL.buildTasks.pause : function* () {};
+    if (!OUTFITS[name]) throw new Error(`clanker-dress: no outfit ${name}`);
     const r = ref(form), stack = [r.root]; yield* pause(slice);
     while (stack.length) { const n = stack.pop(); for (const c of n.children) stack.push(c); const region = n.geometry && n !== r.sleeveNode ? regionOf(r, n) : null;
       if (region) { painted(n.geometry, region, name, false, form); yield* pause(slice); } }
@@ -791,8 +812,7 @@
       for (const make of LEAN_PIECES[name](form)) { make(1); yield* pause(slice); }
       for (const bone of ["legR", "legL", "shinR", "shinL"]) { trouser(form, bone, k); yield* pause(slice); }
       if (jacket) { suitBelt(form, k, P); yield* pause(slice); for (const bone of FORES) { sleeve(form, bone, k); yield* pause(slice); } } }
-    else if (PIECES[name]) PIECES[name](ref(form), form, () => {});
-    outfitsReady.add(key); };
+    else if (PIECES[name]) PIECES[name](ref(form), form, () => {}); };
   // How far either side of a veil's plane a body reaches (m): at a run its arms 1.64 ahead of its root, its legs 0.44
   // behind, with a margin.
   const STRADDLE = 1.8;
@@ -879,16 +899,22 @@
     // ahead of the fist), the die clasped under the hanging fist. The item's own transform is the driver's (its
     // collision envelope reads it), so its holder takes the difference: holder × item = where it is drawn.
     const placeItem = (r, item, geo, die) => { const K = host.K, s = 1 / (host.scale() * K), grip = Number.isFinite(geo.labGripY) ? geo.labGripY : boundsOf(geo).max[1] * 0.85;
-      // the drawn turn in the fist's frame (qc) and the point of the item at the fist's grip (pa, item units)
-      if (die) { qc[0] = qc[1] = qc[2] = 0; qc[3] = 1; pa[0] = 0; pa[1] = grip; pa[2] = 0; }
-      else { turnOf(r.foreL, r, qb, chain); qc[0] = -qb[0]; qc[1] = -qb[1]; qc[2] = -qb[2]; qc[3] = qb[3];
-        const inspect = state.labWork === "carry" ? 1 - Math.max(state.labReach || 0, state.labRoll || 0) : 0;
-        if (inspect > 0) { const a = Math.sin(state.labPhase * 2.1) * 0.055 * inspect, b = Math.sin(state.labPhase * 1.7) * 0.16 * inspect;
-          qa[0] = Math.sin(a / 2); qa[1] = 0; qa[2] = 0; qa[3] = Math.cos(a / 2); qmul(qc, qc, qa); qa[0] = 0; qa[1] = Math.sin(b / 2); qa[3] = Math.cos(b / 2); qmul(qc, qc, qa); }
-        if (geo.labKind === "beaker") { const bb = boundsOf(geo); pa[0] = 0; pa[1] = bb.max[1] - 0.08; pa[2] = -(bb.max[0] - 0.02); } else { pa[0] = 0; pa[1] = grip; pa[2] = 0; } }
-      // where the item's origin is drawn in the fist's frame: the grip at the fist (its middle; a die's top in the curl)
-      qrot(pb, qc, pa[0] * s, pa[1] * s, pa[2] * s);
-      const fy = die ? FIST.bottom + 0.05 : FIST.y; pb[0] = -pb[0]; pb[1] = fy - pb[1]; pb[2] = FIST.z - pb[2];
+      // The drawn turn in the fist's frame (qc) and the vector from the item's base to the grip (pb).
+      turnOf(r.foreL, r, qb, chain); qc[0] = -qb[0]; qc[1] = -qb[1]; qc[2] = -qb[2]; qc[3] = qb[3];
+      const inspect = state.labWork === "carry" ? 1 - Math.max(state.labReach || 0, state.labRoll || 0) : 0;
+      if (inspect > 0) { const a = Math.sin(state.labPhase * (die ? 7.5 : 2.1)) * (die ? 0.32 : 0.055) * inspect, b = Math.sin(state.labPhase * 1.7) * 0.16 * inspect;
+        qa[0] = Math.sin(a / 2); qa[1] = 0; qa[2] = 0; qa[3] = Math.cos(a / 2); qmul(qc, qc, qa); qa[0] = 0; qa[1] = Math.sin(b / 2); qa[3] = Math.cos(b / 2); qmul(qc, qc, qa); }
+      // Grip the near rim of the beaker. Keep the die under the palm even with the arm extended.
+      if (die) {
+        // The bench die rolls about its centre, while the node's origin is on its original base.
+        // Preserve its landed face when the glove closes on top, whichever face that was.
+        const half = grip * 0.5 * s;
+        qrot(pb, qc, 0, half + 0.1 * s, 0);
+        qmul(qc, qc, item.labRestTurn);
+        qrot(pa, qc, 0, half, 0);
+        pb[0] += pa[0]; pb[1] += pa[1]; pb[2] += pa[2];
+      } else qrot(pb, qc, 0, grip * s, (geo.labGripZ || 0) * s);
+      pb[0] = -pb[0]; pb[1] = FIST.y - pb[1]; pb[2] = FIST.z - pb[2];
       // holder = drawn × item⁻¹, its scale 1 / K so the item keeps its own (world) size
       const iq = item.quaternion || ID, ip = item.position, k = 1 / K, hq = holder.quaternion; qa[0] = -iq[0]; qa[1] = -iq[1]; qa[2] = -iq[2]; qa[3] = iq[3]; qmul(hq, qc, qa);
       qrot(pa, hq, ip.x * k, ip.y * k, ip.z * k); holder.position.x = pb[0] - pa[0]; holder.position.y = pb[1] - pa[1]; holder.position.z = pb[2] - pa[2];
@@ -928,5 +954,5 @@
   const box = (form, bone) => boundsOf(ref(form)[bone].geometry);
   // An unclipped look's rig with its pieces on, off any body (the suite's reflection check).
   const look = (key, outlines) => { const r = rig(key, outlines, () => null); dressUp(r, () => null); return r; };
-  BL.clankerDress = { attach, look, print, prepareNow, prepareSteps, prepareLean, leanSteps, leanRangeSteps, outfitSteps, FACE, OUTFITS, SUITS, jacketColor: (name) => JACKETS[name][0], FIST, painted, clipped, wrap, belt, tie, front, labKit, zipper, visor, hatFit, surface, ref, box, formOf };
+  BL.clankerDress = { attach, look, lean, print, prepareNow, prepareSteps, prepareLean, leanSteps, leanRangeSteps, outfitSteps, FACE, OUTFITS, SUITS, jacketColor: (name) => JACKETS[name][0], FIST, painted, clipped, wrap, belt, tie, front, labKit, zipper, visor, hatFit, surface, ref, box, formOf };
 })();

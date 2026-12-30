@@ -493,9 +493,9 @@ milestone 8, L1 and L3 draw at the same rate and L2 faster (each spire one mesh 
   over 2.4 s from its next beat and brings the new one in over 1.6 s once that fade is 85%
   through. The dock plays the level last
   played (saved at each run's start as `game.state.cloudHopper.last`).
-- **Haze on the moon.** *Built.* Where low haze, daylight or cloud stands in front of the
-  moon, its disc's edge and terminator soften and its markings flatten, rather than only
-  dimming (WebGL in the sky shader; Canvas 2D with a blur picked from a fixed set).
+- **Haze on the moon.** *Built.* Low haze, daylight and cloud reduce the moon's contrast.
+  WebGL softens the rim slightly and keeps the relief along the terminator. Canvas 2D
+  picks a light blur from a fixed set.
 
 ## 5. Unlocks, selection, scores and ghosts
 
@@ -627,7 +627,7 @@ it touches.
 | 2 | Lifetime classes, closed-form schedule with warnings, smooth drift, safety spine, neighbour spacing, `solidLeft`/`phase` | `cloud-hopper-course.js`, `test/run.mjs` (drift and schedule rules) |
 | 3 | Warning pulse and cue, simpler rider carry, pickups on permanent clouds | `cloud-hopper.js`, `cloud-hopper-audio.js`, `cloud-hopper-hud.js` (guide card wording) |
 | 4 | Level data module and course scaled by level | new `cloud-hopper-levels.js` (pure data, loadable in Node, loaded before the course), `cloud-hopper-course.js`, `cloud-hopper.js`, `src/index.html` (script tag), `scene-hub.js` (bound, camera far) |
-| 5 | Unlocks, level selector, result actions | `game.js`, `cloud-hopper-hud.js`, `cloud-hopper.js`, `src/style.css` |
+| 5 | Unlocks, level selector, result actions | `game.js`, `cloud-hopper-hud.js`, `cloud-hopper.js`, `src/cloud-hopper.css` |
 | 6 | Sessions and ghosts per level | `cloud-hopper.js`, `cloud-hopper-ghost.js`, `cloud-hopper-hud.js` |
 | 7 | Shared boards per level, legacy board retired | `highscore-rules.js`, `worker/migrations/0005_cloud_hopper_levels.sql`, `worker/test/highscores.test.mjs`, `docs/highscores.md`, `cloud-hopper-hud.js` |
 | 8 | Environments for L1–L3 | `scene-hub.js` (presets), new `cloud-hopper-sky.js` (decor), `cloud-hopper-models.js` (night variants, previews) |

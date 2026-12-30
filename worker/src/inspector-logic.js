@@ -2,7 +2,7 @@
 // becomes an object's row and log lines, and when rows go stale or are dropped.
 
 export const CLASSES = ["Room", "GameHost", "Worker", "Audience"];
-export const KINDS = ["wake-lost", "join", "full", "leave", "hold", "resume", "zone", "visible", "host", "back", "kick",
+export const KINDS = ["wake-lost", "join", "move", "full", "leave", "hold", "resume", "zone", "visible", "host", "back", "kick",
   "voice-fail", "voice-refused", "voice-restart", "limited", "dropped", "error"];
 // Statuses that mean someone is there: a row that says so and then goes quiet this long is marked stale. The room
 // sweeps once a minute while anyone is in it, so five minutes without a word means it stopped answering.
@@ -58,7 +58,7 @@ export const keyOf = (r) => `${r.cls}:${r.name}`;
 // Only an enabled staging venue supplies seats.venue. Its single Room can
 // exceed the generic 64-item array bound. Copy the established player fields
 // explicitly so a large list cannot smuggle extra keys or nested objects.
-const publicRooms = new Set(["emberden-aquarium", "emberden-casino", "timechain-sphere", "dsb-studio", "arcade"]);
+const publicRooms = new Set(["emberden-aquarium", "emberden-casino", "timechain-sphere", "dsb-studio", "arcade", "island-hq"]);
 function venueRows(list, state) {
   const n = state.players, cap = state.maxPlayers;
   if (!Number.isInteger(n) || !Number.isInteger(cap) || cap < 32 || cap > 1000 ||
@@ -69,9 +69,10 @@ function venueRows(list, state) {
         typeof p.login !== "string" || typeof p.zone !== "string" || !finite(p.since) || !finite(p.heard))
       return undefined;
     seen.add(p.id);
-    rows.push({ id: p.id, login: str(p.login, 40), zone: str(p.zone, 96), held: !!p.held,
+    rows.push({ id: p.id, login: str(p.login, 40), zone: str(p.zone, 96), place: str(p.place, 96), held: !!p.held,
       body: str(p.body, 80) || null, hub: !!p.hub, visible: !!p.visible, since: p.since,
-      heard: p.heard, voice: str(p.voice, 12), muted: !!p.muted, pulled: finite(p.pulled) ? p.pulled : 0, host: !!p.host });
+      heard: p.heard, voice: str(p.voice, 12), muted: !!p.muted, pulled: finite(p.pulled) ? p.pulled : 0, host: !!p.host,
+      home: str(p.home, 16) || null, linked: !!p.linked, here: finite(p.here) ? p.here : 0, across: finite(p.across) ? p.across : 0 });
   }
   return rows;
 }

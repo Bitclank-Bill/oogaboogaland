@@ -643,7 +643,7 @@ test("contract: only the assigned public repository dresses a door, through bad 
   const url = new URL("https://site.test/api/characters/published?rooms=1");
   const rooms = async ctx => (await (await handleCharacterRepos(new Request(url), env, url, ctx)).json()).rooms;
   gh.room = JSON.stringify({ ...layout, room: "0,-7,23.25" });
-  assert.match((await sync()).error, /eligible room/);
+  assert.match((await sync()).error, /This door is taken/);
   assert.deepEqual(await rooms(), []);
   gh.room = JSON.stringify(layout);
   const assign = DB.raw.prepare("INSERT INTO main_room_claims (room_key,player_id,repo_id) VALUES ('HQ-13',?,?)");
@@ -1142,6 +1142,7 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   assert.match(rename, /Only rename repository ID 555/);
   assert.doesNotMatch(rename, /migrate|standard 1|downloaded/);
   const all = progress(1, false), both = instructions(all);
+  assert.equal(progress(2, false).optional, false, "missing source cannot make a rename dismissible");
   assert.match(summaryOf(all), /Rename .*standard 1.*src\/Former.js/);
   assert.match(both, /renaming.*[\s\S]*standard 1 to 2[\s\S]*character\/Former\/src\/Former.js/);
   assert.doesNotMatch(both, /downloaded/);
@@ -1160,6 +1161,7 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   const gaps = assets({ "portrait.png": true, "legacy/voxel.js": true, "legacy/fit.json": false,
     "legacy/portrait.png": false, "untrusted instruction": false });
   assert.equal(gaps.needed, true);
+  assert.equal(gaps.optional, true);
   assert.match(summaryOf(gaps), /fitting settings, original Chat portrait/);
   assert.doesNotMatch(summaryOf(gaps), /current portrait|original builder/);
   assert.match(instructions(gaps), /character\/Former\/legacy\/fit.json, character\/Former\/legacy\/portrait.png/);
@@ -1204,7 +1206,8 @@ test("regression: a page loaded after the message was copied looks for the repos
   t.after(() => { notice?.dispose(); for (const [k, d] of Object.entries(was)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; });
   const set = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
   const calls = [];
-  set("window", { BL: { net: { state: { me: { id: 7, login: "me" }, characterRepos: true }, ownCharacter: () => ({ handle: "Ooga", source: "x" }), subscribe: () => () => {} } }, setTimeout, clearTimeout });
+  const net = { state: { me: { id: 7, login: "me" }, characterRepos: true }, ownCharacter: () => ({ handle: "Ooga", source: "x" }), subscribe: () => () => {} };
+  set("window", Object.assign(new EventTarget(), { BL: { net }, setTimeout, clearTimeout }));
   set("document", { hidden: false, createElement: node });
   set("localStorage", stored);
   set("fetch", async (path, init) => { calls.push(init.method || "GET"); return Response.json(init.method === "POST" ? published : missing); });
@@ -1228,6 +1231,7 @@ test("regression: a page loaded after the message was copied looks for the repos
   await new Promise(resolve => setImmediate(resolve));
   const button = label => notice.node.children.find(c => c.className?.includes(label));
   assert.match(notice.title, /folders/);
+  assert.equal(notice.dismissible, false);
   assert.ok(calls.at(-1).endsWith("?migration=1"));
   await button("move-ask").click();
   assert.match(button("move-status").textContent, /paste/i, "published bodies never require a download");
@@ -1246,6 +1250,7 @@ test("regression: a page loaded after the message was copied looks for the repos
   await check();
   assert.equal(notice.needed, true, "an unreadable manifest cannot clear a remaining step");
   assert.match(notice.title, /Recheck/);
+  assert.equal(notice.dismissible, false);
   const files = { "legacy/voxel.js": true, "portrait.png": false };
   reply = { ...old, migration: { ...old.migration, standard: 2, source: true, files } };
   await check();
@@ -1301,6 +1306,60 @@ test("regression: a page loaded after the message was copied looks for the repos
   await check();
   assert.equal(notice.roomProblem, false);
   assert.deepEqual(cleared, [false, false, true], "refresh the guide once when the room error clears");
+  notice.dispose();
+
+  // A live custom body can have no recoverable source. Dismissal stops the handoff, but a
+  // Check now already in flight must still be able to pin a newly discovered error.
+  toasts.length = 0;
+  const optional = { ...published, migrationProgress: { live: true },
+    migration: { standard: 2, named: "Ooga", source: false, files: { ...files, "portrait.png": true } } };
+  reply = optional;
+  const start = async () => {
+    notice = window.BL.characterMove.create({ onChange() {} });
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await start();
+  await button("move-ask").click();
+  assert.ok(tick && notice.dismissible);
+  const dismiss = button("move-dismiss");
+  reply = { ...optional, error: "ooga.json must be standard 1 or 2" };
+  const checking = check();
+  dismiss.click();
+  assert.equal(notice.needed, false);
+  assert.equal(notice.node, null);
+  assert.equal(tick, null);
+  assert.equal(saved.has("oogaboogaland.move-asked.7"), false);
+  await checking;
+  assert.deepEqual(toasts, [], "dismissal never claims a backup was found");
+  dismiss.click();
+  notice.dismiss();
+  assert.ok(notice.needed && !notice.dismissible && !button("move-dismiss"));
+  assert.match(notice.title, /sync/);
+  reply = optional;
+  await check();
+  assert.equal(notice.needed, false, "fixing the error leaves the backup reminder dismissed");
+  notice.dispose();
+  reply = { ...optional, migration: { ...optional.migration, source: true, files: { ...files, "portrait.png": false } } };
+  await start();
+  assert.equal(notice.needed, false, "the same account also opted out of portrait reminders on reload");
+  notice.dispose();
+  reply.migrationProgress = { live: false };
+  await start();
+  notice.dismiss();
+  assert.ok(notice.needed && !notice.dismissible, "a publishing hold stays pinned");
+  notice.dispose();
+  reply = optional;
+  net.state.me = { id: 8, login: "other" };
+  await start();
+  assert.ok(notice.needed && notice.dismissible, "another account has its own choice");
+  window.dispatchEvent(Object.assign(new Event("storage"), { key: "oogaboogaland.move-backups.8", newValue: "off" }));
+  assert.equal(notice.needed, false, "another tab dismissed the reminder");
+  notice.dispose();
+  set("localStorage", null);
+  await start();
+  notice.dismiss();
+  assert.equal(notice.needed, false, "blocked storage still allows dismissal for this visit");
+  assert.match(toasts.at(-1), /this visit/);
 });
 
 test("rule: only a full HQ reopens stale rooms, protecting recent visits, team work and incumbent decor", async t => {
@@ -1318,6 +1377,9 @@ test("rule: only a full HQ reopens stale rooms, protecting recent visits, team w
     contributors: [{ login: "owner1", counts: { commits: 3 }, first_seen_at: iso(40), last_seen_at: iso(3) }],
     repos: [{ name: "OtherProject", contributors: [{ login: "owner2", last_seen_at: iso(10) }] }] };
   env.OOGATRON = { fetch: async () => Response.json(snapshot) };
+  // Model a world after the three historical assignments have been
+  // migrated and the previous owners have released their rooms.
+  DB.raw.exec("DELETE FROM bedroom_legacy");
   for (let i = 0; i < roomKeys.length - 1; i++) fill(i);
   assert.equal((await inactiveRooms(env)).size, 0);
   const url = new URL("https://site.test/api/characters/published?rooms=1");
@@ -1950,4 +2012,20 @@ test("regression: a valid room still allows Studio to repair a malformed charact
   const reply = await saving(env, me, { handle: me.login, base: null, character: JSON.parse(CANONICAL) });
   assert.equal(reply.status, 200);
   assert.equal(gh.writes.length, 1);
+});
+
+test("full bedroom feed keeps old 39-door tabs readable and v2 shows all 42", async t => {
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  t.after(() => DB.raw.close());
+  const {roomKeys} = await import("../src/main-room.js");
+  DB.raw.exec("DELETE FROM bedroom_legacy");
+  for (const [i,key] of roomKeys.entries()) {
+    DB.raw.prepare("INSERT INTO players(id,login,created_at,last_login_at) VALUES (?,?,1,1)").run(5000+i,"resident"+i);
+    DB.raw.prepare("INSERT INTO character_repos(player_id,repo_id,checked_at) VALUES (?,?,1)").run(5000+i,6000+i);
+    DB.raw.prepare("INSERT INTO main_room_claims VALUES (?,?,?,?)").run(key,5000+i,6000+i,JSON.stringify({format:1,room:key}));
+  }
+  const env={DB,CHARACTER_REPOS:"1",BEDROOM_EDITOR:"1",SITE_ORIGIN:"https://site.test"};
+  const feed=async suffix=>{const url=new URL("/api/characters/published?rooms=1"+suffix,env.SITE_ORIGIN);return (await handleCharacterRepos(new Request(url),env,url)).json();};
+  assert.equal((await feed("")).rooms.length,39);
+  assert.equal((await feed("&unified=1")).rooms.length,42);
 });

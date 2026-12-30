@@ -281,7 +281,17 @@
         ctx.restore();
       }
     };
+    // The full-size layers go after REST_S seconds with nothing to cover; the next use sizes them again.
+    const REST_S = 10;
+    let quiet = 0;
+    const dropBuffers = () => {
+      width = mask.width = rim.width = concealed.width = concealedRim.width = visible.width = apertureMask.width = wallLayer.width = 0;
+      height = mask.height = rim.height = concealed.height = concealedRim.height = visible.height = apertureMask.height = wallLayer.height = 0;
+      wallCached = false;
+      actorDepth = new Float32Array(0); actorColumns = new Int32Array(0);
+    };
     const ensureBuffers = (w, h) => {
+      quiet = 0;
       const nextScale = Math.min(1, 1024 / Math.max(w, h));
       const nextW = Math.max(1, Math.ceil(w * nextScale)), nextH = Math.max(1, Math.ceil(h * nextScale));
       if (nextW !== width || nextH !== height) {
@@ -420,7 +430,7 @@
       for (let item = 0; item < size; item++) {
         const structure = structures ? structures[item] : guides.structure;
         if (!(structure.surfaceWholeActive || structure.surfaceActive)) continue;
-        const surface = structure.surface;
+        const values = structure.surfaceValues, codes = structure.surfaceCodes;
         for (let at = 0; at < structure.surfaceCount * 9; at += 9) {
           const group = structure.surfaceGroups[at / 9];
           const whole = structure.surfaceWholePhases ? structure.surfaceWholePhases[group] : structure.surfacePhases[group];
@@ -428,7 +438,7 @@
           const phase = rockOnly ? whole * (structure.surfaceSections ? structure.surfaceSections[group] : 1) : structure.surfacePhases[group];
           if (whole <= 0) continue;
           for (let n = 0; n < 3; n++) {
-            const i = at + n * 3, x = surface[i], y = surface[i + 1], z = surface[i + 2];
+            const i = at + n * 3, x = values[codes[i]], y = values[codes[i + 1]], z = values[codes[i + 2]];
             triangle[n * 3] = view[0] * x + view[4] * y + view[8] * z + view[12];
             triangle[n * 3 + 1] = view[1] * x + view[5] * y + view[9] * z + view[13];
             triangle[n * 3 + 2] = view[2] * x + view[6] * y + view[10] * z + view[14];
@@ -503,7 +513,7 @@
           for (let at = 0; at < structure.surfaceCount * 9; at += 9) {
             const group = structure.surfaceGroups[at / 9], whole = structure.surfaceWholePhases ? structure.surfaceWholePhases[group] : structure.surfacePhases[group];
             if (!structure.surfaceAperture[group] || whole <= 0) continue;
-            const cut = structure.apertures.clip(aperture, structure.surface, at);
+            const cut = structure.apertures.clip(aperture, structure.surfaceValues, structure.surfaceCodes, at);
             if (cut.count) appendApertureMask(cut.points, cut.count);
           }
           if (apertureBatch) { apertureCtx.fill(); apertureCtx.stroke(); }
@@ -820,6 +830,8 @@
       for (const child of node.children) drawNode(child);
     };
     const draw = (camera, actor, touchesRock, occluded, solidAt, materialAt, guides = null, dt = 1 / 60, contrast = 0, effect = null, actorVisibleAt = null, actorOutsideCover = false, preparedCap = null) => {
+      quiet += Math.max(0, dt);
+      if (width && quiet > REST_S) dropBuffers();
       state.contrast = cueContrast = Math.max(0, Math.min(1, contrast));
       glyphMaterial = effect;
       if (glyphMaterial) glyphTime = glyphMaterial.time;

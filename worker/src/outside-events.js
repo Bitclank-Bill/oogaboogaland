@@ -1,11 +1,14 @@
 // Ephemeral public actions between numbered island Rooms. The local message handler
 // already checked identity, payload, zone and rate. No private chat, table, suite,
 // NPC frame, hit, account secret, audience or durable write crosses this path.
+import { linkedZone } from "./linked-zones.js";
 import { multiplayerRuntime } from "./multiplayer-runtime.js";
-const LIMIT = 64, LIFETIME = 2000;
+import { OUTSIDE, seenTogether } from "./protocol.js";
+// A home holds up to 64 players (`HOME_SEATS`), and `to` names each by id and generation.
+const LIMIT = 64, HOME = 64, LIFETIME = 2000;
 const active = room => multiplayerRuntime(room.env) && room.env.INTERACTION_PILOT === "1" &&
   !!room.islandName && !room.copy && !!room.motion;
-const eligible = (room, p) => p && p.body && p.zone === "outside" && !p.suite && !p.pokerVoice &&
+const eligible = (room, p) => p && p.body && linkedZone(p.zone, room.env) && !p.suite && !p.pokerVoice &&
   !p.held && !p.travel && !p.cabinet && room.motion.assignment(p);
 const cue = (id, m) => {
   if (m.t === "react") return { t: "react", id, e: m.e };
@@ -21,15 +24,15 @@ export function receiveOutside(room, events) {
   let sent = 0;
   const now = Date.now();
   for (const event of events) {
-    const { actor, generation, to, at } = event;
-    if (at > now + 1000 || now - at >= LIFETIME || !Array.isArray(to) || to.length > 64) continue;
+    const { actor, generation, to, at, zone = OUTSIDE } = event;
+    if (at > now + 1000 || now - at >= LIFETIME || !Array.isArray(to) || to.length > 2 * HOME) continue;
     const message = cue(actor, event.message);
     if (!message) continue;
     const text = JSON.stringify(message);
     for (let i = 0; i < to.length; i += 2) {
       const p = room.players.get(to[i]), lease = eligible(room, p);
       if (!lease || lease.generation !== to[i + 1] || p.pm.blocked.includes(actor) ||
-          !room.motion.sees(p, actor, generation)) continue;
+          !seenTogether(p.zone, zone) || !room.motion.sees(p, actor, generation)) continue;
       room.send(p.ws, text);
       sent++;
     }
@@ -63,6 +66,8 @@ async function flush(room, state) {
       }
     }
     if (!packets.size) return;
+    // One message on the home's socket to the props room, which passes each home its own (#1485). Shut, call each.
+    if (room.islandRelay?.post("events", [...packets])) return;
     const calls = [];
     for (const [home, events] of packets)
       calls.push(room.env.ROOM.getByName("island:" + home).outsideEvents(events));
@@ -87,6 +92,6 @@ export function shareOutside(room, p, msg) {
   const state = room.publicEvents ||= { pending: [], busy: false };
   // Reserve sixteen slots for public lines even in a burst of cosmetics.
   if (state.pending.length >= (msg.t === "chat" ? LIMIT : LIMIT - 16)) return;
-  state.pending.push({ actor: p.id, generation: lease.generation, at: Date.now(), message });
+  state.pending.push({ actor: p.id, generation: lease.generation, zone: p.zone, at: Date.now(), message });
   if (!state.busy) start(room, state);
 }

@@ -6,8 +6,14 @@ until the pilot is enabled. Existing settings, door assignments and the
 
 ## Publication pilot
 
-The Worker switch `PERSONAL_ROOM_ART=1` is off by default. It requires
-bedroom editing, access, privacy and interiors. No deployment sets it here.
+The Worker switch `PERSONAL_ROOM_ART=1` requires bedroom editing, access,
+privacy and interiors. Staging requests it for the hosted pilot; production remains off until a
+separately verified activation. The migration or a merge alone does not activate it. Use an isolated staging window and verify the matched Worker,
+client and hosted acceptance before the first production rollout. Setting it
+to 0 disables artwork without taking away a bedroom claim or private layouts.
+Imported historical assignments retain their previous tenure until relinquished;
+new claims follow the normal inactivity rule. Existing open tabs retain the
+39-door reading; reload to see all 42 doors.
 For a disposable pilot account on an enabled Worker, use the following steps.
 
 1. Claim a permanent eligible bedroom with the existing standard 2
@@ -17,9 +23,12 @@ For a disposable pilot account on an enabled Worker, use the following steps.
    `node scripts/room-format.mjs --portable /path/to/room-data.json`,
    then use the destination preview below. Publication checks the full
    boundary and the shortest eligible entry, even for an upstairs room.
-   Both the submitted and normalized JSON must fit 96 KiB. The pilot
-   allows 32 nodes, 24 meshes and 8,000 instanced triangles. All picture,
-   vertex, face, motion and interaction checks still apply.
+   Both the submitted and normalized JSON must fit 128 KiB. You can
+   place up to 48 parts (nodes) using up to 24 meshes. Each placement
+   counts toward the 8,000-triangle limit, even when parts share a mesh.
+   All picture, vertex, face, motion and interaction checks still apply.
+   Wait for the updated Worker and page before publishing larger designs.
+   Older tabs may show the standard room until you reload.
 3. Keep your existing Home settings. Append one separate variation to
    `layouts` in `main-room/room.json`. For example, an existing claim with
    an empty Home might use this file.
@@ -47,8 +56,8 @@ The WebGL visitor loads only nearby art for the visible revision. The
 standard room remains while loading or when the bytes fail validation.
 Static meshes, picture surfaces, day and night brightness and decorative
 sway use the shared preview code. Reduced motion disables sway. An admitted
-visitor can use Space or the existing touch action button near a turn or
-feed anchor. Both effects stay on that visitor’s device. The room lock
+visitor can use Space or the existing touch action button near a seat, turn
+or feed anchor. Turning and feeding stay on that visitor’s device. The room lock
 governs admission. No artwork can install a collision mesh, send messages,
 start media or change another player’s state.
 Selected artwork is public, just like the owner’s public source repository.
@@ -70,6 +79,7 @@ npm run build:worker-data
 npm run build
 node --test worker/test/character-repos.test.mjs worker/test/open-joining.test.mjs worker/test/revision-moderators.test.mjs
 node test/room-art-pilot.mjs /path/to/room-data.json
+node test/room-seat-pilot.mjs
 ```
 
 The Worker checks use isolated accounts and storage. They exercise private
@@ -81,8 +91,18 @@ the design during a delayed download. Neither door needs to be vacant online.
 
 For a file with a feed anchor, the rehearsal also checks the bedroom prompt,
 the two-second response, cooldown and rejection of stale actions after an
-update. Run `node --test worker/test/room-format.test.mjs` to check blocked
-turns, lost admission, local seating and the ineligible online seat case.
+update. Run `node --test worker/test/room-format.test.mjs worker/test/bedroom-interiors.test.mjs`
+to check blocked turns, lost admission, competing visitors and late grants.
+
+The seat rehearsal starts two offline Chrome sessions with a disposable
+database and a single low bench. It relays page poses and chair requests
+to the Worker handlers at HQ 13 and B1-10. It checks exclusive occupancy,
+deletion of an earlier saved layout, standing, transfer and withdrawal.
+It compares each sitter’s hip height and leg pose on both pages while
+seated and again after standing or withdrawal. The second page uses
+a phone viewport and reduced motion. The rehearsal
+supplies admission and relays messages locally. Hosted access, socket
+timing and physical touch still need the checks below.
 
 The editor compares one camera and canvas with the artwork hidden and
 shown. Each measurement omits five warm-up draws and reports the median
@@ -100,8 +120,15 @@ above. Confirm another visitor sees each accepted revision without reloading,
 a rejected push leaves the last good view intact and quarantine hides the
 art before trying rollback. Check a physical phone while approaching the
 door, entering, walking to the bed and exiting with reduced motion on and off.
-Try TURN and FEED with Space and touch. Check that another visitor sees
-neither effect, a person in the swept area blocks a turn, a revoked visit
+Compare the actual floor with the intended artwork. Check the owner's
+SLEEP and wake with the bed available; verify that visitors follow the
+shared bed rules (only the owner's Ooga may sleep in their claimed room).
+Have two admitted players try SIT on the same low seat. Only one should
+sit. Check the pose from both pages, delete an earlier saved layout and
+confirm the sitter stays. Stand, switch places and check that replacing
+the art or losing admission releases the chair. Try SIT, TURN and FEED
+with Space and touch. Check that another visitor sees
+neither local effect, a person in the swept area blocks a turn, a revoked visit
 offers no further actions and existing room controls still work.
 
 Withdraw the variation, confirm the old artwork is unavailable, release the
@@ -139,9 +166,9 @@ These checks grant no live activation.
 The current schema and clearance checks remain the contract for submitted
 data until these capabilities are implemented and reviewed. Use the
 existing checks to prepare a detached preview. Do not weaken a check or
-publish a new asset just to make a prototype pass. Keep reserved rooms
-out of ordinary claims; a successful preview in a different shell is not
-proof of fit in a reserved room or permission to claim it. Check the
+publish a new asset just to make a prototype pass. A successful preview in
+a different shell is not proof of fit in your assigned room or permission
+to claim someone else's door. Check the
 actual destination and test walking and occupancy separately from render
 success.
 
@@ -174,6 +201,13 @@ The tool reads the door from the built island and checks it against the
 Worker's eligible bedrooms. It uses the plain shell and default bed. It
 does not look up who owns the room or load anyone's live furnishings.
 
+The editor and local interior previews use the island’s dark rock floor
+under custom artwork, including at the doorway. A regular preset preview
+keeps its wooden boards. For a different look, use the flat, visual-only
+floor art described below. Keep the shared floor level, collision and
+walking area unchanged.
+Check the actual in-game appearance separately from the editor.
+
 - `scripts/room-geometry.mjs` checks all transformed vertices, even those
   hidden or unused, against the room. It limits the sum of vertex and
   index counts across instances to 400,000. It checks each face and the
@@ -186,7 +220,7 @@ does not look up who owns the room or load anyone's live furnishings.
 - On a clear result, `scripts/room-canvas.mjs` draws the design in the
   same detached editor as the existing layout preview. Compare
   `day.png` and `night.png` for the two part brightness settings under
-  fixed editor lighting. Water stays still. For a turning part, check
+  fixed editor lighting with any room lights at full strength. Water stays still. For a turning part, check
   `turn-half.png` and `turn.png`. Each `seat-<id>.png` shows a generic
   Ooga on one anchor. `feed.png` shows the local response after one second.
   `motion.png` samples the first decoration at a quarter of its period.
@@ -198,10 +232,10 @@ cutting the view cannot clear a geometry flag or reduce the checked cost.
 
 For a short silent clip, use `--animate` to record just the detached
 editor canvas to `actions.webm` in Chrome. It shows the first seat, all
-turns, local feeding and decorative movement together. No microphone,
+turns, local feeding, decorative movement and flickering lights together. No microphone,
 camera or screen capture is requested. For reduced motion use
 `--reduced-motion` instead. This omits the clip, intermediate angle and
-decorative sway. The final turned view and a static feed response remain.
+decorative sway and flicker. The final turned view and a static feed response remain.
 
 ```sh
 node scripts/interior-preview.mjs --animate HQ-13 /path/to/room-data.json untracked/actions
@@ -217,7 +251,7 @@ access or activates a room.
 
 Use `format` equal to `"obl-interior-1"`, a plain `name` (1–64 UTF-16
 units), `frame`, `pictures`, `geometries`, `nodes` and `interactions`.
-Only `bed` and `motions` are optional. Unknown fields fail. Use empty lists for absent
+The optional fields are `bed`, `motions` and `lights`. Unknown fields fail. Use empty lists for absent
 pictures and interactions. These limits are for prototype review, not
 production entitlements.
 
@@ -233,6 +267,30 @@ production entitlements.
   the matching byte array, row major, top first.
 - Arrays below and pixel bytes use canonical padded base64, little-endian.
   All indices start at zero. Numbers must be finite.
+
+### Optional lossless packing
+
+Keep the editable `obl-interior-1` file. To make a smaller publication
+copy, give the packer a new output path. It never overwrites a file.
+
+```sh
+node scripts/room-format.mjs --pack study.json room-data.json
+node scripts/room-format.mjs --portable room-data.json
+```
+
+Use the resulting file for both preview and publication. Compare the
+reported sizes. Plain JSON can be smaller for a tiny room. The packed
+format is `obl-interior-pack-1`. Its `geometries` field is canonical base64
+of the Ooga packer's output for an object containing just the geometry
+list. Everything else stays readable, including the seat anchors.
+
+Both publication size checks apply to the complete JSON, including base64.
+The digest names its normalized bytes. The reader bounds mesh counts
+before allocating arrays, caps the expanded document at 2 MiB, and checks
+the same geometry, instances and swept clearances as for plain rooms.
+Packing never rounds coordinates or changes the triangle budget.
+A tab opened before support for packed rooms or new materials and lights
+may show the standard shell instead. Reload the page after the update.
 
 ### Meshes
 
@@ -251,6 +309,43 @@ Optional material hints are boolean `smooth`, `castShadow`, `water`,
 `glass` from 0 to 1, `beam` from 0 to 8, and `picture`. A picture has
 an `image` index, a `rect` array of x, y, positive width and positive
 height (each within ±16), and optional `add` from 0 to 1.
+
+### Surface finishes and lights
+
+A mesh may include `materials`, a base64 Uint8 array with one ID per
+face in the same order as `sizes`. Omit it to keep the original shading.
+The WebGL shader adds a pattern in mesh space over the face colour.
+The grain follows a moving part. No external textures or shaders are read.
+
+| ID | Surface |
+| --- | --- |
+| 0 | Original shading |
+| 1 | Wood |
+| 2 | Stone |
+| 3 | Brushed iron |
+| 4 | Rust |
+| 5 | Cloth |
+| 6 | Leather |
+| 7 | Fur |
+
+The room can have up to three stationary point lights. For a warm
+flickering lamp beside a hearth, add this field to the document.
+
+```json
+"lights": [
+  {"position":[-2.6,0.9,1.2],"color":"#ff993e","reach":2.8,"strength":1.4,"flicker":true}
+]
+```
+
+Positions use room coordinates inside the frame. Use six hexadecimal
+digits after `#`, a reach of 0.1–4.4 metres and strength of 0.01–2.
+Only `flicker` is optional. The game supplies the timing. With reduced
+motion the light stays steady. The live room shares the hub's existing
+light budget while nearby and visible, in list order. Put the most
+important source first. Visible artwork keeps its lighting when signed out
+or reconnecting. The private editor shows steady light. Use the
+animated preview to check flicker. These lights add no switches, sockets,
+collision or saved state.
 
 ### Parts
 
@@ -290,7 +385,7 @@ both directions, including every angle of a simultaneous turn, even
 with reduced motion. Seat reservations may not overlap one another
 or intersect moving parts.
 
-### Local interactions
+### Interactions
 
 Up to 16 anchors, each with a unique `id`, a `kind` and an `at` xyz
 point in the nominal frame. IDs and node names are 1–40 lowercase ASCII
@@ -318,8 +413,10 @@ every intermediate angle. Each member's swept box must also clear the
 swept faces of unrelated parts, including hidden ones. Conservative boxes
 can reject a close fit. Reduced motion jumps to the same final pose after
 the same clearance checks. Before a turn starts or reverses, OBL checks the
-same swept boxes against the local player and nearby visitors. This blocks
-an obstructed turn. It does not add a solid obstacle to the walking map.
+same swept boxes against the local player and nearby visitors. If someone
+steps into the swept area during a turn, the whole group pauses until they
+leave. The turn then continues from the last visible angle. This applies to
+the decoration only. Players can still walk freely through the room.
 
 Yaw is in radians from −π to π. Feeding has reach 0.1–2 m, one to
 16 distinct node names in each disjoint group, label `FEED`, a plain
@@ -337,8 +434,21 @@ distance again when acting. Replacing or hiding the art drops its state.
 The detached preview toggles a seat off on a second use. In a local
 offline rehearsal, seats 0.35–0.75 m high use the ordinary bench and
 stand controls. OBL checks occupancy, remembers the approach for standing
-and releases the seat on withdrawal. Online seats remain unavailable
-until the server can reserve those anchors for the correct room revision.
+and releases the seat on withdrawal.
+
+Online, the first four seats in that height range use the four existing
+chair reservations in document order. Additional seats are decorative.
+The island checks admission, distance, the active slot and the exact
+published artwork before granting a seat. The visitor checks the route
+against the island’s current obstacles and keeps the approach for standing.
+Walking away or blocking the route while waiting cancels the request.
+Standing, leaving, losing access or replacing the layout releases the
+reservation. A disconnected visitor cannot sit offline.
+When another visitor sits, OBL uses the reserved chair and the sitter’s
+body proportions to draw the hips at the same height on both pages.
+The public movement position stays at or above the floor.
+The ordinary bed, door and walking paths keep their existing clearances.
+Artwork never supplies a solid mesh.
 
 ## Check a migration offline
 
@@ -373,8 +483,8 @@ Anchors and unused vertices need no corresponding face. A clear destination may
 still exceed the portable budget. `portable` means that the file passed the
 shared artwork reader, including the shortest entrance. It says nothing
 about the owner's assignment or whether publication is enabled.
-Only detached review accepts reserved
-keys, including HQ 4 (`0,-7,23.25`). This grants no claim or activation.
+All personal door keys, including HQ 4 (`0,-7,23.25`), use the same
+reader and preview. Passing a check grants no claim or activation.
 For an older draft 0 file, use `--pilot` for diagnostics only.
 
 Keep the owner's source intact. Correct the export with the owner and
@@ -410,10 +520,14 @@ builder and the published room alone until the owner approves the result.
   Keep the level floor and shared entrance. Review the side walls, pool,
   wildlife and every moving extremity with the owner.
 - [HQ 4](https://github.com/OogaBoogaX/oogaboogaland/pull/1822).
-  Four proposed seats, a picture on a pivot and a bed decoration exercise
-  the same format. The reference remains on hold. A painted picture
-  supplies no media capability. HQ 4 is excluded from ordinary claims.
-  Its assignment requires separate review before activation.
+  The owner offered the [lake cabin revision](https://github.com/MrHodlX/ooga/tree/74aac6fc69a36ab5b8fa614aee25d1d5802ff0a0/drafts/hq4-room/small)
+  for the personal-room pilot. It exercises seating, grouped turns,
+  decorative motion and flat floor art. Keep it offline until the hosted
+  acceptance checks pass, including the owner's bed, two-player seating
+  and physical phone. A painted picture supplies no media capability.
+  The existing HQ 4 owner uses the same permanent claim and private
+  library after the ownership migration. Publish only the approved format
+  and select it through My Room when publication is enabled.
 
 Before any publication, follow the [bedroom rules](personal-bedroom-rules.md).
 Validate every transformed vertex, swept motion, occupancy and collision

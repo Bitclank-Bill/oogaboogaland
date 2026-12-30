@@ -205,6 +205,9 @@
       } else if (Array.isArray(snapshot.contributors)) {
         intakes.push({ repo: ENTROPY, contributors: snapshot.contributors });
       }
+      if (version === 3) for (const r of BL.activityRepos.forkRepos(snapshot)) {
+        intakes.push({ repo: `oogaboogax/${r.name}`, contributors: r.contributors });
+      }
     }
     for (const { repo, contributors: list } of intakes) {
       const firstSnapshot = !snapshotRepos.has(repo), accepted = [];

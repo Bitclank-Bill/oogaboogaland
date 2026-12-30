@@ -6,6 +6,10 @@ actions when the studio is served with sign-in. Pose, Test scene, Camera & play 
 
 The game, the studio and browser regression checks use the same layout.
 
+At startup the jungle curtain covers restored windows, notices and account prompts.
+The donation link and sign-in or X linking results open their dialogs once the curtain has lifted.
+If loading fails, the visitor can still retry or reload.
+
 ## What goes where
 
 - **Top left**: the equipment row (the driven Ooga's face first, a square with the face in its middle, which
@@ -13,7 +17,7 @@ The game, the studio and browser regression checks use the same layout.
   Ooga; `profile-island.js`); on a touch screen the carry/combat target; then the jetpack and one square weapon button).
   The button shows the Ooga's own melee item or the rifle. The tiny magazine shows the same bananas as the held AK.
   The number in the upper-right corner gives the exact rounds left. Tap or click to switch. Holding the mouse on the
-  icon fires or charges a swing. The matching square beside the rifle shows one or two spare magazines, fullest
+  icon fires the rifle or winds up a swing. In the Hub, release to strike and repeat to chain three cuts. The matching square beside the rifle shows one or two spare magazines, fullest
   first, with a round count for each. Tap it to swap in the fullest spare.
   The row sits beside the rail when it fits and under it when it doesn't (all of it where not even its first two buttons fit). Where the place has its own strip of buttons (its
   views, a game's buttons), the strip follows it on the same row, or goes under it. The title, the zone line, the clock
@@ -24,15 +28,26 @@ The game, the studio and browser regression checks use the same layout.
   touch screen's target, which switches between carry and combat, show only where the player can switch: not in a game with no Ooga to walk (Drop, Orbit, Mine, the hall's
   machines and cabinets), while a game keeps the Ooga in combat (the ghost hunt), or at a card table; Cloud Hopper keeps
   it.
-- **Top centre** starts level with the rail, inside the safe area. Music, the microphone note, pet control,
-  the folded room action and duel controls take only the rows they show. Each line centres where it fits
+- **Top centre** starts level with the rail, inside the safe area. Music or Room controls comes first,
+  followed by the microphone note, pet control and player or duel controls. Selecting another player's
+  Ooga shows their name, Profile, Duel and a speaker button to mute them for yourself. The slider beside
+  the speaker changes their voice volume for you and shares the setting with their profile. On touch
+  and narrow screens, the speaker, slider and percentage stay together below the actions. Zap sats appears
+  between Profile and Duel when the player's profile lists a valid Bitcoin tip address. The QR dialog
+  keeps the payment choices above the code and the address below it, even in short windows.
+  On phones the labelled actions sit below the name and close button. Each line centres where it fits
   between equipment and rail or drops under the controls. On touch screens the optional corner map
-  stays below the visible actions. The folded action leaves room for the drawer
-  and the expanded room panel scrolls below the controls.
+  stays below the visible actions. The folded action leaves room for the drawer.
+  Opening Room controls covers the muted reminder until the card folds again.
+  The rail still shows the mic state. Other voice notices stay visible below the card.
+  Inside a room with screen sharing, the personal volume slider stays visible in both views.
+  Hosts and guests can use fullscreen from the bar without opening a room card.
 - **Temporary messages** share a stack at the bottom centre. The newest message pushes older ones up. The stack
   fits ten lines of text or half the visible screen height, whichever is smaller. Wrapped lines count separately.
   Timed hints and dropout notices share this space with gameplay and Commons messages. If a new entry
   needs more room, the oldest entries leave first. Reload and character setup prompts stay separate.
+  In Valhodl, where the menu runs along the foot of the view with a mouse, the stack stands over that menu and the
+  boat's hull.
 - **Top right**, the rail, left to right:
   - Sign in, a primary button as tall as the others, shown only while signed out where the page has a backend;
     on a phone (720px or narrower) its icon alone
@@ -108,9 +123,9 @@ The game, the studio and browser regression checks use the same layout.
 - **The bottom** keeps only what is pressed: the Space action, and on a touch screen the move stick. A drag
   looks, so where an Ooga is driven there is no look stick: the Space action (JUMP and the rest) stands centred in its
   place under the right thumb. Shoot! or Hit! stands under it in carry and combat, the pair centred on the same middle (dark
-  glass, jump edged in amber and an attack in red, filled while pressed), the weapon in hand held to fire or charge (the
+  glass, jump edged in amber and an attack in red, filled while pressed), the weapon in hand held to fire or wind up (the
   club taken out when nothing is in hand; Cloud Hopper's hook first while it holds one), shown only where the weapon
-  button is. Lifting another finger leaves the attack held. In Valhodl, Hit! uses the weapon selected in the yard
+  button is. Lifting another finger leaves the attack held. In the Hub, release Hit! for each cut. In Valhodl, Hit! uses the weapon selected in the yard
   or the halls. Both buttons rise with the stick over an open drawer. Ooga Orbit and
   Ooga Drop keep the right stick, which flies them.
 
@@ -128,13 +143,22 @@ On the mainland, the controls and controller guides, Tess's choices, map, donati
 voice picker and interaction prompts use the same glass, text and button states as the rail. Lagoon teal identifies
 selected tools, tabs, enabled settings and slider levels. Green still signals presence, a live microphone
 or success. Primary buttons use the orange gradient from Feed the Oogas. Highlighted borders and focus rings
-use its deeper orange. Standalone Ooga Chat uses the same colours on a plain near-black page. The Ember Den keeps gold for primary buttons and focus rings and green for selections.
+use its deeper orange. The Ember Den keeps gold for primary buttons and focus rings and green for selections.
 The chalkboard keeps its wooden frame, tool ledge and lettering. The donation screen, board art and character
 portraits keep their own artwork.
 
+Standalone [Ooga Chat](ooga-chat-app.md) keeps its near-black page and the shared glass. Its waveform purple
+(`#b18aff`) marks primary actions, keyboard focus, selections and slider levels. The island's Ooga Chat panel
+keeps the island colours.
+
 On small screens the chalkboard reserves room for tools before fitting its 8 by 5 canvas. In phone landscape
-the tools sit beside it. The controller editor scrolls between its header and footer. On narrow portrait screens, both pages keep the live controller diagram. Button mapping also shows the layout picker. Selecting a map destination
-expands the phone sheet to leave room for its settings. In short landscape windows the list sits beside the map
+the tools sit beside it. The controller editor scrolls between its header and footer. On narrow portrait screens, both pages keep the live controller diagram. Button mapping also shows the layout picker.
+On touch screens and in small windows the full map's compass turns inside the orientation button,
+keeping the map clear as visitors pan and zoom. The corner radar keeps its own compass.
+The map tabs stay in reach as the panel scrolls. A gold stripe marks the one expanded row in the visible list.
+Details open below the row without resizing the map. If they would be cut off, the list scrolls just enough
+to reveal them while keeping the row below the tabs. Selecting bare ground or a marker can expand the mainland phone sheet.
+In short landscape windows the list sits beside the map
 with the switches below the map.
 
 Someone else's Ooga or gorilla, tapped, simply stays put: the refusal that it is not the visitor's own goes unsaid
@@ -150,7 +174,7 @@ Use the live menus from the top-right menu button. They exercise the same markup
 | Sound | Game sound switch, close button, labelled sliders, changing values and reset |
 | Controls | Selected mode, keyboard focus and touch targets |
 | Map | Selected tools, long labels and the narrow layout |
-| HQ room card | Fold and reopen, with a voice notice and without it |
+| HQ room card | Fold and reopen above a voice notice and without one. Switch doors and floors. Check personal screen volume as a guest and owner, and the owner's audience count and Stop sharing in both views. |
 
 For an authorized play-test use the built page at 1280px wide, 390×844 and in short landscape.
 Try an isolated action, a second action appearing and disappearing,

@@ -65,24 +65,53 @@ Do not run the single-Worker package deploy scripts on an active split site.
 | Profile example | Expected result |
 |---|---|
 | `{"mode":"roster"}` | Current island and aquarium with cross-room public presence, messaging and eligible voice. No private placement services. |
-| `{"mode":"partitioned","owners":48}` | Install placement, then motion, then the island with all public routes. Destination capacity stays 32. |
-| `{"mode":"partitioned","owners":48,"capacity":200,"suppress":true}` | Use only after the lower gate. Larger public rooms and the optional explicit silence optimization. |
-| `{"mode":"partitioned","owners":48,"capacity":200,"drainVenues":["arcade"]}` | Keep the Arcade route for returns while blocking entry. |
-| `{"mode":"drain","owners":48,"capacity":200}` | Retain private services. Stop new admissions and new voice handoffs. Preserve existing routes while they empty. |
+| `{"mode":"partitioned","owners":48,"siteLimit":64,"capacity":64,"venues":["casino","arcade","studio","sphere","hq"]}` | Smaller split profile with bedrooms. Up to 64 accounts across all homes and destinations, including up to 64 together at a destination. |
+| `{"mode":"partitioned","owners":48,"siteLimit":128,"capacity":128,"venues":["casino","arcade","studio","sphere","hq"]}` | Larger candidate with bedrooms. One HQ authority serves both floors even if everyone enters. |
+| `{"mode":"drain","owners":48,"siteLimit":128,"capacity":128,"venues":["casino","arcade","studio","sphere","hq"]}` | Retain private services. Stop new admissions and new voice handoffs. Preserve existing routes while they empty. |
 | `{"mode":"legacy"}` | After verified drain, disable the split while retaining v7 and its binding. |
 
-`partitioned` is refused while `PERSONAL_BEDROOMS` is on, as it is on both
-sites. A split island has nobody to hold a bedroom's door (see
-[partitioned island sockets](movement-ownership.md#partitioned-island-sockets)).
-Bring the bedrooms to the numbered homes first. Switching them off also lifts
-the refusal, but it opens every room, so it is the maintainer's decision and
-never a way to keep one private. `drain` is never refused. The original
-`island` Room keeps enforcing bedroom privacy for its existing connections
-during a drain. Check those connections as well as new admissions.
+In production add the full approved `sha`. While `PERSONAL_BEDROOMS` is on,
+a new split requires both limits set to the same value (64 or 128), character repositories, destination
+admission and an explicitly open `hq` route. Both floors use `island-hq`.
+[Partitioned island sockets](movement-ownership.md#partitioned-island-sockets)
+describes admission, door ownership and voice restarts. A drain remains
+available for rollback. Keep the same routes and limits while draining.
+Check the original `island` Room for surviving connections as well.
 
-Use the same owner count, capacity and enabled venues when draining.
-The optional `venues` list selects among `casino`, `arcade`, `studio` and
-`sphere`. The aquarium retains its original presence boundary. Never shrink
+For the first production switch from roster to partitioned, choose
+`from_roster` in the production workflow with the approved split profile.
+The workflow runs `scripts/roster-cutover.mjs` to check the live source before
+publishing the private services and again before interrupting play. The
+temporary island (`worker/src/paused-island.js` and `worker/src/roster-pause.js`) pauses admissions
+and new voice sessions while keeping cleanup available. It disconnects
+players with the ordinary retry signal. Only this deployment accepts the
+job's private check for empty island and aquarium Rooms, including reconnect
+holds and Room media cleanup. Two consecutive passes open the way to the
+split. A timeout restores roster and fails the run. Check the live version
+and correct the pinned profile before retrying. If interrupted or the final
+publish is uncertain, inspect the live services first. If the temporary
+island is still serving and split admissions never opened, set
+`MULTIPLAYER_PRODUCTION_PROFILE` to `{"mode":"roster","sha":"<approved rock SHA>"}`
+and run the manual production workflow with `from_roster` off. Once split,
+use drain. Leave `from_roster` off for subsequent deployments.
+
+`siteLimit` defaults to 32. The directory checks `SITE_PLAYER_LIMIT` in the
+same transaction as the seat reservation. Pending arrivals, reconnect
+holds and travellers each take one seat. A return or replacement reuses
+it. Lowering the limit blocks new accounts until enough have left. Missing
+or invalid production limits refuse new accounts. Unprofiled staging
+campaigns retain their previous 1,000-account limit. Leave `HOME_SEATS`
+unset. The per-owner limit stays at 32. HQ takes at most 128 players.
+A drain retains HQ and keeps room for 128 returning players even if the
+rollback profile omits the route or names the smaller size. This grants no
+new admissions.
+
+The optional `venues` list selects among `casino`, `arcade`, `studio`,
+`sphere` and `hq`. The optional `unlinkedLands` list names lands whose
+players stay unseen from other numbered homes (`LANDS` in
+`worker/src/linked-zones.js`, for example `["byzantine-keep"]` for Valhodl).
+It undoes the link for one land without changing where anyone is placed. The
+aquarium retains its original presence boundary. Never shrink
 the pool or withdraw a route with live, held or returning accounts. To turn
 off the handoff optimization alone set `transfer` to false. To return to
 local voice set `voice` to false with suppression and transfer off.
@@ -90,35 +119,87 @@ The alternate voice provider, synthetic campaign and separate Hunt pilot
 remain outside the production profile.
 
 Run these checks from a combined tree. The production rehearsal uses
-temporary local bindings, synthetic sessions, no bedrooms and disabled
-outbound traffic. The last command must fail while bedrooms are on.
+temporary local bindings, synthetic sessions and disabled
+outbound traffic. Each bedroom run (64 or 128) keeps bedrooms enabled, creates a
+temporary D1 database from the migrations and checks a locked door while
+the other players follow the travelling account in their rosters. All players then
+travel to HQ together. Check each roster, the owner's access and the
+visitor's refusal, return to the original homes and let the reservations
+expire. The other sizes exercise public areas only. The final two commands
+check a valid staging configuration and rejection of an incomplete one.
 
 ```sh
 node --test scripts/multiplayer-release.test.mjs scripts/multiplayer-rollout.test.mjs \
   scripts/campaign-browser.test.mjs scripts/phase-b-startup.test.mjs \
   scripts/operator-clock.test.mjs
 node scripts/partition-journey.mjs --production-profile
-node scripts/partition-journey.mjs --production-profile 200
-MULTIPLAYER_PROFILE='{"mode":"partitioned","owners":48}' node scripts/multiplayer-release.mjs staging island
+node scripts/partition-journey.mjs --production-profile 64
+node scripts/partition-journey.mjs --production-profile 128
+node --test worker/test/hq-destination.test.mjs
+MULTIPLAYER_PROFILE='{"mode":"partitioned","owners":48,"siteLimit":128,"capacity":128,"venues":["casino","arcade","studio","sphere","hq"]}' node scripts/multiplayer-release.mjs staging island
+# Negative check with bedrooms on. This must reject the missing HQ route and limits.
+! MULTIPLAYER_PROFILE='{"mode":"partitioned","owners":48}' node scripts/multiplayer-release.mjs staging island
 ```
 
 ### Staging handoff
 
-For an unmerged rehearsal use the manual staging workflow at
-`codex/1491-rollout` with `multiplayer_tree` set to the exact `tree` from
-the reviewed `heads.json`. The runner calls `scripts/multiplayer-tree.mjs`
-to combine the seven remaining remote refs
-on the current `rock` and refuses a different tree or conflict before
-building. It changes only its ephemeral checkout. Leave `sha` out of the
-staging variable for this rehearsal. The build, check and deploy jobs each
-reconstruct and verify that tree in a fresh checkout. Only the site files
-and generated data cross from the build job into deployment.
+For a consolidated PR, select its branch in the manual staging workflow and
+leave `multiplayer_tree` empty. Check the workflow run's head against the
+reviewed commit. Leave `sha` out of the staging variable. The separate
+`multiplayer_tree` input is for rehearsing multiple unmerged branches with
+`scripts/multiplayer-tree.mjs` and the reviewed tree from `heads.json`.
 Production has no unmerged preview path.
 
-For every production profile include `sha` with the full approved commit
-of the release checkout.
-Only the manual production workflow on `rock` may prepare it. Confirm
-the decision in #1480 before setting the profile. The renderer uses the
+### Routine production releases
+
+For an unchanged multiplayer configuration, one maintainer at a time runs
+`npm run release:production` from a trusted copy of OBL with Git, Node 22 and
+`gh` signed in to GitHub.com. Use an account with Maintain or Admin access
+that can comment on [#1480](https://github.com/OogaBoogaX/oogaboogaland/issues/1480),
+update the repository variable and dispatch and watch Actions. Complete
+[any required staging](pull-requests.md#after-the-merge) first.
+
+1. Review the commits since the last successful OBL production run, the
+   comparison link and the saved profile. Check mode, limits, routes and
+   voice settings. The command fetches official `rock` into a temporary
+   checkout and runs its preflight with the proposed SHA. For just this
+   preview, use `npm run release:production -- --dry-run`. It reads GitHub
+   without posting, changing the variable or dispatching.
+2. Enter the full SHA to approve and release that commit. Any other answer
+   cancels. The command records the decision on #1480, updates only `sha`
+   in `MULTIPLAYER_PRODUCTION_PROFILE`, reads it back and repeats preflight.
+   It checks production, the profile and `rock` again before dispatching
+   **Deploy OBL production** and watches the returned run. Actions verifies
+   the commit and profile together before building and again before publishing.
+3. Follow the [post-deploy checks](../README.md#deploying-to-cloudflare).
+   If interrupted, inspect the issue, variable and Actions run before retrying.
+   These are separate GitHub writes. A recorded approval or updated variable
+   can remain even if no run started. Never overwrite another maintainer's
+   change or reuse approval for a later merge.
+
+### Manual production dispatch
+
+Use the [release profiles](#release-profiles) procedure for changes to settings,
+cutovers, drains and recovery. Each needs separate review. Confirm the exact
+`rock` commit on #1480 and set the profile's full `sha` to that approved commit.
+Do not clear the variable or refresh approval automatically to pass a failed run.
+In **Actions → Deploy OBL production → Run workflow**, select `rock` and leave
+`profile_digest` blank. The guided command supplies it for routine releases.
+
+Before dispatching, from the exact approved checkout, a maintainer can
+validate the saved profile without writing any configs or deploying:
+
+```sh
+test "$(git rev-parse HEAD)" = "$(git ls-remote https://github.com/OogaBoogaX/oogaboogaland.git refs/heads/rock | cut -f1)" && \
+  MULTIPLAYER_PROFILE="$(gh variable get MULTIPLAYER_PRODUCTION_PROFILE -R OogaBoogaX/oogaboogaland)" \
+  RELEASE_SHA="$(git rev-parse HEAD)" node scripts/multiplayer-release.mjs production preflight
+```
+
+The production workflow repeats that check before build and check, and its
+deploy job still renders and validates the pinned profile again before D1
+migrations or private service publication. If Rock moves between approval
+and dispatch, stop and obtain approval for the new revision. Only the manual
+production workflow on `rock` may prepare it. The renderer uses the
 target environment throughout and sets `MULTIPLAYER_RELEASE=partitioned-v1`
 only on the opted-in production game services. No production activation
 or provider permissions follow from a local pass.
@@ -129,6 +210,14 @@ island publication can leave a private service updated. Restore that service
 to its recorded compatible revision or resume the same reviewed release.
 The drain profile only updates the island. Verify zero seats, sessions,
 pending repairs and private links before switching to legacy.
+
+A pose names its player's land in the drawing sample (`outside-look.js`), and
+their step on a crossing between levels. A
+movement or motion Worker from before either refuses such a sample and the whole
+batch with it, outdoor players included. Release all three with `partitioned`
+first. Never `drain` onto an island that sends lands while either private
+service is older. To go back, restore the island first, then motion, then
+movement.
 
 Use `node scripts/partition-config.mjs island partitioned` and the corresponding
 `movement` and `motion` commands to **inspect** the three service definitions.

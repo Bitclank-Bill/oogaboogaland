@@ -2,10 +2,11 @@
 // stands in (the Ooga Boogas roster's drop-down), its heading in Online Oogas, its name in Menu, and the way between them. Zones form a tree rooted at the island (`outside`): every other zone is reached through its
 // parent, so the first step from one zone toward another is down toward it when it lies beneath, else up toward the
 // island. `next` names that step as a zone; the scene the visitor is in knows where its door stands.
-// Plain data and pure functions, loaded in Node by the suite.
+// Plain data and pure functions, shared unchanged by the classic page and the Worker, and loaded in Node by the suite.
 (() => {
   "use strict";
-  const BL = window.BL = window.BL || {};
+  const scope = typeof window === "undefined" ? globalThis : window;
+  const BL = scope.BL = scope.BL || {};
   const ROOT = "outside";
   const LANDS = { outside: "The Island", repos: "Merge Rock", sphere: "Timechain Exterior", rainforest: "Mempool Rainforest", "rainforest-under": "Mempool Cave", bifrost: "₿IFRÖST", lab: "EntropyLab", factory: "Lightning Factory", arcade: "Ooga Arcade", "block-frenzy": "Block Frenzy", "ghost-arena": "Ghost Hunter's Arena", "arcade-hunt": "Ghost Hunter's Arena", hq: "HQ", "hq-basement": "B1", disc: "Disc", emberden: "Ember Den", "emberden-aquarium": "Ember Den Aquarium", "ember-den": "Ember Den", "byzantine-keep": "Valhodl", between: "Between lands", none: "Between lands", "scene-transition": "Between lands" };
   const landOf = (zone) => {
@@ -92,34 +93,32 @@
   // report each one from the middle of the area it is in, under that area's zone, and every page adds the area's
   // middle back (`originOf`). Valhodl's yard (scene-keep.js) is a grid of areas `FRAME_SPAN` across, its castle
   // island's the bare `byzantine-keep`; its halls (scene-keep-halls.js) are the keep's inside, each tower's inside
-  // (keep-halls-layout.js `TOWER_SPAN` apart from x 200), the volcano's cave past them and Shards' caves past that,
+  // (keep-halls-layout.js `TOWER_SPAN` apart from x 200), the volcano's cave past them,
   // Outpost Island's towers' insides, and Cold Storj's ice caves past those.
   // An area is kept until its walker is `FRAME_HOLD` past its own edge, so nobody flickers between two at a boundary.
   const FRAME_SPAN = 300, FRAME_HOLD = 4;
-  const FUD_X = 3680, FUD_SLOTS = 6, FUD_STAGE_MAX = 6, FUD_STAGES = 2;
   const FRAME_SETS = (() => {
     const yard = [];
-    for (let c = 0; c < 9; c++) for (let r = 0; r < 4; r++) {
-      const x = (c - 5) * FRAME_SPAN, z = (r - 1) * FRAME_SPAN;
-      yard.push(Object.freeze({ zone: x === 0 && z === 0 ? "byzantine-keep" : `byzantine-keep.y${c}r${r}`, x, z }));
+    // Over all of its sea (keep-layout.js `BOUNDS`), ShipWars' arena in its south-east with it: each row by its name, from
+    // the north, `r1` the castle island's.
+    const rows = [["r3", 2], ["r2", 1], ["r1", 0], ["r0", -1], ["s", -2], ["t", -3], ["u", -4], ["v", -5], ["w", -6]];
+    for (let c = 0; c < 12; c++) for (const [name, r] of rows) {
+      const x = (c - 5) * FRAME_SPAN, z = r * FRAME_SPAN;
+      yard.push(Object.freeze({ zone: x === 0 && z === 0 ? "byzantine-keep" : `byzantine-keep.y${c}${name}`, x, z }));
     }
-    // Two rows south of those, for the water behind the castle island and FUD Island far beyond it.
-    for (let c = 0; c < 9; c++) yard.push(Object.freeze({ zone: `byzantine-keep.y${c}s`, x: (c - 5) * FRAME_SPAN, z: -2 * FRAME_SPAN }));
-    for (let c = 0; c < 9; c++) yard.push(Object.freeze({ zone: `byzantine-keep.y${c}t`, x: (c - 5) * FRAME_SPAN, z: -3 * FRAME_SPAN }));
     const halls = [Object.freeze({ zone: "byzantine-keep.halls", x: 0, z: 0 })];
     for (let i = 0; i < 6; i++) halls.push(Object.freeze({ zone: `byzantine-keep.h${i}`, x: 200 + i * 160, z: 0 }));
     halls.push(Object.freeze({ zone: "byzantine-keep.hcave", x: 1195, z: 0 }));
+    // Shards' caves, gone: a page from before may still report from them.
     halls.push(Object.freeze({ zone: "byzantine-keep.hshards", x: 1356, z: 0 }));
     // Outpost Island's eight towers' insides, past the caves (keep-halls-layout.js `OUTPOST_X`).
     for (let i = 6; i < 14; i++) halls.push(Object.freeze({ zone: `byzantine-keep.h${i}`, x: 1600 + (i - 6) * 160, z: 0 }));
     // Cold Storj's great cave, past them (keep-halls-layout.js `STORJ_CAVE`), from its middle.
     halls.push(Object.freeze({ zone: "byzantine-keep.hstorj", x: 2944, z: 0 }));
-    // FUD Island's inside, past those (keep-fud-stages.js `FUD_X`, `SPAN`, `SLOTS`, `STAGE_MAX`): its lobby, then for
-    // each of its six slots the rooms of a party's run, one a stage (`FUD_STAGES` built so far).
-    halls.push(Object.freeze({ zone: "byzantine-keep.hfudlobby", x: FUD_X, z: 0 }));
-    for (let s = 0; s < FUD_SLOTS; s++) for (let n = 0; n < FUD_STAGES; n++) halls.push(Object.freeze({ zone: `byzantine-keep.hfud${s}s${n}`, x: FUD_X + 160 * (1 + s * FUD_STAGE_MAX + n), z: 0 }));
-    // And the way out, after the last slot's rooms (keep-fud-stages.js `END`).
-    halls.push(Object.freeze({ zone: "byzantine-keep.hfudend", x: FUD_X + 160 * (1 + FUD_SLOTS * FUD_STAGE_MAX), z: 0 }));
+    // And the far half of the caves beneath it, past the hall (keep-beneath-layout.js); the near half lies under it.
+    halls.push(Object.freeze({ zone: "byzantine-keep.hbeneath", x: 3104, z: 0 }));
+    // And past those, over the far end of their bridge and the village.
+    halls.push(Object.freeze({ zone: "byzantine-keep.hbeneath2", x: 3264, z: 0 }));
     return Object.freeze({ "keep-yard": Object.freeze(yard), "keep-halls": Object.freeze(halls) });
   })();
   const ORIGINS = new Map();

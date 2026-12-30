@@ -4,9 +4,37 @@
   "use strict";
   const BL = globalThis.BL = globalThis.BL || {};
   const vector = ([x, y, z]) => ({ x, y, z });
+  // Reuse the hub's room fire slots. Transform each lamp once, with the
+  // same yaw and floor as the artwork. Nothing registers outside this group.
+  const lightsFor = (root, lamps) => {
+    const c = Math.cos(root.rotation.y), s = Math.sin(root.rotation.y), origin = root.position;
+    const sources = lamps.map(({ position: [x, y, z], color, reach, strength, flicker }) => {
+      const [r, g, b] = BL.math.hexToRgb(color), k = strength / 255;
+      return { x: origin.x + c * x + s * z, y: origin.y + y, z: origin.z - s * x + c * z,
+        reach, r: r * k, g: g * k, b: b * k, flicker };
+    });
+    let time = 0;
+    const sample = (now, reduced) => { time = reduced ? 0 : now; };
+    const light = (opts, count = sources.length) => {
+      const out = opts.lights;
+      for (let i = 0; i < count; i++) {
+        const lamp = sources[i], at = opts.lightCount++ * 8;
+        const k = lamp.flicker && time ? .94 + .04 * Math.sin(7 * time + i) + .02 * Math.sin(17 * time + 3 * i) : 1;
+        out[at] = lamp.x; out[at + 1] = lamp.y; out[at + 2] = lamp.z; out[at + 3] = lamp.reach;
+        out[at + 4] = lamp.r * k; out[at + 5] = lamp.g * k; out[at + 6] = lamp.b * k; out[at + 7] = 1;
+      }
+    };
+    const preview = opts => {
+      if (!opts.lights || opts.lights.length < sources.length * 8) opts.lights = new Float32Array(sources.length * 8);
+      opts.lightCount = 0;
+      light(opts);
+    };
+    return { sample, wanted: () => sources.length, light, preview };
+  };
   const install = (root, data, light = "day") => {
     const { createNode, addChild } = BL.scene;
     const decode = BL.roomData.array;
+    if (data.lights?.length) root.artLights = lightsFor(root, data.lights);
     const images = data.pictures.map(p => {
       const canvas = document.createElement("canvas");
       canvas.width = p.width;
@@ -25,12 +53,14 @@
     const meshes = data.geometries.map(g => {
       const sizes = decode(g.sizes, Uint8Array), indices = decode(g.index, Uint32Array);
       const colors = decode(g.colors, Uint8Array), glow = decode(g.emissive, Float64Array);
+      const materials = g.materials && decode(g.materials, Uint8Array);
       const mesh = { verts: Array.from(decode(g.verts, Float32Array)), faces: [], lines: [],
         smooth: g.smooth, castShadow: g.castShadow, glass: g.glass, lightBeam: g.beam };
       let cursor = 0;
       for (let i = 0; i < sizes.length; i++) {
         const face = { i: Array.from(indices.subarray(cursor, cursor + sizes[i])), color: Array.from(colors.subarray(i * 3, i * 3 + 3)) };
         if (glow[i] !== -1) face.emissive = glow[i];
+        if (materials?.[i]) face.roomMaterial = materials[i];
         mesh.faces.push(face);
         cursor += sizes[i];
       }
@@ -83,6 +113,8 @@
           return { node: nodes.get(name), rest: part.rotation[1], x: part.position[0], z: part.position[2] };
         });
         state.from = 0;
+        state.last = null;
+        state.held = false;
         turns.push(state);
       } else if (a.kind === "feed") {
         state.treats = a.treats.map(name => nodes.get(name));
@@ -108,14 +140,25 @@
       if (a.kind === "turn") {
         state.from = angle(state, time);
         state.active = !state.active;
+        state.last = time;
+        state.held = false;
       } else if (!ready(a, time)) return false;
       state.start = time;
       return true;
     };
-    const sample = (time, dark) => {
+    const sample = (time, dark, obstructed) => {
       move(time);
       for (let i = 0; i < turns.length; i++) {
         const s = turns[i];
+        // Freeze the entire group at its last drawn angle. Discard the
+        // blocked interval even if the next visible frame is much later.
+        if (s.last !== null && obstructed) {
+          const hold = obstructed(s.action);
+          if (hold || s.held) s.start += time - s.last;
+          s.held = hold;
+          s.last = !hold && (reduced || time - s.start >= .6) ? null : time;
+          if (hold) continue;
+        }
         const yaw = angle(s, time), pivot = s.action.pivot;
         const sin = pivot && Math.sin(yaw), cos = pivot && Math.cos(yaw);
         for (let j = 0; j < s.parts.length; j++) {
@@ -141,24 +184,26 @@
     };
     return { use, sample, ready, get seat() { return seat; } };
   };
-  // One set of targets per installation. Match the bedroom prompt contract
-  // without claiming any of the preset furniture's network indices.
-  const visitor = (room, yaw, data, control, sweeps, allowed, solo) => {
+  // Only an installed, admitted visitor can open a chair session. Local
+  // effects and detached previews never ask the island for a reservation.
+  const visitor = (room, yaw, data, control, sweeps, allowed, solo, site, walkable) => {
     const c = Math.cos(yaw), s = Math.sin(yaw);
-    let time = 0, actors, seated = null, active = true;
-    const items = [];
+    let time = 0, actors, focus, floor, seated = null, active = true;
+    const items = [], turning = new Map();
+    const chairs = !solo && site ? BL.roomData.chairs(data) : [];
+    let session = null, occupied = null;
     for (const a of data.interactions) {
       const [x, y, z] = a.at;
-      // Online seats require a server reservation. A local rehearsal uses
-      // the ordinary bench pose and the player's own walkable approach.
-      if (a.kind === "seat" && (!solo || y < .35 || y > .75)) continue;
-      const item = { a, x: room.x + c * x + s * z, z: room.z - s * x + c * z,
+      const index = chairs.indexOf(a);
+      if (a.kind === "seat" && !(solo ? BL.roomData.bench(a) : index >= 0)) continue;
+      const item = { a, index: 16 + index, x: room.x + c * x + s * z, z: room.z - s * x + c * z,
         boxes: sweeps.filter(b => b.id === a.id).map(b => b.bounds) };
-      if (a.kind === "seat") item.seat = { kind: "bench", x: item.x, z: item.z, y: room.floor + y,
+      if (a.kind === "seat") item.seat = { kind: "bench", personalChair: true, x: item.x, z: item.z, y: room.floor + y,
         floor: room.floor, ry: yaw + a.yaw, seatFront: .39, walkAt: { x: 0, z: 0 }, sitter: null };
       item.prompt = { kind: "bedroom", label: item.seat ? "SIT" : a.kind === "turn" ? "TURN" : "FEED",
         hint: item.seat ? "Sit down" : a.kind === "turn" ? "Turn decoration" : a.hint,
         use: crew => use(item, crew) };
+      if (a.kind === "turn") turning.set(a, item);
       items.push(item);
     }
     const blocked = (item, x, feet, z) => {
@@ -171,6 +216,7 @@
       return false;
     };
     const clear = (item, x, feet, z) => {
+      if (item.seat && !solo && !session?.allowed(item.index)) return false;
       if (item.seat?.sitter || !control.ready(item.a, time) || blocked(item, x, feet, z)) return false;
       if (actors && (item.seat || item.boxes.length)) for (let i = 0; i < actors.length; i++) {
         const p = actors[i];
@@ -199,39 +245,92 @@
       const p = player.root.position;
       if (nearby(p.x, p.y - player.baseY, p.z, reachOf(item.a)) !== item.prompt) return false;
       if (!item.seat) return control.use(item.a.id, time, Math.hypot(item.x - p.x, item.z - p.z));
+      if (solo) return sit(item, crew, p);
+      const x = p.x, y = p.y, z = p.z;
+      session.request(item.index, true, () => {
+        if (player !== crew.player || player.camp.seat || document.hidden || Math.hypot(x - p.x, y - p.y, z - p.z) > .2) return false;
+        // The bench checks the exit. Check the path to it as well, since
+        // a shared obstacle can change while a grant is in flight.
+        return nearby(p.x, p.y - player.baseY, p.z, reachOf(item.a)) === item.prompt &&
+          walkable(p.x, p.z, item.x, item.z, room.floor, player.bodyHeight, player) && sit(item, crew, p);
+      });
+      return true;
+    }
+    function sit(item, crew, p) {
       item.seat.walkAt.x = p.x;
       item.seat.walkAt.z = p.z;
       if (!crew.sitPlayer(item.seat)) return false;
       seated = crew;
+      occupied = item.seat;
       return true;
     }
+    const revoke = () => {
+      if (occupied?.sitter) seated.standPlayer(occupied.sitter);
+      seated = occupied = null;
+    };
     const dispose = () => {
       active = false;
-      if (seated) for (const item of items) if (item.seat?.sitter) seated.standPlayer(item.seat.sitter);
-      seated = actors = null;
+      session?.dispose();
+      session = actors = focus = null;
+      revoke();
     };
-    return { nearby, dispose, step(now, others) { time = now; actors = others; } };
+    const sync = dt => {
+      if (!active || !chairs.length) return;
+      if (!allowed()) {
+        session?.dispose();
+        session = null;
+        return;
+      }
+      // A refresh can just renumber the same artwork. Keep the sitter
+      // until the island reports a lost reservation or the player stands.
+      session ||= BL.bedroomUse.create(site, () => {}, revoke, () => {});
+      if (occupied && seated.player?.camp.seat !== occupied) {
+        session.release();
+        revoke();
+      }
+      session.step(dt, true, true);
+      // The hub has already posed remote bodies. Only adjust a sitter
+      // confirmed by both the current room snapshot and the latest pose.
+      if (!session.ready) return;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i], id = item.seat && session.taken[item.index];
+        if (!id || id === BL.net.state.selfId) continue;
+        const cave = BL.remotePlayers.body(id);
+        if (!cave?.remoteSeated || !cave.root.visible) continue;
+        const p = cave.root.position;
+        if (Math.abs(p.y - cave.baseY - room.floor) < 2.4 && Math.hypot(p.x - item.x, p.z - item.z) < .68)
+          BL.crew.posePersonalChair(cave, item.seat);
+      }
+    };
+    const obstructed = a => !focus || !clear(turning.get(a), focus.x, floor, focus.z);
+    const step = (now, others, player, feet) => {
+      time = now;
+      actors = others;
+      focus = player;
+      floor = feet;
+    };
+    return { nearby, dispose, step, obstructed, sync };
   };
-  const load = async (site, signal, allowed, solo) => {
+  const load = async (site, signal, allowed, solo, walkable) => {
     const { revision, room } = site;
     const response = await fetch("/api/characters/published?rooms=1&interior=" + encodeURIComponent(revision),
       { cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) });
     if (!response.ok) throw new Error("Interior unavailable");
     const { art, revision: shown } = await response.json();
     if (shown !== revision || typeof art !== "string" || art.length > BL.roomData.MAX_ART) throw new Error("Stale interior");
-    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(art));
-    const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+    const digest = await BL.roomData.digest(art);
     signal.throwIfAborted();
     if (digest !== site.layout.interior) throw new Error("Interior changed");
-    const sweeps = [], data = BL.roomData.publication(art, sweeps);
+    const sweeps = [], data = BL.roomData.forDisplay(art, sweeps);
     const group = BL.scene.createNode({ position: { x: room.x, y: room.floor, z: room.z },
       rotation: { x: 0, y: Math.PI - room.angle, z: 0 }, visible: false });
     const nodes = install(group, data);
-    const control = actionsFor(data, nodes, matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const control = actionsFor(data, nodes, motion.matches);
     if (data.interactions.length) group.artActions = visitor(room, group.rotation.y, data, control, sweeps,
-      () => group.visible && site.group === group && allowed(), solo);
+      () => group.visible && site.group === group && allowed(), solo, site, walkable);
     let night = false;
-    group.sampleArt = (time, dark, actors) => {
+    group.sampleArt = (time, dark, actors, player, feet) => {
       if (dark !== night) {
         night = dark;
         for (let i = 0; i < data.nodes.length; i++) {
@@ -239,8 +338,9 @@
           nodes.get(n.name).glow = dark ? n.night : n.day;
         }
       }
-      group.artActions?.step(time, actors);
-      control.sample(time, dark);
+      group.artLights?.sample(time, motion.matches);
+      group.artActions?.step(time, actors, player, feet);
+      control.sample(time, dark, group.artActions?.obstructed);
     };
     return group;
   };

@@ -26,6 +26,7 @@ import "../../../src/js/math.js";
 import "../../../src/js/npc-paths.js";
 import "../../../src/js/island-layout.js";
 import "../../../src/js/island-sim.js";
+import "../../../src/js/activity-repos.js";
 import "./lend-window.js";
 import "../../../src/js/jumbotron-data.js";
 import "./return-window.js";
@@ -98,7 +99,9 @@ export const applyStats = (cast, stats, at, readRepos = new Set()) => {
     const c = byLogin.get(String(row && row.login).toLowerCase()), seen = stamp(row);
     if (c && seen > 0 && seen <= at) { c.seen = Math.max(c.seen, seen); taken++; }
   }
-  for (const repo of Array.isArray(snapshot.repos) ? snapshot.repos : []) {
+  // Like the page, fold fork times after upstream activity for the same cave.
+  const repos = (Array.isArray(snapshot.repos) ? snapshot.repos : []).concat(globalThis.BL.activityRepos.forkRepos(snapshot));
+  for (const repo of repos) {
     if (!repo || typeof repo.name !== "string" || !Array.isArray(repo.contributors)) continue;
     const key = `oogaboogax/${repo.name}`.toLowerCase(), first = !readRepos.has(key);
     for (const row of repo.contributors) {

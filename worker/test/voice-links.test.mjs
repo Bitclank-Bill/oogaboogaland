@@ -8,7 +8,10 @@ import * as protocol from "../src/protocol.js";
 import { sha256Hex } from "../src/crypto.js";
 import { getPlayer } from "../src/db.js";
 import * as studioPolicy from "../src/studio-policy.js";
+import { roomVoiceReceiver } from "../src/room-voice-receiver.js";
 import { siteVoice } from "../src/site-voice.js";
+import { Directory } from "../src/site-directory.js";
+import { roomRoster } from "../src/room-roster.js";
 import { venueAudience, sendVenueAudience } from "../src/room-venue-voice.js";
 import * as voiceStage from "../src/voice-stage.js";
 import * as transferVoice from "../src/voice-transfer.js";
@@ -260,6 +263,29 @@ test("contract: mixed table, rail, suite generation, blend and listener-only gro
     sendVenueAudience(room, plan);
     assert.deepEqual(received, expected);
   }
+
+  // Crossing the shared planner's profile bound must never truncate the
+  // audience or let callers in different suite generations hear each other.
+  room.capacity = 128;
+  room.aquarium = true;
+  room.links = links();
+  for (let id = 1; id <= 128; id++) {
+    const p = speaker(id, "emberden-aquarium", { ws: { id, serializeAttachment() {} } });
+    p.voice.pub = "tx";
+    p.voice.gen = id;
+    room.players.set(id, p);
+  }
+  const heard = new Map();
+  room.send = (ws, msg) => { heard.set(ws.id, (typeof msg === "string" ? JSON.parse(msg) : msg).peers); return true; };
+  room.flushVoice();
+  assert.equal(heard.size, 128);
+  for (const [id, peers] of heard) assert.equal(new Set([...peers, id]).size, 128);
+  for (let id = 1; id <= 64; id++) room.players.get(id).suite = { index: 0, generation: id };
+  heard.clear();
+  assert.equal(venueAudience(room), undefined);
+  room.flushVoice();
+  assert.equal(heard.size, 128);
+  for (const [id, peers] of room.voicePlan()) assert.deepEqual(heard.get(id), peers);
 });
 
 test("packed venues batch announcements but revoke active subscriptions before the next list", async t => {
@@ -612,6 +638,13 @@ test("regression: live publishers can transfer only after the receiver's offer i
   const row = room.voiceTransfers.get(1);
   assert.equal(row.voice.pub, "tx");
   assert.equal(row.voice.sub, "rx");
+  room.env = transferEnv;
+  const carried = { ...p, voiceTransferred: true, voice: row.voice };
+  assert.deepEqual(structuredClone(room.transferVoiceWelcome(carried)),
+    { voiceTransfer: true, voiceTransferred: true, voiceMids: [], voicePublishing: true });
+  carried.voice = { sub: "rx", carry: true, mids: { kept: 2 } };
+  assert.deepEqual(structuredClone(room.transferVoiceWelcome(carried)),
+    { voiceTransfer: true, voiceTransferred: true, voiceMids: ["kept"], voicePublishing: false });
   await transferVoice.cancelTransfer(room, 1);
 });
 
@@ -646,6 +679,56 @@ test("regression: an entirely local venue pull with the site bridge active check
   await pull();
   assert.deepEqual(closed, ["late"]);
   assert.equal(p.voice.mids.late, undefined);
+});
+
+test("regression: withdrawing just after travel updates the other home before the returning roster arrives", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const main = await harness(), back = await harness(), other = await harness();
+  const a = await back.join(1, "a"), b = await other.join(2, "b");
+  const pending = [], rooms = new Map([["island", main.room], ["island:1", back.room], ["island:2", other.room]]);
+  const lookup = [], notices = [];
+  const roster = { invalidateVoice: () => { notices.push("refresh"); return other.room.siteLinkRefresh(); } };
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", SITE_VOICE: "1", SITE_ROSTER_ENABLED: "1",
+    ROOM: { getByName: key => rooms.get(key) }, ROSTER: { getByName: () => roster },
+    MOVEMENT_CONTROL: { command: async q => {
+      lookup.push([q.op, q.id]);
+      return { ok: true, source: "island:2", home: 2 };
+    } } };
+  const empty = new Map();
+  for (const [name, room] of rooms) {
+    room.env = env;
+    room.ctx.id = { name };
+    room.ctx.waitUntil = task => pending.push(task);
+    room.roster = { voices: () => empty, changed() {} };
+  }
+  const p = back.room.players.get(1);
+  const snapshot = main.room.linkSnapshot.bind(main.room);
+  for (const scenario of ["single", "busy", "outage", "all"]) {
+    main.room.links = links([1, 2], [2, 1]);
+    await back.room.siteLinkRefresh();
+    await other.room.siteLinkRefresh();
+    assert.deepEqual(last(b).linked, [1]);
+    if (scenario === "busy") {
+      // A concurrent Commons read supersedes the first link snapshot.
+      const refresh = other.room.refreshLinks.bind(other.room);
+      other.room.refreshLinks = () => {
+        other.room.refreshLinks = refresh;
+        main.room.linkSnapshot = () => {
+          main.room.linkSnapshot = snapshot;
+          return Promise.resolve().then(() => other.room.refreshCommons()).then(snapshot);
+        };
+        return refresh();
+      };
+    }
+    if (scenario === "outage") env.MOVEMENT_CONTROL.command = async () => { throw Error("offline"); };
+    const msg = scenario === "all" ? { t: "link-all" } : { t: "link", to: 2, on: false };
+    await back.room.siteBridge().link(p, msg);
+    while (pending.length) await Promise.all(pending.splice(0));
+    assert.deepEqual(last(a), { wants: [], linked: [] });
+    assert.deepEqual(last(b), { wants: [1], linked: [] }, scenario);
+  }
+  assert.deepEqual(lookup, [["socketLookup", 2], ["socketLookup", 2]]);
+  assert.equal(notices.length, 2, "only the outage and bulk withdrawal need the roster");
 });
 
 test("contract: two real Rooms resolve outside microphones, require a mutual link across floors and close a late pull", async t => {
@@ -694,7 +777,7 @@ test("contract: two real Rooms resolve outside microphones, require a mutual lin
   // Two numbered homes share public outside sound. A change to a
   // private route alone must update both generations of the page.
   const route = routes.get(2);
-  routes.set(2, { ...route, source: "island:2", outside: true, paused: true });
+  routes.set(2, { ...route, source: "island:2", at: "outside", paused: true });
   upstairs.room.siteVoiceChanged();
   assert.deepEqual(plan(), [2], "outside sound still reaches the listener");
   assert.deepEqual(a.sent.findLast(m => m.t === "link-pause").paused, [2]);
@@ -748,6 +831,439 @@ test("contract: two real Rooms resolve outside microphones, require a mutual lin
   assert.equal(downstairs.room.siteVoiceSummary(q), null);
 });
 
+test("regression: players on different homes hear each other in every land as in one Room, and nobody elsewhere (#1993)", async () => {
+  const one = await harness(), two = await harness(), together = await harness(), routes = new Map();
+  await one.join(1, "a");
+  await two.join(2, "b");
+  await together.join(1, "a");
+  await together.join(2, "b");
+  const rooms = new Map([["island:1", one.room], ["island:2", two.room]]);
+  const p = one.room.players.get(1), q = two.room.players.get(2);
+  const env = { ENVIRONMENT: "staging", SITE_VOICE: "1", ROOM: { getByName: key => rooms.get(key) } };
+  for (const [name, room] of rooms) {
+    room.env = env;
+    room.ctx.id = { name };
+    room.roster = { voices: () => routes, changed() {} };
+  }
+  const place = (player, [zone, blendTo = null, blendK = 0]) => Object.assign(player, { zone, blendTo, blendK });
+  const share = () => {
+    for (const [name, room] of rooms) for (const x of room.players.values())
+      routes.set(x.id, { ...room.siteVoiceSummary(x), id: x.id, source: name, zone: x.zone });
+  };
+  const spots = [["outside"], ["between"], ["rainforest"], ["rainforest-under"], ["outside", "rainforest-under", 7], ["outside", "disc", 20],
+    ["bifrost"], ["bifrost.chamber"], ["repos"], ["disc"], ["mirror"], ["lab.hall"], ["lab.cleanroom"], ["factory.hall"], ["factory.hangar"],
+    ["byzantine-keep"], ["byzantine-keep.y6r1"], ["byzantine-keep.halls"], ["dsb-outside"], ["dsb-maxis"], ["dsb-farmer.shop"], ["dsb-farmer.ranch"]];
+  let heard = 0;
+  for (const a of spots) for (const b of spots) {
+    place(p, a); place(q, b);
+    place(together.room.players.get(1), a); place(together.room.players.get(2), b);
+    share();
+    const expected = [...together.room.voicePlan().get(1)], where = a + " to " + b;
+    assert.deepEqual([...one.room.voicePlan().get(1)], expected, where);
+    assert.equal((await one.room.siteBridge().resolve(p, new Set([2]))).size, expected.length, where);
+    assert.equal(two.room.siteBridge().listeners(q), together.room.voicePlan().get(2).length, where);
+    heard += expected.length;
+  }
+  assert.ok(heard > spots.length && heard < spots.length ** 2);
+  // The speaker's own Room goes by where the speaker is now, whatever the directory still says.
+  place(p, ["byzantine-keep"]); place(q, ["byzantine-keep"]);
+  share();
+  place(q, ["lab.hall"]);
+  assert.equal((await one.room.siteBridge().resolve(p, new Set([2]))).size, 0, "left for another land");
+  // And by where the listener's own Room has them. The directory hears of both a moment late.
+  const pulled = async (x, id) => (await (x === p ? one : two).room.siteBridge().resolve(x, new Set([id]))).size;
+  place(p, ["dsb-outside"]); place(q, ["dsb-maxis"]);
+  share();
+  place(p, ["dsb-maxis"]);
+  assert.equal(await pulled(p, 2), 1, "walked in to a speaker already there");
+  share();
+  place(p, ["lab.hall"]); place(q, ["byzantine-keep"]);
+  share();
+  place(p, ["byzantine-keep"]); place(q, ["lab.hall"]);
+  assert.deepEqual([await pulled(p, 2), await pulled(q, 1)], [0, 0], "passed each other in one doorway");
+  // The listener moves on while the speaker's Room is asked.
+  share();
+  place(p, ["lab.hall"]);
+  const asked = pulled(p, 2);
+  place(p, ["byzantine-keep"]);
+  assert.equal(await asked, 0, "left before the answer");
+  // The directory catches up with them while the speaker's Room is asked.
+  share();
+  place(p, ["lab.hall"]);
+  const walked = pulled(p, 2);
+  share();
+  assert.equal(await walked, 1, "their row replaced before the answer");
+  // A venue with a Room of its own keeps its sound, and so does a land left out of the link.
+  for (const zone of ["hq", "sphere", "arcade.hall", "emberden", "dsb-studio", "none"]) {
+    place(p, [zone]); place(q, [zone]);
+    share();
+    assert.deepEqual([...one.room.voicePlan().get(1)], [], zone);
+  }
+  env.UNLINKED_LANDS = "lab";
+  place(p, ["lab.hall"]); place(q, ["lab.hall"]);
+  share();
+  assert.deepEqual([...one.room.voicePlan().get(1)], []);
+});
+
+test("regression: a speaker refused at a doorway leaves the page's list and is named in the pull's answer, costing no other voice (#2015)", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const one = await harness(), two = await harness(), routes = new Map();
+  const ws = await one.join(1, "a");
+  await two.join(2, "b"); await two.join(3, "c");
+  const rooms = new Map([["island:1", one.room], ["island:2", two.room]]);
+  const env = { ENVIRONMENT: "staging", SITE_VOICE: "1", ROOM: { getByName: key => rooms.get(key) || { linkViewOf: async () => ({ linked: [] }), linkRevision: async () => 1 } } };
+  for (const [name, room] of rooms) {
+    room.env = env;
+    room.ctx.id = { name };
+    room.roster = { voices: () => routes, changed() {} };
+  }
+  const share = () => {
+    for (const [name, room] of rooms) for (const x of room.players.values())
+      routes.set(x.id, { ...room.siteVoiceSummary(x), id: x.id, source: name, zone: x.zone });
+  };
+  const p = one.room.players.get(1), q = two.room.players.get(2), r = two.room.players.get(3);
+  p.voice = { sub: "rx", mids: {} };
+  q.voice.pub = "tx2"; r.voice.pub = "tx3";
+  one.room.sfu.newTracks = async (_, { tracks }) => ({ tracks: tracks.map((x, i) => ({ ...x, mid: String(i) })), requiresImmediateRenegotiation: false });
+  const pull = async ids => {
+    const reply = await one.room.voiceRequest("pull", { headers: new Headers({ "x-player-id": "1", "x-room-token": p.connectionToken }), json: async () => ({ ids }) });
+    return JSON.parse(reply.body);
+  };
+  p.zone = "lab.hall"; q.zone = r.zone = "byzantine-keep";
+  share();
+  // Into Valhodl as one of its two speakers walks out, before the directory has heard of either.
+  p.zone = "byzantine-keep"; q.zone = "lab.hall";
+  one.room.updateVoice();
+  assert.deepEqual(hears(ws), [2, 3]);
+  const reply = await pull([2, 3]);
+  assert.deepEqual([reply.tracks.map(x => x.id), reply.refused], [[3], [2]]);
+  assert.deepEqual(hears(ws), [3], "told before the answer");
+  assert.deepEqual((await pull([2])).refused, [2], "a page that has not read its list yet");
+  // The refused speaker walks back in, and nobody's row has changed.
+  q.zone = "byzantine-keep";
+  t.mock.timers.tick(2000);
+  assert.deepEqual(hears(ws), [2, 3], "asked for again");
+  const again = await pull([2]);
+  assert.deepEqual([again.tracks.map(x => x.id), again.refused], [[2], undefined]);
+});
+
+test("regression: a Room that does not answer costs a listener only its own speakers, never the whole receiver (#1993)", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const one = await harness(), two = await harness(), routes = new Map();
+  const ws = await one.join(1, "a");
+  await two.join(2, "b");
+  const rooms = new Map([["island:1", one.room], ["island:2", two.room], ["island:3", { sitePublications: async () => { throw Error("reset"); } }]]);
+  const env = { ENVIRONMENT: "staging", SITE_VOICE: "1", ROOM: { getByName: key => rooms.get(key) || { linkRevision: async () => 1, linkSnapshot: async () => [] } } };
+  for (const [name, room] of [...rooms].slice(0, 2)) {
+    room.env = env;
+    room.ctx.id = { name };
+    room.roster = { voices: () => routes, changed() {} };
+  }
+  const p = one.room.players.get(1), q = two.room.players.get(2);
+  p.voice = { sub: "rx", mids: {} };
+  q.voice.pub = "tx2";
+  for (const [room, x, source] of [[one.room, p, "island:1"], [two.room, q, "island:2"]]) routes.set(x.id, { ...room.siteVoiceSummary(x), id: x.id, source });
+  routes.set(3, { id: 3, source: "island:3", gen: 5, at: routes.get(2).at, listener: true });
+  // The provider answers after a refusal's own hold is over.
+  let hold = 0;
+  one.room.sfu.newTracks = async (_, { tracks }) => { t.mock.timers.tick(hold); return { tracks: tracks.map((x, i) => ({ ...x, mid: String(i) })) }; };
+  const pull = async ids => JSON.parse((await one.room.voiceRequest("pull", { headers: new Headers({ "x-player-id": "1", "x-room-token": p.connectionToken }), json: async () => ({ ids }) })).body);
+  one.room.updateVoice();
+  assert.deepEqual(hears(ws), [2, 3]);
+  hold = 8000;
+  const reply = await pull([2, 3]);
+  assert.deepEqual([reply.tracks.map(x => x.id), reply.refused], [[2], [3]]);
+  await pull([3]);
+  assert.deepEqual(hears(ws), [2]);
+  t.mock.timers.tick(7999);
+  assert.deepEqual(hears(ws), [2], "not asked for again at once");
+  t.mock.timers.tick(1);
+  assert.deepEqual(hears(ws), [2, 3]);
+});
+
+test("regression: a failed link read keeps the links it has for a while, closes them on news of a change, and is tried again (#1993)", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 100000 });
+  const main = await harness(), h = await harness(), room = h.room;
+  await h.join(1, "a", "arcade.hall"); await h.join(2, "b", "disc");
+  const rooms = new Map([["island", main.room], ["arcade", room]]), revision = main.room.linkRevision.bind(main.room);
+  for (const [name, r] of rooms) {
+    r.env = { ENVIRONMENT: "staging", SITE_VOICE: "1", ROOM: { getByName: key => rooms.get(key) } };
+    r.ctx.id = { name };
+    r.roster = { voices: () => new Map(), changed() {} };
+  }
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const heard = () => [...room.voicePlan().get(1)];
+  const wait = async ms => { for (; ms > 0; ms -= 1000) { t.mock.timers.tick(1000); await settle(); } };
+  main.room.links = links([1, 2], [2, 1]);
+  await room.siteLinkRefresh();
+  assert.deepEqual(heard(), [2]);
+  const down = async () => { throw Error("reset"); };
+  main.room.linkRevision = down;
+  await room.siteBridge().refresh(true);
+  assert.deepEqual(heard(), [2], "one failed check cuts nobody off");
+  main.room.linkVersion = null; main.room.links = links([1, 2]);
+  main.room.linkRevision = revision;
+  await wait(1000);
+  assert.deepEqual(heard(), [], "and the retry finds what changed meanwhile");
+  main.room.links = links([1, 2], [2, 1]);
+  await room.siteLinkRefresh();
+  main.room.linkRevision = down;
+  await room.siteBridge().refresh(true);
+  await wait(15000);
+  assert.deepEqual(heard(), [2]);
+  await wait(10000);
+  assert.deepEqual(heard(), [], "not for good");
+  main.room.linkRevision = revision;
+  await wait(8000);
+  assert.deepEqual(heard(), [2], "back with nobody arriving or linking");
+  // The withdrawal's own notice was lost: a routine check sees a new revision, and cannot read what is behind it.
+  const snapshot = main.room.linkSnapshot.bind(main.room);
+  main.room.linkSnapshot = down;
+  main.room.linkVersion = null;
+  await room.siteBridge().refresh(true);
+  assert.deepEqual(heard(), [], "proof of a change is news of it");
+  main.room.linkSnapshot = snapshot;
+  await wait(1000);
+  assert.deepEqual(heard(), [2]);
+  // A snapshot older than a withdrawal, still on its way when an arrival's check gives up.
+  let deliver;
+  main.room.linkVersion = null;
+  main.room.linkSnapshot = () => new Promise(resolve => { deliver = resolve; });
+  const arriving = room.siteBridge().arrive(room.players.get(1));
+  await settle();
+  t.mock.timers.tick(2000);
+  await arriving;
+  deliver([[1, [2]], [2, [1]]]);
+  await settle();
+  assert.deepEqual(heard(), [], "never installed late");
+  main.room.linkSnapshot = snapshot;
+  await wait(4000);
+  assert.deepEqual(heard(), [2]);
+  main.room.linkRevision = down;
+  assert.equal(await room.siteLinkRefresh(), false);
+  assert.deepEqual(heard(), [], "told of a change it cannot read, a Room keeps nothing");
+  main.room.linkRevision = revision;
+  await wait(1000);
+  assert.deepEqual(heard(), [2]);
+});
+
+test("regression: links made and dropped in one Room hold in the next, though somebody kept that one running (#1996)", async () => {
+  const main = await harness(), home = await harness(), arcade = await harness(), empty = new Map();
+  const rooms = new Map([["island", main.room], ["island:1", home.room], ["arcade", arcade.room]]);
+  let where = "arcade";
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", SITE_VOICE: "1", ROOM: { getByName: key => rooms.get(key) || { replacePlayer: async () => {} } },
+    MOVEMENT_CONTROL: { command: async () => ({ ok: true, source: where, home: 1 }) } };
+  const pending = [];
+  await home.join(3, "c", "hq"); await arcade.join(4, "d", "disc");
+  for (const [name, room] of rooms) {
+    room.env = env;
+    room.ctx.id = { name };
+    room.ctx.waitUntil = task => pending.push(task);
+    room.roster = { voices: () => empty, changed() {}, depart() {}, welcome: () => ({ pending: true }), welcomed() {} };
+    await room.siteLinkRefresh();
+  }
+  const settle = async () => { while (pending.length) await Promise.all(pending.splice(0)); };
+  const both = async (h, zones) => {
+    const sockets = [await h.join(1, "a", zones[0]), await h.join(2, "b", zones[1])];
+    await settle();
+    return sockets;
+  };
+  const say = async (h, id, msg) => { await h.room.siteBridge().link(h.room.players.get(id), msg); await settle(); };
+  const heard = h => [1, 2].map(id => [...h.room.voicePlan().get(id)]);
+  // Linked on the island, then into an Arcade already in use.
+  let [a, b] = await both(home, ["lab.hall", "factory"]);
+  await say(home, 1, { t: "link", to: 2, on: true });
+  await say(home, 2, { t: "link", to: 1, on: true });
+  assert.deepEqual(heard(home), [[2], [1]]);
+  home.leave(a); home.leave(b);
+  [a, b] = await both(arcade, ["arcade.hall", "none"]);
+  assert.deepEqual(heard(arcade), [[2], [1]]);
+  assert.deepEqual(last(a), { wants: [2], linked: [2] });
+  // Unlinked there, then home again, where nobody was told.
+  await say(arcade, 1, { t: "link", to: 2, on: false });
+  assert.deepEqual(heard(arcade), [[], []]);
+  arcade.leave(a); arcade.leave(b);
+  where = "island:1";
+  [a, b] = await both(home, ["lab.hall", "factory"]);
+  assert.deepEqual(heard(home), [[], []], "neither hears the other through the old link");
+  const kinds = a.sent.map(m => m.t);
+  assert.ok(kinds.indexOf("links") > kinds.indexOf("welcome"), "never before the welcome");
+  assert.deepEqual(last(a), { wants: [], linked: [] });
+  // An arrival the island cannot vouch for has no links until it can.
+  await say(home, 1, { t: "link", to: 2, on: true });
+  assert.deepEqual(heard(home), [[2], [1]]);
+  home.leave(a);
+  const revision = main.room.linkRevision;
+  main.room.linkRevision = async () => { throw Error("reset"); };
+  a = await home.join(1, "a", "lab.hall");
+  assert.deepEqual(heard(home), [[], []]);
+  delete main.room.linkRevision;
+  await home.room.siteBridge().refresh(true);
+  assert.deepEqual(heard(home), [[2], [1]]);
+  assert.deepEqual(last(a), { wants: [2], linked: [2] });
+});
+
+test("regression: with proofs required, a linked partner at either end of a crossing outdoors does not fail the whole pull (#2015)", async () => {
+  const one = await harness(), two = await harness(), routes = new Map();
+  await one.join(1, "a");
+  await two.join(2, "b");
+  const rooms = new Map([["island:1", one.room], ["island:2", two.room]]);
+  const p = one.room.players.get(1), q = two.room.players.get(2);
+  const island = { linkViewOf: async id => ({ linked: [3 - id] }) };
+  const env = { ENVIRONMENT: "staging", SITE_VOICE: "1", VOICE_VERIFY_ROOM: "1", ROOM: { getByName: key => rooms.get(key) || island },
+    VOICE_RECEIVER: { command: async () => ({ ok: true, expiresAt: Date.now() + 10000 }) } };
+  for (const [name, room] of rooms) {
+    room.env = env;
+    room.ctx.id = { name };
+    room.roster = { voices: () => routes, changed() {} };
+    room.refreshLinks = async () => { room.linkRead++; room.links = protocol.restoreLinks([[1, [2]], [2, [1]]]); };
+    island.linkRevision = async () => 1;
+    await room.siteBridge().refresh();
+  }
+  for (const x of [p, q]) x.roomVoice = { key: { id: x.id, owner: 1, generation: 1, session: "movement" + x.id, zone: "outside" },
+    epoch: "epoch", version: x === q ? q.voice.gen : 0, listener: true, expiresAt: Date.now() + 10000 };
+  for (const to of ["hq", "disc", "rainforest-under"]) for (const k of [0, 7, 20]) for (const mine of [0, 20]) {
+    Object.assign(q, { blendTo: k ? to : null, blendK: k });
+    Object.assign(p, { blendTo: mine ? "disc" : null, blendK: mine });
+    for (const [name, room] of rooms) for (const x of room.players.values())
+      routes.set(x.id, { ...room.siteVoiceSummary(x), id: x.id, source: name, zone: x.zone });
+    const [row] = (await one.room.siteBridge().resolve(p, new Set([2]))).values(), where = [to, k, mine].join();
+    assert.ok(row, where);
+    const check = roomVoiceReceiver(one.room, p, new Map([[row.session, { id: 2, track: row.track, gen: row.gen, remote: true, proof: row.proof }]]));
+    assert.equal(!check || await check(), true, where);
+  }
+});
+
+test("regression: the listener staying on a casino floor keeps the same linked track for a round trip, never a new grant", async t => {
+  const casino = "emberden-casino", aquarium = "emberden-aquarium";
+  const returns = ["round trip", "roster first", "cold directory", "liveness first", "listen only", "disconnect"];
+  for (const outcome of [...returns, "unlink", "paused", "replaced", "timeout"]) {
+    // Each simulated trip owns its clock, including its source's seat expiry.
+    t.mock.timers.reset();
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const h = await harness(), { room } = h, island = (await harness()).room;
+    const ws = await h.join(1, "a", "emberden");
+    const traveller = await h.join(2, "b", "emberden");
+    const listener = room.players.get(1), speaker = room.players.get(2);
+    const routes = new Map(), closed = [];
+    room.ctx.id = { name: casino };
+    room.ctx.storage.delete = async key => h.saved.delete(key);
+    room.capacity = 64; room.casino = true; room.socketHome = { deadline: () => Infinity };
+    room.env = { ENVIRONMENT: "staging", SITE_VOICE: "1", VOICE_TRANSFER: "1", MOVEMENT_HOST: "partitioned",
+      DESTINATION_ADMISSION: "1", ROOM: { getByName: () => island } };
+    room.roster = { voices: () => routes, changed() {}, depart() {}, welcome() {}, welcomed() {} };
+    room.arrivals = new Set(); room.departures = new Map();
+    room.queueClose = async (_, mids) => { closed.push(...mids); };
+    room.scheduleAlarm = async () => {};
+    island.links = links([1, 2], [2, 1]);
+    for (const p of [listener, speaker]) {
+      p.seat = { source: casino, key: "one", revision: 5, until: Date.now() + 30000 };
+      p.voice = { pub: "tx" + p.id, sub: "rx" + p.id, track: "mic", gen: 10 + p.id, pubMid: "out", carry: true, mids: {} };
+      routes.set(p.id, { id: p.id, source: casino, gen: p.voice.gen, listener: true });
+    }
+    await room.siteLinkRefresh();
+    const quiet = outcome === "listen only";
+    if (quiet) {
+      speaker.voice.pub = speaker.voice.track = speaker.voice.pubMid = null;
+      routes.get(2).gen = 0;
+    } else listener.voice.mids.friend = 2;
+    speaker.voice.mids.partner = 1;
+    speaker.nextArrival = "arrival";
+    const announced = () => {
+      room.flushVoice();
+      const packet = ws.sent.findLast(m => m.t === "voice");
+      if (quiet) assert.deepEqual([packet.peers, packet.ears], [[], 1]);
+      else {
+        assert.deepEqual([packet.peers, packet.gens], [[2], [12]]);
+        assert.equal(listener.voice.mids.friend, 2);
+      }
+      assert.deepEqual(closed, []);
+    };
+    announced();
+    room.hold(speaker, { said: "travel" });
+    routes.delete(2); room.siteVoiceChanged(); announced();
+    const offer = await room.departureOffer(2, "arrival");
+    assert.equal(await room.releaseDeparture(2, offer, "arrival", aquarium), true);
+    room.siteVoiceChanged(); announced();
+    assert.deepEqual([...room.voicePlan(listener, new Set([2])).get(1)], [], "no new pull during the gap");
+    const ticket = await room.claimVoiceTransfer(2, "arrival", aquarium, "one", 6);
+    assert.equal(ticket.voice.mids.partner, 1, "the traveller also keeps the return audio");
+    assert.equal(await room.finishVoiceTransfer(2, ticket.ticket), true);
+    if (outcome === "timeout") t.mock.timers.tick(6001);
+    else if (outcome === "unlink") { island.links.clear(); await room.siteLinkRefresh(); }
+    else {
+      routes.set(2, { id: 2, source: aquarium, listener: true, gen: quiet ? 0 : outcome === "replaced" ? 13 : 12, paused: outcome === "paused" });
+      room.siteVoiceChanged();
+    }
+    if (!returns.includes(outcome)) {
+      assert.deepEqual(closed, ["friend"], outcome);
+      continue;
+    }
+    announced();
+    if (outcome === "round trip") {
+      room.siteBridge().beginMove(2, aquarium, casino);
+      routes.delete(2); room.siteVoiceChanged(); announced();
+    } else {
+      // A slow return dial. Flush the source's socket close through the
+      // actual directory before the destination gets a departure offer.
+      const down = await harness(), floor = down.room;
+      await down.join(2, "b", "emberden-aquarium");
+      const returning = floor.players.get(2);
+      floor.ctx.id = { name: aquarium };
+      floor.aquarium = true; floor.socketHome = { deadline: () => Infinity };
+      returning.voice = { ...ticket.voice, mids: {} };
+      returning.seat = { ...speaker.seat, source: aquarium };
+      const rooms = new Map([["island", island], [casino, room], [aquarium, floor]]);
+      const binding = { getByName: name => rooms.get(name) };
+      let directory = new Directory(binding, 1, [casino, aquarium]);
+      floor.env = room.env = { ...room.env, SITE_ROSTER_ENABLED: "1", DESTINATION_CASINO: "1",
+        ROOM: binding, ROSTER: { getByName: () => ({ changed: name => directory.invalidate(name) }) } };
+      room.roster = roomRoster(room);
+      floor.roster = roomRoster(floor);
+      await floor.siteLinkRefresh();
+      assert.deepEqual(await directory.flush(), []);
+      announced();
+      if (outcome === "cold directory") directory = new Directory(binding, 100000001, [casino, aquarium]);
+      floor.hold(returning, { said: outcome === "disconnect" ? "socket" : "travel" });
+      if (outcome === "liveness first") {
+        assert.deepEqual(floor.siteVersions(), [], "a hold cannot verify a new pull");
+        const versions = t.mock.method(floor, "siteVersions");
+        t.mock.timers.tick(5001);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(versions.mock.callCount(), 1);
+        announced();
+      }
+      directory.invalidate(aquarium);
+      assert.deepEqual(await directory.flush(), []);
+      assert.ok(!room.roster.voices().has(2));
+      assert.doesNotMatch(JSON.stringify(ws.sent.filter(m => m.t === "site-roster")), /lift|routes|rx2|tx2/);
+      if (outcome === "disconnect") {
+        assert.deepEqual(closed, ["friend"], "a normal disconnect gets no travel hold");
+        continue;
+      }
+      announced();
+      assert.deepEqual([...room.voicePlan(listener, new Set([2])).get(1)], []);
+      room.siteBridge().beginMove(2, aquarium, casino);
+      announced();
+    }
+    speaker.held = null;
+    speaker.ws = traveller; traveller.sent.length = 0;
+    speaker.awaitingWelcome = true;
+    speaker.voice = ticket.voice; speaker.voiceTransferred = true;
+    room.players.set(2, speaker);
+    room.siteBridge().finishMove(2);
+    room.roster.voices().set(2, { id: 2, source: casino, listener: true, gen: quiet ? 0 : 12 });
+    speaker.sent = null;
+    room.sendVoicePlan(room.voicePlan());
+    room.flushVoice();
+    const frames = () => traveller.sent.filter(m => ["welcome", "voice", "voice-shared"].includes(m.t)).map(m => m.t);
+    assert.deepEqual(frames(), []);
+    room.welcome(speaker, false);
+    room.siteVoiceChanged(); announced();
+    assert.deepEqual(frames(), ["welcome", "voice-shared"]);
+  }
+});
+
 test("regression: a paused account's links are silent both ways across Rooms, and sound outside stays public", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const island = await harness(), floor = await harness(), routes = new Map(), closed = [];
@@ -791,7 +1307,7 @@ test("regression: a paused account's links are silent both ways across Rooms, an
   floor.room.siteVoiceChanged();
   assert.deepEqual(closed, ["open"]);
   assert.deepEqual(await heard(), [[], [], 0, 0]);
-  assert.deepEqual(await floor.room.sitePublications(1, "island", [{ id: 2, gen: q.voice.gen }]), [], "nor may a paused listener ask");
+  assert.deepEqual(await floor.room.sitePublications(1, "island", [{ id: 2, gen: q.voice.gen }], ""), [], "nor may a paused listener ask");
   p.zone = q.zone = "outside";
   share();
   assert.deepEqual(await heard(), [[2], [1], 1, 1]);

@@ -60,7 +60,7 @@
         BL.math.mat4.lookAt(aimView, camera.position, camera.target, camera.up || aimUp);
         BL.math.mat4.rayFromView(ray, aimView, renderer.size.width, renderer.size.height, camera.fov, camera.position, px, py, camera.orthoMix, camera.orthoHeight);
       } else renderer.ray(px, py, camera, ray);
-      let best = null, bestT = Infinity, bestPriority = -Infinity;
+      let best = null, bestT = Infinity, bestPriority = -Infinity, precise = false;
       for (const t of targets) {
         const { node } = t;
         if (!node.geometry || !nodeShown(node) || ignoreCave && t.owner.cave === ignoreCave) continue;
@@ -82,6 +82,8 @@
         // Authored controls may refine their broad sphere to the visible surface.
         const hitT = t.owner.pickRay ? t.owner.pickRay(ray) : tca - thc;
         if (!Number.isFinite(hitT) || t.owner.pickRay && hitT < 0) continue;
+        // An overlapping high-priority pick sphere can win even when the die is visibly in front of it.
+        if (t.owner.precisePick) precise = true;
         const priority = t.owner.priority || 0;
         if (priority > bestPriority || (priority === bestPriority && hitT < bestT)) {
           bestT = hitT;
@@ -90,11 +92,11 @@
         }
       }
       if (!best) return null;
-      const prop = best.owner.prop;
-      if (preciseHover && best.owner.kind === "prop"
-        && (prop === "bush" || prop === "tree" || prop === "palm" || prop === "canopy")) {
-        // Broad foliage pick spheres can cover a board outside the visible leaves. Use the
-        // same mesh hit as hover, so the tap goes to what the cursor actually points at.
+      const { kind, prop } = best.owner;
+      if (preciseHover && (precise || kind === "pile" || kind === "prop"
+        && (prop === "bush" || prop === "tree" || prop === "palm" || prop === "canopy"))) {
+        // The pile and foliage have pick spheres that extend well past their edges.
+        // Use the same mesh hit as hover so a tap reaches the visible target.
         if (!weaponTargets.ray(visibleHit, ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz,
             camera.far, ignoreCave, null, true)) return null;
         out.node = visibleHit.node;

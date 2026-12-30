@@ -7,8 +7,8 @@
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const { cached, box, bevelBox, lathe, merge, makeVox, voxelGeometry } = BL.models;
-  const { limb, padNormals, flatInto } = BL.hubModels;
+  const { cached, packed, box, bevelBox, lathe, merge, makeVox, voxelGeometry } = BL.models;
+  const { limb, padNormals, flatInto, quoteGlyph } = BL.hubModels;
   const { createNode, addChild } = BL.scene;
   // The bridge deck meets the portal at its full outer width, so the approach does not pinch down before the doors.
   const PORTAL_WIDTH = 6;
@@ -19,7 +19,7 @@
   const SHELL_R = SITE.radius, SHELL_SKIN = 0.16, SHELL_CY = SITE.shellY;
   // Where the shell's inner skin meets a height: the floor must stay inside it, underside included.
   const innerReach = (y) => Math.sqrt((SHELL_R - SHELL_SKIN) ** 2 - (SHELL_CY - y) ** 2);
-  const ground = cached(() => {
+  const ground = () => {
     const v = makeVox(), limit = innerReach(-UNIT) - 0.01;
     for (let x = -26; x < 26; x++) for (let z = -26; z < 26; z++) {
       // A block stays only if its farthest corner is inside the wall, so no square edge pokes through the shell.
@@ -32,42 +32,31 @@
       voxelGeometry(v, { unit: UNIT, palette: ["#263843", "#304650", "#a3874f"], origin: { x: 0, y: 0, z: 0 } }),
       lathe({ profile: [[trimIn, 0], [trimOut, 0], [trimOut, 0.04], [trimIn, 0.04], [trimIn, 0]], segments: 96, color: "#1d2b33" })
     );
-  });
+  };
   // The collision shell stays fixed while the painted exterior turns round the doorway and its doors.
   const SEGMENTS = 96, STEP = 2 * Math.PI / SEGMENTS, LUNES = 16, DOOR_TOP = 4.8, INSIDE = [19, 32, 45];
   const TAU = Math.PI * 2, DOOR_HALF_ANGLE = Math.PI / 16, SYMBOL_CELL = 0.075, SYMBOL_SLICES = 4, SYMBOL_RADIUS = SHELL_R + 0.05;
   const SYMBOL_BEARINGS = [Math.PI / 6, Math.PI / 6 + TAU / 3, Math.PI / 6 - TAU / 3];
   const DOOR_BOTTOM_LAT = Math.asin(-SHELL_CY / SYMBOL_RADIUS), DOOR_TOP_LAT = Math.asin((DOOR_TOP - SHELL_CY) / SYMBOL_RADIUS);
   const BITCOIN = ["00011011000", "00011011000", "01111111100", "00110000110", "00110000110", "00111111100", "00110000110", "00110000011", "00110000011", "01111111110", "00011011000", "00011011000"];
-  const shell = cached(() => {
-    const levels = Array.from({ length: 49 }, (_, i) => -Math.PI / 2 + i * Math.PI / 48);
-    levels.push(Math.asin(-SHELL_CY / SHELL_R), Math.asin((DOOR_TOP - SHELL_CY) / SHELL_R)); levels.sort((a, b) => a - b);
-    const tones = ["#d9700b", "#e8810d", "#f7931a", "#ef8910"].map(BL.math.hexToRgb), ribbon = [255, 188, 83], logo = [255, 249, 230];
-    const layer = () => ({ verts: [], faces: [], lines: [], normals: [] });
-    const caps = Array.from({ length: LUNES }, layer), solid = { verts: [], faces: [], lines: [] };
-    const quad = (geo, r, lo, hi, bottom, top, inward, color, emissive) => {
-      const base = geo.verts.length / 3, sign = inward ? -1 : 1;
-      for (const [a, b] of [[lo, bottom], [hi, bottom], [hi, top], [lo, top]]) {
-        const nx = Math.cos(b) * Math.sin(a), ny = Math.sin(b), nz = Math.cos(b) * Math.cos(a);
-        geo.verts.push(r * nx, SHELL_CY + r * ny, r * nz);
-        if (geo.normals) geo.normals.push(sign * nx, sign * ny, sign * nz);
-      }
-      geo.faces.push({ i: inward ? [base + 3, base + 2, base + 1, base] : [base, base + 1, base + 2, base + 3], color, emissive });
-    };
-    // The free camera can enter the ball. Paint its reverse too, with the raised bands and logos nearer the eye
-    // on the inside, so the base tiles cannot hide them. Both skins share the same turning nodes and batches.
-    const paint = (geo, r, lo, hi, bottom, top, color, emissive) => {
-      quad(geo, r, lo, hi, bottom, top, false, color, emissive);
-      quad(geo, 2 * SHELL_R - SHELL_SKIN - r, lo, hi, bottom, top, true, color, emissive);
-    };
+  const levels = Array.from({ length: 49 }, (_, i) => -Math.PI / 2 + i * Math.PI / 48);
+  levels.push(Math.asin(-SHELL_CY / SHELL_R), Math.asin((DOOR_TOP - SHELL_CY) / SHELL_R)); levels.sort((a, b) => a - b);
+  const quad = (geo, r, lo, hi, bottom, top, inward, color, emissive) => {
+    const base = geo.verts.length / 3, sign = inward ? -1 : 1;
+    for (const [a, b] of [[lo, bottom], [hi, bottom], [hi, top], [lo, top]]) {
+      const nx = Math.cos(b) * Math.sin(a), ny = Math.sin(b), nz = Math.cos(b) * Math.cos(a);
+      geo.verts.push(r * nx, SHELL_CY + r * ny, r * nz);
+      if (geo.normals) geo.normals.push(sign * nx, sign * ny, sign * nz);
+    }
+    geo.faces.push({ i: inward ? [base + 3, base + 2, base + 1, base] : [base, base + 1, base + 2, base + 3], color, emissive });
+  };
+  // The ball's two skins as walked on: only ever a part of the passage's collision shell, so nothing keeps it.
+  const hull = () => {
+    const solid = { verts: [], faces: [], lines: [] };
     for (let row = 0; row < levels.length - 1; row++) for (let col = 0; col < SEGMENTS; col++) {
       const lo = -Math.PI + col * STEP, hi = lo + STEP, bottom = levels[row], top = levels[row + 1];
-      const latitude = (bottom + top) / 2, longitude = (lo + hi) / 2;
-      const y = SHELL_CY + SHELL_R * Math.sin(latitude);
-      if (Math.abs(longitude) < DOOR_HALF_ANGLE && y > 0 && y < DOOR_TOP) continue;
-      const band = Math.abs(latitude - 0.5 - 0.12 * Math.sin(longitude * 3)) < 0.06 || Math.abs(latitude + 0.5 + 0.12 * Math.sin(longitude * 3)) < 0.06;
-      const lune = Math.floor(col * LUNES / SEGMENTS), plain = band ? ribbon : tones[(row + col % 3) % tones.length];
-      if (y <= 0 || y >= DOOR_TOP) paint(caps[lune], SHELL_R + 0.02, lo, hi, bottom, top, plain, band ? 0.8 : 0.5);
+      const y = SHELL_CY + SHELL_R * Math.sin((bottom + top) / 2);
+      if (Math.abs((lo + hi) / 2) < DOOR_HALF_ANGLE && y > 0 && y < DOOR_TOP) continue;
       quad(solid, SHELL_R, lo, hi, bottom, top, false, INSIDE, 0);
       quad(solid, SHELL_R - SHELL_SKIN, lo, hi, bottom, top, true, INSIDE, 0);
     }
@@ -95,6 +84,27 @@
     for (let row = levels.indexOf(sill); row < levels.indexOf(lintel); row++) for (const side of [-1, 1]) {
       const a = side * edge, bottom = levels[row], top = levels[row + 1];
       reveal([at(outer, a, bottom), at(outer, a, top), at(innerR, a, top), at(innerR, a, bottom)], [-side * Math.cos(a), 0, side * Math.sin(a)]);
+    }
+    return solid;
+  };
+  const shell = cached(() => {
+    const tones = ["#d9700b", "#e8810d", "#f7931a", "#ef8910"].map(BL.math.hexToRgb), ribbon = [255, 188, 83], logo = [255, 249, 230];
+    const layer = () => ({ verts: [], faces: [], lines: [], normals: [] });
+    const caps = Array.from({ length: LUNES }, layer);
+    // The free camera can enter the ball. Paint its reverse too, with the raised bands and logos nearer the eye
+    // on the inside, so the base tiles cannot hide them. Both skins share the same turning nodes and batches.
+    const paint = (geo, r, lo, hi, bottom, top, color, emissive) => {
+      quad(geo, r, lo, hi, bottom, top, false, color, emissive);
+      quad(geo, 2 * SHELL_R - SHELL_SKIN - r, lo, hi, bottom, top, true, color, emissive);
+    };
+    for (let row = 0; row < levels.length - 1; row++) for (let col = 0; col < SEGMENTS; col++) {
+      const lo = -Math.PI + col * STEP, hi = lo + STEP, bottom = levels[row], top = levels[row + 1];
+      const latitude = (bottom + top) / 2, longitude = (lo + hi) / 2;
+      const y = SHELL_CY + SHELL_R * Math.sin(latitude);
+      if (Math.abs(longitude) < DOOR_HALF_ANGLE && y > 0 && y < DOOR_TOP) continue;
+      const band = Math.abs(latitude - 0.5 - 0.12 * Math.sin(longitude * 3)) < 0.06 || Math.abs(latitude + 0.5 + 0.12 * Math.sin(longitude * 3)) < 0.06;
+      const lune = Math.floor(col * LUNES / SEGMENTS), plain = band ? ribbon : tones[(row + col % 3) % tones.length];
+      if (y <= 0 || y >= DOOR_TOP) paint(caps[lune], SHELL_R + 0.02, lo, hi, bottom, top, plain, band ? 0.8 : 0.5);
     }
     // Split the door-height band into angular strips, then mask only strips crossing the fixed opening.
     const bandRows = [], bandGroups = new Map(), doorRows = [], sliceWidth = STEP / SYMBOL_SLICES;
@@ -134,8 +144,11 @@
         symbolRows.push({ row, geometry, mask: low >= DOOR_BOTTOM_LAT && high <= DOOR_TOP_LAT, halfWidth: half });
       }
     }
-    for (const geo of [...caps, ...bandRows.map(row => row.geometry), ...symbolRows.map(row => row.geometry)]) geo.normals = Float32Array.from(geo.normals);
-    return { caps, solid, bandRows, symbolRows };
+    for (const geo of [...caps, ...bandRows.map(row => row.geometry), ...symbolRows.map(row => row.geometry)]) {
+      geo.normals = Float32Array.from(geo.normals);
+      packed(geo);
+    }
+    return { caps, bandRows, symbolRows };
   });
   const rotatingBatch = (geometry, angles, place, owner, mask, halfWidth) => {
     const node = createNode({ geometry, sightHidden: true, instanceData: new Float32Array(angles.length * 20), instanceCount: 0, instanceVersion: 0, fixedInstanceCapacity: true });
@@ -298,9 +311,9 @@
     }
     const slab = (w, h, d, x, y, z) => box({ w, h, d, color: DARK, offset: { x, y, z } });
     const length = M + 0.3 - B, middle = (M + 0.3 + B) / 2;
-    geo.collisionGeometry = merge(shell().solid, ground(),
+    geo.collisionGeometry = packed(merge(hull(), ground(),
       slab(2 * W, 0.34, length, 0, F - 0.17, middle), slab(2 * W, 0.22, length, 0, T + 0.11, middle),
-      ...[-1, 1].map((side) => slab(0.2, T, length, side * (W + 0.1), T / 2, middle)), slab(2 * W + 0.4, T, 0.2, 0, T / 2, B - 0.1));
+      ...[-1, 1].map((side) => slab(0.2, T, length, side * (W + 0.1), T / 2, middle)), slab(2 * W + 0.4, T, 0.2, 0, T / 2, B - 0.1)));
     return geo;
   });
   // A dim amber line along each foot of the passage, so it reads as a way in and not a hole.
@@ -638,6 +651,75 @@
     return { node, shell: shellNode, outer, turn, setDoors, view, screen, logoBatches, entrance, bridge: bridgeNode, doors, plug: plugNode, keypad: pad, keys: rig.keys, readout: rig.readout, say: rig.say, tick: rig.tick,
       choose: (room) => { rig.choose(room); directory.choose(room); }, lock: (room, on) => { rig.lock(room, on); directory.lock(room, on); }, pinMode: rig.pinMode, directory, directoryKey, picture, place };
   };
+  // A centred line for the countdown and the landing. Move copies, since the bull shares the originals.
+  const goldLine = (text, size, y, outline = false) => {
+    const parts = [];
+    for (let i = 0; i < text.length; i++) if (text[i] !== " ") {
+      parts.push(BL.models.moved(merge(quoteGlyph("flat", text[i], outline)), i - (text.length - 1) / 2, 0, 0));
+    }
+    return createNode({ geometry: BL.models.noShadow(merge(...parts)), position: { x: size / 12, y, z: 0 },
+      scale: { x: size, y: size, z: size }, sightHidden: true });
+  };
+  // The doorway's +z points at the pile. Hang the letters on that fixed frame until the block takes over.
+  const countdown = (site, midnight) => {
+    const size = 1.9, head = size * 0.6, spacing = 3.4 * size, y = SHELL_CY + SHELL_R + 1.4, z = 7;
+    const board = createNode({ position: { x: 0, y, z }, visible: false, sightHidden: true });
+    addChild(site.node, board);
+    // The price font advances six cells, with the first five occupied and one left for tracking.
+    const letter = (parent, geometry, x, y, scale) => {
+      const n = createNode({ geometry, position: { x: x + scale / 12, y, z: 0 }, scale: { x: scale, y: scale, z: scale } });
+      addChild(parent, n);
+      return n;
+    };
+    addChild(board, goldLine("NEW YEAR IN", head, size * 1.4));
+    const gold = ch => quoteGlyph("flat", ch);
+    const digits = Array.from("0123456789", gold), cells = [];
+    const fields = Array.from("DHMS", unit => {
+      const field = createNode();
+      addChild(board, field);
+      cells.push(letter(field, null, -0.85 * size, 0, size), letter(field, null, 0.15 * size, 0, size));
+      letter(field, gold(unit), size, (head - size) / 6, head);
+      return field;
+    });
+    const day = fields[0], hundreds = letter(day, null, -1.85 * size, 0, size);
+    const pair = (i, value) => {
+      cells[i].geometry = digits[Math.floor(value / 10) % 10];
+      cells[i + 1].geometry = digits[value % 10];
+    };
+    // Use the drop's clock during rehearsals too. Remove the board at midnight even if the show failed to load.
+    let shown = -1, lift = 0;
+    return (drop) => {
+      const left = drop ? drop.left : (midnight - Date.now()) / 1000;
+      if (left <= 0) {
+        BL.scene.removeChild(site.node, board);
+        return false;
+      }
+      // On the last beat before the descent, gather the entire clock up to the block's lower edge.
+      const next = drop ? drop.handoff : 0;
+      if (next !== lift) {
+        lift = next;
+        board.scale.x = board.scale.y = board.scale.z = 1 - lift;
+        board.position.y = lift ? BL.math.lerp(y, drop.node.position.y - site.place.y, lift) : y;
+        board.visible = lift < 1;
+      }
+      if (lift === 1) return true;
+      const seconds = Math.ceil(left);
+      if (seconds === shown) return true;
+      shown = seconds;
+      board.visible = true;
+      const days = Math.floor(seconds / 86400);
+      day.visible = days > 0;
+      hundreds.visible = days >= 100;
+      hundreds.geometry = digits[Math.floor(days / 100)];
+      const center = day.visible ? 1.5 : 2, shift = hundreds.visible ? size / 2 : 0;
+      for (let i = 0; i < fields.length; i++) fields[i].position.x = (i - center) * spacing + shift;
+      pair(0, days);
+      pair(2, Math.floor(seconds / 3600) % 24);
+      pair(4, Math.floor(seconds / 60) % 60);
+      pair(6, seconds % 60);
+      return true;
+    };
+  };
   // Most of the time the screen holds its picture; every minute or so it runs a seven-second show on the lunes'
   // `glow` and `highlight`, never the same one twice running, then settles back exactly. Some shows take the logos
   // away (the plain tiles under them light in their place) and bring them back. Every node and geometry is built
@@ -719,5 +801,5 @@
     };
     return step;
   };
-  BL.timechainModels = { SITE, DIR, DIVE, PASSAGE, SPOTS, HEARTBEAT, DIRECTORY_PLATE, build, show, padRig };
+  BL.timechainModels = { SITE, BITCOIN, DIR, DIVE, PASSAGE, SPOTS, HEARTBEAT, DIRECTORY_PLATE, build, goldLine, countdown, show, padRig };
 })();

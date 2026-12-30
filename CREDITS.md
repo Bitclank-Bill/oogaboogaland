@@ -65,6 +65,10 @@ The Genesis Museum shows' read-aloud clips (`src/media/genesis-voice/`) are spok
 
 - LifeHash v2 (`src/js/lifehash.js`), adapted from Blockchain Commons' bc-lifehash. Copyright 2019 Blockchain Commons, LLC. BSD-2-Clause-Patent; the full notice is in the file's header.
 
+## Sky Moon
+
+The sky moon uses the 2019 LROC Wide Angle Camera color mosaic and LOLA elevation data from NASA’s [CGI Moon Kit](https://science.nasa.gov/svs/cgi-moon-kit/), visualized by Ernie Wright with scientist Noah Petro. The LROC team at Arizona State University assembled the mosaic. OBL projects the near side onto a disc and stores its brightness and terrain slopes for lighting in the game.
+
 ## Ember Den Moon
 
 The lunar surface uses the 2K LROC Wide Angle Camera color mosaic and the 4-pixel-per-degree LOLA elevation map from NASA’s Scientific Visualization Studio, visualized by Ernie Wright with scientist Noah Petro. The bundled material combines relief shading with an original field of impact craters in the shape of a Bitcoin symbol. [CGI Moon Kit and dataset credits](https://svs.gsfc.nasa.gov/4720/)
@@ -80,3 +84,21 @@ The storm cloud uses Victor Slyotov’s 2006 photograph of polished agate onyx. 
 ## HQ room 33 artwork
 
 The images in `src/js/headquarters-33-art.js` (the floor print, crest, glyph, back wall and night scene of HQ room 33) are the property of Without Rulers apparel and appear in Ooga Booga Land with its permission. They are not covered by The Ooga Booga License and are not available for resale. Any other use must be approved by GitHub user [rules-without-rulers](https://github.com/rules-without-rulers).
+
+## Valhodl's Frey
+
+Frey's head, hands and the shapes of her limbs and torso (`src/js/keep-frey-data.js`) come from the [Human Base Meshes](https://download.blender.org/demo/asset-bundles/human-base-meshes/) 1.4.1 by Blender Studio, released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Her colours, in the same file, are cut from an original picture created by GitHub user [rules-without-rulers](https://github.com/rules-without-rulers).
+
+## Valhodl's ships
+
+The dragon hide of Valhodl's longships and galleon, their sails' dragon and its flame (`src/js/keep-longship-data.js`) are taken from an original picture created by GitHub user [rules-without-rulers](https://github.com/rules-without-rulers), and the ships are modelled after it.
+
+Old Gunnar's shipwright's hall in Valhodl (`src/js/keep-stall.js`, `src/js/keep-stall-data.js`) is modelled after a picture of a merchant's stall supplied by GitHub user [rules-without-rulers](https://github.com/rules-without-rulers).
+
+Old Gunnar himself (`src/js/keep-gunnar.js`) is modelled after a picture supplied by GitHub user [rules-without-rulers](https://github.com/rules-without-rulers), and the ship on his cloak, the knot on his red cloth and his brooches (`src/js/keep-gunnar-data.js`) are cut from it. His head and the hand round his plans start from Frey's Human Base Meshes data, above.
+
+The couch before the fire in Valhodl's great lounge, the high seats of its Founders Hall (`src/js/keep-couch.js`) and the lounge's fireplace and its ship crest (`src/js/keep-hearth.js`) are modelled after pictures supplied by GitHub user [rules-without-rulers](https://github.com/rules-without-rulers).
+
+## Valhodl's twelve words
+
+The Alchemy Room's words (`src/js/keep-bip39-data.js`) are the English word list of [BIP 39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki) by Marek Palatinus, Pavol Rusnak, Aaron Voisine and Sean Bowe, unchanged. The BIP is under the MIT License; the list's own directory states no separate licence.

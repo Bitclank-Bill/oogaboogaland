@@ -122,6 +122,7 @@
   if (!params.has("canvas2d")) {
     try {
       renderer = glRenderer.createRenderer(sceneCanvas, { quality: INITIAL_QUALITY, cacheUploads: () => cachingHub });
+      window.BL.pictureRest.gpu = true;
     } catch (err) {
       console.warn("WebGL2 renderer failed, using Canvas 2D fallback", err);
       // A canvas that has held a WebGL context can never return a 2D one: replace the element.
@@ -288,7 +289,7 @@
   // regular builder is also a source for the offline DSB route bake.
   const runCrossingBuild = async (steps, scope, signal, foreground) => {
     const tasks = BL.buildTasks;
-    if (!foreground || typeof globalThis.scheduler?.postTask === "function") return tasks.run(steps, scope, signal);
+    if (!foreground || typeof globalThis.scheduler?.postTask === "function") return tasks.run(steps, scope, signal, scenes[scope]?.collectsLoad);
     const { port1, port2 } = new MessageChannel();
     const advance = () => models.withScope(scope, () => steps.next());
     try {
@@ -310,6 +311,27 @@
     deepCrossingStatus.toggleAttribute("data-preparing", preparing);
     deepCrossingStatus.hidden = !text;
     deepCrossingText.textContent = text;
+  };
+  // A room change that holds black for longer than this names where it is going: a phone can take seconds to build a
+  // large room, and a plain black screen reads as a crash. A scene the routes do not name says only that it is loading.
+  const CROSSING_QUIET_MS = 500;
+  const crossingStatus = $("crossing-status"), crossingName = $("crossing-name");
+  let blackSince = 0;
+  const showCrossing = () => {
+    const t = transition, black = t && !t.failed && !t.lost && !cabinetView.held && deepCrossingStatus.hidden
+      && (t.instant ? !t.ready || t.entering : fade === 1);
+    if (!black) {
+      blackSince = 0;
+      if (!crossingStatus.hidden) crossingStatus.hidden = true;
+      return;
+    }
+    blackSince ||= performance.now();
+    if (!crossingStatus.hidden || performance.now() - blackSince < CROSSING_QUIET_MS) return;
+    const { next, place } = landing(t), { list, name } = window.BL.routes, of = list.filter((r) => r.path && r.scene === next.id);
+    const route = of.find((r) => (r.place ?? null) === place) || of.find((r) => !r.place);
+    crossingName.textContent = route ? route.title : next === scenes.hub ? name : "";
+    crossingName.hidden = !crossingName.textContent;
+    crossingStatus.hidden = false;
   };
   const go = (id, place = null, instant = false) => {
     if (cabinetView?.route(id, place)) return true;
@@ -395,7 +417,7 @@
   const arriving = (next, place) => {
     const retainedTime = next.retained ? next.elapsed : 0;
     cachingHub = KEEP_HUB && next === scenes.hub;
-    ctx.from = active ? active.id : null;
+    ctx.from = (active || transition?.departed)?.id ?? null;
     ctx.place = place;
     positionDebug.removeEventListener("click", copyPositionDebug);
     for (const el of sceneSections) el.hidden = el.dataset.scene !== next.id;
@@ -474,17 +496,23 @@
     audioAwake = true;
     new AudioContext().close().catch(() => {});
   };
-  // The swap's last part: the arrived scene's live set decides what of the departed one stays.
-  const releaseLeft = (leaving, next) => {
+  // The arrived scene's live set (`retained`) decides what of the departed one stays; null while none has arrived.
+  const releaseCaches = (leaving, next, retained) => {
     // Scene-only builder caches go with the visit; only the keep policy preserves the inactive hub's owners.
     // Preserve only the retained hub's owners and the destination's explicit warm builders.
-    const retained = liveGeometry(), keptScenes = KEEP_HUB ? ["hub", next.id, ...(next.keeps || [])] : [next.id, ...(next.keeps || [])];
+    // A room its doors only ready (`readies`) stays where the hub does; a phone lets it go once its visitor has left it.
+    const keptScenes = KEEP_HUB ? ["hub", next.id, ...(next.keeps || []), ...(next.readies || [])] : [next.id, ...(next.keeps || [])];
     if (leaving.id !== "hub" || !KEEP_HUB) {
       models.release(leaving.id, keptScenes, retained);
       // What it kept warm for its own doors goes with it, so a door readied and never walked through pins nothing.
-      for (const id of leaving.keeps || []) if (!keptScenes.includes(id)) { models.release(id, keptScenes, retained); window.BL.scenes[id]?.cachesReleased?.(); }
+      for (const id of [...(leaving.keeps || []), ...(leaving.readies || [])]) if (!keptScenes.includes(id)) { models.release(id, keptScenes, retained); window.BL.scenes[id]?.cachesReleased?.(); }
       if (DEBUG && leaving.id !== next.id && !keptScenes.includes(leaving.id)) models.assertReleased(leaving.id);
     }
+  };
+  // The swap's last part.
+  const releaseLeft = (leaving, next) => {
+    const retained = liveGeometry();
+    releaseCaches(leaving, next, retained);
     renderer.releaseUnused(retained);
     if (DEBUG && renderer.stats.records > live.size) throw new Error(`${next.id}: ${renderer.stats.records} GPU records for ${live.size} live geometries`);
   };
@@ -506,9 +534,9 @@
   };
   document.addEventListener("pointerdown", focusWorld, true);
   const heldEvent = (e) => {
-    if (!inputHeld || e.target.closest && e.target.closest("#reload-notice, .cabinet-exit")) return;
+    if ((!inputHeld && !curtain.isConnected) || e.target.closest && e.target.closest("#reload-notice, .cabinet-exit")) return;
     if (e.type === "keydown" && e.key === "Escape" && cabinetView.active) cabinetView.route("arcade");
-    if (e.type !== "touchstart" && e.type !== "touchmove") e.preventDefault();
+    if (e.cancelable && e.type !== "touchstart" && e.type !== "touchmove") e.preventDefault();
     e.stopImmediatePropagation();
   };
   for (const type of HELD_EVENTS) window.addEventListener(type, heldEvent, { capture: true, passive: type === "touchstart" || type === "touchmove" });
@@ -525,20 +553,30 @@
     // a way out, with honest wording: an entry error says nothing about whether the deployment changed.
     active = null;
     window.BL.net.leaveCabinet();
-    if (t) t.entering = t.building = true;
+    if (t) t.entering = t.building = t.lost = true;
+    showCrossing();
     if (!deepCrossingStatus.hidden) showDeepCrossing("");
     visitController?.abort();
     holdInput(true);
+    if (!t) curtain.remove();
     window.BL.hud.offerReload("Ooga Booga Land could not be opened");
     $("reload-notice").querySelector("button").focus({ preventScroll: true });
     reportError(error);
   };
-  // True once the next scene has entered. A scene with `enterSteps` (a released hub, rebuilding its island's whole
-  // visit) enters in slices instead: the departed scene is gone, nothing updates, draws or takes a key, and the screen
-  // holds black until the last slice, when `done` carries the transition on.
-  // A first slice that finishes the enter (a kept hub resuming) completes in the same frame, as `enter` would.
-  const swapScenes = (next, place, done, handoff = false) => {
-    const leaving = active;
+  // Two places that share a hall, or keep each other's builders, swap in one task: what links them would close between.
+  const together = (next) => inHall(next) || !!active.keeps?.includes(next.id) && !!next.keeps?.includes(active.id);
+  // Leaves the active scene. A device that does not keep the hub has no room for two places, so there the old one's
+  // caches and meshes go at once, before the next is built or entered, all but what the next shares: the island a scene
+  // plays over (`overIsland`) and the meshes the old one readied for it (`carries`). Between two that swap `together`
+  // they go when the next has arrived.
+  const depart = (next) => {
+    const leaving = active, early = !KEEP_HUB && !together(next);
+    if (early) {
+      live.clear();
+      leaving.carries?.(next.id, live);
+      const options = window.BL.caves.islandOptions();
+      if (next.overIsland && window.BL.terrain.hasIsland(options)) live.add(models.withScope(next.id, () => window.BL.terrain.island(options)).geometry);
+    }
     wakeAudio();
     agentPlay.stop(true);
     let left;
@@ -551,7 +589,25 @@
     if (DEBUG && left.targets) throw new Error(`${leaving.id}.leave left ${left.targets} input targets`);
     clearTweens();
     if (DEBUG && tweenCount()) throw new Error(`${tweenCount()} tweens survived clearTweens`);
-    if (handoff || !next.enterSteps) {
+    if (early) {
+      releaseCaches(leaving, next, null);
+      renderer.releaseUnused(live);
+    }
+    return leaving;
+  };
+  // The meshes a scene's first frame draws, a slice at a time, so that frame does not build them all at once.
+  const meshSteps = (next) => renderer.prepareSteps(next.root, next.renderOpts?.meshRigs === true, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, next.renderOpts?.crowdBatches);
+  const enterWhole = function* (next) {
+    next.enter(ctx);
+    yield* meshSteps(next);
+  };
+  // True once the next scene has entered. One with `enterSteps` (a released hub, rebuilding its island's whole visit)
+  // enters in slices, any other in one, and then its meshes are built in slices: the departed scene is gone, nothing
+  // updates, draws or takes a key, and the screen holds black until the last slice, when `done` carries the transition on.
+  // A first slice that finishes everything (a kept hub resuming, a small scene) completes in the same frame.
+  const swapScenes = (next, place, done, handoff = false) => {
+    const leaving = transition.departed || depart(next);
+    if (handoff) {
       const t = transition;
       try { enter(next, place); }
       catch (error) { entryFailed(t, error); return false; }
@@ -564,30 +620,33 @@
     const finish = () => { arrived(next, place, retainedTime); releaseLeft(leaving, next); };
     let steps, step;
     try {
-      steps = models.withScope(next.id, () => next.enterSteps(ctx));
+      steps = models.withScope(next.id, () => next.enterSteps ? next.enterSteps(ctx) : enterWhole(next));
       step = window.BL.buildTasks.measure(() => models.withScope(next.id, () => steps.next()));
       if (step.done) { finish(); return true; }
     } catch (error) { entryFailed(t, error); return false; }
     active = null;
     t.entering = t.building = true;
-    // The rest of the enter, then the meshes its first frame draws, so that frame does not build them all at once.
     const rest = (function* () {
       yield* steps;
-      yield;
-      yield* renderer.prepareSteps(next.root, next.renderOpts?.meshRigs === true, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, next.renderOpts?.crowdBatches);
+      // enterWhole already prepares its meshes; only a sliced entry needs the separate preparation pass.
+      if (next.enterSteps) {
+        yield;
+        yield* meshSteps(next);
+      }
     })();
     runCrossingBuild(rest, next.id, visitController.signal, t.deepReturn && !KEEP_HUB).then(() => {
       finish();
       t.entering = t.building = false;
       done();
+      // The time spent building is no frame: without this the first one steps 0.1 s, a jump for a walk carried across.
+      lastTime = performance.now();
     }).catch(error => entryFailed(t, error));
     return false;
   };
-  const swap = (next, place, done) => {
-    // Physical games keep their player and voice in the hall through both sides of the scene handoff.
-    const arcade = active.voiceZone === "arcade.hall" && next.voiceZone === "arcade.hall";
-    return arcade ? window.BL.net.handoffBody(() => swapScenes(next, place, done, true)) : swapScenes(next, place, done);
-  };
+  // Physical games keep their player and voice in the hall through both sides of the scene handoff.
+  const inHall = (next) => active?.voiceZone === "arcade.hall" && next.voiceZone === "arcade.hall";
+  const swap = (next, place, done) => inHall(next)
+    ? window.BL.net.handoffBody(() => swapScenes(next, place, done, true)) : swapScenes(next, place, done);
   // Where a settled transition lands: its own scene, or where its preparation redirected it.
   const landing = (t) => t.redirect ? { next: scenes[t.redirect.scene], place: t.redirect.place ?? null } : { next: t.next, place: t.place };
   // A chunk a deploy removed can never load: the HUD's reload offer replaces "try again" (see deferred.js).
@@ -598,6 +657,8 @@
   };
   // Pure model construction happens before leaving the complete old visit. Only a finished cache is published;
   // no partial HUD, input, crew, or network state belongs to a scene that has not been entered.
+  // Where the hub is not kept the old visit goes first (`depart`), so a build that fails has nothing to return to and
+  // offers Reload, as a failed entry does.
   const buildLanding = (t) => {
     if (t.failed || t.buildStarted) return t.ready;
     t.buildStarted = true;
@@ -609,18 +670,29 @@
     holdInput(true);
     t.ready = false;
     const buildCtx = { ...ctx, place, from: active.id, signal: t.controller.signal };
+    if (!KEEP_HUB && !together(next)) {
+      try {
+        t.departed = depart(next);
+        active = null;
+        t.entering = true;
+      } catch (error) { entryFailed(t, error); return false; }
+    }
     let steps;
     try { steps = models.withScope(next.id, () => next.buildSteps(buildCtx)); }
-    catch (error) { t.failed = error; t.ready = true; t.building = false; return true; }
+    catch (error) {
+      if (t.departed) { entryFailed(t, error); return false; }
+      t.failed = error; t.ready = true; t.building = false; return true;
+    }
     if (next === scenes.hub && parked.size) steps = restoreHub(steps);
-    runCrossingBuild(steps, next.id, t.controller.signal, deepRebuild).then(() => {
+    runCrossingBuild(steps, next.id, t.controller.signal, deepRebuild).then(() => next.collectsLoad && BL.buildTasks.settle()).then(() => {
       t.ready = true;
-      t.building = false;
+      t.entering = t.building = false;
     }, error => {
       t.failed = error;
       t.ready = true;
       t.building = false;
       if (destroyed) { models.release(next.id, []); return; }
+      if (t.departed) { entryFailed(t, error); return; }
       const keep = [active.id];
       if (scenes.hub.retained && active.id !== "hub") keep.push("hub");
       models.release(next.id, keep, liveGeometry());
@@ -812,6 +884,7 @@
       if (arrival.active) arrival.stop();
       stepTransition(dt);
     }
+    showCrossing();
     if (pulse.epoch !== -Infinity) pulse.sample(net.serverNow(), !transition && !arrival.active &&
       (active?.id === "hub" || active?.id === "factory" || active?.id === "poker" ||
        (active?.id === "dsb" && active.renderOpts?.blockSky === pulse)));
@@ -862,11 +935,8 @@
       navigator.mediaDevices?.enumerateDevices?.().catch(() => {});
       if (BL.visitSpot.fromChat) BL.chatCall.playable();
       if (rehearsal) pulse.rehearse(rehearsal, net.serverNow(), params.get("adjustment"));
-    }
-    if (drawn && !firstDraw) {
-      firstDraw = true;
-      mark("drawn");
-      openCurtain();
+      // Native modal dialogs paint above the curtain regardless of its z-index.
+      curtain.dispatchEvent(new Event("uncovered"));
       if (window.BL.hud.REFUSALS[params.get("signin")]) {
         window.BL.hud.openRecipe(params.get("signin"));
         params.delete("signin");
@@ -879,6 +949,11 @@
         const back = new URL(location.href); back.searchParams.delete("xlink");
         history.replaceState(history.state, "", back.pathname + back.search + back.hash);
       }
+    }
+    if (drawn && !firstDraw) {
+      firstDraw = true;
+      mark("drawn");
+      openCurtain();
     }
     if (!drawn && renderer.failure && !params.has("canvas2d")) {
       console.warn("WebGL2 programs failed, reloading with the Canvas 2D fallback", renderer.failure);
@@ -957,7 +1032,10 @@
     try { step(dt, now); frameErrors = 0; }
     catch (error) {
       if (++frameErrors === 1) reportError(error);
-      if (frameErrors === FRAME_ERRORS_MAX) window.BL.hud.offerReload("Ooga Booga Land hit a problem");
+      if (frameErrors === FRAME_ERRORS_MAX) {
+        curtain.remove();
+        window.BL.hud.offerReload("Ooga Booga Land hit a problem");
+      }
     }
   };
 
@@ -1041,7 +1119,7 @@
       return;
     }
     stopHidden();
-    if (!raf && (active || transition && transition.entering)) {
+    if (!raf && (active || transition)) {
       // The time away is no frame interval: the first one back would close a tier window as slow on its own.
       skipTime(performance.now());
       lastTime = lastRender = performance.now();
@@ -1275,13 +1353,13 @@
     if (first === scenes.hub && first.landscapeSteps) {
       try {
         mark("landscape-start");
-        await BL.buildTasks.run(first.landscapeSteps(ctx, !!terrainFill), first.id, bootBuildController.signal);
+        await BL.buildTasks.run(first.landscapeSteps(ctx, !!terrainFill), first.id, bootBuildController.signal, first.collectsLoad);
         mark("landscape-ready");
         builtLandscape = true;
       } catch (error) {
         BL.terrainCache?.discard?.();
         models.release(first.id, []);
-        if (!destroyed) { failBootDonations(); entryFailed(null, error); openCurtain(); }
+        if (!destroyed) { failBootDonations(); entryFailed(null, error); }
         return;
       }
     }
@@ -1308,12 +1386,11 @@
       }
       if (destroyed) { models.release(first.id, []); return; }
     }
-    // Nothing has drawn yet, so a failed boot lifts the curtain off the Reload notice entryFailed offers.
-    const bootFailed = (error) => { failBootDonations(); entryFailed(null, error); openCurtain(); };
+    const bootFailed = (error) => { failBootDonations(); entryFailed(null, error); };
     if (first.buildSteps) {
       try {
         const steps = window.BL.buildTasks.measure(() => models.withScope(first.id, () => first.buildSteps({ ...ctx, place, builtLandscape, signal: bootBuildController.signal })));
-        await window.BL.buildTasks.run(steps, first.id, bootBuildController.signal);
+        await window.BL.buildTasks.run(steps, first.id, bootBuildController.signal, first.collectsLoad);
         if (terrainFill && first === scenes.hub) {
           // The Worker has been building since before the landscape, so what is left of its build is shorter than
           // starting the same island again here. A failure answers at once; only a stalled Worker costs the whole wait,
@@ -1326,7 +1403,7 @@
           if (stored && !destroyed) await BL.terrainCache.prepare(terrainOptions, first.id, terrainController.signal);
           BL.terrainCache.discard?.();
           if (!BL.terrain.hasIsland(terrainOptions)) {
-            await BL.buildTasks.run(BL.terrain.islandSteps(terrainOptions), first.id, bootBuildController.signal);
+            await BL.buildTasks.run(BL.terrain.islandSteps(terrainOptions), first.id, bootBuildController.signal, first.collectsLoad);
           }
         }
       } catch (error) {
@@ -1338,6 +1415,10 @@
         place = null;
         window.BL.hud.toast("That place could not be opened · here is the island");
       }
+      if (destroyed) { models.release(first.id, []); return; }
+    }
+    if (first.collectsLoad) {
+      await window.BL.buildTasks.settle();
       if (destroyed) { models.release(first.id, []); return; }
     }
     let uploadCPU = 0;
@@ -1353,7 +1434,7 @@
         if (step.done && !first.prepareEntryGeometrySteps) finish();
         else {
           active = null;
-          if (!step.done) await BL.buildTasks.run(steps, first.id, bootBuildController.signal);
+          if (!step.done) await BL.buildTasks.run(steps, first.id, bootBuildController.signal, first.collectsLoad);
           const beforeUpload = BL.buildTasks.cpu;
           const uploads = (function* () {
             yield;
@@ -1361,7 +1442,7 @@
             yield* renderer.prepareSteps(first.root, first.renderOpts?.meshRigs === true, slice, first.renderOpts?.crowdBatches);
             if (first.prepareEntryGeometrySteps) yield* first.prepareEntryGeometrySteps(slice);
           })();
-          await BL.buildTasks.run(uploads, first.id, bootBuildController.signal);
+          await BL.buildTasks.run(uploads, first.id, bootBuildController.signal, first.collectsLoad);
           uploadCPU = BL.buildTasks.cpu - beforeUpload;
           finish();
         }
@@ -1385,7 +1466,7 @@
           if (first.id === "lab") yield;
           yield* renderer.prepareSteps(first.root, activeMeshRigs, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, first.renderOpts?.crowdBatches);
         })();
-        await window.BL.buildTasks.run(uploads, first.id, bootBuildController.signal);
+        await window.BL.buildTasks.run(uploads, first.id, bootBuildController.signal, first.collectsLoad);
         holdInput(false);
       } catch (error) {
         if (destroyed) { models.release(first.id, []); return; }

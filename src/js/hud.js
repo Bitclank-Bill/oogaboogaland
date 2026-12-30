@@ -24,17 +24,13 @@
     donationStats = stats;
     if (liveDonors) liveDonors(true);
   };
-  const currentDonationRate = () => {
-    const live = BL.donationRate.current, saved = BL.donations.state.tally?.rate;
-    return live && (!saved || live.at >= saved.at) ? live : saved;
-  };
   let valuedSats, valuedPrice, donatedValueText = "";
   // The panel and pile label share today's value, including precision and
   // missing-price handling. Cache formatting for the pile's overlay loop.
   const donationValueText = () => {
     const tally = BL.donations.real ? BL.donations.state.tally : donationStats;
     const sats = tally ? BL.donations.real ? tally.sats : tally.totalSats : null;
-    const price = currentDonationRate()?.usdPerBtc;
+    const price = BL.donationRate.current?.usdPerBtc;
     if (!donatedValueText || sats !== valuedSats || price !== valuedPrice) {
       valuedSats = sats; valuedPrice = price;
       donatedValueText = BL.bananaPanel.valueText(sats, price);
@@ -177,14 +173,15 @@
     }
   };
   const BOARD_STATE_KEY = "oogaboogaland.oogatron.windows.v1";
-  const MAX_FLOATING_BOARDS = 12;
+  // A phone has room for one board: a tap on the Oogatron there takes the place of the last.
+  const MAX_FLOATING_BOARDS = window.matchMedia("(pointer: coarse)").matches ? 1 : 12;
   const BOARD_RATIO = 550 / 368;
   const readBoardState = () => {
     try {
       const state = JSON.parse(localStorage.getItem(BOARD_STATE_KEY));
       if (!state || state.version !== 1 || !Array.isArray(state.windows)) return null;
       const windows = [];
-      for (const entry of state.windows.slice(0, MAX_FLOATING_BOARDS)) {
+      for (const entry of state.windows.slice(-12)) {
         if (!entry || !Number.isFinite(entry.x) || entry.x < 0 || !Number.isFinite(entry.y) || entry.y < 0 && entry.controlsHidden !== true
           || !Number.isFinite(entry.width) || entry.width <= 0 || typeof entry.paused !== "boolean") continue;
         const screen = entry.screen;
@@ -211,7 +208,8 @@
         windows.push({ x: entry.x, y: entry.y, width: entry.width, height, paused: entry.paused, screen: { name: screen.name, params }, filters, rollup: entry.rollup === true,
           controlsHidden: entry.controlsHidden === true });
       }
-      return { windows, lastUsed: Number.isInteger(state.lastUsed) ? state.lastUsed : -1,
+      // The front window is the last: on a phone, a stack an earlier build saved comes back as that one.
+      return { windows: windows.slice(-MAX_FLOATING_BOARDS), lastUsed: Number.isInteger(state.lastUsed) ? Math.min(state.lastUsed, MAX_FLOATING_BOARDS - 1) : -1,
         lastHeight: Number.isFinite(state.lastHeight) && state.lastHeight > 0 ? state.lastHeight : null,
         lastWidth: Number.isFinite(state.lastWidth) && state.lastWidth > 0 ? state.lastWidth : 440 };
     } catch { return null; }
@@ -505,6 +503,7 @@
           if (!action) return;
           mount.disconnect();
           bannerResize.observe(action);
+          bannerResize.observe(document.querySelector(".banner-panel"));
         };
         const mount = new MutationObserver(attach);
         mount.observe(document.body, { childList: true });
@@ -532,6 +531,7 @@
         for (const property of ["--hub-equipment-scale", "--hub-equipment-left", "--hub-equipment-top"]) el.equipment.style.removeProperty(property);
         el.messageStack.style.removeProperty("--hub-equipment-bottom");
         el.micNote.style.removeProperty("--hub-equipment-bottom");
+        el.micNote.classList.remove("room-open");
         document.body.style.removeProperty("--banner-controls-bottom");
         document.body.style.removeProperty("--banner-foot");
         el.equipmentRow.style.removeProperty("--hub-equipment-wrap");
@@ -587,9 +587,9 @@
     }));
     liveOnline = showOnline;
     showVoices();
-    // The Bananas panel (banana-panel.js, shared with the Ooga Chat app) fills from donations.js; here its price is the
-    // 2140data socket's while it or the pile's value shows, and the demo's tally stands in while donations are simulated.
-    const bananas = BL.bananaPanel.create(el.bananaPanel, { demo: () => donationStats, rate: currentDonationRate,
+    // The Bananas panel and pile watch the shared chain price while visible. The panel uses
+    // the demo tally while donations are simulated.
+    const bananas = BL.bananaPanel.create(el.bananaPanel, { demo: () => donationStats, rate: () => BL.donationRate.current,
       visible: () => BL.sheet.visible(el.bananaPanel) });
     let stopBananaRate = null, pileValueVisible = false;
     const watchBananaRate = () => {
@@ -783,7 +783,8 @@
       const swap = canSwitch ? rifle ? " · switch to melee" : " · switch to " + weaponName : "";
       const label = held + status + swap;
       el.weapon.setAttribute("aria-label", label);
-      el.weapon.title = touch.matches ? label : label + (rifle ? " · hold to fire" : " · hold to charge");
+      el.weapon.title = touch.matches ? label : label + (rifle ? " · hold to fire"
+        : weaponOwner?.primaryCombo && !weaponOwner.placeClub ? " · release to strike · chain three hits" : " · hold to charge");
     };
     // The ghost hunt lends only the blaster. The club canvas keeps the Ooga's own gear between switches.
     const setWeaponSkin = (skin) => {
@@ -927,6 +928,12 @@
     // The Worker build marks its pages so a failed account lookup cannot turn a real tip into a demo.
     const workerPage = document.documentElement.dataset.workerPage === "1";
     const openFeed = () => {
+      // /donate can arrive during construction. Only the visit that requested it may open the dialog.
+      const curtain = $("curtain");
+      if (curtain) {
+        curtain.addEventListener("uncovered", openFeed, { once: true, signal });
+        return;
+      }
       if (!BL.donations.real && (workerPage || BL.net.state.backend)) {
         toast("Donations are unavailable right now. Try again shortly.");
         return;
@@ -1192,7 +1199,7 @@
         e.preventDefault(); e.stopPropagation();
         if (!e.repeat) toggleBoardControls();
       });
-      let boardPointer = -1, boardHandle = null, boardResizing = false, boardDragging = false, suppressBoardClick = false;
+      let boardPointer = -1, boardHandle = null, boardResizing = false, boardDragging = false, suppressBoardClick = false, tapped = null;
       let boardStartX = 0, boardStartY = 0, boardStartLeft = 0, boardStartTop = 0, boardStartWidth = 0, boardStartHeight = 0;
       const syncBoardAspect = () => {
         if (board.setAspect(boardWindow.width / (boardWindow.height * BOARD_RATIO))) updateBoard();
@@ -1330,13 +1337,17 @@
       }, true);
       on(el.board, "pointerdown", e => {
         if (!board?.floating || e.button !== 0) return;
-        if (boardPointer >= 0 || !e.isPrimary) {
+        const finger = e.pointerType === "touch";
+        // Another finger may already be down elsewhere, a thumb on the stick; a second one on the board ends its drag.
+        if (boardPointer >= 0 || !e.isPrimary && !finger) {
+          tapped = null;
           finishBoardPointer();
           suppressBoardClick = true;
           e.preventDefault();
           return;
         }
         suppressBoardClick = false;
+        tapped = null;
         interactBoard();
         // Let the browser scroll a long list by touch or its scrollbar.
         if (el.boardFilterList.contains(e.target) && (e.pointerType === "touch"
@@ -1345,6 +1356,7 @@
         e.stopPropagation();
         boardPointer = e.pointerId;
         boardHandle = e.target;
+        if (finger) tapped = e.target.closest("button, input, label, .board-screen");
         boardResizing = !!boardHandle.dataset.edge;
         boardStartX = e.clientX; boardStartY = e.clientY;
         boardStartLeft = boardWindow.x; boardStartTop = boardWindow.y;
@@ -1356,8 +1368,11 @@
         if (e.pointerId !== boardPointer) return;
         const dx = e.clientX - boardStartX, dy = e.clientY - boardStartY;
         if (!boardDragging) {
-          if (dx * dx + dy * dy < 25) return;
+          // A thumb slides further than a mouse while it taps, and on X it means to close.
+          const slack = e.pointerType !== "touch" ? 5 : boardHandle.dataset.action === "board-close" ? 24 : 12;
+          if (dx * dx + dy * dy < slack * slack) return;
           boardDragging = suppressBoardClick = true;
+          tapped = null;
           if (!boardResizing) el.board.classList.add("board-dragging");
           document.activeElement?.blur();
         }
@@ -1369,16 +1384,30 @@
       const endBoardPointer = e => {
         if (e.pointerId !== boardPointer) return;
         if (e.type === "lostpointercapture" && e.target !== boardHandle && e.target !== document) return;
+        if (e.type === "pointercancel") tapped = null;
         if (e.type !== "pointerup") suppressBoardClick = true;
         if (boardDragging) { e.preventDefault(); e.stopPropagation(); }
         finishBoardPointer();
       };
       on(el.board, "pointerup", endBoardPointer);
       on(el.board, "pointercancel", endBoardPointer);
+      // A browser makes no click of a tap that slid, or that came with another finger down, so a finger's tap is
+      // pressed here and the browser's own click, if it had one, is dropped.
+      on(el.board, "touchend", e => {
+        if (!tapped) return;
+        const control = tapped;
+        tapped = null;
+        if (e.cancelable) e.preventDefault();
+        // Only the board's own click passes; one the browser still sends after it does not.
+        suppressBoardClick = false;
+        control.click();
+        suppressBoardClick = true;
+      });
       // A refreshed filter can remove the pressed row. Capture loss then targets the document.
       on(document, "lostpointercapture", endBoardPointer);
       const cancelBoardPointer = () => {
         if (boardPointer >= 0) suppressBoardClick = true;
+        tapped = null;
         finishBoardPointer();
       };
       on(window, "blur", cancelBoardPointer);
@@ -1518,7 +1547,7 @@
         el.boardHelp.textContent = board.help;
         if (board.floating) {
           if (!boardWindow.placed) {
-            const offset = ((floatingId - 1) % 6) * 24;
+            const offset = MAX_FLOATING_BOARDS > 1 ? ((floatingId - 1) % 6) * 24 : 0;
             boardWindow.x = (window.innerWidth - boardWindow.width) / 2 + offset;
             boardWindow.y = (window.innerHeight - boardWindow.height) / 2 + offset;
             boardWindow.placed = true;
@@ -2060,7 +2089,7 @@
       if (e.key !== "Escape" || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       if (e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       // Chat owns IME state and returns focus from its editor to Menu or the full-screen control.
-      if (e.target.id === "chat-input" || e.target.id === "chat-display") return;
+      if (e.target.id === "chat-input") return;
       // A field marked `data-own-escape` (the seated HUD's typed bet) takes Escape itself, to put back what was typed.
       if (e.target.closest && e.target.closest("[data-own-escape]")) return;
       if (document.querySelector("dialog:modal") || e.target.closest && e.target.closest('dialog[open], [role="dialog"][aria-modal="true"]')) return;
@@ -2253,11 +2282,20 @@
     const note = $("mic-note"), pet = $("pet-note"), duel = $("duel-stack");
     const action = document.querySelector(".banner-action"), panel = document.querySelector(".banner-panel");
     const den = $("poker-now");
+    const expanded = panel && !panel.hidden;
+    note.classList.toggle("room-open", !!expanded);
     measureLine(middle[0], den && !den.hidden ? den : $("keep-now"));
-    measureLine(middle[1], note);
-    measureLine(middle[2], pet);
-    measureLine(middle[3], action);
+    measureLine(middle[1], expanded ? panel : action);
+    measureLine(middle[2], note);
+    measureLine(middle[3], pet);
     measureLine(middle[4], duel);
+    // Let a long room card scroll before it pushes the notices off the screen.
+    if (middle[1].node && middle[1].node === panel) {
+      let tail = 0;
+      for (let i = 2; i < middle.length; i++) if (middle[i].node) tail += middle[i].height + 6;
+      const space = tail + "px";
+      if (panel.style.getPropertyValue("--room-tail") !== space) panel.style.setProperty("--room-tail", space);
+    }
     const { top, bottom, below, right, width } = micRow, mid = width / 2;
     let y = top, foot = micRow.foot, edge = micRow.controls;
     for (const line of middle) {
@@ -2271,15 +2309,13 @@
       positionLine(node, x + "px", y + "px", fits ? "banner" : "below");
       y += line.height + 6;
       // The drawer and movable windows must leave the folded action reachable too.
-      if (node === action) {
+      if (action && !action.hidden && node !== duel) {
         foot = Math.max(foot, y);
         edge = Math.max(edge, Math.ceil(x + line.width / 2));
       }
       line.node = null;
     }
     clearMinimap(y);
-    // An open panel scrolls in the space left below both the actions and the side controls.
-    if (panel) positionLine(panel, "50%", Math.max(y, below) + "px", "below");
     const limit = Math.ceil(foot) + "px";
     if (document.body.style.getPropertyValue("--banner-foot") !== limit) document.body.style.setProperty("--banner-foot", limit);
     micRow.setBanner(Math.ceil(foot), Math.round(bottom + top), edge);

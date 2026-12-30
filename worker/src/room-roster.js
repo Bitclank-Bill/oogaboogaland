@@ -11,6 +11,7 @@ const partitions = Array.from({ length: 32 }, (_, i) => "island:" + (i + 1));
 const destinations = [
   ["DESTINATION_CASINO", "emberden-casino"], ["DESTINATION_SPHERE", "timechain-sphere"],
   ["DESTINATION_STUDIO", "dsb-studio"], ["DESTINATION_ARCADE", "arcade"],
+  ["DESTINATION_HQ", "island-hq"],
 ];
 export function rosterSources(env) {
   if (!multiplayerRuntime(env)) return SOURCES;
@@ -54,6 +55,7 @@ export function roomRoster(room, clock = Date.now) {
   const clear = () => {
     encoded = null;
     current = null;
+    silent = false;
     if (routes.size) {
       routes.clear();
       room.siteVoiceChanged?.();
@@ -64,14 +66,16 @@ export function roomRoster(room, clock = Date.now) {
   let checks = 0, repairs = 0, outages = 0;
   let batch = 0, revision = 0, scheduled = false, again = false, failures = 0, current = null, chatOnline = 0;
   const pending = new Map();
-  let expiry, sample = 0;
+  let expiry, sample = 0, silent = false; // `silent`: the pages have been told there is no site list.
   const send = frame => {
     const text = JSON.stringify({ t: "site-roster", ...frame });
     for (const p of room.players.values()) if (!p.held) room.send(p.ws, text);
   };
   const unavailable = () => {
+    if (silent) return;
     outages++;
     clear();
+    silent = true;
     send({ unavailable: true });
   };
   // Collapse all the local changes in a burst into one dirty signal. Failure never interrupts a room admission.
@@ -114,6 +118,8 @@ export function roomRoster(room, clock = Date.now) {
   }
   return {
     changed,
+    // The directory's own retries end. A Room that has still heard nothing asks again at each sweep.
+    check() { if (!current && room.players.size) changed(); },
     voices: () => routes,
     depart(p, transfer) {
       cancel(p.id);
@@ -153,7 +159,10 @@ export function roomRoster(room, clock = Date.now) {
             if (p.equipmentReady && p.equipment) row.outfit = p.equipment.revision;
           }
         }
-        if (!p.held && !p.suite && !p.suiteEntry && room.siteVoiceSummary) row.voice = room.siteVoiceSummary(p);
+        if (p.held) {
+          const lift = room.voiceBridge?.liftNotice(p);
+          if (lift) row.lift = lift;
+        } else if (!p.suite && !p.suiteEntry && room.siteVoiceSummary) row.voice = room.siteVoiceSummary(p);
         if (room.env.SITE_PM === "1") row.mailbox = room.siteMailbox?.(p);
         rows.push(row);
       }
@@ -191,7 +200,10 @@ export function roomRoster(room, clock = Date.now) {
       }
       if (!frame.full && (!current || frame.revision !== revision + 1)) return false;
       if (frame.batch) batch = frame.batch;
+      // Snapshot the existing MID before this same batch removes its route.
+      if (frame.lifts) for (const lift of frame.lifts) room.voiceBridge?.beforeDeparture(lift);
       const hadRoutes = routes.size;
+      silent = false;
       if (frame.full) { current = new Map(); routes.clear(); }
       const transferring = pending.size ? new Set(frame.pending) : null;
       for (const row of frame.changes) {

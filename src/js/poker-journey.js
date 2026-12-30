@@ -456,7 +456,7 @@
     // A rehearsal drives only local visuals and sound. The block callback is
     // the sole writer of the live register, hashes and witnessed-block stamps.
     const caption=document.createElement("output");
-    caption.className="rail-caption";caption.hidden=true;dialog.after(caption);
+    caption.className="rail-caption";caption.hidden=true;dialog.after(caption);BL.shown.watch("caption",caption);
     const endView=()=>{dialog.classList.remove("rail-transit");tour=preview=-1;rehearsal=false;caption.hidden=true;};
     const report=beat=>{
       const line=beat===0?"A miner proposes a block.":beat<=5?"Nodes check proof of work and every transaction.":
@@ -1224,6 +1224,9 @@
       // after measuring construction for the opening quality tier.
       if(!boot && renderer?.kind==="webgl2"){
         for(const child of next.root.children)yield* renderer.prepareSteps(child,false,exteriorSlice,true,exteriorSlice.budget);
+        const walls=[],find=node=>{if(node.geometry?.imageSurface?.early)walls.push(node.geometry);node.children.forEach(find);};
+        find(next.root);
+        for(const wall of walls){renderer.prepareGeometry(wall,true);yield;}
       }
       return next;
     };

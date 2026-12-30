@@ -21,7 +21,7 @@
 
   const BL = window.BL = window.BL || {};
   const { models, math } = BL;
-  const { cached, box, bevelBox, lathe, tube, merge, noShadow, geometry, pushVert, face, makeVox, voxelGeometry, moved, turnedX, turnedY, turnedZ, prism, beam, forwardLathe, turn, shaded, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, stairParts, lanternParts, LANTERN_GLASS } = models;
+  const { cached, packed, box, bevelBox, lathe, tube, merge, noShadow, geometry, pushVert, face, makeVox, voxelGeometry, moved, turnedX, turnedY, turnedZ, prism, beam, forwardLathe, turn, shaded, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, stairParts, lanternParts, LANTERN_GLASS } = models;
   const { mulberry32, hexToRgb } = math;
   const TAU = Math.PI * 2;
 
@@ -793,7 +793,7 @@
   // The donations board on the right wall between the study hall and the kiosk, over the walkway, as its concept draws
   // it: a timber frame bolted with iron round a dark board, standing in a niche of the rock, a lantern on a chain from
   // each end of its top beam, candles on the rock ledge under it and ivy over it. The board's face
-  // (`boardFace(note)`) carries its title, icons and labels, painted once for each corner note (simulated, test or
+  // (`boardFace(note)`) carries its title, icons and labels, painted when first drawn, one for each corner note (simulated, test or
   // real tips); its figures (`boardValues`) are a picture of their
   // own laid over its right-hand column, repainted when they change. `BOARD` places the face and the figures in the
   // board's frame and, in the cave's, the lanterns' hooks.
@@ -1682,7 +1682,7 @@
     // The sats: copies of the factory's gems of their own, so no record of theirs is shared with the factory's.
     const unlit = windowLights([]), gem = (geo) => bakeWindow({ verts: geo.verts.slice(), faces: geo.faces.map((g) => ({ ...g, i: g.i.slice() })), lines: [] }, unlit);
     return {
-      front: bakeWindow(merge(...front), hallLight), hall: still, chamber,
+      front: bakeWindow(merge(...front), hallLight), hall: packed(still, 32), chamber: packed(chamber, 32),
       tank: { blueDim: tankOf(CAP_BLUE, false), blueLit: tankOf(CAP_BLUE, true), orangeDim: tankOf(CAP_ORANGE, false), orangeLit: tankOf(CAP_ORANGE, true) },
       tanks, fire, sat: gem(sat()), satRed: gem(satFailed()), paths
     };

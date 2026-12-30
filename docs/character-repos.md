@@ -439,6 +439,85 @@ quoted names in top-level JS files under `src/js`, `src/ooga-chat` and
 credits or artwork and miss indirect dependencies. No result authorizes
 removing a fallback, transferring permissions or changing the Chat atlas.
 
+### Prepare private owner packages
+
+Use the current public snapshot and complete checkouts from the same review.
+Keep the output separate from the checkouts.
+
+```sh
+node scripts/personal-ooga.mjs audit untracked/review untracked/public untracked/owners --packages
+```
+
+After the whole cast passes, open `packages/<handle>/README.md` for a
+listed owner whose checkout matches the publication and needs attention.
+Each folder contains only that owner's guide and two comparisons. Existing
+differences in checked files or a pinned fallback allow guidance only.
+Otherwise `move/` holds the standard 1 upgrade plan when needed. Verify
+the complete folder move before considering anything under `additions/`.
+Only missing portraits and historical backups can appear there. Keep
+original source recovery separate. No body or editable source is staged.
+
+Confirm the linked repository and current revision with the owner. Check
+for alternate paths and unpublished edits. Regenerate after changes, never
+overwrite files and rerun `verify-migration` before considering publication.
+Keep the audit private and share only an individual package on request.
+
+### Compare two cast audits
+
+Keep both local directories, including their PNGs. Use the same machine,
+browser and public snapshot to check an island change. Use a newer public
+snapshot to see which owners have updated their personal designs.
+
+```sh
+node scripts/compare-cast-audits.mjs untracked/before untracked/after
+```
+
+The command reads the current custom roster and prints a local JSON report.
+Keep it private with the audit directories.
+
+- `review` lists roster gaps, changes to the island candidate or historical
+  Chat artwork, and different evidence for an unchanged published body.
+  Any entry sets a failing exit status. Missing files and invalid or
+  incomplete comparisons also stop the command.
+- `images` counts the directly comparable sheets, portraits and Chat crops.
+- `publications` lists new body digests and changes in listing coverage.
+  When both bodies exist it names the changed images. An unlisted body
+  may just be absent from this snapshot. Preserve owner changes.
+- `maintenance` flags changed helper lists, source stamps, reference lists,
+  offline status and checkout results to inspect separately.
+
+A match covers the recorded samples only. The report cannot certify
+ownership or authorize publication, removal or an archive pin.
+
+### Follow up with cast owners
+
+Use the two local audits above with each snapshot’s matching checkouts.
+For a first inventory, pass the same complete audit twice. To see progress,
+keep the earlier directory and compare it with a new audit.
+
+```sh
+node scripts/compare-cast-audits.mjs untracked/before untracked/after --follow-up > untracked/follow-up.json
+```
+
+Open `followUp.groups` and use each `guide` relative to the newer audit.
+A group gives the next step. For example, upgrade an older layout before
+offering optional files. Check for the original source in other locations
+before filling gaps. Keep a former folder name. Review appearance differences
+with the owner even when the checked files match.
+
+- `listed` counts published cast members. `unchecked` counts members without
+  a supplied public snapshot. Confirm intent before acting on an absent listing.
+- `changed` counts each owner once across changes of step, published body,
+  listing, folder or flagged files. File transitions compare the same folder
+  only. `clear` means the path has no missing or review flag in that audit.
+  Check the owner’s current files before drawing conclusions.
+- If the comparison needs island review, resolve it first. The command
+  withholds the follow-up list and keeps its failing exit status.
+
+Keep both audits and the follow-up list private. Share only the individual
+guidance the owner requests. The command sends no reminders and changes
+no repositories, permissions or offline copies.
+
 ### Individual checks and exports
 
 Start with the owner’s approval and the current reviewed cast file. Use the
@@ -505,7 +584,14 @@ each name and hash from that handle's reviewed island file before baking.
 Some island files use the same references for repeated declarations and
 individual `dress` properties in `scripts/character-parts.js`. For example,
 two characters can share gear, club, tint and accessories while keeping
-their own skulls and colours. The build restores those blocks before computing
+their own faces and colours. The head shell helper builds the blank shape
+before the owner adds markings and facial details. The suit helper shares
+cuffs, hands, trousers and shoes while each builder keeps its sleeve length
+and palette. The separate sole helper shares just the bottom layer and
+toe cells. Each design keeps its own colours and the order in which it
+draws the upper. Existing `legacy/voxel.js` backups with the exact earlier
+inline shell, suit or sole remain valid.
+Keep those backups in place. The build restores shared blocks before computing
 source hashes, exporting builders or fitting equipment. A cast edit using a
 reference requires manual review. Personal builders still have access only
 to the helpers in their own reviewed fallback.
@@ -955,6 +1041,21 @@ its previous bake. Only use your own trusted JavaScript. Run the usual
 `npm run character:bake -- <handle> <out.json>` and finish with `npm run build`
 to restore the normal preview. CI cannot use the author command.
 
+### Rebuild an older custom rig
+
+In your own local builder, use `BL.characterAuthoringHelpers` only for
+parts your old design needs. In `dress.model(k, wear)`, call `wear()`
+first. Apply `roundedThreeDigitHands(k, body)` to that body with
+`Object.assign` to keep its grip and give each hand a pointing pose.
+The can and cigarette hooks go on `dress.club` and `dress.gear` respectively.
+
+If the model already stands lower, return `hipOverride` on the body.
+It must be finite, between 0.05 and the standard hip height, and match
+the standing root after the leg adjustment. It tells seated poses where
+the hip is. It leaves the joints and head offset alone. Omit it for
+the usual stance. [Compare a fresh bake with the saved one](#compare-two-bakes-before-replacing-one)
+before replacing anything.
+
 ## Personal movements
 
 Add `"movements": true` to the standard 2 manifest and commit one
@@ -1039,12 +1140,18 @@ custom Ooga, choose **Reserve for 1 hour** to get exclusive time to publish.
 Your GitHub login and the time remaining appear above the original sign.
 With a default Ooga you can claim directly through GitHub without reserving.
 
-Every HQ and B1 bedroom has **Room controls** at the top of the screen.
-Open it for sound levels and the actions available to you in that room.
+In HQ and B1, open **Room controls** at the top of the screen for available room actions.
+Use **Menu → Sound** for game audio and voices.
+Guests in a [screen sharing room](bedroom-laptop.md) can adjust their own volume and go fullscreen
+directly from the bar. The room button appears when they have a room or a door action.
+If you own a room, the card follows you throughout HQ and B1. At another
+door, choose **Nearby room** to see its actions and **My room** to return.
+Closing the card also returns it to your room. Holding the door open and
+rearranging furniture require being inside your room.
 Close the card with × or Escape. Only the holder sees
 **Release reservation**. Choosing it ends the hold immediately.
 
-At your claimed door, **Copy design prompt** (called **Copy prompt** in the study toolbar) gives your assistant your
+On your room card, **Copy design prompt** (called **Copy prompt** in the study toolbar) gives your assistant your
 current door key and the [local setup and preview steps](#preparing-a-room-change).
 Choose your furniture and check the proposed changes before publishing.
 If a saved placement needs repair, choose **Review room update** first.
@@ -1131,9 +1238,9 @@ at the doorway and jumps to the current line on return.
 From the aisle, face a chair and press Space (tap SIT) to sit, or face
 the computer and press Space (tap WATCH) for a closer look over your shoulder.
 Move or press Space again (tap BACK) to return without interrupting the
-typing. Your weapons stay out of view throughout the room and reappear
-when you leave. The assigned Ooga sleeps on the flat pillow on the right
-side of the bed.
+typing. Your weapons stay visible as you walk or stand in the room.
+They tuck away while you sit, sleep or watch the computer up close.
+The assigned Ooga sleeps on the flat pillow on the right side of the bed.
 Canvas and failed loads keep the ordinary room.
 
 HQ 33 also has a built-in interior on WebGL for its owner's active permanent
@@ -1233,7 +1340,7 @@ active **Pan** button has focus. Zooming back to 100% recentres the room.
 your placement, active layout and undo history alone.
 
 With bedroom access enabled, open **My Room** in your profile to see your
-saved layouts and which one is active. Choose **Preview** to look around.
+saved layouts and which one is active. Choose a layout by name in the **Preview** row to look around.
 **Use layout** asks for confirmation before it changes the room. Viewing
 other designs leaves the selection alone. Visit your room to move furniture.
 
@@ -1273,26 +1380,34 @@ plain layout then. Later claims at those doors grant neither build. On the
 island the account's build appears on any active standard door with
 a plain layout. A preset takes its place until the owner removes the preset.
 
-For the original owner of The Den with an existing permanent claim,
-the claimed room stays active and The Den joins the library as a fixed
-design. HQ 13 and The Den share one door and one guest list. B1 6 stays
-reserved with its old sign and bed hidden while that claim exists. The
-owner can rename both original designs and switch between them. Neither
-can be deleted. If all slots are already full, **Manage** lets the owner
-free a slot before adding The Den. The Den travels with the owner and
-fits its curtain and folded doors to the destination.
+The original Den, Office and HQ4 bedroom are private fixed designs in
+their respective owners' ordinary room libraries. Migration 0057 moves
+existing legacy owner/door pairs to normal claims, keeps existing ordinary
+claims (including a moved Den owner), and preserves account access, guest
+grants and locks. An account that has not yet signed in has a protected
+migration reservation, not a fabricated login or linked repository; it
+becomes the ordinary claim at sign-in. The original door is not a second
+home. Once no longer claimed, it becomes an ordinary open bedroom.
 
-On WebGL, **Edit room** and **Preview my room here** show the owner's
-fireside or stone room when the selected design has no preset. Orbit, zoom
-and pan work as usual. The custom furniture stays fixed. The preview does
-not run the desk, seats or door. If WebGL or the artwork is unavailable,
-the caption identifies the standard room shown instead. Switching designs
-or restoring a layout sends everyone in the room back to the hall.
+The original design and repository Home are separate choices. Owners can
+rename and select the protected original but cannot delete it or replace it
+with repository artwork. If slots are full, **Manage** lets the owner free
+a slot before adding the original. These builds follow the owner and fit the
+destination; the next owner of a door does not inherit them.
 
-A separately gated [interior pilot](personal-room-format.md#publication-pilot)
-can reserve one variation for fixed artwork on an existing claim. Leave
-that variation out on ordinary Workers. The following rules describe the
-standard preset variations.
+On WebGL, **Edit room** and **Preview my room here** show the selected
+built-in design, on the same room card as every other owner. Orbit, zoom
+and pan work as usual. The built-in furniture stays fixed. The preview does
+not run the desk, seats or door. If WebGL or artwork is unavailable, the
+caption identifies the standard room shown instead. Switching designs or
+restoring a layout sends everyone in the room back to the hall.
+
+On a Worker with [personal interior publication](personal-room-format.md#publication-pilot)
+enabled, one variation can reference validated artwork on any existing personal
+claim. Publish both files to your own Ooga repo and choose the new design in My
+Room. Subsequent valid pushes update the selected artwork through the normal
+room feed; no upstream pull request is needed. Leave that reference out on an
+older or disabled Worker. The following rules describe the standard preset variations.
 
 With the editor enabled, a format 1 preset can add a `layouts` array of
 up to two named variations in the same 2 KiB file. Each entry supplies a
@@ -1406,6 +1521,12 @@ valid one in R2 under its digest with a D1 row (account, handle, digest, body
 version, commit). An invalid file changes nothing: the last good revision stays, and
 the contributor sees the validator's message in the studio.
 
+An OBL admin or maintainer can also select a name in [Banned players](open-joining.md#moderation).
+This reads the current public repository on demand, verifies its owner by
+numeric GitHub ID and validates the character at the default branch head.
+The preview uses only the model from that commit. It creates no publication,
+saved copy or repository link.
+
 A plain repository webhook, which a contributor's agent adds with one `gh api` call, tells the Worker of a push at
 once. It carries no secret and is never believed: it only says which repository to read.
 
@@ -1480,6 +1601,40 @@ a pause or after a [daily limit](open-joining.md) is reached.
 - `voice`: the poke line and idle lines.
 
 Nothing else. No functions, no URLs, no fields the standard does not list.
+
+### Size and powers
+
+The baker, publication service and game check a standing pose in metres. The
+height in a look scales the builder, so changing that number alone cannot tell
+you whether a design fits. A rejected publication keeps the last accepted look.
+
+| Check | Height | Width | Depth | Horizontal radius | Width × depth |
+| --- | --- | --- | --- | --- | --- |
+| Bare head, torso and legs | 0.90–2.05 | 0.35–1.25 | 0.25–1.00 | | |
+| With relaxed arms and accessories | 2.40 | 1.50 | 1.75 | 1.35 | 1.75 m² |
+| With carried gear | 2.45 | 1.50 | 2.20 | 1.35 | 2.05 m² |
+| Weapon in motion | 2.45 | 2.20 | 2.20 | 1.65 | |
+| Temporary transformation | 3.00 | 2.00 | 2.00 | | |
+
+Single values are upper limits. Measure the horizontal radius from the
+centre between the feet. The standing check leaves out companions, weapons
+and the stride of a moving Ooga. The check includes the drawn mesh and its
+alternate skins, with seated legs pointing forward. A modelled weapon counts
+at the scale it can reach in the hand or on the back.
+Extended apple legs count the leaf in the
+full silhouette. A ground sigil may reach one metre out and half a metre up.
+
+An alternate form within the standing limits can stay on. A larger one
+returns automatically after five seconds. Wait thirty seconds after it ends
+before using it again. Only the original published Gigabrain revision has
+an exception. Changing the file requires a design within the regular limits.
+
+The game supplies and times the animations. A normal burst fits a two-metre
+radius for up to three seconds. A mask mark fits a 1.50 m radius and fades
+within seven seconds. Both stay within four metres of the floor below the
+Ooga. Small foot sparks can travel up to 2.70 m from the body's position at
+emission and last up to 2.2 seconds. A twirl lasts up to two seconds.
+Repeating a gesture uses the same animation slot. See [crowd effects](auth-and-presence.md#crowd-effects).
 
 ### The packed copy
 

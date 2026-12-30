@@ -906,7 +906,7 @@
     M.ex = (p.x + q.x + r.x + u.x) / 4 - (M.ux * W + M.vx * H) / 2; M.ey = (p.y + q.y + r.y + u.y) / 4 - (M.uy * W + M.vy * H) / 2;
     M.ok = true;
     flow.paint();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = fx.overlayRatio;
     ctx.setTransform(M.ux * dpr, M.uy * dpr, M.vx * dpr, M.vy * dpr, M.ex * dpr, M.ey * dpr);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(flow.canvas, 0, 0);
@@ -970,7 +970,7 @@
       open: () => donations.state.open,
       testNetwork: () => donations.testNetwork,
       limits: () => donations.state.limits,
-      rate: () => BL.donationRate.current || donations.state.tally?.rate,
+      rate: () => BL.donationRate.current,
       watchRate: () => BL.donationRate.watch(),
       request: (value) => donations.createRequest(value),
       bananasFor: gameMod.bananasFor,
@@ -1110,14 +1110,15 @@
       ? [["Tips cooked", gameMod.formatLarge(c.tips), "count"], ["Bananas out", gameMod.formatLarge(c.bananas), "ok"], ["Last tip", c.last ? `${rounded(c.last)} sats` : "None yet", "sats"]]
       : [["Donations", t ? sats(t.count) : "No reading yet", "count"], ["Bananas donated", t ? bananaCount(t.bananas) : "-", "ok"], ["Last tip", t ? t.last ? `${sats(t.last)} sats` : "None yet" : "-", "sats"]];
     setData(s.cookBoard, !donations.real ? "DONATIONS (SIMULATED)" : donations.testNetwork ? "DONATIONS (TEST)" : "DONATIONS", cooked, 1.9);
-    // The donations board, on the wall and, when its figures or its face change, in the board dialog's picture.
+    // The donations board, on the wall and, when its figures or its face change, for the board dialog's picture.
     if (s.corner) {
       const rows = boardRows(), view = s.boardView;
       if (setFigures(s.boardValues, rows) || view.painted !== s.boardNote) {
         view.painted = s.boardNote;
         view.note = donations.real ? "Every donation recorded by the shared feed. Banana totals use each donation's own recorded exchange rate; the current rate applies to new invoices."
           : "The tips this browser has seen, simulated. Each browser counts its own.";
-        FM.paintBoard(view.canvas, s.boardNote, rows);
+        view.rows = rows;
+        view.stale = true;
         view.version++;
       }
     }
@@ -1570,7 +1571,7 @@
       s.kioskGlow = createNode({ geometry: kiosk.glow });
       addChild(kioskNode, kioskBody, createNode({ geometry: kiosk.iron }), s.kioskGlow, s.kioskScreen);
       s.kiosk = kioskNode;
-      // The donations board between the study hall and the kiosk: its timber, iron, candles and ivy, the face painted once
+      // The donations board between the study hall and the kiosk: its timber, iron, candles and ivy, the face painted when first drawn
       // and its figures, which `refreshBoards` paints.
       const BD = FM.BOARD, board = FM.donationBoard(), bp = L.board;
       boardNode = createNode({ position: { x: bp.x, y: bp.y, z: bp.z }, rotation: { x: 0, y: bp.turn, z: 0 } });
@@ -1579,8 +1580,10 @@
       s.boardValues = createNode({ position: { x: BD.values[0], y: BD.values[1], z: BD.values[2] } });
       addChild(s.boardFace, s.boardValues);
       addChild(boardNode, boardBody, createNode({ geometry: board.iron }), createNode({ geometry: board.trim }), createNode({ geometry: board.glow }), s.boardFace);
-      // The board as the board dialog shows it, one picture of its face and figures that `refreshBoards` paints.
-      s.boardView = { title: "Banana Donation Board", help: "", canvas: document.createElement("canvas"), count: 1, index: 0, version: 0,
+      // The board as the board dialog shows it, one picture of its face and the figures `refreshBoards` last set (`rows`),
+      // painted when the dialog asks for it.
+      const boardPicture = document.createElement("canvas");
+      s.boardView = { title: "Banana Donation Board", help: "", rows: null, stale: false, get canvas() { if (this.stale) { this.stale = false; FM.paintBoard(boardPicture, this.painted, this.rows); } return boardPicture; }, count: 1, index: 0, version: 0,
         caption: "Banana Donation Board", note: "", painted: null, wide: true, go() {} };
       s.glassCorners = [];
       for (const [u, v] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) for (let i = 0; i < 3; i++) s.glassCorners.push(G.at[i] + G.right[i] * u * G.w / 2 + G.up[i] * v * G.h / 2);
@@ -2698,6 +2701,8 @@
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,
     // Diagnostics observe the existing detached owner without reading model caches.
     get retainedGeometry() { return world ? world.factoryKeep : null; },
+    // The island holds the hall's meshes on the GPU (`factoryKeep`), so they stay there while it is built again.
+    carries: (id, set) => { if (id === "hub") factoryScene.allGeometry(set); },
     // The island, released, took the builders it kept warm with it: the next visit makes new meshes, so it lets go of these.
     cachesReleased() { if (world) world.factoryKeep = null; },
     get walkingToHub() { return walk.phase === WALK_OFF; },

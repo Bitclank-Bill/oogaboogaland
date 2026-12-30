@@ -38,13 +38,13 @@ function fixture() {
     send: (q, now = frame.at) => book.command(q, id => people.get(id), frame, now) };
 }
 
-test("contract: one mixed-owner pass resumes 32 individual seats and retries a failed batch without stale deliveries", async t => {
+test("contract: one mixed-owner pass resumes a whole home's 64 seats and retries a failed batch without stale deliveries", async t => {
   const { storage, people, a } = fixture();
   t.mock.method(Date, "now", () => 10000);
   const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", MOVEMENT_OWNERS: {}, INTERACTION_PILOT: "1" };
   const service = interactionService(storage, { storage, current: id => people.get(id) }, env);
   const calls = [], jobs = [], players = new Map();
-  for (let id = 1; id <= 32; id++) {
+  for (let id = 1; id <= 64; id++) {
     const member = { ...a, id, action: id * 7, owner: id % 3 + 1, session: "test-connection-" + id };
     people.set(id, member);
     players.set(id, { ...member, ws: [] });
@@ -76,7 +76,7 @@ test("contract: one mixed-owner pass resumes 32 individual seats and retries a f
   await pass(() => { second.ws = []; });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].mode, "resumeBatch");
-  assert.equal(calls[0].assignments.length, 32);
+  assert.equal(calls[0].assignments.length, 64);
   assert.equal(first.ws.length + second.ws.length, 0);
   assert.equal(players.get(3).ws[0].state.action, 21);
   first.generation++;
@@ -94,7 +94,7 @@ test("contract: one mixed-owner pass resumes 32 individual seats and retries a f
     assert.doesNotMatch(JSON.stringify(last), /session|generation|test-connection/);
     batches.add(last.batch);
   }
-  assert.equal(batches.size, 32);
+  assert.equal(batches.size, 64);
   const request = calls.at(-1);
   assert.equal(service.command({ ...request, assignments: [...request.assignments, first] }).code, "batch");
   const invalid = service.command({ ...request, assignments: [null, { ...first, session: second.session }, second] });
@@ -105,7 +105,8 @@ function arenaHost(t, authority = false) {
   const { a, b, storage, people, db } = fixture();
   let now = 10000, host, latest, lose;
   t.mock.method(Date, "now", () => now);
-  const directory = { storage, current: id => people.get(id) };
+  // A linked membership is always labelled `outside`, whichever land the player is in.
+  const directory = { storage, current: id => people.has(id) ? { ...people.get(id), zone: "outside" } : undefined };
   const env = { ENVIRONMENT: "staging", MOVEMENT_AUTHORITY: authority ? "1" : "0", MOVEMENT_PILOT: "1", MOVEMENT_OWNERS: {},
     INTERACTION_PILOT: "1", DUEL_PILOT: "1", MOVEMENT_CONTROL: { command(q) {
       latest = q;
@@ -193,6 +194,26 @@ test("regression: the outside cylinder matches the playable body, and spectators
   assert.equal(view.flags, 15);
 });
 
+test("regression: a fighter who leaves the main island as the fight starts loses it to the other at once (#2014)", async t => {
+  for (const lost of [false, true]) {
+    const f = arenaHost(t), { a, b, env, invoke } = f, home = env.ROOM.getByName("island:1"), pose = home.duelPose, deliver = home.duelDelivery;
+    a.motionSession = a.session;
+    home.motion.changed = p => { if (!p.motionSession) p.session = p.motionSession = "after-" + p.session; };
+    await invoke(a, { op: "challenge", to: b.id });
+    // Their home answers for them, then they step onto a bridge before the start comes, or the start never does.
+    home.duelPose = function (...args) { const at = pose.apply(this, args); a.zone = "between"; return at; };
+    if (lost) home.duelDelivery = () => {};
+    await invoke(b, { op: "accept", to: a.id });
+    assert.equal(b.ws.at(-1).op, "start");
+    home.duelDelivery = deliver;
+    await invoke(a);
+    await invoke(b);
+    const end = b.ws.find(m => m.op === "end");
+    assert.deepEqual([end?.winner, end?.reason], [b.id, "left"], lost ? "lost" : "late");
+    t.mock.restoreAll();
+  }
+});
+
 test("contract: outside authority ignores all hit claims and resolves the admitted attack, aim and head height once", async t => {
   const f = arenaHost(t, true), { a, b, invoke } = f;
   await invoke(a, { op: "challenge", to: b.id });
@@ -221,7 +242,7 @@ test("contract: outside authority ignores all hit claims and resolves the admitt
   a.yaw = -Math.PI / 2;
   await swing;
   await invoke(a, { op: "hit", kind: "charged" });
-  assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 96], [100, 86], [100, 76]]);
+  assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 96], [100, 90], [100, 73]]);
 });
 
 test("regression: a prior crossing is a miss but a crossing at server fire time survives a delayed peer read", async t => {
@@ -308,13 +329,13 @@ test("rule: fresh swings, honest motion and server elapsed time gate melee damag
   await invoke(a, swing);
   await invoke(a, hit);
   await invoke(a, hit);
-  assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 90]]);
+  assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 83]]);
   await invoke(a, wind);
   f.advance(800);
   a.generation++;
   await invoke(a, swing);
   await invoke(a, hit);
-  assert.deepEqual(b.ws.at(-1).hp, [100, 80]);
+  assert.deepEqual(b.ws.at(-1).hp, [100, 66]);
   await invoke(a, { t: "pose", x: 20, z: 0 });
   await invoke(a, { t: "pose", x: 1, z: 0 });
   await invoke(a, swing);
@@ -326,7 +347,20 @@ test("rule: fresh swings, honest motion and server elapsed time gate melee damag
   await invoke(a, { op: "relax" });
   await invoke(a, swing);
   await invoke(a, hit);
-  assert.deepEqual(b.ws.at(-1).hp, [100, 70]);
+  assert.deepEqual(b.ws.at(-1).hp, [100, 49]);
+  f.advance(430);
+  await invoke(a, swing);
+  await invoke(a, hit);
+  assert.deepEqual(b.ws.at(-1).hp, [100, 32]);
+  f.wake();
+  f.advance(420);
+  await invoke(a, swing);
+  await invoke(a, hit);
+  assert.deepEqual(b.ws.at(-1).hp, [100, 32], "a wake keeps the time already borrowed for the backhand");
+  f.advance(200);
+  await invoke(a, swing);
+  await invoke(a, { op: "hit", kind: "swing" });
+  assert.equal(b.ws.at(-1).reason, "defeat");
 });
 
 test("contract: a nearby unblocked viewer recovers HP and both participants independently acknowledge a lost end", async t => {
@@ -352,7 +386,7 @@ test("contract: a nearby unblocked viewer recovers HP and both participants inde
   await invoke(a, { t: "swing" });
   await invoke(a, { op: "hit", kind: "swing" });
   await invoke(c);
-  assert.deepEqual(c.ws.at(-2).hp, [100, 90]);
+  assert.deepEqual(c.ws.at(-2).hp, [100, 83]);
   f.lose();
   await invoke(b, { op: "forfeit" });
   f.wake();
@@ -399,10 +433,10 @@ test("contract: two island sockets share consent, hit limits, current health and
   assert.equal(f.replay().code, "duplicate");
   f.wake();
   await invoke(b);
-  assert.deepEqual(b.ws.findLast(m => m.op === "hp").hp, [100, 80]);
+  assert.deepEqual(b.ws.findLast(m => m.op === "hp").hp, [100, 83]);
   a.generation++; a.owner = 2;
   await invoke(a);
-  assert.deepEqual(a.ws.findLast(m => m.op === "hp").hp, [100, 80]);
+  assert.deepEqual(a.ws.findLast(m => m.op === "hp").hp, [100, 83]);
   await invoke(b, { op: "forfeit" });
   assert.equal(a.ws.at(-1).winner, a.id);
   assert.equal(b.ws.at(-1).reason, "forfeit");

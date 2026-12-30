@@ -116,10 +116,11 @@
     if (!go("hub", null, true)) { leaving = false; world.cleanroomCrossing = null; pilot.setActive(true); return false; }
     return true;
   };
-  // What the island needs ready first: on a released hub, its pure builds.
+  // What the island needs ready first: where it was let go, its pure builds. A device that lets the old place go before
+  // it builds the next (director.js `depart`) has no room for both: there the director builds it, once the room has gone.
   const readyIsland = (ctx) => () => {
     const hub = BL.scenes.hub;
-    if (!hub.buildSteps || hub.retained) return null;
+    if (!hub.buildSteps || hub.retained || ctx.hubPolicy === "release") return null;
     return BL.buildTasks.run(BL.models.withScope("hub", () => hub.buildSteps(ctx)), "hub", ctx.signal);
   };
   const stay = () => { leaving = false; grabNext = false; world.cleanroomCrossing = null; if (doorWalk) doorWalk.reset(); pilot.setActive(true); };
@@ -183,7 +184,7 @@
     // Past the doors: the island's room, its furniture as the island builds it, and the island through its mouth.
     const room = CM.copyRoom(world.cleanroomRoom || null);
     copy = room;
-    add(room.rock, far); add(room.floor, far);
+    add(room.rock, far);
     const furniture = BL.hubModels.entropyLab({ w: room.w, h: room.h, from: room.mouth - room.wide, to: room.mouth - room.back }, DECK.y);
     furniture.node.position.x = 0; furniture.node.position.y = DECK.y; furniture.node.position.z = room.mouth;
     addChild(root, furniture.node);
@@ -658,8 +659,8 @@
     suit.paint();
     holds.forEach(letGo);
     footsteps.update(drivenHere);
-    // The island's room past the doors keeps its screens scrolling.
-    scene.furniture.updateScreens(dt, 15);
+    // Keep the screens scrolling past the doors, with no operator at the keyboards.
+    scene.furniture.updateScreens(dt, 0, true);
     scene.roofGlow.glow = 1;
     hud.updateBoard(elapsed);
     stepTweens(dt);
