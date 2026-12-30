@@ -16,22 +16,22 @@
   let run = 0;
   const stop = () => { run++; };
   // A mesh that changes as it is drawn, or one of a character's (the crew's own systems read those), stays plain.
-  const heavy = (g) => g.faces.length > LEAST && !g.dynamic && !g.characterPart && !BL.compactGeometry.storageOf(g);
-  const gather = (node, seen, skip) => {
+  const heavy = (g, least = LEAST) => g.faces.length > least && !g.dynamic && !g.characterPart && !BL.compactGeometry.storageOf(g);
+  const gather = (node, seen, skip, least) => {
     if (skip && skip.includes(node)) return seen;
     const g = node.geometry;
-    if (g && g.faces && heavy(g)) seen.add(g);
-    for (const c of node.children) gather(c, seen, skip);
+    if (g && g.faces && heavy(g, least)) seen.add(g);
+    for (const c of node.children) gather(c, seen, skip, least);
     return seen;
   };
   // `skip`: branches left as they are, their meshes edited in place or their points wanted exact (packed ones are
   // single precision).
-  const steps = function* (root, slice, skip = null) {
+  const steps = function* (root, slice, skip = null, { least = LEAST, precision = 32 } = {}) {
     const C = BL.compactGeometry;
     if (!C || !C.enabled || BL.keepSnapshot?.busy) return;
-    for (const g of gather(root, new Set(), skip)) {
+    for (const g of gather(root, new Set(), skip, least)) {
       yield* BL.buildTasks.pause(slice);
-      C.pack(g, { immutable: true, renderOnly: true });
+      C.pack(g, { immutable: true, renderOnly: true, precision });
     }
   };
   // A builder's finished pieces, `value` a mesh or any nest of lists and records of them, packed as they are made: their
