@@ -52,17 +52,17 @@
     for (const g of found) { C.pack(g, { immutable: true, renderOnly: true }); yield* BL.buildTasks.pause(slice); }
     return value;
   };
-  const start = (root) => {
+  const start = (root, { least = LEAST, precision = 32 } = {}) => {
     const C = BL.compactGeometry, mine = ++run;
     if (!C || !C.enabled) return;
     let todo = null;
     const next = () => {
       if (mine !== run) return;
-      if (BL.keepSnapshot.busy) { setTimeout(next, 1000); return; }
-      if (!todo) todo = [...gather(root, new Set())];
+      if (BL.keepSnapshot?.busy) { setTimeout(next, 1000); return; }
+      if (!todo) todo = [...gather(root, new Set(), null, least)];
       const g = todo.pop();
       if (!g) return;
-      C.pack(g, { immutable: true, renderOnly: true });
+      C.pack(g, { immutable: true, renderOnly: true, precision });
       idle(next);
     };
     idle(next);
