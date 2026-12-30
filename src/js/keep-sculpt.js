@@ -18,12 +18,15 @@
     h = Math.imul(h ^ (h >>> 13), 1274126177);
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   };
+  // `hash` at the eight corners round the point: a step along an axis adds that axis's number to its share of the hash.
+  const corner = (m) => { const h = Math.imul(m ^ (m >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
   const noise = (x, y, z) => {
     const i = floor(x), j = floor(y), k = floor(z);
     let u = x - i, v = y - j, w = z - k;
     u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); w = w * w * (3 - 2 * w);
-    return lerp(lerp(lerp(hash(i, j, k), hash(i + 1, j, k), u), lerp(hash(i, j + 1, k), hash(i + 1, j + 1, k), u), v),
-      lerp(lerp(hash(i, j, k + 1), hash(i + 1, j, k + 1), u), lerp(hash(i, j + 1, k + 1), hash(i + 1, j + 1, k + 1), u), v), w);
+    const a = Math.imul(i, 374761393), b = a + 374761393 | 0, c = Math.imul(j, 668265263), d = c + 668265263 | 0, e = Math.imul(k, 1440662683), f = e + 1440662683 | 0;
+    return lerp(lerp(lerp(corner(a ^ c ^ e), corner(b ^ c ^ e), u), lerp(corner(a ^ d ^ e), corner(b ^ d ^ e), u), v),
+      lerp(lerp(corner(a ^ c ^ f), corner(b ^ c ^ f), u), lerp(corner(a ^ d ^ f), corner(b ^ d ^ f), u), v), w);
   };
 
   // ---------- paints: (x, y, z, how far from the sheet's edge, into, and where on the sheet) ----------
