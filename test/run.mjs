@@ -32483,6 +32483,8 @@ const phoneArrival = (id) => ({ name: `${id} phone arrival`, why: "regression: t
   }
   const r = await b.evaluate(`(() => { const area = document.getElementById("keep-area"); BL.keepArea.show("Cold Storj - Beneath"); const a = area.getBoundingClientRect(); return { width: a.width, right: a.right, W: innerWidth, fits: area.scrollWidth <= area.clientWidth + 1, over: [...document.querySelectorAll("#stage .keep-side > *, .keep-side > *, .site-header button, #keep-now")].filter((el) => { const q = el.getBoundingClientRect(); return q.width && q.left < a.right && q.right > a.left && q.top < a.bottom && q.bottom > a.top; }).map((el) => el.id || el.className) }; })()`);
   record(`${id} phone arrival: a place's name stands clear of the badges and the header, wholly on screen`, r.width > 50 && r.fits && r.right <= r.W && !r.over.length, JSON.stringify(r));
+  const music = await b.evaluate(`["volume", "mute", "next"].map((k) => { const el = document.getElementById("keep-now-" + k), q = el.getBoundingClientRect(), x = q.x + q.width / 2; return { k, w: q.width, h: q.height, own: [q.top + 2, q.bottom - 2].every((y) => { const hit = document.elementFromPoint(x, y); return hit === el || el.contains(hit); }) }; })`);
+  record(`${id} phone arrival: each of the music bar's controls is 44 px under a thumb, all of it its own`, music.every((q) => q.w >= 44 && q.h >= 44 && q.own), JSON.stringify(music));
 } });
 const phone = (id, { card = null, play = null, required, sheet = false }) => ({ name: `${id} phone`, why: "rule: every scene is readable and playable on a phone, nothing clipped and every control under a thumb", run: async (b) => {
   const seen = {};
@@ -32503,6 +32505,16 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
     seen.words = await b.evaluate(`(() => { const c = document.querySelector('${card}'), leave = c.querySelector('.actions [data-action="leave"]'), range = document.createRange(); if (leave) range.selectNodeContents(leave); return { keys: (c.innerText.match(/\\b[A-Z] [A-Z] (?:steer|push|lean|turn|move|walk)/g) || []), lines: leave ? new Set([...range.getClientRects()].map((q) => Math.round(q.top))).size : 1 }; })()`);
     record(`${id} phone: the title card names no keyboard keys and its way out reads on one line`, !seen.words.keys.length && seen.words.lines === 1, JSON.stringify(seen.words));
     seen.card = { touch: await b.evaluate(PHONE_COARSE), bad: await b.evaluate(PHONE([`${card} .game-intro-go`, `${card} .game-intro-go + button`])) };
+    // Safari's bars leave most iPhones 664 px, and the smallest phones 320 across: the card stands clear of the rail there.
+    seen.short = [];
+    for (const [width, height] of [[390, 664], [320, 640]]) {
+      await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
+      await b.sleep(300);
+      seen.short.push(await b.evaluate(`(() => { const c = document.querySelector('${card}'), r = c.getBoundingClientRect(), rail = [...document.querySelectorAll(".rail > *")].filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect()); return { size: innerWidth + "x" + innerHeight, buttons: rail.length, under: rail.filter((q) => q.bottom > r.top && q.right > r.left && q.left < r.right).length, bad: ${PHONE([`${card} .game-intro-go`, `${card} .game-intro-go + button`])}.filter((line) => line.includes("game-intro") || line.includes("intro ")) }; })()`));
+    }
+    await b.send("Emulation.setDeviceMetricsOverride", { width: PHONE_SIZE.w, height: PHONE_SIZE.h, deviceScaleFactor: 2, mobile: true });
+    await b.sleep(300);
+    record(`${id} phone: on a short screen the title card stands under the bell and the menu with both its buttons in reach`, seen.short.every((q) => q.buttons > 1 && !q.under && !q.bad.length), JSON.stringify(seen.short));
     const go = await b.evaluate(PHONE_GO);
     await b.click(go[0], go[1]);
     await b.sleep(150);
