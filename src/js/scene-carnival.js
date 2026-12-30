@@ -1264,14 +1264,15 @@
   // ---- the retro screen -----------------------------------------------------------------------------------------
   // The view square onto a retro cabinet's glass, from as far out as lets the screen fill `RETRO_FILL_H` of the view's
   // height and at most `RETRO_FILL_W` of its width, so a phone held upright sees it nearly edge to edge; there the
-  // view drops a little (`RETRO_LIFT` of its height) so the screen rides above the action button. Allocation-free.
-  const RETRO_FILL_H = 0.62, RETRO_FILL_W = 0.92, RETRO_LIFT = 0.07, GLASS_Z = 0.006;
+  // view drops a little (`RETRO_LIFT` of its height) so the screen rides above the action button, but on a short one
+  // no further than leaves the glass under the score's panels (`RETRO_TOP` pixels). Allocation-free.
+  const RETRO_FILL_H = 0.62, RETRO_FILL_W = 0.92, RETRO_LIFT = 0.07, RETRO_TOP = 160, GLASS_Z = 0.006;
   // The corners are set once a visit and kept in a plain array rather than a typed one: its numbers stay boxed, so
   // handing them to `renderer.project` every frame boxes none afresh.
   const GLASS = { cx: 0, cy: 0, cz: 0, nx: 0, ny: 0, nz: 0, ux: 0, uy: 0, uz: 0 }, CORNERS = Array.from({ length: 12 }, () => null);
   const retroView = () => {
     const aspect = renderer.size.width / renderer.size.height, t = 2 * Math.tan(camera.fov / 2);
-    const d = Math.max(S.h / (RETRO_FILL_H * t), S.w / (RETRO_FILL_W * t * aspect)), lift = aspect < 1 ? RETRO_LIFT * d * t : 0;
+    const d = Math.max(S.h / (RETRO_FILL_H * t), S.w / (RETRO_FILL_W * t * aspect)), lift = aspect < 1 ? Math.min(RETRO_LIFT, 0.5 - RETRO_TOP / renderer.size.height - S.h / (2 * d * t)) * d * t : 0;
     LOOK.x = GLASS.cx - GLASS.ux * lift; LOOK.y = GLASS.cy - GLASS.uy * lift; LOOK.z = GLASS.cz - GLASS.uz * lift;
     EYE.x = LOOK.x + GLASS.nx * d; EYE.y = LOOK.y + GLASS.ny * d; EYE.z = LOOK.z + GLASS.nz * d;
   };
