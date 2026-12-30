@@ -46933,7 +46933,27 @@ const CANVAS_LEDGER = `(() => {
     return code.call(this, done, type, quality);
   };
 })()`;
-scene("poker", { label: "den pictures", query: "character=portlandhodl", opts: { ...PHONE_SIZE, initScript: TEXTURE_LEDGER + ";" + CANVAS_LEDGER }, steps: [{ name: "Den pictures on a phone", why: "regression: Ember Den painted the pictures of every hall while it opened, about 50 MB of canvases a phone held for halls not yet seen, and kept a seen picture's canvas beside its texture", run: async b => {
+const denPackedFurnishings = { name: "den packed furnishings", why: "regression: some 226,000 faces of Ember Den's still furnishings stood as objects for the whole visit, about 25 MB of a phone's memory", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const C = BL.compactGeometry, seen = new Set(), out = { packed: 0, plain: 0, rebuilt: 0, left: [] };
+    (function walk(node) {
+      const g = node.geometry;
+      if (g && g.faces && !seen.has(g)) {
+        seen.add(g);
+        const packed = C.storageOf(g);
+        if (packed) { out.packed += packed.count; out.rebuilt += packed.legacy.size; }
+        else if (g.faces.length > 100 && !g.dynamic && !g.characterPart) { out.plain += g.faces.length; out.left.push(g.faces.length); }
+      }
+      for (const child of node.children) walk(child);
+    })(BL.scenes.poker.root);
+    out.left = out.left.sort((a, z) => z - a).slice(0, 8);
+    // Kept for as long as the room is: the ice's templates and the lounge's hanging roots.
+    out.kept = [BL.pokerIce.icicles([[0, 0, 0], [1, 0, 0]], 3, 0.2, 7), ...Object.values(BL.pokerRoots.build(false))].every((g) => C.storageOf(g));
+    return out;
+  })()`);
+  record("den packed furnishings: the still furnishings and the templates kept beside them are typed lists, none read back into objects", r.packed > 1e6 && r.plain < 8000 && r.rebuilt === 0 && r.kept, JSON.stringify(r));
+} };
+scene("poker", { label: "den pictures", query: "character=portlandhodl", opts: { ...PHONE_SIZE, initScript: TEXTURE_LEDGER + ";" + CANVAS_LEDGER }, steps: [denPackedFurnishings, { name: "Den pictures on a phone", why: "regression: Ember Den painted the pictures of every hall while it opened, about 50 MB of canvases a phone held for halls not yet seen, and kept a seen picture's canvas beside its texture", run: async b => {
   const result = await b.evaluate(`(async () => {
     const live = window.__textures, root = BL.scenes.poker.root, R = __ooga.renderer;
     const until = async (test, turns = 900) => { for (let i = 0; i < turns && !test(); i++) { __ooga.advance(1 / 30, 1 / 30); await new Promise(done => setTimeout(done, 16)); } return !!test(); };
