@@ -29,7 +29,13 @@ If loading fails, the visitor can still retry or reload.
   machines and cabinets), while a game keeps the Ooga in combat (the ghost hunt), or at a card table; Cloud Hopper keeps
   it.
 - **Top centre** starts level with the rail, inside the safe area. Music or Room controls comes first,
-  followed by the microphone note, pet control and duel controls. Each line centres where it fits
+  followed by the microphone note, pet control and player or duel controls. Selecting another player's
+  Ooga shows their name, Profile, Duel and a speaker button to mute them for yourself. The slider beside
+  the speaker changes their voice volume for you and shares the setting with their profile. On touch
+  and narrow screens, the speaker, slider and percentage stay together below the actions. Zap sats appears
+  between Profile and Duel when the player's profile lists a valid Bitcoin tip address. The QR dialog
+  keeps the payment choices above the code and the address below it, even in short windows.
+  On phones the labelled actions sit below the name and close button. Each line centres where it fits
   between equipment and rail or drops under the controls. On touch screens the optional corner map
   stays below the visible actions. The folded action leaves room for the drawer.
   Opening Room controls covers the muted reminder until the card folds again.
