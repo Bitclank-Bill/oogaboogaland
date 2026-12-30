@@ -32473,6 +32473,17 @@ const phoneReference = async (b, id) => {
   else record(`${id} phone: controls reference fits, uses touch controls and excludes removed equipment`, reference.open&&reference.rows>1&&reference.touch&&reference.fits&&!reference.overflow&&reference.returned&&(id!=="timechain"||!/weapon|rifle|jetpack/i.test(reference.text)), JSON.stringify(reference));
   return reference;
 };
+// What a visitor on a phone sees the moment a scene opens, before touching anything.
+const phoneArrival = (id) => ({ name: `${id} phone arrival`, why: "regression: the arcade opened on the Ooga's back with the hall behind it out of sight, and Valhodl wrote the island's name across the health badge", run: async (b) => {
+  await b.sleep(700);
+  if (id === "arcade") {
+    const r = await b.evaluate(`(() => { const eye = BL.scenes.arcade.camera.position, p = __ooga.pilot.player.root.position; return { behind: Math.hypot(eye.x - p.x, eye.z - p.z) }; })()`);
+    record("arcade phone arrival: the view stands at least three metres behind the Ooga, not pressed to its back by the doors", r.behind > 3, JSON.stringify(r));
+    return;
+  }
+  const r = await b.evaluate(`(() => { const area = document.getElementById("keep-area"); BL.keepArea.show("Citadel Island"); const a = area.getBoundingClientRect(); return { width: a.width, right: a.right, W: innerWidth, over: [...document.querySelectorAll("#stage .keep-side > *, .keep-side > *, .site-header button, #keep-now")].filter((el) => { const q = el.getBoundingClientRect(); return q.width && q.left < a.right && q.right > a.left && q.top < a.bottom && q.bottom > a.top; }).map((el) => el.id || el.className) }; })()`);
+  record(`${id} phone arrival: a place's name stands clear of the badges and the header, wholly on screen`, r.width > 50 && r.right <= r.W && !r.over.length, JSON.stringify(r));
+} });
 const phone = (id, { card = null, play = null, required, sheet = false }) => ({ name: `${id} phone`, why: "rule: every scene is readable and playable on a phone, nothing clipped and every control under a thumb", run: async (b) => {
   const seen = {};
   if (id === "wallets") {
@@ -32489,6 +32500,8 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
   if (["race", "drop", "orbit", "mine"].includes(id)) record(`${id} phone: Back help describes leaving separately from in-game navigation or pause`, /Leave (the race|Ooga Drop|Ooga Orbit|Ooga Mine)/.test(reference.text) && (id!=="drop"||reference.text.includes("Board button")) && (id!=="orbit"||reference.text.includes("Build button")), reference.text);
   if (["skee", "snake", "stacker"].includes(id)) record(`${id} phone: help does not invent a touch Pause button`, !reference.text.includes("Pause button"), reference.text);
   if (card) {
+    seen.words = await b.evaluate(`(() => { const c = document.querySelector('${card}'), leave = c.querySelector('.actions [data-action="leave"]'), range = document.createRange(); if (leave) range.selectNodeContents(leave); return { keys: (c.innerText.match(/\\b[A-Z] [A-Z] (?:steer|push|lean|turn|move|walk)/g) || []), lines: leave ? new Set([...range.getClientRects()].map((q) => Math.round(q.top))).size : 1 }; })()`);
+    record(`${id} phone: the title card names no keyboard keys and its way out reads on one line`, !seen.words.keys.length && seen.words.lines === 1, JSON.stringify(seen.words));
     seen.card = { touch: await b.evaluate(PHONE_COARSE), bad: await b.evaluate(PHONE([`${card} .game-intro-go`, `${card} .game-intro-go + button`])) };
     const go = await b.evaluate(PHONE_GO);
     await b.click(go[0], go[1]);
@@ -51948,6 +51961,7 @@ scene("hub", { label: "sphere keypad", query: "solo=1&character=portlandhodl&vie
   record("timechain keypad phone: in first person every physical key, 1–9, 0, Back, Enter and Directory, is on screen with nothing over it", keys.length === 13 && keys.every((k) => k.on && k.free), JSON.stringify(keys));
 } }] });
 scene("arcade", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("arcade", { required: ["#joy-move", "#act"] })] });
+for (const id of ["arcade", "keep"]) scene(id, { label: `${id} phone arrival`, query: "pos=0", opts: PHONE_SIZE, steps: [phoneArrival(id)] });
 // pos=0 hides the debug position readout, which otherwise stands over the nav's Pause.
 scene("raid", { query: "pos=0", opts: PHONE_SIZE, steps: [raidPhoneSecrets, phone("raid", { card: '[data-intro="raid"]', required: ["#joy-move", "#act", "#raid-fire", "#raid-pause-btn", PHONE_LEAVE] })] });
 
