@@ -1559,8 +1559,8 @@
   // hidden or it has none, as Lift). Measured only when the choice, the bar or the page's size changes, never per frame.
   const hideToolName = () => { el.toolName.dataset.show = "false"; };
   const placeToolName = () => {
-    const n = el.toolName, b = bar.min ? null : el.tools.find((s) => s.dataset.tool === tool && s.parentNode.classList.contains("block-slots"));
-    if (!b) { delete n.dataset.at; n.style.left = ""; return; }
+    const n = el.toolName, b = el.tools.find((s) => s.dataset.tool === tool && s.parentNode.classList.contains("block-slots"));
+    if (!b || !b.offsetWidth) { delete n.dataset.at; n.style.left = ""; return; }
     const half = n.offsetWidth / 2, x = clamp(b.offsetLeft + b.offsetWidth / 2, half, Math.max(half, el.toolBar.offsetWidth - half));
     n.dataset.at = "slot"; n.style.left = `${x}px`;
   };

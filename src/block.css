@@ -726,9 +726,33 @@ body[data-active-scene="block"] .view-hud {
   .block-feed li:nth-child(3) { display: none; }
 }
 
-/* The notice goes under the thumb controls, where the screen has the room. */
-@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) and (min-height: 641px) {
-  #block-notice { bottom: calc(8px + var(--safe-bottom)); box-sizing: border-box; width: max-content; }
+/* The middle of the view, where the visitor aims, stays clear: the weapons stand in one row along the foot, and Crate and
+   Lift in a row over Jump, where Throw and Ride join them only while they can be used. The bar covers nothing there, so it
+   has no button to hide it. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 480px) {
+  .block-tools {
+    left: 0; right: 0; bottom: calc(8px + var(--safe-bottom)); transform: none; box-sizing: border-box; max-width: none; pointer-events: none;
+    padding-inline: calc(var(--block-bar-side) + var(--safe-left)) calc(var(--block-bar-side) + var(--safe-right));
+  }
+  .block-tools button { pointer-events: auto; }
+  .block-bar-tabs { display: none; }
+  .block-tools[data-min="true"] .block-slots, .block-tools[data-min="true"] .block-actions { display: flex; }
+  .block-slots { flex-wrap: nowrap; width: 100%; margin-top: 0; }
+  .block-slots button { flex: 0 1 44px; min-width: 0; height: 44px; }
+  .block-slot-icon { width: min(36px, 92%); }
+  .block-actions {
+    position: absolute; right: calc(10px + var(--safe-right)); flex-flow: row-reverse nowrap;
+    bottom: calc(var(--stick-bottom) - var(--safe-bottom) + var(--stick-size) / 2 + 56px);
+  }
+  .block-tool-pass:disabled { display: none; }
+  #block-center:not([data-paused]) { box-sizing: border-box; width: max-content; max-width: calc(100% - 32px); font-size: 40px; line-height: 1.1; text-align: center; }
+}
+
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) {
+  #block { --block-bar-side: 8px; }
+  #block-notice { bottom: calc(var(--stick-bottom) + var(--stick-size) / 2 + 116px); box-sizing: border-box; width: max-content; }
+  /* Under the map. */
+  #block-center:not([data-paused]) { top: max(34%, calc(var(--block-below) + 146px)); }
 }
 
 @media (pointer: coarse) and (orientation: portrait) and (max-width: 380px) {
@@ -780,10 +804,10 @@ body[data-active-scene="block"] .view-hud {
 /* Sideways: the two panels share a row, the weapons bar stands along the bottom between the move stick and the Jump and
    Fire pair, the map left of the pair, and the notice between the feed and the tally. */
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 480px) {
-  #block { --block-map-right: calc(var(--stick-size) + 28px); --block-feed-width: min(260px, 50vw - 134px); }
+  #block { --block-map-right: calc(var(--stick-size) + 28px); --block-feed-width: min(260px, 50vw - 134px); --block-bar-side: calc(var(--stick-size) + 28px); }
+  #block-center:not([data-paused]) { top: max(34%, calc(var(--block-below) + 28px)); }
   #block-strip:not([hidden]) { justify-content: space-between; padding: calc(64px + var(--safe-top)) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left)); }
   #block-strip > .race-hud-right { flex: none; max-width: 50%; }
-  .block-tools { bottom: calc(10px + var(--safe-bottom)); width: max-content; max-width: calc(100% - 232px); }
   .block-feed { max-width: var(--block-feed-width); }
   .block-map { width: 62px; height: 104px; }
   #block-notice {
