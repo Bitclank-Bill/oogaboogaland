@@ -4188,7 +4188,7 @@
         bedroll: null,
         // Where the island's world puts it (island-world.js `follow`: x, z, heading, act, site) and the state it gives.
         follow: null, followAct: -1, followGait: 0, worldState: null,
-        bedTravel: { mode: "", route: null, plan: null, index: 0, surface: 0, toBed: false, bed: null, manual: false, pose: "left", roll: 1, phase: 0, blocked: 0, retry: 0, fromX: 0, fromY: 0, fromZ: 0, fromYaw: 0, fromHeadX: 0, fromHeadY: 0, fromHeadZ: 0, fromPose: "left", fromArmRX: 0, fromArmLX: 0, fromArmRZ: 0, fromArmLZ: 0, armRX: 0, armLX: 0, armRZ: 0, armLZ: 0, compression: SLEEP_COMPRESSION, fromCompression: SLEEP_COMPRESSION, restY: 0, restZ: 0, pitch: 0, headDrop: 0, headDropX: 0, headDropY: 0, headDropZ: 0 },
+        bedTravel: { mode: "", route: null, plan: null, index: 0, surface: 0, toBed: false, bed: null, manual: false, pose: "left", roll: 1, phase: 0, blocked: 0, retry: 0, fromX: 0, fromY: 0, fromZ: 0, fromYaw: 0, fromHeadX: 0, fromHeadY: 0, fromHeadZ: 0, fromPose: "left", fromArmRX: 0, fromArmLX: 0, fromArmRZ: 0, fromArmLZ: 0, fromElbow: 0, armRX: 0, armLX: 0, armRZ: 0, armLZ: 0, elbow: 0, compression: SLEEP_COMPRESSION, fromCompression: SLEEP_COMPRESSION, restY: 0, restZ: 0, pitch: 0, headDrop: 0, headDropX: 0, headDropY: 0, headDropZ: 0 },
         sleepHead: { x: 0, y: 0, z: 0 },
         sleepWeapons: createNode({ visible: false }),
         headLookRotation: math.quat.create(), headLookPosition: { x: 0, y: 0, z: 0 },
@@ -7013,6 +7013,7 @@
       parts.armR.rotation.x = parts.armL.rotation.x = lerp(-0.2, 0, k);
       parts.armR.rotation.z = lerp(-0.12, travel.armRZ, k);
       parts.armL.rotation.z = lerp(0.12, travel.armLZ, k);
+      if (cave.modelled) parts.forearmR.rotation.x = parts.forearmL.rotation.x = -travel.elbow;
       const bag = cave.bedroll.interior?.sleepSeat;
       if (!bag && shellRig(cave)) shellRest(cave, k, 0, 0);
       if (bag && cave.legForm) parts.legR.seatHeight = bag.y - bag.floor + cave.traits.height * .08;
@@ -7045,7 +7046,7 @@
         // Keep the lower rest ID and a single existing wire pose. Each
         // viewer fits that pose to the beanbag instead of a mattress.
         travel.pose = "back";
-        travel.armRZ = -.12; travel.armLZ = .12;
+        travel.armRZ = -.12; travel.armLZ = .12; travel.elbow = LYING_ELBOW;
         travel.pitch = travel.compression = 0;
         travel.restY = bed.interior.sleepSeat.y - bed.y + cave.traits.height * .08;
         travel.restZ = bed.interior.bagZ;
@@ -7054,6 +7055,9 @@
         return;
       }
       travel.armRZ = side ? 0.35 : 0; travel.armLZ = -travel.armRZ;
+      // Set before the body is measured, so what held the weapons never props it off the bed. On its side, where the arms
+      // come across it, the elbows bend until the fists rest in front of it and not in it.
+      travel.elbow = side && cave.modelled ? cave.elbow.clear : LYING_ELBOW;
       sleepParts(cave, 1);
       r.quaternion = null;
       setVec(r.position, 0, 0, 0);
@@ -7182,6 +7186,7 @@
       travel.fromHeadX = cave.parts.head.position.x; travel.fromHeadY = cave.parts.head.position.y; travel.fromHeadZ = cave.parts.head.position.z;
       travel.fromArmRX = cave.parts.armR.position.x; travel.fromArmLX = cave.parts.armL.position.x; travel.fromCompression = travel.compression;
       travel.fromArmRZ = cave.parts.armR.rotation.z; travel.fromArmLZ = cave.parts.armL.rotation.z;
+      if (cave.modelled) travel.fromElbow = -cave.parts.forearmR.rotation.x;
       math.quat.copy(cave.sleepFromRotation, cave.sleepRotation);
       travel.fromPose = travel.pose;
       fitSleepPose(cave, pose);
@@ -8208,6 +8213,7 @@
           cave.parts.armL.position.x = lerp(travel.fromArmLX, travel.armLX, k);
           cave.parts.armR.rotation.z = lerp(travel.fromArmRZ, travel.armRZ, k);
           cave.parts.armL.rotation.z = lerp(travel.fromArmLZ, travel.armLZ, k);
+          if (cave.modelled) cave.parts.forearmR.rotation.x = cave.parts.forearmL.rotation.x = -lerp(travel.fromElbow, travel.elbow, k);
           if (shellRig(cave)) {
             const a = travel.fromPose, b = travel.pose;
             shellRest(cave, lerp(+(a === "left"), +(b === "left"), k),
