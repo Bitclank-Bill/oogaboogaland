@@ -35161,6 +35161,18 @@ const carnivalPhone = (kind) => ({ name: `${kind} phone layout`, why: "regressio
   record(`${kind} phone layout: upright and on its side the game is drawn on its glass, whole and in the middle, with the score, the hint, the meter and the button clear of it, and the overlay is left at its own density`,
     seen.every((s) => s.phase === "play" && s.shown > 3 && !s.bad.length), JSON.stringify(seen));
 } });
+// The donation kiosk, arrived at as its link does: its screen is painted over its own glass, the START button with it.
+const kioskPhone = { name: "factory kiosk phone", why: "regression: the kiosk's screen was painted off its glass and START off the view wherever the overlay's density is not the device's (from 28 November 2026)", run: async (b) => {
+  const arrive = async (...to) => { await b.evaluate(`__ooga.go(${to.map((t) => JSON.stringify(t)).join()})`); if (!await untilPage(b, `__ooga.scene === "${to[0]}" && !__ooga.transitioning`)) throw Error(`No arrival at ${to[0]}`); };
+  await arrive("lab"); await arrive("factory", "kiosk");
+  const r = await b.evaluate(`(() => { const proto = CanvasRenderingContext2D.prototype, draw = proto.drawImage, layer = document.getElementById("overlay"), k = layer.width / innerWidth; let at = null;
+    __ooga.advance(2, 1 / 60);
+    proto.drawImage = function (img, ...rest) { if (this.canvas === layer && !this.imageSmoothingEnabled) { const m = this.getTransform(); at = { left: m.e / k, top: m.f / k, right: (m.e + m.a * img.width) / k, bottom: (m.f + m.d * img.height) / k }; } return draw.call(this, img, ...rest); };
+    try { __ooga.advance(0.1, 1 / 60); } finally { proto.drawImage = draw; }
+    return { at, w: innerWidth, h: innerHeight, left: layer.getContext("2d").getTransform().a, k }; })()`);
+  record("factory kiosk phone: the kiosk's screen is painted whole in the middle of the view, and the overlay is left at its own density",
+    !!r.at && Math.abs((r.at.left + r.at.right) / 2 - r.w / 2) < 3 && r.at.left >= 0 && r.at.top >= 0 && r.at.bottom <= r.h && Math.abs(r.left - r.k) < 0.02, JSON.stringify(r));
+} };
 const factoryCanvas = { name: "factory canvas2d", why: "contract: the Canvas 2D fallback boots and draws the factory", run: async (b) => {
   const r = await b.evaluate(`(() => { const B = window.__ooga, c = document.getElementById("scene"), t = document.createElement("canvas"); t.width = t.height = 8; const x = t.getContext("2d", { willReadFrequently: true }); B.demoTip(4000); let flying = 0; for (let s = 0; s < 6 && !flying; s += 0.1) { B.advance(0.1, 0.1); const k = B.stats().cooker; flying = k.cubes + k.bananas; } x.drawImage(c, 0, 0, 8, 8); const d = x.getImageData(0, 0, 8, 8).data, seen = new Set(); for (let i = 0; i < d.length; i += 4) seen.add(d[i] + "," + d[i + 1] + "," + d[i + 2]); return { kind: B.renderer.kind, scene: B.scene, colours: seen.size, flying }; })()`);
   record("factory canvas2d: with WebGL2 unavailable the factory still boots and paints, a tip's show in the air", r.kind === "canvas2d" && r.scene === "factory" && r.colours >= 4 && r.flying > 0, JSON.stringify(r));
@@ -51979,7 +51991,7 @@ const heldPictures = (id, limit) => ({ name: `${id} held pictures`, why: "regres
   })()`);
   record(`${id} on a phone: signs, screens and boards wait to be painted and keep no canvas`, r.later > 0 && r.mb < limit, JSON.stringify(r));
 } });
-scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#act", PHONE_LEAVE] }), heldPictures("factory", 10), factoryGreeter] });
+scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#act", PHONE_LEAVE] }), heldPictures("factory", 10), factoryGreeter, kioskPhone] });
 // The Film Archive terminal's two frames blink between each other, each painted when it is first drawn.
 const archiveYears = { name: "hangar archive years", why: "regression: the Film Archive's two blinking frames, painted when first drawn, each read the feed for itself, so a reading landing between the two left them showing different years", run: async (b) => {
   const r = JSON.parse(await b.evaluate(`(() => {
