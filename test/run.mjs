@@ -10530,15 +10530,18 @@ const gameRulesChecks = async (pokerClub) => {
       // Reduced motion: the menu's camera on a narrow screen, the fire and its dancers, and the blocks hold still between
       // two moments; without it each moves.
       const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), take = (name) => src.match(new RegExp(`const ${name} = [\\s\\S]*?\\n  \\};`))[0];
-      const pose = (calm, elapsed) => {
+      const pose = (calm, elapsed, carrier) => {
         const node = () => ({ position: {}, rotation: {}, scale: {}, target: {} }), camera = { ...node(), position: {}, target: {} }, fire = node(), dancer = { k: 1, body: node(), armL: node(), armR: node() }, blocks = { blue: { node: node(), tickRoot: node() }, red: { node: node(), tickRoot: node() } };
         let bits = 0; const flags = { blue: { state: "home", x: 1, z: 2, y: 0 }, red: { state: "dropped", x: 3, z: 4, y: 0 } }, el = { previewName: {}, intro: {}, weaponCard: {}, oogaSlot: {} };
+        if (carrier) Object.assign(flags.blue, { state: "carried", carrier: 0 });
         new Function("CLOUD_CALM", "elapsed", "camera", "fireNode", "dancers", "blocks", "fx", "sim", "el", "SIM", `const Math = Object.create(globalThis.Math, { random: { value: () => 0 } }), setVec = (v, x, y, z) => { v.x = x; v.y = y; v.z = z; }, selection = { team: "blue" }, fpGun = null, PREVIEW_MIN_W = 900, window = { innerWidth: 400 }, preview = {}, show = {}, CLOUD_Y = 220, peelNodes = [], ORANGE_BITS = 0, TEAM_INDEX = { blue: 0, red: 1 }, ticks = { blue: [], red: [] };
-          ${take("poseBlocks")} ${take("poseFire")} ${take("boardView")} poseBlocks(elapsed); poseFire(elapsed); boardView(elapsed, 0.1);`)(calm, elapsed, camera, fire, [dancer], blocks, { burst: () => bits++ }, { map: "fort", flags, peels: [], actors: [] }, el, { TEAMS: S.TEAMS, ARENA: S.ARENA, ARENAS: { fort: { fire: [0, 0] } } });
-        return { menu: JSON.stringify(camera), fire: JSON.stringify([fire, dancer]), blocks: JSON.stringify(blocks), bits };
+          ${take("poseBlocks")} ${take("poseFire")} ${take("boardView")} poseBlocks(elapsed); poseFire(elapsed); boardView(elapsed, 0.1);`)(calm, elapsed, camera, fire, [dancer], blocks, { burst: () => bits++ }, { map: "fort", flags, peels: [], actors: carrier ? [carrier] : [] }, el, { TEAMS: S.TEAMS, ARENA: S.ARENA, ARENAS: { fort: { fire: [0, 0] } } });
+        return { menu: JSON.stringify(camera), fire: JSON.stringify([fire, dancer]), blocks: JSON.stringify(blocks), bits, blue: blocks.blue.node.position };
       };
       const [a, b, c, d] = [pose(true, 1), pose(true, 2.7), pose(false, 1), pose(false, 2.7)], parts = ["menu", "fire", "blocks"];
       record("block reduced motion: the menu's camera, the fire, its dancers and the blocks hold still, and move without it", parts.every((k) => a[k] === b[k] && c[k] !== d[k]) && a.bits === 0 && c.bits > 0, JSON.stringify(parts.map((k) => [k, a[k] === b[k], c[k] !== d[k]])));
+      const carrier = { x: -4, y: 9, z: 7, flight: 1 }, block = pose(false, 1, carrier).blue;
+      record("regression: a carried block stays over the Ooga between catapult frames", block.x === carrier.x && block.z === carrier.z && block.y > carrier.y, JSON.stringify(block));
     }
     {
       // One name for each action: whatever a hint tells a touch visitor to press is a button's own label, and no two
@@ -10635,6 +10638,29 @@ const gameRulesChecks = async (pokerClub) => {
       const send = () => { const v = new DataView(new ArrayBuffer(W.FRAME_MAX)), n = L.encode(H.seen.sim, H.live.map, m.tag, m.epoch, ++q, v); G.frame(v.buffer.slice(0, n)); };
       return { m, H, G, send, hs: H.seen.sim, gs: G.seen.sim, end() { H.live.dispose(); G.live.dispose(); } };
     };
+    {
+      // The next frame can still show the air jump after the guest has spent it.
+      const p = pairUp(91, "town"), h = p.hs.actors[p.H.live.map.toLocal[2]], g = p.gs.actors[0];
+      S.parachuteIn(p.hs, h.id); S.parachuteIn(p.gs);
+      p.send(); p.G.live.after(1 / 60, still());
+      S.cutChute(p.hs, h.id); p.send();
+      const left = g.jumps, y = g.y;
+      p.G.live.after(1 / 60, { ...still(), jump: 1 });
+      p.send();
+      record("regression: cutting the parachute gives the guest one immediate air jump, even across a late frame",
+        left === 1 && g.y > y && g.vy > 0 && g.jumps === 0, JSON.stringify({ left, y, up: g.y, vy: g.vy, jumps: g.jumps }));
+      p.end();
+    }
+    {
+      const p = pairUp(92, "town"), h = p.hs.actors[p.H.live.map.toLocal[2]], mate = p.hs.actors[p.H.live.map.toLocal[3]], g = p.gs.actors[0];
+      for (const a of [h, mate, g]) Object.assign(a, { x: -14, z: 3 });
+      S.hopOn(p.hs, mate.id, h.id); p.send();
+      p.G.live.after(1 / 60, { ...still(), jump: 1, face: 1 });
+      const rider = p.gs.actors[1], at = S.rideAt(g);
+      record("regression: a guest's passenger turns and rises with the carrier before the host sees the jump",
+        g.rider === rider.id + 1 && g.y > 0 && rider.x === at.x && rider.y === at.y && rider.z === at.z, JSON.stringify({ at, x: rider.x, y: rider.y, z: rider.z }));
+      p.end();
+    }
     // Two pages of one round, `trip` ms apart each way, at `fps`: `guest` plays the guest's stick each frame, and each
     // frame's places, the guest's shots as its host let them go and the messages sent come back.
     const lineUp = ({ trip = 60, jitter = 0, fps = 60, secs = 3, at = [-14, 3], arena = "town", guest }) => {

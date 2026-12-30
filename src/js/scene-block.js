@@ -1236,10 +1236,11 @@
     for (const t of SIM.TEAMS) {
       const f = sim.flags[t];
       if (f.state === "dropped" && Math.sin(elapsed * 10) < 0) continue;
+      const at = f.state === "carried" ? sim.actors[f.carrier] : f;
       g.fillStyle = BM.ORANGE;
-      g.fillRect(mapX(f.x) - 3, mapY(f.z) - 3, 6, 6);
+      g.fillRect(mapX(at.x) - 3, mapY(at.z) - 3, 6, 6);
       g.fillStyle = BM.TEAM[t].paint;
-      g.fillRect(mapX(f.x) - 2, mapY(f.z) - 2, 4, 4);
+      g.fillRect(mapX(at.x) - 2, mapY(at.z) - 2, 4, 4);
     }
     g.fillStyle = "#3a2a1c";
     for (const go of sim.gorillas) g.fillRect(mapX(go.x) - 3, mapY(go.z) - 3, 6, 6);
@@ -2150,9 +2151,11 @@
       let fx = f.x, fz = f.z;
       if (f.state === "carried") {
         const s = sim.actors[f.carrier];
+        // A guest draws the carrier between frames or ahead of them.
+        fx = s.x; fz = s.z;
         y = s.y + 2.45 + Math.sin(elapsed * 6) * 0.04;
         // On a zipline both hands are on the bar, so the block rides on the carrier's back.
-        if (s.riding) { y = s.y + 1.15; fx = s.x - Math.sin(s.heading) * 0.5; fz = s.z - Math.cos(s.heading) * 0.5; }
+        if (s.riding) { y = s.y + 1.15; fx -= Math.sin(s.heading) * 0.5; fz -= Math.cos(s.heading) * 0.5; }
       } else if (f.state === "dropped") y = f.y + 0.5 + Math.sin(elapsed * 3) * 0.06;
       else if (f.state === "flying") y = f.y;
       setVec(b.node.position, fx, y, fz);

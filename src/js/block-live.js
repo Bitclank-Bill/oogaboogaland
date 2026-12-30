@@ -1,6 +1,6 @@
 // Block Frenzy's live round, the page's side of worker/src/block.js. The room's registry says who is seated and who
 // hosts; the host's page runs block-sim.js and sends the whole visible state as a binary frame ten times a second, the
-// guests send their sticks and buttons twenty times a second, and a page on the watch deck only listens. Every page's
+// guests send their sticks and buttons at SEND_HZ, and a page on the watch deck only listens. Every page's
 // sim keeps "my Ooga is actors[0]": a seat (blue's then red's) is turned into that page's own actor order by `seatMap`,
 // so the scene's rules for "me" stand unchanged. Frames carry seats, never a page's own numbering. Encode and decode
 // write in place; only the session's control messages allocate.
@@ -288,14 +288,14 @@
       if (haveFrame) { const gap = (t - lastAt) / 1000; frameGap = clamp(gap, 0.05, 0.3); }
       lastAt = t; frameAge = 0;
       for (let i = 0; i < prev.length; i++) prev[i] = next[i];
-      const a = sim.actors[0], heardFrom = sim.eventCount, wasBit = a.hk === SIM.H_BIT;
+      const a = sim.actors[0], heardFrom = sim.eventCount, wasBit = a.hk === SIM.H_BIT, wasChute = a.flight === 2;
       if (role === "guest") for (let i = 0; i < OWN.length; i++) own.was[OWN[i]] = a[OWN[i]];
       decode(view, sim, map, next);
       // A block dropped at the edge goes home by itself. The frame says when it dropped, not how long is left, so each page
       // counts too, for the round to go on right if it is the next host.
       for (let i = heardFrom; i < sim.eventCount; i++) if (sim.events[i].type === "edgedrop" && sim.events[i].team) sim.flags[sim.events[i].team].homeT = SIM.CONFIG.EDGE_HOME_S;
       place();
-      if (role === "guest") heardOwn(heardFrom, wasBit);
+      if (role === "guest") heardOwn(heardFrom, wasBit, wasChute);
       if (!haveFrame) { for (let i = 0; i < prev.length; i++) prev[i] = next[i]; haveFrame = true; }
     };
     // Where the frame just read has this page's own Ooga and the gorillas, kept for `follow` and `interpolate`, and the time
@@ -334,7 +334,7 @@
     const carried = (a) => a.flight === 1 || a.grabbed > 0 || a.ride > 0 || a.hk === SIM.H_BIT || (a.knock > 0 && !a.grounded);
     // The guest's own Ooga, as the frame just read has it: its jumps already heard are dropped, and, while it runs ahead,
     // it keeps its own movement and learns how far it has strayed.
-    const heardOwn = (from, wasBit) => {
+    const heardOwn = (from, wasBit, wasChute) => {
       const a = sim.actors[0];
       let kept = from, burnt = false;
       for (let i = from; i < sim.eventCount; i++) {
@@ -350,6 +350,8 @@
       if (!own.on) return;
       if (!SIM.mayRun(a)) { own.on = false; return; }
       const vx = a.vx, vz = a.vz, vy = a.vy;
+      // Cutting the chute grants an air jump. Take the host's count once, so a later frame can't give a spent jump back.
+      if (wasChute && !a.flight) own.was.jumps = a.jumps;
       for (let i = 0; i < OWN.length; i++) a[OWN[i]] = own.was[OWN[i]];
       // The hop a fire underfoot gives.
       if (burnt) { a.vy = vy; a.grounded = false; a.jumps = 0; }
@@ -553,7 +555,16 @@
       // A frame's work on a live round, after the host stepped it (or in place of stepping, on a guest or the deck).
       after(dt, move) {
         if (role === "host") hostSend(dt);
-        else if (sim && role === "guest") { const press = move.jump; guestSend(dt, move); interpolate(dt); predict(dt, move, press); countHome(dt); }
+        else if (sim && role === "guest") {
+          const press = move.jump;
+          guestSend(dt, move); interpolate(dt); predict(dt, move, press); countHome(dt);
+          // A passenger goes with the carrier's final place, including a jump or a slide past a wall.
+          const a = sim.actors[0];
+          if (a.rider) {
+            const rider = sim.actors[a.rider - 1], at = SIM.rideAt(a);
+            rider.x = at.x; rider.y = at.y; rider.z = at.z;
+          }
+        }
         else if (sim && role === "watch") interpolate(dt);
       },
       watchNow() { if (match && match.phase === "play") { startedTag = -1; beginRound(); } },

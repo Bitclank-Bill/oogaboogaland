@@ -1383,9 +1383,11 @@
   // way (the carrier itself is clear, so straight over its middle always fits). Writes RIDE_AT.
   const RIDE_AT = { x: 0, y: 0, z: 0, crouch: false };
   const RIDE_PROBE = { x: 0, y: 0, z: 0, crouch: false };
+  const RIDE_OFFSETS = [1, 0.66, 0.33, 0];
   const rideAt = (m) => {
     const sh = Math.sin(m.heading), ch = Math.cos(m.heading), y = m.y + CONFIG.RIDE_UP;
-    for (const k of [1, 0.66, 0.33, 0]) {
+    for (let i = 0; i < RIDE_OFFSETS.length; i++) {
+      const k = RIDE_OFFSETS[i];
       const x = m.x - sh * CONFIG.RIDE_BACK * k, z = m.z - ch * CONFIG.RIDE_BACK * k;
       RIDE_PROBE.x = x; RIDE_PROBE.z = z; RIDE_PROBE.y = y;
       resolve(RIDE_PROBE, CONFIG.BODY_R * 0.9, 0.05);
