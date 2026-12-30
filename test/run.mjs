@@ -36719,11 +36719,11 @@ const hubEntryFailure = async (b, stage) => {
   }
   record(`hub entry failure: ${phase} Reload works through the retained input hold and opens a fresh playable island`, reloaded);
 };
-const bootFixture = async (b, body, before = "") => {
+const bootFixture = async (b, body, before = "", url = b.bootURL) => {
   const script = await b.send("Page.addScriptToEvaluateOnNewDocument", { source: `${before}
     document.addEventListener("DOMContentLoaded",()=>{${body}})` });
   try {
-    await b.open(b.bootURL);
+    await b.open(url);
     await b.focus(true);
   } finally {
     // A reload must never inherit the previous page's hold or intentional failure.
@@ -36773,11 +36773,24 @@ const successfulBoot = async b => {
     H.onDonation=(...args)=>{S.seen++;return onDonation(...args);};
     BL.pilot.create=(...args)=>S.pilot=createPilot(...args);
     const createHud=BL.hud.create;BL.hud.create=(...args)=>{const hud=createHud(...args),onAction=hud.onAction;hud.onAction=fn=>onAction((...values)=>{S.actions++;return fn(...values);});return hud;};
-    H.enterSteps=function*(ctx){S.signal=ctx.signal;const it=steps(ctx);it.next();S.paused=true;while(!S.released)yield;yield*it;};
+    H.enterSteps=function*(ctx){
+      S.signal=ctx.signal;const it=steps(ctx);it.next();S.paused=true;while(!S.released)yield;yield*it;
+      const curtain=document.getElementById("curtain"),card=BL.voiceSwitch.page.card;
+      const covered=node=>{
+        const r=node?.getBoundingClientRect();
+        return !!r?.width && !!r.height && curtain.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      };
+      S.board=covered(document.querySelector(".board-floating[open]"));
+      card.open();S.voice=covered(card.node);card.close();
+      S.modal=!!document.querySelector("dialog:modal");
+    };
     const R=__ooga.renderer,prepare=R.prepareSteps,tier=window.__bootTier={initial:null},setQuality=R.setQuality;
     R.setQuality=function(quality){tier.changes=(tier.changes||[]).concat({quality,at:performance.now(),ready:performance.getEntriesByName("ooga:ready").length>0});if(tier.initial===null)tier.initial=quality;return setQuality.call(this,quality);};
     R.prepareSteps=function*(...args){tier.before=BL.buildTasks.cpu;yield*prepare.apply(R,args);BL.buildTasks.measure(()=>{const until=performance.now()+2000;while(performance.now()<until);});};
   `, `
+    localStorage.setItem("oogaboogaland.oogatron.windows.v1",JSON.stringify({version:1,windows:[
+      {x:40,y:128,width:440,paused:true,screen:{name:"recent"}}
+    ]}));
     window.BL=window.BL||{};
     {const list=MediaDevices.prototype.enumerateDevices;window.__bootSound=[];
       MediaDevices.prototype.enumerateDevices=function(){__bootSound.push(performance.getEntriesByName("ooga:first-playable").length);return list.call(this);};}
@@ -36786,7 +36799,7 @@ const successfulBoot = async b => {
       const subscribe=api.subscribe;
       api.subscribe=(fn,opts)=>{window.__bootTip=fn;return subscribe(fn,opts);};
     }});
-  `);
+  `, b.bootURL + "#/donate");
   const paused = await bootWait(b, "window.__bootHold?.paused");
   if (!paused) throw new Error("cold boot did not reach its first-slice pause");
   const art = await b.evaluate(`(() => {
@@ -36814,6 +36827,15 @@ const successfulBoot = async b => {
   const tier = await b.evaluate(`({...__bootTier,quality:__ooga.renderer.quality,cpu:BL.buildTasks.cpu})`);
   const uncovered = await bootWait(b, '!document.getElementById("curtain") && performance.getEntriesByName("ooga:first-playable").length === 1');
   record("hub boot hold: the first picture is playable even without a curtain transition", uncovered);
+  const panels = await b.evaluate(`(() => {
+    const {board,voice,modal}=__bootHold, donate=document.getElementById("donation-popup").matches(":modal");
+    document.getElementById("donation-close").click();
+    const restored=document.querySelector(".board-floating[open]");
+    restored?.querySelector('[data-action="board-close"]').click();
+    return {board,voice,modal,donate,restored:!!restored};
+  })()`);
+  record("hub boot hold: the curtain covers the restored Oogatron and voice prompt, then /donate opens above the island",
+    uncovered && panels.board && panels.voice && !panels.modal && panels.donate && panels.restored, JSON.stringify(panels));
   // Opening the browser's audio cold held the first footstep for 160 ms or more.
   const sound = await b.evaluate("__bootSound");
   record("hub boot hold: the browser's audio is started once, off the main thread, as soon as the first picture is playable and never while the island builds", sound.join() === "1", JSON.stringify(sound));
