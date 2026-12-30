@@ -1289,7 +1289,7 @@
       // The outer cabinet presentation owns the glass. Its game fills the viewport without a second cabinet.
       const width = renderer.size.width, height = renderer.size.height, scale = Math.min(width / W, height / H);
       const w = W * scale, h = H * scale, x = (width - w) / 2, y = (height - h) / 2;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = fx.overlayRatio;
       SHOWN.x = x; SHOWN.w = w;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = "#080604"; ctx.fillRect(0, 0, width, height);
@@ -1305,7 +1305,7 @@
     const ex = (a.x + b.x + c.x + d.x) / 4 - (ux * W + vx * H) / 2, ey = (a.y + b.y + c.y + d.y) / 4 - (uy * W + vy * H) / 2;
     SHOWN.x = Math.min(a.x, c.x); SHOWN.w = Math.max(b.x, d.x) - SHOWN.x;
     // The glow canvas drawn so its screen lands on the screen, and its clear border fades out round it.
-    const dpr = Math.min(window.devicePixelRatio || 1, 2), gx = crt.pad * W / crt.gw, gy = crt.pad * H / crt.gh, gw = W + 2 * gx, gh = H + 2 * gy;
+    const dpr = fx.overlayRatio, gx = crt.pad * W / crt.gw, gy = crt.pad * H / crt.gh, gw = W + 2 * gx, gh = H + 2 * gy;
     if (!paused) crt.glowCtx.drawImage(scr.canvas, crt.pad, crt.pad, crt.gw, crt.gh);
     ctx.setTransform(ux * dpr, uy * dpr, vx * dpr, vy * dpr, ex * dpr, ey * dpr);
     ctx.globalCompositeOperation = "lighter";
