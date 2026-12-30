@@ -416,7 +416,7 @@ bar. Both teams' Ride controls and warning lamps are checked with their own bloc
 also crosses the binary wire into an opposing client's actor numbering. The phone session checks the board,
 play and results at portrait, landscape and narrow sizes, including a real touch event on Fire and the
 shared controls reference. Jump and Fire sit together under the right thumb. The weapons stand in one row along the bottom, so nothing to press is
-over the aim, and Throw and Ride show only while they can be used. Upright, Crate and Lift are in a row over Jump, the
+over the aim, and Throw and Ride show only while they can be used, without moving the others. Upright, Crate and Lift are in a row over Jump, the
 clock and block states stand under the scores and gauges, and the notice is over Crate. Sideways, the weapons are between
 the move stick and the thumb pair with Crate and Lift beside or under them, the map left of the pair and the tally beside it. The
 feed, map and tally start under the lower of the two panels (`--block-strip-bottom`, set by `scene-block.js` as their
