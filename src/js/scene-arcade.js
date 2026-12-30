@@ -2284,6 +2284,8 @@
     hangFame();
     for (const kind of BL.game.ARCADE_KINDS) if (kind !== "hockey") scoreSubscriptions.push(BL.highscores.watch(kind, () => refreshScores(kind)));
     showShelf();
+    // The still furnishings packed (keep-pack.js), now that every builder has read them; the machines' own scenes share them.
+    yield* BL.keepPack.steps(root, slice, null, { least: 100, precision: 64 });
     // The hall's sound, and from the island the room powers up.
     const hockeyGames = carnival.filter(g => g.kind === "hockey");
     unwatchHockey = BL.hockeySession.watch(hockeyGames);
