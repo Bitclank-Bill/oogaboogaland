@@ -44124,9 +44124,11 @@ const arcadePackedFurnishings = { name: "arcade packed furnishings", why: "regre
     return out;
   })()`);
   const go = async (id) => { await b.evaluate(`__ooga.go("${id}")`); for (let i = 0; i < 300; i++) { if (await b.evaluate(`__ooga.scene === "${id}" && !__ooga.transitioning`)) return; await b.sleep(100); } };
+  // The pass starts three seconds into a visit and takes a mesh an idle moment: play that long, then wait for it.
+  const rested = async () => { await b.evaluate(`__ooga.advance(4, 1 / 30)`); let r = await look(); for (let i = 0; i < 100 && r.plain; i++) { await b.sleep(100); r = await look(); } return r; };
   // The hall, a machine's own room, which stands on the hall's meshes, and the hall again.
-  const hall = await look(); await go("skee"); const machine = await look(); await go("arcade"); const again = await look();
-  record("arcade packed furnishings: the hall's still meshes are typed lists on both visits and in a machine's room between them, none read back into objects", hall.plain < 12000 && again.plain < 12000 && machine.plain < 60000 && [hall, machine, again].every((r) => r.rebuilt === 0)
+  const hall = await rested(); await go("skee"); const machine = await look(); await go("arcade"); const again = await rested();
+  record("arcade packed furnishings: the hall's still meshes are typed lists on both visits and in a machine's room between them, none read back into objects", hall.plain === 0 && again.plain === 0 && machine.plain < 60000 && [hall, machine, again].every((r) => r.rebuilt === 0)
     && hall.packed > 3e5 && again.packed > 3e5 && machine.scene === "skee" && machine.packed > 1e5 && again.scene === "arcade", JSON.stringify({ hall, machine, again }));
 } };
 scene("arcade", { label: "doors on a phone", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [arcadePackedFurnishings, { name: "Doors on a phone", why: "regression: standing by the hall's doors, where a visitor arrives, a phone built the whole island beside the hall and held both at once", run: async b => {

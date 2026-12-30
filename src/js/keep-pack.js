@@ -7,7 +7,8 @@
 // rest of the graph before the director uploads it (`steps`); both leave it to `start` while the snapshot is storing.
 // The island packs its own graph with `steps` too, as it enters (scene-hub.js), which is why this file is not deferred.
 // So does Ember Den (scene-poker.js), whose furnishings are many and small: it asks for every mesh over 100 faces, with its
-// points exact (`least`, `precision`).
+// points exact (`least`, `precision`). Ooga Arcade takes the same with `start`, a few seconds in, so its peak while
+// loading is no higher (scene-arcade.js).
 // `stop()` in `leave`. A packed mesh stays packed (the land's builders keep it across visits), so a later visit packs
 // only what is new. Off with `?compactGeometry=0`, as every packing is.
 (() => {
