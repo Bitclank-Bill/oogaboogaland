@@ -32485,7 +32485,7 @@ const phoneArrival = (id) => ({ name: `${id} phone arrival`, why: "regression: t
   record(`${id} phone arrival: a place's name stands clear of the badges and the header, wholly on screen`, r.width > 50 && r.fits && r.right <= r.W && !r.over.length, JSON.stringify(r));
   // The badges as a new visitor, one with a weapon and dice, and a skipper have them, upright and on a phone's side.
   const clash = [];
-  for (const [width, height] of [[390, 844], [390, 664], [320, 640], [844, 340], [667, 375]]) {
+  for (const [width, height] of [[390, 844], [390, 664], [320, 640], [375, 600], [360, 560], [320, 510], [844, 340], [667, 375]]) {
     await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
     await b.sleep(300);
     clash.push(...await b.evaluate(`(async () => {
@@ -32504,7 +32504,7 @@ const phoneArrival = (id) => ({ name: `${id} phone arrival`, why: "regression: t
         const name = at("keep-area").getBoundingClientRect();
         const badges = [...document.querySelectorAll(".keep-side > *, #keep-ship > *")].filter((el) => el.getClientRects().length);
         if (badges.length < 5) out.push(who + " badges " + badges.length);
-        for (const el of badges) { const q = el.getBoundingClientRect(); if (who === "armed" && el.parentElement.id === "keep-side" && q.right > name.left && q.left < name.right && q.bottom > name.top && q.top < name.bottom) out.push(innerWidth + "x" + innerHeight + " a place's name on " + el.id); if (q.left < 0 || q.top < 0 || q.right > innerWidth || q.bottom > innerHeight || thumbs.some((t) => q.right > t.left && q.left < t.right && q.bottom > t.top && q.top < t.bottom)) out.push(innerWidth + "x" + innerHeight + " " + who + " " + (el.id || el.title)); }
+        for (const el of badges) { const q = el.getBoundingClientRect(); if (q.right > name.left && q.left < name.right && q.bottom > name.top && q.top < name.bottom) out.push(innerWidth + "x" + innerHeight + " " + who + ": a place's name on " + el.id); if (q.left < 0 || q.top < 0 || q.right > innerWidth || q.bottom > innerHeight || thumbs.some((t) => q.right > t.left && q.left < t.right && q.bottom > t.top && q.top < t.bottom)) out.push(innerWidth + "x" + innerHeight + " " + who + " " + (el.id || el.title)); }
       }
       for (const id of ["keep-quests-open", "keep-bananas", "keep-level-card", "keep-map-open"]) at("keep-side").append(at(id));
       at("keep-sail-side").hidden = true;
