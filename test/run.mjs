@@ -65303,6 +65303,23 @@ const tileGpuChecks = async () => {
   record("crowd batches: never bridge a clipped part, index gap or buffer boundary",
     !clipped && !gap && !join(parts,0,program,false) && draws.length === 2, JSON.stringify(draws));
 };
+// Rule: the sculpted figures of Valhodl keep their looks to the byte. Their shading and noise run over a million times a load,
+// so they are written for speed; the sum below was taken from the plain version they replaced.
+const sculptShadeCheck = () => {
+  const page = { BL: { buildTasks: { pause: function* () {} }, compactGeometry: {} } };
+  page.window = page;
+  runInNewContext(readFileSync(join(root, "src/js/keep-sculpt.js"), "utf8"), page);
+  const K = page.BL.keepSculpt, parts = { body: { plate: K.mold(), soft: K.mold() }, head: { plate: K.mold() } };
+  K.sheet(parts.body.plate, 40, 30, (u, v) => [0.4 * K.sin(u * K.TAU), 0.3 + v * 1.4, 0.4 * K.cos(u * K.TAU)], { paint: K.forged(0.02, 0.8), closed: true, thick: 0.02, dent: 0.01, roll: 0.01 });
+  // Its edges stand outside the shading's grid.
+  K.sheet(parts.body.soft, 30, 30, (u, v) => [-0.9 + u * 1.8, -0.1 + v * 2.4, 0.2 * K.sin(u * 9)], { paint: K.cloth(120, 40, 60), thick: 0.01 });
+  K.ball(parts.head.plate, 0.1, 1.7, 0, 0.25, 24, K.FIRE);
+  for (const _ of K.shade(parts)) ;
+  const made = K.finish(parts, { body: [0, 1, 0], head: [0.1, 1.7, 0] }, {}), sum = createHash("sha1");
+  for (const g of [made.body.plate, made.body.soft, made.head.plate]) sum.update(g.vertexPigment);
+  const points = made.body.plate.vertexPigment.length / 3, got = sum.digest("hex").slice(0, 12);
+  record("sculpted figures: shading and noise give the plain version's colours to the byte", points > 2000 && got === "d58755c29c1c", JSON.stringify({ points, got }));
+};
 const buildSliceChecks = async () => {
   // Regression: Safari has no `scheduler`, and a timer after each build slice added over a second to the island's load.
   // The next slice comes by message there: soon, but as a task of its own, so whatever else is waiting still gets its turn.
@@ -71404,6 +71421,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   await raceRigChecks();
   await mirrorBodyChecks();
   await buildSliceChecks();
+  sculptShadeCheck();
   meshIndexChecks();
   await qualityFramebufferChecks();
   eyeViewChecks();
