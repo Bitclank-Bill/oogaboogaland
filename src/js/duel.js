@@ -15,7 +15,6 @@
   const BL = window.BL;
   const R = BL.duelRules, { createNode, addChild, removeChild } = BL.scene;
   const M = BL.models;
-  document.querySelector('#duel-target [data-duel="zap"]').prepend(BL.characterProfile.qrMark());
   const FLAG_MAX = 16, FLAG_LINGER = 4, MELEE_REACH = 2.6, MELEE_RISE = 1.8, HEAD_SHARE = 0.78;
   // A blow landed outside a duel challenges at most once every PROVOKE_MS.
   const PROVOKE_MS = 2500;
@@ -112,7 +111,7 @@
     const clock = hudBox.querySelector(".duel-clock"), note = hudBox.querySelector(".duel-note");
     const targetName = targetBox.querySelector(".duel-target-name"), inviteText = inviteBox.querySelector(".duel-invite-text");
     const challengeButton = targetBox.querySelector('[data-duel="challenge"]');
-    const challengeLabel = challengeButton.querySelector("span"), face = targetBox.querySelector(".duel-face");
+    const challengeLabel = targetBox.querySelector('[data-duel="challenge"] span'), face = targetBox.querySelector(".duel-face");
     const zap = targetBox.querySelector('[data-duel="zap"]'), mute = targetBox.querySelector('[data-duel="mute"]');
     const profileButton = targetBox.querySelector('[data-duel="profile"]'), volumeValue = targetBox.querySelector("output");
     // Flags, one a duel under way anywhere on the island, from a fixed pool sharing two geometries.
@@ -212,6 +211,7 @@
       BL.profileIsland.tipAddresses(handle, request.signal).then(tips => {
         if (request.signal.aborted || !tips || !currentTarget()) return;
         card.tips = tips;
+        if (!zap.firstElementChild) zap.prepend(BL.characterProfile.qrMark());
         zap.hidden = false;
       });
     };
